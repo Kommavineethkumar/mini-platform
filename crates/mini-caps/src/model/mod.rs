@@ -469,31 +469,53 @@ fn plan_for(p: &Provider, model: &str, req: &Request, env: &dyn HostEnv) -> Mini
     })
 }
 
-fn build_agent(proxy_from_env: bool) -> ureq::Agent {
+fn build_config(proxy_from_env: bool) -> ureq::config::Config {
     let b = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_connect(Some(Duration::from_secs(30)))
         .timeout_per_read(Some(Duration::from_secs(300)))
         .timeout_global(Some(Duration::from_secs(1800)))
         .user_agent("Mini/0.1");
-    if proxy_from_env { b } else { b.proxy(None) }
-        .build()
-        .into()
+    if proxy_from_env { b } else { b.proxy(None) }.build()
 }
 
+/// An agent for one provider call, so [`Hangup`] can close that call's connection and no other.
 /// Loopback and LAN servers (Ollama, LM Studio) are reached directly; everything else honours the system proxy.
-fn agent_for(url: &str) -> &'static ureq::Agent {
-    static PROXIED: OnceLock<ureq::Agent> = OnceLock::new();
-    static DIRECT: OnceLock<ureq::Agent> = OnceLock::new();
+fn agent_for(url: &str) -> ureq::Agent {
+    static PROXIED: OnceLock<ureq::config::Config> = OnceLock::new();
+    static DIRECT: OnceLock<ureq::config::Config> = OnceLock::new();
     let host = url
         .parse::<ureq::http::Uri>()
         .ok()
         .and_then(|u| u.host().map(String::from))
         .unwrap_or_default();
     if crate::net::is_local_host(host.trim_matches(|c| c == '[' || c == ']')) {
-        DIRECT.get_or_init(|| build_agent(false))
+        DIRECT.get_or_init(|| build_config(false))
     } else {
-        PROXIED.get_or_init(|| build_agent(true))
+        PROXIED.get_or_init(|| build_config(true))
+    }
+    .new_agent()
+}
+
+/// Closes a provider call's connection when dropped. The call itself runs on a blocking thread, which cannot be
+/// cancelled and, while the provider is silent, sits in a socket read that never looks at whether anyone still wants
+/// the answer. The caller's side (the future awaiting the call, then the stream it returned) holds this, so a caller
+/// that cancels, disconnects or is dropped as the host stops ends that read at once instead of after the read timeout.
+/// A name lookup or TCP connect in progress is not interrupted: the connect timeout bounds those.
+struct Hangup(ureq::Agent);
+
+impl Hangup {
+    /// The agent to make the call with (hand it to the blocking thread) and the guard to keep on the caller's side.
+    fn for_call(url: &str) -> (ureq::Agent, Self) {
+        let agent = agent_for(url);
+        (agent.clone(), Self(agent))
+    }
+}
+
+impl Drop for Hangup {
+    fn drop(&mut self) {
+        // After an answer that ran to its end this finds nothing in flight.
+        self.0.clone().shutdown();
     }
 }
 
@@ -613,8 +635,9 @@ fn stream_body(resp: &mut ureq::http::Response<ureq::Body>, kind: Kind, tx: &mps
 
 /// Send the request and pump parsed chunks into `tx`, trying again on the failures `retry` lists.
 /// `ready` reports whether the response started successfully; it stays unanswered while we wait to retry,
-/// and the wait ends as soon as its receiver (the caller) is gone.
-fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
+/// and the wait ends as soon as its receiver (the caller) is gone. A read from a silent provider ends when the
+/// caller drops the [`Hangup`] made with `agent`.
+fn pump(agent: ureq::Agent, plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: tokio::sync::oneshot::Sender<MiniResult<()>>) {
     let mut ready = Some(ready);
     let gone = |ready: &Option<tokio::sync::oneshot::Sender<MiniResult<()>>>| match ready {
         Some(r) => r.is_closed(),
@@ -652,7 +675,7 @@ fn pump(plan: Plan, policy: retry::RetryPolicy, tx: mpsc::Sender<Value>, ready: 
                 _ => false,
             }
         };
-        let mut resp = match agent_for(&plan.url).run(req) {
+        let mut resp = match agent.run(req) {
             Ok(r) => r,
             Err(e) => {
                 if retry::retriable_transport(&e) && wait(None, &ready) {
@@ -956,20 +979,22 @@ impl Capability for ModelCap {
                     let mut plan = plan_for(provider, &model, &req, call.env.as_ref())?;
                     if text_only { plan.fallbacks.clear(); }
 
+                    // Held here while the answer starts, then by the stream: whichever the caller drops closes the connection.
+                    let (agent, hangup) = Hangup::for_call(&plan.url);
                     let (tx, rx) = mpsc::channel::<Value>(64);
                     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
                     let policy = if text_only { retry::RetryPolicy::none() } else { retry.clone() };
-                    tokio::task::spawn_blocking(move || pump(plan, policy, tx, ready_tx));
+                    tokio::task::spawn_blocking(move || pump(agent, plan, policy, tx, ready_tx));
                     ready_rx
                         .await
                         .map_err(|_| MiniError::internal("the model request was dropped"))??;
 
-                    let stream = futures_util::stream::unfold((rx, run, runs), |(mut rx, run, runs)| async move {
+                    let stream = futures_util::stream::unfold((rx, run, runs, hangup), |(mut rx, run, runs, hangup)| async move {
                         let v = rx.recv().await?;
                         if let (Some(r), Some(u)) = (&run, v.get("usage").filter(|_| v["type"] == "done")) {
                             runs.add(r, u["inputTokens"].as_u64().unwrap_or(0).saturating_add(u["outputTokens"].as_u64().unwrap_or(0)));
                         }
-                        Some((v, (rx, run, runs)))
+                        Some((v, (rx, run, runs, hangup)))
                     });
                     if streaming {
                         Ok(CapOutput::Stream(Box::pin(stream)))
@@ -1001,7 +1026,8 @@ impl Capability for ModelCap {
                     let (provider, model) = transcribe::select_transcriber(&own, routing.as_ref(), &req)?;
                     policy::check_use(&org, provider, &model)?;
                     let plan = transcribe::plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let text = blocking(move || transcribe::run(plan)).await?;
+                    let (agent, _hangup) = Hangup::for_call(&plan.url);
+                    let text = blocking(move || transcribe::run(&agent, plan)).await?;
                     json(json!({ "text": text }))
                 }
                 "speak" => {
@@ -1023,7 +1049,8 @@ impl Capability for ModelCap {
                     let (provider, model) = speak::select_speaker(&own, routing.as_ref(), &req)?;
                     policy::check_use(&org, provider, &model)?;
                     let plan = speak::plan_for(provider, &model, &req, call.env.as_ref())?;
-                    let clip = blocking(move || speak::run(plan)).await?;
+                    let (agent, _hangup) = Hangup::for_call(&plan.url);
+                    let clip = blocking(move || speak::run(&agent, plan)).await?;
                     json(clip.to_json())
                 }
                 other => Err(unknown_op("model", other)),

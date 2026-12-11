@@ -263,7 +263,7 @@ fn status_json(s: &S, c: &Caller) -> Result<Value, ApiError> {
 
 fn capability_availability(s: &S) -> Value {
     let mut ids: std::collections::BTreeSet<String> = s.caps.keys().cloned().collect();
-    ids.extend(["host.webview", "host.pty", "host.process", "engine.chromium"].into_iter().map(str::to_string));
+    ids.extend(["host.webview", "host.pty", "host.process", "host.desktop", "engine.chromium"].into_iter().map(str::to_string));
     let mobile = s.role == "mobile";
     let mut availability = serde_json::Map::new();
     for id in ids {
@@ -2167,11 +2167,13 @@ struct DecideBody {
 }
 
 async fn decide_request(State(s): State<S>, c: Caller, Path(id): Path<String>, JsonBody(b): JsonBody<DecideBody>) -> ApiResult<Json<Value>> {
-    c.need_shell()?;
+    // The person decides: the shell, or the command line with no agent named. An agent identity is refused before the
+    // request is read, so it learns nothing about a request it may not see.
+    let via = c.need_decider(b.via.as_deref())?;
     if c.relay_session.is_some() && dispatch::get_request(&s, &id)?.kind == RequestKind::AgentConnect {
         return Err(err(ErrorCode::Forbidden, "Authorize persistent agent access from the local Mini shell."));
     }
-    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", b.via.as_deref(), b.seen_swaps)?))
+    ok(to_value(&dispatch::decide_from_seen(&s, &id, b.decision, b.limits, b.note, b.answer, "user", via, b.seen_swaps)?))
 }
 
 /// `POST /api/v1/requests/{id}/stain-swap {from, to}` (Labs Stain, "Send to my address instead" on Mini's own card): the
@@ -2902,9 +2904,11 @@ async fn login_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<St
     ok(json!({"sessionId":session["id"],"instruction":login.instruction}))
 }
 
-async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+/// `?quiet=1` is the shell refreshing quota on its own: a failure is answered but not recorded.
+async fn check_acp_registration(State(s): State<S>, c: Caller, Path(id): Path<String>, Query(q): Q) -> ApiResult<Json<Value>> {
     c.need_shell()?;
-    ok(crate::agent_autoreg::check_and_record(&s, &id).await?)
+    let quiet = q.get("quiet").is_some_and(|v| v == "1");
+    ok(crate::agent_autoreg::check_and_record(&s, &id, quiet).await?)
 }
 
 /// Coding agents on this machine and env-key providers, joined with their registrations. No side effects.

@@ -27,6 +27,9 @@
      glass floor (TINT_FLOOR_DENSE.chrome) so every ink keeps 4.5:1 over the brightest desktop for the scheme. */
   --vibrant-floor: 88%;
   --hair:rgba(0,0,0,.10); --hair2:rgba(0,0,0,.16); --hair3:rgba(0,0,0,.24);
+  /* --hair-0: the faintest line, half of --hair, for list rows, the sidebar's edges and its pills. Derived, so a theme pack's own --hair carries it;
+     More contrast sets it equal to --hair so it never vanishes. */
+  --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(0,0,0,.10); --line-2:rgba(0,0,0,.16);
   --sel:rgba(0,0,0,.06); --hover:rgba(0,0,0,.035); --press:rgba(0,0,0,.065); --fill:rgba(0,0,0,.035); --fill2:rgba(0,0,0,.055);
   --highlight:rgba(255,255,255,.75);
@@ -65,7 +68,7 @@
      is written in, the three tones of the generated artwork, and the ring. */
   --bot-l:.9; --bot-c:.05; --bot-ink-l:.35; --bot-ink-c:.09;
   --bot-mid-l:.74; --bot-deep-l:.58; --bot-lite-l:.9; --bot-art-c:.14; --bot-ring-l:.55;
-  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --sheet:#ffffff;
+  --term-bg:#fbfbfb; --term-ink:#1d1d20; --scrim:rgba(255,255,255,.55); --scrim-dark:rgba(20,20,22,.24); --scrim-picker:rgba(20,20,22,.17); --scrim-modal:rgba(20,20,22,.24); --sheet:#ffffff;
   --mark:#e0306b; --mark-wash:rgba(224,48,107,.08);
   --skel-hi:rgba(255,255,255,.7);
   /* Nightshift, shared across Mini's shell and every mini-app: smoked glass for cards and pills over imagery/surfaces,
@@ -91,6 +94,7 @@
   --ink:#f5f5f7; --ink2:#e4e4ea; --muted:#b0b0bc; --faint:#868693;
   --vibrant-floor: 90%;
   --hair:rgba(255,255,255,.095); --hair2:rgba(255,255,255,.145); --hair3:rgba(255,255,255,.21);
+  --hair-0: color-mix(in srgb, var(--hair) 50%, transparent);
   --line:rgba(255,255,255,.095); --line-2:rgba(255,255,255,.145);
   --sel:rgba(255,255,255,.085); --hover:rgba(255,255,255,.045); --press:rgba(255,255,255,.075); --fill:rgba(255,255,255,.045); --fill2:rgba(255,255,255,.075);
   --highlight:rgba(255,255,255,.065);
@@ -116,7 +120,7 @@
   --private:#a98bff; --private-wash:rgba(169,139,255,.13);
   --bot-l:.34; --bot-c:.06; --bot-ink-l:.9; --bot-ink-c:.06;
   --bot-mid-l:.6; --bot-deep-l:.42; --bot-lite-l:.8; --bot-art-c:.14; --bot-ring-l:.72;
-  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --sheet:#141417;
+  --term-bg:#0a0a0b; --term-ink:#e6e6ea; --scrim:rgba(0,0,0,.45); --scrim-dark:rgba(0,0,0,.5); --scrim-picker:rgba(0,0,0,.35); --scrim-modal:rgba(0,0,0,.5); --sheet:#141417;
   --mark:#ff5c93; --mark-wash:rgba(255,92,147,.10);
   --skel-hi:rgba(255,255,255,.06);
   --ns-glass:rgba(14,15,13,.78); --ns-glass-pill:rgba(12,14,11,.72); --ns-glass-border:rgba(255,255,255,.105);
@@ -159,6 +163,10 @@
    content scrolls under (sticky headers and footers). Under Classic both are the ground. */
 :root, .mini, .dark { --ground-solid:var(--ground); --cover:var(--ground); }
 :root { color-scheme: light dark; }
+/* The layers a covering overlay sits on, lowest first. A scrim names its layer here instead of a bare number, so a new
+   overlay is placed against the others in one place. Only the scrims are on this scale so far: toasts (60/80), menus (69/70) and the
+   kit's own sheets keep literal numbers, so check them when placing something between layers. Scrims over native webviews also call occlude() (shell state/occlusion). */
+:root { --z-sheet-scrim: 44; --z-picker-scrim: 60; --z-lightbox: 3000; --z-modal-scrim: 10050; }
 /* The lowest an overlay's top edge may be where it reaches the corner under macOS's window buttons (the shell sets data-traffic-room
    on <html> while they are shown, and --traffic-w/--traffic-h in styles.css; trafficZone.ts is the same rule for placed menus). */
 :root { --traffic-clear: 0px; }
@@ -286,7 +294,7 @@ button, input, textarea, select {
 .mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; font-feature-settings: var(--mono-features); }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
-.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted)}
 .muted{color:var(--muted)}
 .faint{color:var(--faint)}
 .t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:650;letter-spacing:var(--track-head);line-height:var(--lh-tight)}
@@ -354,27 +362,27 @@ button, input, textarea, select {
    size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
    field still works, and no size of text is clipped. */
 .ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
-.row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink);font-size:var(--fs-body)}
+.row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--c-row-r, var(--r-sm));color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sec{font-size:var(--fs-meta);font-weight:600;color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
+.sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
-.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, 7px);border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
-.btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
-.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--r-md)}
+.btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
+.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity:.45}
-.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
+.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
-.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
-.dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
+.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
-.card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
+.card{background:var(--c-card-c, var(--raised));border-radius:var(--c-card-r, var(--r-xl));box-shadow:var(--c-card-sh, var(--card-shadow))}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
 .tbl-fit[data-more-x="end"]{-webkit-mask-image:linear-gradient(to right,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,black calc(100% - 28px),transparent)}
@@ -383,8 +391,8 @@ button, input, textarea, select {
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
-.tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
 .tbl td>*{vertical-align:middle}
@@ -398,7 +406,7 @@ button, input, textarea, select {
 a{color:var(--link)}a:hover{color:color-mix(in srgb,var(--link) 80%,var(--ink))}
 
 button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit; text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features); }
-.btn:hover:not(:disabled) { box-shadow: var(--hover-shadow); }
+.btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
@@ -412,7 +420,7 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .ib.mini-ib[data-active], .ib.mini-ib[data-active]:hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .ib.mini-ib[data-active]:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .ib.mini-ib:disabled { opacity: .4; }
-.row:hover { background: var(--hover); }
+.row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
@@ -460,6 +468,18 @@ select.inp { cursor: default; }
 @supports (color: oklch(from #000 min(l, .59) c h)) and ((not (color: AccentColor)) or (color: oklch(from AccentColor l c h))) and ((not (color: -apple-system-control-accent)) or (color: oklch(from -apple-system-control-accent l c h))) {
   :root { --focus-ring: oklch(from var(--sys-accent) min(l, .59) c h); }
   .dark { --focus-ring: oklch(from var(--sys-accent) max(l, .6) c h); }
+}
+/* Drag and drop (I13). One accent-derived family for "a drop lands here": a resting hint on every place that can take the
+   drag, the fill of the one under the pointer, and its edge. They are mixed from --sys-accent (not a fixed blue), so they
+   follow the user's accent. The fill stays at the 14% tint accent text is verified on (shell state/accentText.ts), so ink
+   and accent text keep AA on it. Hover and selection stay on the neutral --hover and --sel: those are not accent-tinted.
+   The edge is held at 85% so a 1.5px ring stays near the 3:1 non-text contrast (WCAG 1.4.11) on a light ground. These resolve
+   --sys-accent on :root, so they follow the user's system accent, not an accent set on a descendant element. */
+/* biome-ignore lint/style/noDescendingSpecificity: these tokens are set nowhere else, so the order against the earlier, more specific theme rules cannot change which one wins */
+:root, .dark {
+  --a-drop-rest: color-mix(in srgb, var(--sys-accent) 6%, transparent);
+  --a-drop: color-mix(in srgb, var(--sys-accent) 14%, transparent);
+  --a-drop-edge: color-mix(in srgb, var(--sys-accent) 85%, transparent);
 }
 /* Accent as text, and text on the accent (D-07, D-15; WCAG 1.4.3). The accent is chosen as a fill and a mark (3:1), so it
    is not text-safe on its own: dark accents measure 3.99-4.34:1 on the dark grounds, and white on the system blue is 4.03:1.
@@ -607,15 +627,16 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
-.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--fill2); flex: none; isolation: isolate; }
-.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--r-sm); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
+.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
+.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
-.mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pill-shadow);
+.mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
-.dark .mini-seg .thumb { background: #26262b; }
+.dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
+@media (forced-colors: active) { .dark .mini-seg .thumb { background: #26262b; /* style-ok: restores the dark thumb under forced colours */ } }
 .mini-seg:not(.ready) .thumb { transition: none; }
 /* The strip keeps one line however many tabs it holds: it scrolls sideways (no bar: the cut edge fades, see
    useScrollEdges) and a long label ends in an ellipsis. The hairline is an inset shadow with 1px of padding where the
@@ -776,6 +797,9 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    checkbox, radio and switch draw their own box, so the ring goes on the box their hidden input stands for. */
 .btn:focus-visible, .ib:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The checkbox box: ring and ticked state as classes (theme format 2, K1), the values it used to carry inline. */
+.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-check > .box[data-checked] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-sheet:focus-visible, .mini-dialog:focus-visible { outline: none; }
 .mini-sheet .dh .tt:focus, .mini-dialog .dh .tt:focus { outline: none; }
@@ -818,8 +842,12 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-scroll-fade[data-more="below"] { -webkit-mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, black calc(100% - var(--scroll-fade)), transparent); }
 .mini-scroll-fade[data-more="above"] { -webkit-mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to top, black calc(100% - var(--scroll-fade)), transparent); }
 .mini-scroll-fade[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade), black calc(100% - var(--scroll-fade)), transparent); }
-:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
-@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
+/* .mini-scroll-fade-top: a scroller that runs under a bar (the agent's thread under its top bar) fades only where content slides
+   beneath that bar. Scrolled to the top, or with content below only, nothing is masked, so the last line stays at full strength. */
+.mini-scroll-fade-top { --scroll-fade: 28px; scroll-padding-block-start: var(--scroll-fade); }
+.mini-scroll-fade-top[data-more="above"], .mini-scroll-fade-top[data-more="both"] { -webkit-mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade)); mask-image: linear-gradient(to bottom, transparent, black var(--scroll-fade)); }
+:root[data-contrast="more"] .mini-scroll-fade[data-more], :root[data-contrast="more"] .mini-scroll-fade-top[data-more], :root[data-contrast="more"] .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; }
+@media (forced-colors: active) { .mini-scroll-fade[data-more], .mini-scroll-fade-top[data-more], .mini-tabs[data-more-x] { -webkit-mask-image: none; mask-image: none; } }
 @media (forced-colors: active) { .mini-tabs { padding-bottom: 0; border-bottom: 1px solid ButtonText; } }
 
 /* ---------------------------------------------------------------- Windows high contrast and other forced colours
@@ -847,9 +875,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* ---------------------------------------------------------------- more contrast (macOS Increase contrast, Windows contrast themes)
    Hairlines and secondary text get darker (lighter in dark), the focus ring is the full accent. */
 @media (prefers-contrast: more) {
-  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+  :root, .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
     --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+  .dark, .mini.dark { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
     --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); }
   .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
   :focus-visible { outline-width: 3px; }
@@ -857,9 +885,9 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 /* The same, chosen in Mini (html[data-contrast="more"], the shell's appearance.contrast) whatever the system says. CSS cannot
    put a media query and a selector in one list, so these repeat the block above declaration for declaration (tokens.test.ts
    checks they stay equal). Materials turn opaque with the reduced-transparency rule above. */
-:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"], :root[data-contrast="more"] .mini { --hair: rgba(0,0,0,.22); --hair2: rgba(0,0,0,.32); --hair3: rgba(0,0,0,.48); --hair-0: var(--hair); --muted: #3d3f48; --faint: #5a5c67; --focus-ring: var(--sys-accent);
   --pill-shadow: 0 0 0 1px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(0,0,0,.3); --canvas-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
+:root[data-contrast="more"].dark, :root[data-contrast="more"] :is(.dark, .mini.dark) { --hair: rgba(255,255,255,.2); --hair2: rgba(255,255,255,.3); --hair3: rgba(255,255,255,.45); --hair-0: var(--hair); --muted: #c4c6ce; --faint: #a3a5ae; --focus-ring: var(--sys-accent);
   --pill-shadow: 0 0 0 1px rgba(255,255,255,.4), inset 0 1px 0 var(--highlight); --card-shadow: 0 0 0 1px rgba(255,255,255,.28); --canvas-shadow: 0 0 0 1px rgba(255,255,255,.28); }
 :root[data-contrast="more"] .inp { box-shadow: 0 0 0 1px var(--hair3) !important; }
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }
@@ -1048,6 +1076,10 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) .mini-bot *, :root:not([data-motion="full"]) .mini-bot *::after { animation: none; }
 }
+/* A hidden frame draws nothing, so any loop in it, kit or app, only costs CPU. Pause (not cancel) so each resumes where it was. !important because an app's own `animation:` shorthand would otherwise reset the play state. */
+/* biome-ignore lint/complexity/noImportantStyles: an app's own `animation:` shorthand would otherwise reset the play state a hidden frame sets */
+/* biome-ignore lint/style/noDescendingSpecificity: a hidden frame pauses everything, so this rule must apply to every selector above it, whatever their specificity */
+:root[data-frame-hidden] *, :root[data-frame-hidden] *::before, :root[data-frame-hidden] *::after, :root[data-frame="hidden"] *, :root[data-frame="hidden"] *::before, :root[data-frame="hidden"] *::after { animation-play-state: paused !important; }
 @media (forced-colors: active) {
   .mini-bot-art { outline: 1px solid CanvasText; outline-offset: -1px; }
 }
@@ -1065,4 +1097,27 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .ns-orb { width: 36px; height: 36px; border-radius: 9px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); display: grid; place-items: center; color: var(--muted); flex: none; }
 @media (forced-colors: active) {
   .ns-glass-card, .ns-composer, .ns-pill, .ns-orb { border: 1px solid ButtonText; box-shadow: none; background: Canvas; color: CanvasText; }
+}
+
+/* Inline styles that became classes (theme format 2, K1): the same values as before, so a kit with no look draws as it did. */
+.mini-badge { border-radius: var(--c-badge-r, var(--r-sm)); }
+.mini-badge:not([data-kind]) { background: var(--c-badge-c, var(--fill2)); color: var(--muted); }
+.mini-tile { display: inline-flex; align-items: center; justify-content: center; color: var(--ink); background: var(--c-tile-c, var(--raised)); border-radius: var(--c-tile-r, 8px); box-shadow: var(--c-tile-sh, var(--pill-shadow)); }
+.mini-tile[data-tone="accent"] { color: var(--accent-text); background: var(--c-tilea-c, var(--fill2)); box-shadow: var(--c-tilea-sh, none); }
+.mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+.mini-group { background: var(--c-group-c, var(--fill)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, none); }
+@media (forced-colors: active) { .mini-group { border: 1px solid ButtonText; } }
+
+/* The look's additive rules (spec 2.1 rows 1, 2, 29 to 31, 42; 2.2): gated by a mark, never under forced colours or more contrast.
+   They come last in the file, so nothing here outranks the forced-colours blocks above. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button { border-radius: var(--r-pill); padding: 8px 12px; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs .bar { display: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs { box-shadow: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button[aria-selected="true"] { background: var(--c-tab-sel-c); font-weight: 600; }
+  :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
+  :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
+  :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
 }

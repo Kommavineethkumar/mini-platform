@@ -2393,7 +2393,7 @@ fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
     let sep = t[i + 2..].chars().next().filter(|c| *c == '-' || is_gap(*c))?;
     let w = sep.len_utf8();
     let (p2, p3) = (i + 2 + w, i + 4 + 2 * w);
-    if !pair(p2) || t[p2 + 2..].chars().next() != Some(sep) || !pair(p3) {
+    if !pair(p2) || !t[p2 + 2..].starts_with(sep) || !pair(p3) {
         return None;
     }
     let end = p3 + 2;

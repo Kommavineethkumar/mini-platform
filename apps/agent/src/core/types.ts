@@ -457,6 +457,13 @@ export interface WorktreeInfo {
   /** The main checkout it belongs to. */
   repo: string;
   createdAt: number;
+  /**
+   * The setup script of `.mini/worktree.json` the person approved for this worktree (Labs: Worktree setup file): the hash
+   * they approved, the host task running it, or why it was not run.
+   */
+  setup?: { hash: string; taskId?: string; startedAt: number; skipped?: "changed" | "unavailable" | "blocked" };
+  /** What the host linked and copied from the main checkout when the worktree was made, and what it left out. */
+  seeded?: import("@mini/types").GitWorktreeSeeded[];
 }
 
 export interface Conversation {
@@ -521,6 +528,8 @@ export interface Conversation {
   activeBranchId?: string;
   /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
   replayUndo?: ReplayUndoRecord;
+  /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
+  fileNotes?: string[];
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
   /** Allow / ask / deny rules that apply to this chat or bot. */
@@ -1358,7 +1367,7 @@ export interface BotTriggerOutput {
   /** The run's answer is not returned: the bot's rules hold results of this caller's work for its owner (who reads it in the Agent). */
   resultsHeld?: boolean;
   triggered?: boolean;
-  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran). */
+  /** Why it did not fire: `duplicate`, `disabled`, `filtered`, `circuit_open`, `rate_limited`, `not_found`, `idempotency_full` (too many keyed firings held within the last 24 hours; try again later), `admission_revoked` (its key was recovered before the run started; nothing ran), `precheck_nothing` (the schedule's check said there was nothing to do) or `precheck_failed` (the check itself failed or timed out; `core/bot-precheck.ts`). */
   reason?: string;
   skippedReason?: string;
   duplicate?: boolean;
@@ -1642,6 +1651,8 @@ export interface RunOptions {
 }
 export interface AgentPlatform {
   statPath?(path: string): Promise<{ kind?: string }>;
+  /** Read a text file under the workspace (`host.fs read`). Rejects with code `not_found` when there is no such file. */
+  readPath?(path: string): Promise<{ content?: string }>;
   asyncChildren?: boolean;
   /** Host invocation deadline. Leave time for cancellation and durable saves before it. */
   deadlineAt?: number;
@@ -1674,6 +1685,8 @@ export interface ResumeTool {
   name: string;
   input: unknown;
   readOnly?: boolean;
+  /** The retry key the call is sent with (core/invoke-key.ts). A checkpoint from a build before keys has none. */
+  idempotencyKey?: string;
   state: "intent" | "dispatched";
   dispatchedAt?: number;
   result?: Extract<ContentBlock, { type: "tool_result" }>;
@@ -1860,9 +1873,13 @@ export type StartFreshResult = { ok: true; past: BotPastChatSummary; conversatio
 
 // ---------------------------------------------------------------- Labs: Stain (core/stain.ts)
 
-/** What else goes with an `actions.invoke` (TRUST-HOST.md Part 2): a stained call's `stain`, in the shape the host accepts. */
+/**
+ * What else goes with an `actions.invoke`: a stained call's `stain`, in the shape the host accepts (TRUST-HOST.md Part 2),
+ * and the call's retry key (core/invoke-key.ts), with which the host never runs a side-effecting action twice.
+ */
 export interface InvokeExtra {
   stain?: TrustStain;
+  idempotencyKey?: string;
 }
 
 export interface RunOptions {

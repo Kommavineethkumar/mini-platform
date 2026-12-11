@@ -54,6 +54,7 @@ import { noteRestore } from "./restoreFocus";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
+import { startSwitchTimer } from "./switchTiming";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -1115,6 +1116,8 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/** True when "Restore default layout" would change nothing: the arrangement is already the default. */
+export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.
@@ -1664,16 +1667,25 @@ let switchingContext = false;
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
   contextSwitch = contextSwitch.then(async () => {
     switchingContext = true;
+    const timer = startSwitchTimer();
+    let ok = false;
+    let reached = false; // only a switch that asked the host to change is worth a measure; a no-op must not erase a slow one
     try {
       const c = typeof target === "function" ? target(await api.contexts()) : target;
+      timer.phase("resolve");
       if (!c) return;
       flushSave();
+      reached = true;
       await api.setActive(c);
+      timer.phase("activate");
       await refreshContexts();
+      timer.phase("refresh");
+      ok = true;
     } catch (e) {
       failToast(e);
     } finally {
       switchingContext = false;
+      if (reached) timer.finish(ok);
     }
   });
   return contextSwitch;

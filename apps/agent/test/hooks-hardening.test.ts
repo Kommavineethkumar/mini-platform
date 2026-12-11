@@ -484,3 +484,77 @@ describe("approval wording for the agent's own tools", () => {
     expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
   });
 });
+
+it.each(["personal read", "project returned", "project threw"] as const)("keeps raw hooks transport diagnostics out of the run (%s)", async source => {
+  const marker = "fixture-private-configuration-text";
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => {
+      if ((input as { path?: string }).path === ".mini/hooks.json") {
+        if (source === "project threw") throw Object.assign(new Error(marker), { code: "upstream_error" });
+        return { status: "denied", invocation: "fixture-read", error: { code: "forbidden", message: marker } };
+      }
+      return { status: "ok", invocation: "fixture-safe", output: {} };
+    },
+    script: [[tool("read", "notes__list__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  if (source === "personal read") Object.assign(p, { hookSettings: async () => { throw new Error(marker); } });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const denied = result.run.steps.find(step => step.action === "notes.create.v1");
+  expect(denied?.error).not.toContain(marker);
+  expect(denied?.error).toContain(source === "personal read" ? "Agent settings > Hooks" : ".mini/hooks.json");
+  expect(denied?.error).toContain("This turn stays read-only");
+  expect(result.run.steps.find(step => step.action === "notes.list.v1")?.status).toBe("ok");
+  expect(p.invocations.some(call => call.action === "notes.create.v1")).toBe(false);
+});
+
+it.each([false, true])("distinguishes an unreadable successful hooks response from empty text (empty=%s)", async empty => {
+  const p = new FakePlatform({
+    actions: [action("files.read.v1"), action("notes.list.v1"), action("notes.read.v1"), action("notes.create.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === ".mini/hooks.json"
+      ? { status: "ok", invocation: "fixture-hook-read", output: empty ? { content: "" } : { fixture: "not file text" } }
+      : { status: "ok", invocation: "fixture-action", output: {} },
+    script: [[tool("list", "notes__list__v1", {}), tool("read", "notes__read__v1", {}), tool("write", "notes__create__v1", {}), done("tool_use")], [done()]],
+  });
+  Object.assign(p, { hookSettings: async () => ({ version: 1, events: {
+    PreToolUse: [{ id: "no-read", actionPattern: "notes.read.v1", handler: { kind: "builtin", name: "deny" } }],
+  } }) });
+  const result = await runTurn(p, { text: "Fixture turn", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const step = (id: string) => result.run.steps.find(s => s.action === id);
+  expect(step("notes.list.v1")?.status).toBe("ok");
+  expect(step("notes.read.v1")?.error).toMatch(/deny builtin/);
+  expect(step("notes.create.v1")?.status).toBe(empty ? "ok" : "denied");
+  if (!empty) expect(step("notes.create.v1")?.error).toContain("did not receive readable text from .mini/hooks.json");
+  expect(p.invocations.filter(call => call.action === "files.read.v1" && (call.input as { path?: string }).path === ".mini/hooks.json")).toHaveLength(1);
+});
+
+it.each([true, false])("reads the Files worker's actual project hooks preview (valid=%s)", async valid => {
+  const { previewOf } = await import("../../files/src/core");
+  const path = ".mini/hooks.json";
+  const source = valid
+    ? JSON.stringify({ version: 1, events: { PreToolUse: [{ id: "no-edits", actionPattern: "notes.edit.v1", handler: { kind: "builtin", name: "deny" } }] } })
+    : "{not readable JSON";
+  const preview = previewOf(path, source);
+  // The valid worker response includes both rendered content and raw source; only source is authoritative for hooks.
+  if (valid) preview.content = "{}";
+  const reader = { ...action("files.read.v1"), appId: "dev.mini.files" };
+  const p = new FakePlatform({
+    actions: [reader, action("notes.create.v1", "local"), action("notes.edit.v1", "local")],
+    invoke: (_id, input) => (input as { path?: string }).path === path
+      ? { status: "ok", invocation: "files-hooks-fixture", output: { path, size: preview.size, preview } }
+      : { status: "ok", invocation: "other-fixture", output: { content: "" } },
+    script: [[tool("make", "notes__create__v1", {}), tool("edit", "notes__edit__v1", {}), done("tool_use")], [done()]],
+  });
+  const result = await runTurn(p, { text: "Fixture", options: opts({ mode: "full", context: { workspace: "local:fixture" } }) });
+  const make = result.run.steps.find(step => step.action === "notes.create.v1");
+  const edit = result.run.steps.find(step => step.action === "notes.edit.v1");
+  if (valid) {
+    expect(make?.status).toBe("ok");
+    expect(edit?.error).toMatch(/deny builtin/);
+  } else {
+    expect(make?.status).toBe("denied");
+    expect(make?.error).toMatch(/project hooks.*invalid JSON/i);
+    expect(make?.error).not.toContain(source);
+  }
+  expect(p.invocations.filter(call => (call.input as { path?: string }).path === path)).toHaveLength(1);
+});

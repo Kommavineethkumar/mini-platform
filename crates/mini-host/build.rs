@@ -110,7 +110,14 @@ fn write_shell_table(files: &[(String, Vec<u8>)], out_dir: &Path) {
         std::fs::write(&stored, if gzipped { &gz } else { raw }).expect("write a shell file");
         let etag = format!("\"{}\"", &hex::encode(Sha256::digest(raw))[..16]);
         let stored = stored.to_str().expect("OUT_DIR is UTF-8");
-        writeln!(table, "    ShellFile::new({rel:?}, {etag:?}, {}, {gzipped}, include_bytes!({stored:?})),", raw.len()).unwrap();
+        // A struct literal, not a constructor in assets.rs: with no shell build the table is empty, and a constructor
+        // that only this table calls would then be dead code there.
+        let len = raw.len();
+        writeln!(
+            table,
+            "    ShellFile {{ path: {rel:?}, etag: {etag:?}, len: {len}, gzip: {gzipped}, stored: include_bytes!({stored:?}), plain: OnceLock::new() }},"
+        )
+        .unwrap();
     }
     table.push_str("];\n");
     std::fs::write(out_dir.join("shell_files.rs"), table).expect("write the shell table");

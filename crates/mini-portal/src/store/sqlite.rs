@@ -11,6 +11,7 @@ mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
+mod webhook_inbox;
 
 use super::{Backend, CountTable, OrgTaskQuery, PacketReservation, PacketRevision, PreparedPacket, PlaybookRef, PlaybookRow, PlaybookSuccessor, PortfolioDependency, PortfolioReview, PortfolioRow, PortfolioShare, RolloutPromotionOutcome, Tx, WalkthroughShareReceipt};
 use crate::model::*;
@@ -1523,7 +1524,21 @@ CREATE TABLE IF NOT EXISTS template_creation_operations(
     // card offered a task yes (TRUST-SPEC.md 5.11, plan row 12). Never a lasting rule (T7). The column is added by a hook,
     // so the migration runs again harmlessly over a database that has it.
     Migration { name: "agent_request_allowed_for", hooks: &[agent_request_allowed_for_column], sql: "SELECT 1;" },
+    // Webhook inboxes: a public address the portal answers for a host that has none, and the deliveries waiting for
+    // that host to drain (`service::webhook_inbox`).
+    Migration { name: "webhook_inboxes", hooks: &[], sql: webhook_inbox::SCHEMA },
+    // The highest delivery a drain has returned, which an acknowledgement may not pass (`webhook_inboxes.read_seq`).
+    // The column is added by a hook, so the migration runs again harmlessly over a database that has it.
+    Migration { name: "webhook_inbox_read_seq", hooks: &[webhook_inbox_read_seq_column], sql: "SELECT 1;" },
 ];
+
+/// An inbox from before the mark starts at its `last_seq`: what its host had read was not recorded, and a host that
+/// read a page before the upgrade must still be able to acknowledge it after. The backfill is part of adding the
+/// column, so it happens once and never over a mark that is already kept.
+fn webhook_inbox_read_seq_column(c: &Connection) -> MiniResult<()> {
+    ensure_columns(c, &[("webhook_inboxes", "read_seq",
+        "ALTER TABLE webhook_inboxes ADD COLUMN read_seq INTEGER NOT NULL DEFAULT 0; UPDATE webhook_inboxes SET read_seq = last_seq;")])
+}
 
 fn template_creation_closed_column(c: &Connection) -> MiniResult<()> {
     ensure_columns(c, &[("template_creation_operations", "closed",
@@ -7997,6 +8012,33 @@ mod tests {
         assert_eq!(old, None);
         c.execute_batch("UPDATE agent_requests SET allowed_for = 'task' WHERE id = 'areq_old';").unwrap();
         assert!(c.execute_batch("UPDATE agent_requests SET allowed_for = 'always' WHERE id = 'areq_old';").is_err(), "an admin never makes a lasting yes");
+    }
+
+    /// A database from before the read mark gains the column in place. An inbox it already held starts at its
+    /// `last_seq` (its host may have read all of it), and running the hook again never moves a mark that is kept.
+    #[test]
+    fn webhook_inboxes_gain_a_read_mark_and_older_inboxes_start_at_their_last_delivery() {
+        let c = Connection::open_in_memory().unwrap();
+        migrate_before(&c, "webhook_inbox_read_seq");
+        assert!(!columns_of(&c, "webhook_inboxes").unwrap().iter().any(|n| n == "read_seq"));
+        c.execute_batch(
+            "INSERT INTO users(id,email,name,password_hash,is_operator,created_at) VALUES('u','a@b.c','A','x',1,1);
+             INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at, last_seq, acked_seq, last_received_at)
+             VALUES('whi_old','u','k','v','',1,5,3,2);",
+        )
+        .unwrap();
+        migrate(&c).unwrap();
+        assert_eq!(columns_of(&c, "webhook_inboxes").unwrap().iter().filter(|n| *n == "read_seq").count(), 1);
+        let mark = |id: &str| c.query_row("SELECT read_seq FROM webhook_inboxes WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(mark("whi_old"), 5);
+        // An inbox made afterwards starts at nothing read, and a delivery raises `last_seq` alone.
+        c.execute_batch(
+            "INSERT INTO webhook_inboxes(id, user_id, key_hash, verify_hash, label, created_at) VALUES('whi_new','u','k2','v','',1);
+             UPDATE webhook_inboxes SET last_seq = last_seq + 1;",
+        )
+        .unwrap();
+        webhook_inbox_read_seq_column(&c).unwrap();
+        assert_eq!((mark("whi_old"), mark("whi_new")), (5, 0));
     }
 
     /// A portal database written by version 5 (before `devices.approval`) is rewritten on open, and not twice.

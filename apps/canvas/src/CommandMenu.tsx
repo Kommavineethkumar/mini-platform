@@ -1,0 +1,80 @@
+// The command menu: a dialog with a search field over a list of commands (commands.ts). Type to narrow, Up and Down
+// to move, Enter to run, Escape to close. Focus stays in the field the whole time (the combobox pattern: the list's
+// current row is named by `aria-activedescendant`), the dialog traps Tab and hands focus back when it closes.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { Dialog, Kbd, formatShortcut } from "@mini/kit";
+import { menuRows, type Command, type MenuRow } from "./commands";
+
+export interface CommandMenuProps<C> {
+  /** The commands that apply now (`registry.available(ctx)`). */
+  commands: readonly Command<C>[];
+  /** Ids of the commands used last, newest first. */
+  recents: readonly string[];
+  /** The person chose this one. The owner closes the menu and runs it. */
+  onRun: (command: Command<C>) => void;
+  onClose: () => void;
+}
+
+/** The hint as people read it here ("⌘Z", "Ctrl+Z"); a hint the platform cannot spell is shown as written. */
+export function hintText(shortcut: string): string {
+  try { return formatShortcut(shortcut) || shortcut; } catch { return shortcut; }
+}
+
+export function CommandMenu<C>({ commands, recents, onRun, onClose }: CommandMenuProps<C>) {
+  const [query, setQuery] = useState("");
+  const [at, setAt] = useState(0);
+  const rows: MenuRow<C>[] = useMemo(() => menuRows(commands, query, recents), [commands, query, recents]);
+  const list = useRef<HTMLDivElement>(null);
+  const current = Math.min(at, Math.max(0, rows.length - 1));
+  const rowId = (i: number) => `canvas-cmd-${i}`;
+
+  // What was typed changed the list: the best match is the current row again.
+  useEffect(() => { setAt(0); }, [query]);
+  // The current row stays in view as the arrows move it.
+  useLayoutEffect(() => {
+    const el = list.current?.querySelector<HTMLElement>(`#${rowId(current)}`);
+    if (el && typeof el.scrollIntoView === "function") el.scrollIntoView({ block: "nearest" });
+  }, [current, rows.length]);
+
+  const run = (i: number) => { const row = rows[i]; if (row) onRun(row.command); };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.isComposing) return;
+    const n = rows.length;
+    if (e.key === "ArrowDown") { e.preventDefault(); if (n) setAt((current + 1) % n); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); if (n) setAt((current - 1 + n) % n); }
+    else if (e.key === "Home" && n) { e.preventDefault(); setAt(0); }
+    else if (e.key === "End" && n) { e.preventDefault(); setAt(n - 1); }
+    else if (e.key === "Enter") { e.preventDefault(); run(current); }
+  };
+  const firstOther = rows.findIndex((r) => !r.recent);
+  const grouped = !query.trim() && rows.some((r) => r.recent);
+
+  return (
+    <Dialog label="Command menu" width={520} onClose={onClose} class="canvas-cmd">
+      {/* No autofocus attribute: the kit's Dialog already focuses the field, and browsers refuse the attribute inside
+          the app's sandboxed frame with a console error each time the menu opens. */}
+      <input
+        class="canvas-cmd-input" type="text" role="combobox" autocomplete="off" autocapitalize="off" spellcheck={false}
+        aria-label="Search commands" aria-expanded="true" aria-controls="canvas-cmd-list" aria-autocomplete="list"
+        aria-activedescendant={rows.length ? rowId(current) : undefined}
+        placeholder="Search commands" value={query}
+        onInput={(e) => setQuery((e.target as HTMLInputElement).value)} onKeyDown={onKey} />
+      <div ref={list} id="canvas-cmd-list" class="canvas-cmd-list" role="listbox" aria-label="Commands">
+        {rows.map((row, i) => (
+          <div
+            key={row.command.id} id={rowId(i)} role="option" tabIndex={-1} aria-selected={i === current ? "true" : "false"}
+            class="canvas-cmd-row" data-first-other={grouped && i === firstOther ? "" : undefined}
+            // The field keeps focus: a press on a row must not take it. Should a row be focused all the same, Enter and Space run it.
+            onMouseDown={(e) => e.preventDefault()} onMouseMove={() => { if (i !== current) setAt(i); }} onClick={() => run(i)}
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); run(i); } }}>
+            <span class="canvas-cmd-label">{row.command.label}</span>
+            {row.recent && <span class="canvas-cmd-recent">Recent</span>}
+            {row.command.shortcut && <Kbd>{hintText(row.command.shortcut)}</Kbd>}
+          </div>
+        ))}
+      </div>
+      {!rows.length && <p class="canvas-cmd-none">No command matches "{query.trim()}".</p>}
+      <div class="sr-only" role="status" aria-live="polite">{rows.length === 1 ? "1 command" : `${rows.length} commands`}</div>
+    </Dialog>
+  );
+}

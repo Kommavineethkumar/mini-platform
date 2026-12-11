@@ -1,10 +1,43 @@
-// Open a web link from the shell (palette quicklinks, bookmarks, history): in the Browser app when it is installed,
-// otherwise with the system (window.open, which the desktop host hands to the default browser).
-import { appById, launchable, openView, toast } from "./store";
+// Open a link from the shell (palette rows and quicklinks, bookmarks, history, the Journal, Lasso): a web link in the
+// Browser app when it is installed, otherwise with the system (window.open, which the desktop host hands to the default
+// browser); a Mini deep link (`mini://open?app=…&view=…`, openLink.ts) in the app and view it names.
+import { activeContext, appById, contexts, launchable, openView, refreshContexts, toast, type OpenRequest } from "./store";
 import { surfaceAppFor } from "./layoutModeModel";
 import { safeUrl } from "./quicklinks";
+import { LINK_NOT_YOURS, linkContext, looksLikeMiniLink, parseOpenLink, type LinkOrigin, type LinkPlace } from "./openLink";
+
+/**
+ * Follow a Mini deep link: open (or focus) the view it names and hand it the link's params. A link Mini cannot use
+ * opens nothing and says why. A link that names no workspace opens in the one the person is in. One that names a
+ * workspace opens there (the store switches to it first, as for any `openView` with a context), and only when the
+ * person is in that workspace. False when the link was refused as read; a link for a workspace is answered once the
+ * person's workspaces are known. `from` says how the text reached the shell: a link the operating system handed over
+ * (`outside`) opens only a view that opted in, one the person pasted or picked in Mini (`inside`, the default) any view.
+ */
+export function openLink(text: string, from: LinkOrigin = "inside"): boolean {
+  const link = parseOpenLink(text, appById.value, from);
+  if (!link.ok) { toast(link.reason, { icon: "warn" }); return false; }
+  const req: OpenRequest = { appId: link.appId, viewId: link.viewId, ...(Object.keys(link.params).length ? { params: link.params } : {}) };
+  if (link.place) void openLinkAt(link.place, req); else openView(req);
+  return true;
+}
+
+let placeSeq = 0;
+/** Open in the workspace a link names when it is one of the person's (their list is fetched once if it does not show it). */
+async function openLinkAt(place: LinkPlace, req: OpenRequest): Promise<void> {
+  const my = ++placeSeq;
+  let target = linkContext(contexts.value, activeContext.peek(), place);
+  if (!target) {
+    await refreshContexts().catch(() => {});
+    if (my !== placeSeq) return; // a later link won
+    target = linkContext(contexts.value, activeContext.peek(), place);
+  }
+  if (!target) { toast(LINK_NOT_YOURS, { icon: "warn" }); return; }
+  openView({ ...req, context: target });
+}
 
 export function openUrl(url: string, appId?: string): boolean {
+  if (looksLikeMiniLink(url)) return openLink(url);
   if (!safeUrl(url)) { toast("Mini only opens web and mail links from here.", { icon: "warn" }); return false; }
   const own = appId ? appById.value.get(appId) : undefined;
   const browser = own?.enabled ? own : surfaceAppFor("browser", launchable.value);

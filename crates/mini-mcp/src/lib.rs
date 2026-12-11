@@ -3,6 +3,9 @@
 //! Every action an actor may invoke (from [`ActionGateway::list_actions`]) becomes an MCP tool named
 //! after the action id with `.` replaced by `__` (`notes.create.v1` → `notes__create__v1`), plus the
 //! core tools `mini_list_apps`, `mini_list_actions`, `mini_recent_activity` and `mini_wait_request`.
+//! In compact mode ([`McpServer::with_compact`], `mini mcp --compact`) the per-action tools are not
+//! advertised: the list holds the core tools and `mini_call`, and an agent finds an action with
+//! `mini_list_actions` (`query`) and runs it with `mini_call`. The same gateway checks apply.
 //! Calls go through [`ActionGateway::invoke`], so grants, rules and approval requests apply exactly
 //! as for any other caller.
 //!
@@ -37,6 +40,9 @@ pub const SUPPORTED_VERSIONS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-0
 pub const DEFAULT_WAIT_MS: u64 = 120_000;
 const MAX_WAIT_MS: u64 = 600_000;
 const MAX_TOOL_NAME: usize = 64;
+/// Actions a `mini_list_actions` search returns when it gives no `limit`, and the most it ever returns.
+const DEFAULT_SEARCH_LIMIT: usize = 10;
+const MAX_SEARCH_LIMIT: usize = 25;
 
 // JSON-RPC error codes.
 pub const PARSE_ERROR: i64 = -32700;
@@ -98,6 +104,18 @@ fn claim_of(params: &Value) -> Option<String> {
     let one_line: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = one_line.chars().take(MAX_CLAIM_CHARS).collect();
     (!cut.is_empty()).then_some(cut)
+}
+
+/// The longest retry key (`_meta.idempotencyKey`) a `tools/call` may give, in bytes: the host's own limit, so a key
+/// kept here is never one the host would refuse the call for.
+pub const MAX_KEY_BYTES: usize = 200;
+
+/// The retry key of a `tools/call`: `params._meta.idempotencyKey`, trimmed. With it, calling the same tool again after
+/// a lost response does not run a side-effecting action twice. A key that is empty, too long or carries a control
+/// character is ignored, so the call runs as it would without one.
+fn key_of(params: &Value) -> Option<String> {
+    let key = params.get("_meta")?.get("idempotencyKey")?.as_str()?.trim();
+    (!key.is_empty() && key.len() <= MAX_KEY_BYTES && !key.chars().any(char::is_control)).then(|| key.to_string())
 }
 
 fn now_ms() -> i64 {
@@ -171,6 +189,7 @@ pub struct McpServer {
     gateway: Arc<dyn ActionGateway>,
     waiter: Option<Arc<dyn RequestWaiter>>,
     wait_ms: u64,
+    compact: bool,
     changes: Option<Arc<dyn ListChanges>>,
     tools: Mutex<ToolMaps>,
     /// Serializes refetches after an unknown tool name, so concurrent misses share one.
@@ -348,8 +367,15 @@ fn core_tools() -> &'static [Value] {
             json!({
                 "name": "mini_list_actions",
                 "title": "List Mini actions",
-                "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id.",
-                "inputSchema": { "type": "object", "properties": { "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" } } },
+                "description": "Lists every action you can call in Mini, with its tool name, app, side effect and whether the person may be asked first. Optionally filter by app id. With `query` it returns only the best matches, each with its description and input schema.",
+                "inputSchema": {
+                    "type": "object",
+                    "properties": {
+                        "app": { "type": "string", "description": "App id, e.g. dev.mini.notes" },
+                        "query": { "type": "string", "description": "Words to look for in the action id, title, description and app name, e.g. \"create note\"" },
+                        "limit": { "type": "integer", "minimum": 1, "maximum": MAX_SEARCH_LIMIT, "default": DEFAULT_SEARCH_LIMIT, "description": "Most matches to return for a query" }
+                    }
+                },
                 "annotations": ro,
             }),
             json!({
@@ -377,12 +403,65 @@ fn core_tools() -> &'static [Value] {
     })
 }
 
+/// The tool that runs any action by id in compact mode.
+fn call_tool() -> &'static Value {
+    static CALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    CALL.get_or_init(|| {
+        json!({
+            "name": "mini_call",
+            "title": "Call a Mini action",
+            "description": "Runs one action in Mini by its action id (find it with mini_list_actions and a query, which also gives the input schema). Mini applies the person's rules: some calls ask them first in Mini.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "action": { "type": "string", "description": "Action id, e.g. notes.create.v1" },
+                    "arguments": { "type": "object", "description": "The action's input, as its schema says. For a schema that is not an object, {\"input\": <value>}." }
+                },
+                "required": ["action"]
+            },
+            "annotations": { "title": "Call a Mini action", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true },
+        })
+    })
+}
+
+/// What an action search matches against, lowercase.
+fn search_text(a: &ActionInfo) -> String {
+    format!("{} {} {} {} {}", a.def.id, a.def.title, a.def.description, a.app_name, a.app_id).to_lowercase()
+}
+
+/// Words that carry no meaning in a search such as "create a new note please".
+const FILLER_WORDS: [&str; 12] = ["a", "an", "the", "to", "of", "for", "and", "me", "my", "please", "i", "want"];
+
+/// Rank the actions by how many words of `query` they contain (filler words are ignored), so a
+/// sentence still finds its action. Actions that contain every word come first, then more hits in the
+/// id and title, then the id. An action with no matching word is left out.
+fn search_actions<'a>(actions: &'a [ActionInfo], query: &str, limit: usize) -> Vec<&'a ActionInfo> {
+    let all: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    let meaningful: Vec<&String> = all.iter().filter(|w| !FILLER_WORDS.contains(&w.as_str())).collect();
+    let words: Vec<&String> = if meaningful.is_empty() { all.iter().collect() } else { meaningful };
+    let mut hits: Vec<(usize, usize, &ActionInfo)> = actions
+        .iter()
+        .filter_map(|a| {
+            let text = search_text(a);
+            let anywhere = words.iter().filter(|w| text.contains(w.as_str())).count();
+            if anywhere == 0 {
+                return None;
+            }
+            let head = format!("{} {}", a.def.id, a.def.title).to_lowercase();
+            Some((anywhere, words.iter().filter(|w| head.contains(w.as_str())).count(), a))
+        })
+        .collect();
+    hits.sort_by(|(x, hx, a), (y, hy, b)| y.cmp(x).then_with(|| hy.cmp(hx)).then_with(|| a.def.id.cmp(&b.def.id)));
+    hits.into_iter().take(limit).map(|(_, _, a)| a).collect()
+}
+
 impl McpServer {
     pub fn new(gateway: Arc<dyn ActionGateway>) -> Self {
         Self {
             gateway,
             waiter: None,
             wait_ms: DEFAULT_WAIT_MS,
+            compact: false,
             changes: None,
             tools: Mutex::new(ToolMaps::default()),
             refetch: tokio::sync::Mutex::new(()),
@@ -410,6 +489,14 @@ impl McpServer {
     /// Let list polling ask the gateway for a revision instead of parsing the whole list each time.
     pub fn with_list_changes(mut self, changes: Arc<dyn ListChanges>) -> Self {
         self.changes = Some(changes);
+        self
+    }
+
+    /// Advertise the core tools and `mini_call` instead of one tool per action, so a client with many
+    /// apps installed does not pay for every action's schema in its context. Direct calls to an
+    /// action's own tool name keep working.
+    pub fn with_compact(mut self, compact: bool) -> Self {
+        self.compact = compact;
         self
     }
 
@@ -533,7 +620,11 @@ impl McpServer {
             "protocolVersion": version,
             "capabilities": { "tools": { "listChanged": true }, "resources": {} },
             "serverInfo": { "name": "mini", "title": "Mini", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available.",
+            "instructions": if self.compact {
+                "The apps installed in Mini have actions. Find one with mini_list_actions {query}, then run it with mini_call {action, arguments}. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps to see the installed apps."
+            } else {
+                "Tools are the actions of the apps installed in Mini. Mini applies the person's rules: some calls ask them first in Mini (Requests). If a result says they have not decided yet, call mini_wait_request with the request id. Use mini_list_apps and mini_list_actions to discover what is available."
+            },
         })
     }
 
@@ -564,8 +655,17 @@ impl McpServer {
         Ok(actions)
     }
 
+    fn compact_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = core_tools().iter().chain(std::iter::once(call_tool())).filter_map(|t| t["name"].as_str().map(String::from)).collect();
+        names.sort();
+        names
+    }
+
     /// Sorted tool names an actor sees (used to detect list changes).
     pub async fn tool_names(&self, actor: &Actor) -> MiniResult<Vec<String>> {
+        if self.compact {
+            return Ok(self.compact_names());
+        }
         let actions = self.gateway.list_actions(actor.clone()).await?;
         let mut names: Vec<String> = actions.iter().map(|a| tool_name(&a.def.id)).collect();
         names.sort();
@@ -575,6 +675,10 @@ impl McpServer {
     /// For polling: the list's revision (when the gateway has one) and the sorted tool names, or no names
     /// when the revision still equals `known`.
     pub async fn tool_names_if_changed(&self, actor: &Actor, known: Option<u64>) -> MiniResult<(Option<u64>, Option<Vec<String>>)> {
+        if self.compact {
+            // The advertised list does not depend on the actions, so it never changes.
+            return Ok((None, Some(self.compact_names())));
+        }
         let Some(changes) = &self.changes else {
             return Ok((None, Some(self.tool_names(actor).await?)));
         };
@@ -590,13 +694,16 @@ impl McpServer {
     async fn tools_list(&self, actor: &Actor) -> Result<Value, RpcError> {
         let actions = self.fetch_actions(actor).await?;
         let core = core_tools();
-        let mut tools = Vec::with_capacity(core.len() + actions.len());
+        let mut tools = Vec::with_capacity(core.len() + actions.len() + 1);
         tools.extend_from_slice(core);
         let mut map = HashMap::with_capacity(actions.len());
         for a in &actions {
             let name = tool_name(&a.def.id);
             let (schema, wrapped) = input_schema(&a.def.input);
             map.insert(name.clone(), ToolTarget { action: a.def.id.clone(), wrapped });
+            if self.compact {
+                continue;
+            }
             tools.push(json!({
                 "name": name,
                 "title": format!("{}: {}", a.app_name, a.def.title),
@@ -610,6 +717,9 @@ impl McpServer {
                     "openWorldHint": a.def.side_effect == SideEffect::External,
                 },
             }));
+        }
+        if self.compact {
+            tools.push(call_tool().clone());
         }
         self.remember(actor, map, false);
         Ok(json!({ "tools": tools }))
@@ -648,13 +758,37 @@ impl McpServer {
             "mini_list_actions" => return Ok(self.list_actions(actor, &args).await),
             "mini_recent_activity" => return Ok(self.recent_activity(actor, &args).await),
             "mini_wait_request" => return self.wait_request(actor, &args).await,
+            "mini_call" if self.compact => {
+                let Some(action_id) = args.get("action").and_then(Value::as_str).map(str::trim).filter(|a| !a.is_empty()).map(String::from) else {
+                    return Err(RpcError::new(INVALID_PARAMS, "mini_call needs an action id, e.g. notes.create.v1"));
+                };
+                let inner = match args.get_mut("arguments").map(Value::take) {
+                    None | Some(Value::Null) => Value::Object(Map::new()),
+                    Some(v @ Value::Object(_)) => v,
+                    Some(_) => return Err(RpcError::new(INVALID_PARAMS, "arguments must be an object")),
+                };
+                let tool = tool_name(&action_id);
+                return self.call_action(actor, session, &tool, inner, &params, Some(&action_id)).await;
+            }
             _ => {}
         }
-        let target = match self.lookup(actor, &name) {
+        self.call_action(actor, session, &name, args, &params, None).await
+    }
+
+    /// Run the action behind tool `name` with `args`. `by_action` is the action id the caller passed; an unknown one is worded as that id,
+    /// with a pointer to the search.
+    async fn call_action(&self, actor: &Actor, session: Option<&str>, name: &str, mut args: Value, params: &Value, by_action: Option<&str>) -> Result<Value, RpcError> {
+        let target = match self.lookup(actor, name) {
             Some(t) => t,
-            None => self.lookup_after_refetch(actor, &name).await?.ok_or_else(|| {
-                let mut e = RpcError::new(INVALID_PARAMS, format!("Unknown tool: {name}"));
-                e.data = Some(json!({ "name": name }));
+            None => self.lookup_after_refetch(actor, name).await?.ok_or_else(|| {
+                let shown = by_action.unwrap_or(name);
+                let message = if by_action.is_some() {
+                    format!("Unknown action: {shown}. Use mini_list_actions with a query to find the action id.")
+                } else {
+                    format!("Unknown tool: {name}")
+                };
+                let mut e = RpcError::new(INVALID_PARAMS, message);
+                e.data = Some(json!({ "name": shown }));
                 e
             })?,
         };
@@ -666,7 +800,8 @@ impl McpServer {
             task: session.map(String::from),
             wait_ms: self.wait_ms,
             stain: None,
-            claim: claim_of(&params),
+            claim: claim_of(params),
+            idempotency_key: key_of(params),
         };
         Ok(self.invoke(actor, request).await)
     }
@@ -824,22 +959,36 @@ impl McpServer {
             Err(e) => return tool_error(&MiniError::new(ErrorCode::UpstreamError, e.message)),
         };
         let filter = args.get("app").and_then(Value::as_str);
-        let list: Vec<Value> = actions
+        let in_app: Vec<ActionInfo> = actions.into_iter().filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true)).collect();
+        let query = args.get("query").and_then(Value::as_str).map(str::trim).filter(|q| !q.is_empty());
+        let summary = |a: &ActionInfo| {
+            json!({
+                "tool": tool_name(&a.def.id),
+                "action": a.def.id,
+                "app": a.app_id,
+                "appName": a.app_name,
+                "title": a.def.title,
+                "sideEffect": side_effect_str(a.def.side_effect),
+                "mayAsk": may_ask(a.def.side_effect),
+            })
+        };
+        let Some(query) = query else {
+            return tool_ok(json!({ "actions": in_app.iter().map(summary).collect::<Vec<_>>() }));
+        };
+        let limit = args.get("limit").and_then(Value::as_u64).map_or(DEFAULT_SEARCH_LIMIT, |n| n.clamp(1, MAX_SEARCH_LIMIT as u64) as usize);
+        let found = search_actions(&in_app, query, limit);
+        let list: Vec<Value> = found
             .iter()
-            .filter(|a| filter.map(|f| a.app_id == f).unwrap_or(true))
             .map(|a| {
-                json!({
-                    "tool": tool_name(&a.def.id),
-                    "action": a.def.id,
-                    "app": a.app_id,
-                    "appName": a.app_name,
-                    "title": a.def.title,
-                    "sideEffect": side_effect_str(a.def.side_effect),
-                    "mayAsk": may_ask(a.def.side_effect),
-                })
+                let (schema, wrapped) = input_schema(&a.def.input);
+                let mut v = summary(a);
+                v["description"] = json!(a.def.description.trim());
+                v["inputSchema"] = schema;
+                v["wrapped"] = json!(wrapped);
+                v
             })
             .collect();
-        tool_ok(json!({ "actions": list }))
+        tool_ok(json!({ "actions": list, "matches": list.len(), "of": in_app.len() }))
     }
 
     async fn recent_activity(&self, actor: &Actor, args: &Value) -> Value {
@@ -890,7 +1039,7 @@ mod tests {
         let now = 2_000_000_000_000;
         let call = |expires_at: i64| PendingCall {
             actor: Actor::External { agent_id: "ag_1".into(), name: "A".into() },
-            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None },
+            request: InvokeRequest { action: "a.b.v1".into(), input: json!({"blob": "x".repeat(1024)}), context: None, task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None },
             expires_at,
         };
         let mut m = HashMap::new();

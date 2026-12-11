@@ -14,10 +14,11 @@ vi.mock("../../api/client", async (orig) => {
   return { ...m, api: { ...m.api, coreSettings: vi.fn(), saveCoreSettings: vi.fn(), settings: vi.fn(), saveSettings: vi.fn() } };
 });
 
-/** The nine Agent labs, by the setting each keeps in the Agent's manifest. */
+/** The ten Agent labs, by the setting each keeps in the Agent's manifest. */
 const AGENT_LABS: Record<string, string> = {
   stain: "labsStain", replay: "labsReplay", stream: "labsStream", shades: "labsShades", crew: "labsCrew",
   porthole: "labsPorthole", zoom: "labsZoom", notebook: "labsNotebook", wakelater: "labsWakeLater",
+  worktreeseed: "labsWorktreeSeed",
 };
 
 const app = (id: string, enabled = true): ShellApp => ({ id, name: id, enabled } as unknown as ShellApp);
@@ -71,14 +72,14 @@ afterEach(() => {
 });
 
 describe("Settings › Labs, the Agent's labs", () => {
-  it("lists all nine, each kept in the Agent's own settings and off until turned on", () => {
+  it("lists all ten, each kept in the Agent's own settings and off until turned on", () => {
     for (const [id, key] of Object.entries(AGENT_LABS)) {
       const l = lab(id);
       expect(l.switch, id).toEqual({ kind: "app", app: AGENT_APP, key });
       expect(l.defaultOn ?? false, id).toBe(false);
     }
     const mine = LABS.filter((l) => l.switch.kind === "app" && l.switch.app === AGENT_APP && l.id in AGENT_LABS);
-    expect(mine).toHaveLength(9);
+    expect(mine).toHaveLength(10);
   });
 
   it("shows what the Agent has stored: on only for a stored true, off for unset or a malformed value", async () => {
@@ -87,7 +88,7 @@ describe("Settings › Labs, the Agent's labs", () => {
     expect(toggle("stain").getAttribute("aria-checked")).toBe("true");
     expect(sub("stain")).toBe("On. Where: Agent requests.");
     expect(toggle("notebook").getAttribute("aria-checked")).toBe("true");
-    for (const id of ["replay", "stream", "shades", "crew", "porthole", "zoom", "wakelater"]) {
+    for (const id of ["replay", "stream", "shades", "crew", "porthole", "zoom", "wakelater", "worktreeseed"]) {
       expect(toggle(id).getAttribute("aria-checked"), id).toBe("false");
       expect(toggle(id).disabled, id).toBe(false);
       expect(sub(id), id).toMatch(/^Off\. Where: /);

@@ -393,6 +393,7 @@ describe("bot-studio.css", () => {
     expect(css.match(/#[0-9a-fA-F]{3,8}\b/g)).toBeNull();
     expect(css).not.toMatch(/\brgba?\(|\bhsla?\(/);
     const defined = new Set(kit.match(/--[a-z0-9-]+(?=\s*:)/g));
-    expect([...new Set(css.match(/var\((--[a-z0-9-]+)/g)!.map((v) => v.slice(4)))].filter((v) => !defined.has(v))).toEqual([]);
+    // A look variable (--c-*) is emitted by the shell and the SDK, not declared in the kit; each is read with a fallback (tools/check-look-adoption.mjs).
+    expect([...new Set(css.match(/var\((--[a-z0-9-]+)/g)!.map((v) => v.slice(4)))].filter((v) => !v.startsWith("--c-") && !defined.has(v))).toEqual([]);
   });
 });

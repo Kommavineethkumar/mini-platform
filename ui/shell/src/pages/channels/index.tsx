@@ -6,10 +6,8 @@ import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
 import { useChannels } from "./useChannels";
 
-/** Where a platform's bot token comes from, by channel id. A platform not listed here gets the neutral line. */
-const TOKEN_HINTS: Record<string, string> = {
-  telegram: "Create a bot with @BotFather in Telegram and paste its token here",
-};
+// Nothing here knows a platform: its name, the credentials it needs, how to get them, what it calls an account's id
+// and whether it can run on this computer all come from the host (`Channel`), so a new platform needs no change here.
 const STATES: Record<Channel["state"], { label: string; kind: "neutral" | "progress" | "ok" | "danger" }> = {
   off: { label: "Off", kind: "neutral" },
   connecting: { label: "Connecting…", kind: "progress" },
@@ -27,7 +25,10 @@ const when = (since: string) => new Date(since).toLocaleString();
  * name and the handle are whatever the sender chose, so two accounts can show the same ones; the id is the platform's.
  */
 const identity = (channel: Channel, account: ChannelAccount) =>
-  `${account.name && account.handle ? `${at(account.handle)} · ` : ""}${channel.name} ID ${account.id}`;
+  `${account.name && account.handle ? `${at(account.handle)} · ` : ""}${channel.accountLabel} ${account.id}`;
+/** What the channel keeps in the keystore, as a sentence names it: its one field ("bot token"), or "credentials". */
+const secret = (channel: Channel) => (channel.credentials.length === 1 ? (channel.credentials[0]?.label ?? "credential").toLowerCase() : "credentials");
+const helpText = { whiteSpace: "pre-line" } as const;
 const stacked = { flexDirection: "column", alignItems: "stretch", gap: "var(--sp-2)" } as const;
 const side = { display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" } as const;
 
@@ -45,7 +46,7 @@ export function ChannelsPanel() {
 
 function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: () => Promise<void>; blocked: boolean }) {
   const act = useAction();
-  const [token, setToken] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
   const [asking, setAsking] = useState(false);
   // The code comes once, from the pair call, and is in no later list: it lives here and nowhere else.
   const [pair, setPair] = useState<{ code: string; until: number; seen: string[] }>();
@@ -64,11 +65,15 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
 
   const disabled = act.busy || blocked;
   const run = (fn: () => Promise<unknown>) => act.run(async () => { try { await fn(); } finally { await reload(); } });
+  const fields = channel.credentials;
+  const typed = (key: string) => (values[key] ?? "").trim();
+  const filled = fields.length > 0 && fields.every((f) => typed(f.key));
   const save = () => {
-    // Out of the field before the request leaves: a token is never kept, whether or not the host takes it.
-    const value = token.trim();
-    setToken("");
-    return run(() => api.setChannel(channel.id, { token: value }));
+    // Out of the fields before the request leaves: a credential is never kept, whether or not the host takes it.
+    const credentials = Object.fromEntries(fields.map((f) => [f.key, typed(f.key)]));
+    const only = fields.length === 1 ? fields[0] : undefined;
+    setValues({});
+    return run(() => api.setChannel(channel.id, only ? { token: typed(only.key) } : { credentials }));
   };
   const pairUp = () => run(async () => {
     setPair(undefined);
@@ -78,18 +83,42 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   });
   const remove = () => { setAsking(false); return run(() => api.removeChannel(channel.id)); };
 
-  const tokenField = <>
-    <Field label="Bot token" type="password" value={token} disabled={disabled} onInput={setToken} onEnter={() => { if (token.trim()) void save(); }}
-      hint={TOKEN_HINTS[channel.id] ?? `Paste the bot token for ${channel.name} here`} />
-    <div style={side}><Button kind="primary" disabled={disabled || !token.trim()} onClick={() => void save()}>Save</Button></div>
+  const setupHelp = channel.setupHelp && <div class="hint" style={helpText}>{channel.setupHelp}</div>;
+  const credentialFields = <>
+    {setupHelp}
+    {fields.map((f) => (
+      <Field key={f.key} label={f.label} type="password" value={values[f.key] ?? ""} disabled={disabled}
+        onInput={(value) => setValues((all) => ({ ...all, [f.key]: value }))} onEnter={() => { if (filled) void save(); }}
+        hint={f.help || (channel.setupHelp ? undefined : `Paste the ${f.label.toLowerCase()} for ${channel.name} here`)} />
+    ))}
+    <div style={side}><Button kind="primary" disabled={disabled || !filled} onClick={() => void save()}>Save</Button></div>
   </>;
 
-  if (!channel.hasToken) {
+  const usable = channel.available;
+  const notice = !usable && <div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }} role="note">
+    Not available on this computer{channel.unavailableReason ? `: ${channel.unavailableReason}` : ""}
+  </div>;
+  // A platform can stop being available after it was set up (a permission withdrawn, a portal signed out of).
+  // What it still holds can be taken away from here; nothing can be turned on, saved or connected.
+  const kept = channel.enabled || (fields.length > 0 && channel.hasToken) || !!channel.webhook || channel.accounts.length > 0;
+  if (!usable && !kept) return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>{notice}</SettingGroup>;
+
+  const confirm = asking && (
+    <ConfirmDialog title={`Remove ${channel.name}?`} sub={fields.length === 0 ? "This disconnects every account and ends their conversations." : `This deletes the ${secret(channel)} from this Mac, disconnects every account and ends their conversations.`} confirm={`Remove ${channel.name}`} danger busy={act.busy}
+      onClose={() => setAsking(false)} onConfirm={() => void remove()} />
+  );
+
+  if (usable && !channel.hasToken) {
     return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+      {/* No credential and still something kept: a removal that could not finish (the portal was out of reach). */}
+      {kept && <Setting id={`channel-${channel.id}-unfinished`} title={`Removing ${channel.name} did not finish`}
+        sub="Something made for it is still kept outside this computer. Remove it again to finish."
+        control={<Button disabled={disabled} onClick={() => setAsking(true)}>Remove</Button>} />}
       <div class="set-row" style={stacked}>
-        {tokenField}
+        {credentialFields}
         <ErrorNote error={act.error} />
       </div>
+      {confirm}
     </SettingGroup>;
   }
 
@@ -97,32 +126,40 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
   const left = pair ? pair.until - Math.max(now, Date.now()) : 0;
   const minutes = Math.ceil(left / 60_000);
   return <SettingGroup id={`channel-${channel.id}`} title={channel.name}>
+    {notice}
     <Setting id={`channel-${channel.id}-on`} title={channel.bot ? at(channel.bot.handle) : `${channel.name} bot`}
-      sub={channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
+      sub={!usable ? "It can be turned off or removed, not turned on." : channel.enabled ? "Messages from connected accounts reach Mini’s agent." : "Off: the bot does not answer anyone."}
       control={<div style={side}>
         <span role="status" aria-live="polite"><Pill dot kind={state.kind}>{state.label}</Pill></span>
-        <Toggle label={channel.name} on={channel.enabled} disabled={disabled} onChange={(on) => void run(() => api.setChannel(channel.id, { enabled: on }))} />
+        <Toggle label={channel.name} on={channel.enabled} disabled={disabled || (!usable && !channel.enabled)} onChange={(on) => void run(() => api.setChannel(channel.id, { enabled: on }))} />
         <Button disabled={disabled} onClick={() => setAsking(true)}>Remove</Button>
       </div>} />
     {(act.error || channel.error) && <div class="set-row" style={stacked}>
       <ErrorNote error={channel.error} />
       <ErrorNote error={act.error} />
     </div>}
-    {/* The error says to paste a new token: this is where. */}
-    {channel.state === "error" && <div class="set-row" style={stacked}>{tokenField}</div>}
-    <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
+    {/* The error says to paste a new one: this is where. A platform with nothing to paste shows its setup steps until it runs. */}
+    {usable && fields.length > 0 && channel.state === "error" && <div class="set-row" style={stacked}>{credentialFields}</div>}
+    {usable && fields.length === 0 && channel.state !== "on" && setupHelp && <div class="set-row" style={stacked}>{setupHelp}</div>}
+    {/* A platform that delivers by webhook: what the owner pastes into the platform's own settings. */}
+    {usable && channel.webhook && <div class="set-row" style={stacked}>
+      <div class="hint">Give {channel.name} this callback URL and verify token, so messages can reach Mini. Keep both private.</div>
+      <Code copy>{channel.webhook.url}</Code>
+      <Code copy>{channel.webhook.verifyToken}</Code>
+    </div>}
+    {usable && <Setting id={`channel-${channel.id}-pair`} title="Connect your account"
       sub={channel.enabled ? "Make a one-time code, then send it to your bot from the account you want to connect." : `Turn ${channel.name} on to pair an account.`}
-      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />
-    {pair && left > 0 && <div class="set-row" style={stacked}>
+      control={<Button disabled={disabled || !channel.enabled} onClick={() => void pairUp()}>Pair an account</Button>} />}
+    {usable && pair && left > 0 && <div class="set-row" style={stacked}>
       <div role="status">Send this code to your bot in {channel.name}. It works once, for 9 minutes.</div>
       <Code>{pair.code}</Code>
       <div class="hint">Expires in {minutes} {minutes === 1 ? "minute" : "minutes"}.</div>
     </div>}
     {pending.map((account) => (
       <Setting key={account.id} title={<>{who(account)} <Pill kind="warn">Waiting for you</Pill></>}
-        sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.name} ID must match the one your bot sent you in the chat.</>}
+        sub={<>{identity(channel, account)} · Sent your code {when(account.since)}<br />Connect it only if this account is yours: its {channel.accountLabel} must match the one your bot sent you in the chat.</>}
         control={<div style={side}>
-          <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>
+          {usable && <Button kind="primary" disabled={disabled} onClick={() => void run(() => api.connectChannelAccount(channel.id, account.id))}>Connect</Button>}
           <Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Don't connect</Button>
         </div>} />
     ))}
@@ -131,9 +168,6 @@ function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: (
         sub={<>{identity(channel, account)} · Connected {when(account.since)}</>}
         control={<Button disabled={disabled} onClick={() => void run(() => api.disconnectChannelAccount(channel.id, account.id))}>Disconnect</Button>} />
     ))}
-    {asking && (
-      <ConfirmDialog title={`Remove ${channel.name}?`} sub="This deletes the bot token from this Mac, disconnects every account and ends their conversations." confirm={`Remove ${channel.name}`} danger busy={act.busy}
-        onClose={() => setAsking(false)} onConfirm={() => void remove()} />
-    )}
+    {confirm}
   </SettingGroup>;
 }

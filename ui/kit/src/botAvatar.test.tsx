@@ -291,6 +291,15 @@ describe("BotAvatar: the stylesheet", () => {
     expect(stop?.body).toMatch(/animation\s*:\s*none/);
   });
 
+  it("pauses every animation in a hidden frame, not just the bot's, and overrides an app's shorthand", () => {
+    const start = css.indexOf(":root[data-frame-hidden] *,");
+    expect(start, "global hidden-frame rule").toBeGreaterThan(-1);
+    const selector = css.slice(start, css.indexOf("{", start));
+    const body = css.slice(css.indexOf("{", start), css.indexOf("}", start));
+    for (const sel of [':root[data-frame-hidden] *', ':root[data-frame-hidden] *::before', ':root[data-frame-hidden] *::after', ':root[data-frame="hidden"] *', ':root[data-frame="hidden"] *::before', ':root[data-frame="hidden"] *::after']) expect(selector).toContain(sel);
+    expect(body).toMatch(/animation-play-state\s*:\s*paused\s*!important/);
+  });
+
   it("keeps a glyph readable on its disc at every hue, light and dark", () => {
     for (const block of [lightBlock, darkBlock]) {
       const disc = [tokenNumber(block, "--bot-l"), tokenNumber(block, "--bot-c")] as const;

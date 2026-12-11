@@ -78,7 +78,7 @@ function WorkshopPane(p: WorkshopProps) {
     finally { savingSession.current = false; setBusy(false); }
   };
   const start = async () => {
-    if (starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
+    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
     const draft = newSession(newId(), startDraft, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
@@ -124,7 +124,7 @@ function WorkshopPane(p: WorkshopProps) {
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
                   scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} />}
-              {session.stage === "vote" && <Vote room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
+              {session.stage === "vote" && <Vote isOpen={() => !closed.current} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
@@ -132,7 +132,7 @@ function WorkshopPane(p: WorkshopProps) {
                   <SavedBallot session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
-                ? <Decide key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
+                ? <Decide isOpen={() => !closed.current} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && <Published session={session} />}
               {facilitator && session.stage !== "published" && <Facilitate
@@ -475,7 +475,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   </section>;
 }
 
-function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
+function Vote(p: { isOpen(): boolean; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; readOnly: boolean; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const ideas = visibleIdeas(p.state.entries, s);
   const all = ballots(p.state.entries, s, ideas);
@@ -492,7 +492,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     : p.state.status !== "live" ? "Reconnect to see the current voting totals."
     : "Waiting for Portal to confirm pending workshop ideas.";
   const vote = async (idea: string, select: boolean) => {
-    if (p.readOnly || p.room.readOnly) return;
+    if (!p.isOpen() || p.readOnly || p.room.readOnly) return;
     const entries = p.room.entries();
     const session = readSession(entries);
     if (session?.id !== s.id || session.stage !== "vote") return;
@@ -504,7 +504,7 @@ function Vote(p: { room: WorkshopRoom; state: WorkshopState; session: Session; m
     if (!next) { p.onProblem(`You have used your ${LIMITS.votes} votes. Take one back to vote for this.`); return; }
     p.onProblem(null);
     try { await p.room.update(ballotId(s.id, me.id), { kind: "ballot", session: s.id, ideas: next }); }
-    catch (e) { p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
+    catch (e) { if (p.isOpen()) p.onProblem(isCollabPermissionError(e) ? "Your role here is view-only, so you cannot vote." : `Your vote was not saved: ${explain(e)}`); }
   };
   return (
     <section class="wk-section" aria-labelledby="wk-ideas">
@@ -606,7 +606,7 @@ interface FollowUpRow { title: string; assignee: string; due: string }
 const blankRow = (): FollowUpRow => ({ title: "", assignee: "", due: "" });
 
 /** The facilitator's last step: pick the decision, name its owners, publish. A started publication can be retried. */
-function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
+function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me: Person; people: readonly Person[]; request: PortalRequest | undefined; onProblem(s: string | null): void }) {
   const { session: s, me } = p;
   const results = s.results ?? [];
   const saved = s.decision;
@@ -670,7 +670,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
   const reviewKey = (value: Decision) => JSON.stringify([
     value.idea, value.title, value.rationale, value.review, value.followUps.map(f => [f.title, f.assignee.id, f.assignee.name, f.due]),
   ]);
-  const live = () => active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
+  const live = () => p.isOpen() && active.current === p.room && p.room.status === "live" && !p.room.readOnly &&
     p.room.scope.key === scopeKey && p.room.scope.self?.id === me.id;
   const mine = sessionId(me.id);
   const current = () => {
@@ -689,7 +689,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     await p.room.update(mine, published(latest.session, me, Date.now(), out.decisionTask, out.tasks), { ifSeq: seq });
   };
   const check = async () => {
-    if (sending.current || !base || !p.request || !pending || !saved) return;
+    if (!p.isOpen() || sending.current || !base || !p.request || !pending || !saved) return;
     const ticket = { cancellable: true, controller: new AbortController() };
     receiptCheck.current = ticket; setCheckingReceipt(true);
     p.onProblem(null); sending.current = true; setBusy(true); setRetryReady(undefined); clearRetryReview();
@@ -714,7 +714,7 @@ function Decide(p: { room: WorkshopRoom; session: Session; me: Person; people: r
     }
   };
   const publish = async (retry = false) => {
-    if (sending.current || (!retry && composingDraft.current)) return;
+    if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
     if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }

@@ -88,7 +88,7 @@ function AppRow({ entry, onPick }: { entry: ChromeApp; onPick: () => void }) {
     <li class="ruler-row" data-st={working ? "working" : needs ? "new" : undefined}>
       <button type="button" class="ruler-hit" aria-label={label} title={label} aria-current={current ? "true" : undefined}
         data-open={open && !current ? "" : undefined} {...props}
-        onClick={() => { click?.(); onPick(); }}>
+        onClick={(e) => { click?.(e); onPick(); }}>
         <i class="ruler-mark" aria-hidden="true" />
         <span class="ruler-lb"><AppIcon src={api.iconUrl(app.id)} size={14} fallback={categoryIcon(app)} /><span>{app.manifest.name}</span></span>
       </button>

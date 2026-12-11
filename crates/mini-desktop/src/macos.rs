@@ -12,7 +12,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Bool, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
+    NSApplication, NSColor, NSEvent, NSEventModifierFlags, NSEventType, NSFloatingWindowLevel, NSMenu, NSMenuItem, NSPasteboard, NSPasteboardTypeString, NSScreen, NSStatusWindowLevel,
     NSWindowCollectionBehavior,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSObjectProtocol, NSString};
@@ -310,6 +310,177 @@ fn item(
     it
 }
 
+/// The first-responder action behind one of the Edit menu's chords ([`crate::mackeys::EDIT_CHORDS`]), by selector name.
+fn edit_chord_action(title: &str) -> &'static str {
+    match title {
+        "Undo" => "undo:",
+        "Redo" => "redo:",
+        "Cut" => "cut:",
+        "Copy" => "copy:",
+        "Paste" => "paste:",
+        _ => "selectAll:",
+    }
+}
+
+type KeyEquivalentImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSEvent) -> objc2::runtime::Bool;
+
+/// The two `performKeyEquivalent:` implementations a web view can answer with: the one its class had (wry's, which
+/// says NO for a child web view so the menu bar gets every Command chord), and the engine's own (which shows the chord
+/// to the page first and passes it on to the menu bar only when the page did not take it).
+#[derive(Clone, Copy)]
+struct KeyEquivalents {
+    menu_first: KeyEquivalentImp,
+    page_first: KeyEquivalentImp,
+}
+
+static KEY_EQUIVALENTS: std::sync::OnceLock<KeyEquivalents> = std::sync::OnceLock::new();
+
+/// A web view's `performKeyEquivalent:`. The Edit menu's chords (Undo, Redo, Cut, Copy, Paste, Select All) take the
+/// engine's route: the page gets a `keydown`, and only a press it does not `preventDefault` comes back as a key
+/// equivalent and reaches Edit > Select All and the rest (the coming back depends on [`window_view_command`]). That is what a browser does, and what a board that selects its
+/// shapes on Command-A relies on. Every other chord keeps the class's own answer, so Mini's menu commands (Close Window,
+/// the palette, Quit) still cannot be swallowed by a page.
+extern "C-unwind" fn key_equivalent(this: *mut AnyObject, cmd: Sel, event: *mut NSEvent) -> objc2::runtime::Bool {
+    let Some(imps) = KEY_EQUIVALENTS.get() else {
+        return objc2::runtime::Bool::NO;
+    };
+    // SAFETY: AppKit passes a live event (or nil, which is `None`) for the length of the call.
+    let edit_chord = unsafe { event.as_ref() }.is_some_and(|e| {
+        e.r#type() == NSEventType::KeyDown && e.charactersIgnoringModifiers().is_some_and(|chars| crate::mackeys::is_edit_chord(&chars.to_string(), e.modifierFlags().0))
+    });
+    let imp = if edit_chord { imps.page_first } else { imps.menu_first };
+    // SAFETY: both were read from classes as their `performKeyEquivalent:` and are called with that method's arguments.
+    unsafe { imp(this, cmd, event) }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum KeyHook {
+    Installed,
+    /// The class already answers with the engine's implementation (or the hook is in): nothing to change.
+    AlreadyPageFirst,
+    Failed,
+}
+
+/// Route `cls`'s `performKeyEquivalent:` through [`key_equivalent`], with `engine` as the class whose implementation
+/// shows a chord to the page first. Done once per process; all of wry's web views are one class.
+fn hook_key_equivalent(cls: &objc2::runtime::AnyClass, engine: &objc2::runtime::AnyClass) -> KeyHook {
+    let sel = sel!(performKeyEquivalent:);
+    let (Some(current), Some(page_first)) = (cls.instance_method(sel), engine.instance_method(sel)) else {
+        return KeyHook::Failed;
+    };
+    // Both addresses come from the runtime's method tables, so equal means the same implementation.
+    if KEY_EQUIVALENTS.get().is_some() || std::ptr::fn_addr_eq(current.implementation(), page_first.implementation()) {
+        return KeyHook::AlreadyPageFirst;
+    }
+    // SAFETY: only the pointer type changes; an IMP for `performKeyEquivalent:` takes (receiver, selector, event) and
+    // returns BOOL, which is `KeyEquivalentImp`.
+    let ours = unsafe { std::mem::transmute::<KeyEquivalentImp, objc2::runtime::Imp>(key_equivalent) };
+    // SAFETY: as above, for the two implementations read from the classes.
+    let imps = unsafe {
+        KeyEquivalents {
+            menu_first: std::mem::transmute::<objc2::runtime::Imp, KeyEquivalentImp>(current.implementation()),
+            page_first: std::mem::transmute::<objc2::runtime::Imp, KeyEquivalentImp>(page_first.implementation()),
+        }
+    };
+    if KEY_EQUIVALENTS.set(imps).is_err() {
+        return KeyHook::Failed;
+    }
+    // SAFETY: `cls` is a registered class, the encoding is the replaced method's own, and `key_equivalent` has that
+    // method's signature and is never unloaded. The implementations it forwards to were stored first.
+    unsafe {
+        let types = objc2::ffi::method_getTypeEncoding(std::ptr::from_ref(current));
+        objc2::ffi::class_replaceMethod(std::ptr::from_ref(cls).cast_mut(), sel, ours, types);
+    }
+    KeyHook::Installed
+}
+
+type CommandImp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, Sel);
+
+/// The window view's own `doCommandBySelector:`, kept for the commands that are its own.
+static OWN_COMMAND: std::sync::OnceLock<CommandImp> = std::sync::OnceLock::new();
+
+/// Whether a command that reached the window's view is the view's own (it has the keyboard) or climbed the responder
+/// chain from a view inside it and so belongs to whoever comes next.
+fn command_is_own(view: *const AnyObject, first_responder: *const AnyObject) -> bool {
+    first_responder.is_null() || std::ptr::eq(view, first_responder)
+}
+
+/// The window view's `doCommandBySelector:`. tao's view takes every command and does nothing with it, which is right
+/// for keys typed at the view itself and wrong for a command sent up by a web view inside it: the engine asks the
+/// responder chain what to do with a Command chord the page left alone, and a chain that swallows the question reads as
+/// "handled", so the chord never comes back as a key equivalent and Edit > Select All never runs in a text field. A
+/// command from below goes on along the chain, as `NSResponder` would send it.
+extern "C-unwind" fn window_view_command(this: *mut AnyObject, cmd: Sel, command: Sel) {
+    // SAFETY: AppKit calls this with a live view for the length of the call.
+    let Some(view) = (unsafe { this.cast::<NSView>().as_ref() }) else {
+        return;
+    };
+    let first = view.window().and_then(|w| w.firstResponder());
+    let first = first.as_ref().map_or(std::ptr::null(), |r| Retained::as_ptr(r).cast::<AnyObject>());
+    if command_is_own(this, first) {
+        if let Some(own) = OWN_COMMAND.get() {
+            // SAFETY: read from this view's class as its `doCommandBySelector:` and called with that method's arguments.
+            unsafe { own(this, cmd, command) };
+        }
+        return;
+    }
+    // SAFETY: `nextResponder` is an `NSResponder` (or nil), and `doCommandBySelector:` takes a selector and returns
+    // nothing.
+    unsafe {
+        if let Some(next) = view.nextResponder() {
+            let _: () = msg_send![&*next, doCommandBySelector: command];
+        }
+    }
+}
+
+/// Route `cls`'s `doCommandBySelector:` through [`window_view_command`]. Done once per process. Only a class with its
+/// own implementation is touched: one that inherits `NSResponder`'s already passes commands on.
+fn hook_window_view_command(cls: &objc2::runtime::AnyClass) -> KeyHook {
+    let sel = sel!(doCommandBySelector:);
+    if OWN_COMMAND.get().is_some() {
+        return KeyHook::AlreadyPageFirst;
+    }
+    let Some(current) = cls.instance_method(sel) else {
+        return KeyHook::Failed;
+    };
+    let inherited = cls.superclass().and_then(|sup| sup.instance_method(sel));
+    if inherited.is_some_and(|m| std::ptr::fn_addr_eq(m.implementation(), current.implementation())) {
+        return KeyHook::AlreadyPageFirst;
+    }
+    // SAFETY: only the pointer type changes; an IMP for `doCommandBySelector:` takes (receiver, selector, selector) and
+    // returns nothing, which is `CommandImp`.
+    let own = unsafe { std::mem::transmute::<objc2::runtime::Imp, CommandImp>(current.implementation()) };
+    if OWN_COMMAND.set(own).is_err() {
+        return KeyHook::Failed;
+    }
+    // SAFETY: as above, the other way.
+    let ours = unsafe { std::mem::transmute::<CommandImp, objc2::runtime::Imp>(window_view_command) };
+    // SAFETY: `cls` is a registered class, the encoding is the replaced method's own, and `window_view_command` has that
+    // method's signature and is never unloaded. The implementation it forwards to was stored first.
+    unsafe {
+        let types = objc2::ffi::method_getTypeEncoding(std::ptr::from_ref(current));
+        objc2::ffi::class_replaceMethod(std::ptr::from_ref(cls).cast_mut(), sel, ours, types);
+    }
+    KeyHook::Installed
+}
+
+/// Let pages see the Edit menu's chords before the menu bar does (see [`key_equivalent`]). `webview` is any of wry's web
+/// views; they share a class, so the first call covers the shell, app pages and browser tabs alike.
+pub fn give_pages_the_edit_chords(webview: &AnyObject) {
+    let Some(engine) = objc2::runtime::AnyClass::get(c"WKWebView") else {
+        return;
+    };
+    let cls = webview.class();
+    if std::ptr::eq(cls, engine) {
+        return;
+    }
+    // The way back to the menu bar first: a page given a chord it cannot hand on would swallow it.
+    let way_back = objc2::runtime::AnyClass::get(c"TaoView").map_or(KeyHook::Failed, hook_window_view_command);
+    if way_back == KeyHook::Failed || hook_key_equivalent(cls, engine) == KeyHook::Failed {
+        tracing::warn!("Could not hand the Edit menu's shortcuts to pages first: Command-A in an app selects its text");
+    }
+}
+
 fn submenu(mtm: MainThreadMarker, title: &str, items: &[Retained<NSMenuItem>]) -> (Retained<NSMenuItem>, Retained<NSMenu>) {
     let menu = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(title));
     menu.setAutoenablesItems(false);
@@ -349,18 +520,24 @@ const FIND_PREVIOUS: isize = 3;
 const FIND_USE_SELECTION: isize = 7;
 
 /// The standard Edit menu. WKWebView answers these selectors itself (and the ones it does not stay disabled).
+///
+/// Undo, Redo, Cut, Copy, Paste and Select All are read from [`crate::mackeys::EDIT_CHORDS`], the table that also
+/// decides which chords a page is shown before the menu bar ([`key_equivalent`]), so the two cannot drift apart. The
+/// items around them (Paste and Match Style, Delete, Find, Spelling…) are not page-first: their chords stay the menu's.
 fn edit_menu_model() -> Vec<Entry> {
     let find = |title, key, mods, tag| Entry::Std { title, action: "performTextFinderAction:", key, mods, tag };
-    vec![
-        std_item("Undo", "undo:", "z", MOD_CMD),
-        std_item("Redo", "redo:", "z", MOD_CMD | MOD_SHIFT),
-        Entry::Separator,
-        std_item("Cut", "cut:", "x", MOD_CMD),
-        std_item("Copy", "copy:", "c", MOD_CMD),
-        std_item("Paste", "paste:", "v", MOD_CMD),
-        std_item("Paste and Match Style", "pasteAsPlainText:", "v", MOD_CMD | MOD_SHIFT | MOD_OPT),
-        std_item("Delete", "delete:", "", 0),
-        std_item("Select All", "selectAll:", "a", MOD_CMD),
+    let mut entries = Vec::new();
+    for chord in crate::mackeys::EDIT_CHORDS {
+        if chord.title == "Cut" {
+            entries.push(Entry::Separator);
+        }
+        if chord.title == "Select All" {
+            entries.push(std_item("Paste and Match Style", "pasteAsPlainText:", "v", MOD_CMD | MOD_SHIFT | MOD_OPT));
+            entries.push(std_item("Delete", "delete:", "", 0));
+        }
+        entries.push(std_item(chord.title, edit_chord_action(chord.title), chord.key, if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD }));
+    }
+    entries.extend([
         Entry::Separator,
         Entry::Sub {
             title: "Find",
@@ -405,7 +582,8 @@ fn edit_menu_model() -> Vec<Entry> {
             ],
         },
         Entry::Sub { title: "Speech", items: vec![std_item("Start Speaking", "startSpeaking:", "", 0), std_item("Stop Speaking", "stopSpeaking:", "", 0)] },
-    ]
+    ]);
+    entries
 }
 
 fn modifier_flags(mods: u8) -> NSEventModifierFlags {
@@ -491,7 +669,9 @@ pub fn install(mtm: MainThreadMarker, proxy: EventLoopProxy<UserEvent>, app_name
     let (file_top, _) = submenu(mtm, "File", &file_items);
 
     // Edit: every item goes up the responder chain (no target) and AppKit enables it from the first responder, so
-    // `autoenablesItems` stays on here. Emoji & Symbols and Start Dictation are added by AppKit itself.
+    // `autoenablesItems` stays on here. Emoji & Symbols and Start Dictation are added by AppKit itself. Its six plain
+    // chords come from the table that also decides which chords a page sees before the menu does
+    // (`give_pages_the_edit_chords`), so each of those is one a page can handle itself.
     let (edit_top, edit_menu) = submenu(mtm, "Edit", &[]);
     fill_menu(mtm, &edit_menu, &edit_menu_model());
 
@@ -1717,6 +1897,14 @@ mod tests {
         assert_eq!(find_tags, [FIND_SHOW, FIND_NEXT, FIND_PREVIOUS, FIND_USE_SELECTION]);
         let paste_style = all.iter().find(|e| e.0 == "Paste and Match Style").unwrap();
         assert_eq!(paste_style.3, MOD_CMD | MOD_SHIFT | MOD_OPT);
+        // The chords a page is shown first are the menu's own: same title, key, modifiers and first-responder action.
+        for chord in crate::mackeys::EDIT_CHORDS {
+            let mods = if chord.shift { MOD_CMD | MOD_SHIFT } else { MOD_CMD };
+            let entry = all.iter().find(|e| e.0 == chord.title).unwrap_or_else(|| panic!("missing {chord:?}"));
+            assert_eq!((entry.1, entry.2, entry.3), (edit_chord_action(chord.title), chord.key, mods), "{chord:?}");
+        }
+        let titles: Vec<&str> = all.iter().take(8).map(|e| e.0.as_str()).collect();
+        assert_eq!(titles, ["Undo", "Redo", "Cut", "Copy", "Paste", "Paste and Match Style", "Delete", "Select All"]);
     }
 
     #[test]
@@ -1754,6 +1942,138 @@ mod tests {
         let none: Option<&AnyObject> = None;
         let menu: Option<Retained<NSMenu>> = unsafe { msg_send![&*delegate, applicationDockMenu: none] };
         assert!(menu.is_none());
+    }
+
+    extern "C-unwind" fn claims_the_key(_this: &AnyObject, _cmd: Sel, _event: *mut NSEvent) -> objc2::runtime::Bool {
+        objc2::runtime::Bool::YES
+    }
+
+    extern "C-unwind" fn leaves_the_key(_this: &AnyObject, _cmd: Sel, _event: *mut NSEvent) -> objc2::runtime::Bool {
+        objc2::runtime::Bool::NO
+    }
+
+    /// A key event as AppKit builds one for a press: `chars` is `charactersIgnoringModifiers`.
+    fn key_event(kind: NSEventType, chars: &str, flags: usize) -> Retained<NSEvent> {
+        let chars = NSString::from_str(chars);
+        let event: Option<Retained<NSEvent>> = unsafe {
+            msg_send![objc2::class!(NSEvent), keyEventWithType: kind.0, location: objc2_foundation::NSPoint::new(0.0, 0.0), modifierFlags: flags, timestamp: 0.0f64,
+                windowNumber: 0isize, context: None::<&AnyObject>, characters: &*chars, charactersIgnoringModifiers: &*chars, isARepeat: objc2::runtime::Bool::NO, keyCode: 0u16]
+        };
+        event.expect("a key event")
+    }
+
+    /// The defect this guards: a child web view answered NO to every key equivalent, so Command-A went to Edit > Select
+    /// All and selected the window's text before the page in the focused frame was shown the key.
+    #[test]
+    fn a_page_is_offered_the_edit_chords_before_the_menu_bar_and_no_others() {
+        use crate::mackeys::{FLAG_COMMAND, FLAG_OPTION, FLAG_SHIFT};
+        let sel = sel!(performKeyEquivalent:);
+        // An engine class that shows the page every chord (and here "the page took it"), and a view class like wry's
+        // that hands every chord to the menu bar instead.
+        let mut engine = objc2::runtime::ClassBuilder::new(c"MiniKeyTestEngine", objc2::class!(NSObject)).expect("a fresh class name");
+        unsafe { engine.add_method(sel, claims_the_key as extern "C-unwind" fn(_, _, _) -> _) };
+        let engine = engine.register();
+        let mut view = objc2::runtime::ClassBuilder::new(c"MiniKeyTestView", engine).expect("a fresh class name");
+        unsafe { view.add_method(sel, leaves_the_key as extern "C-unwind" fn(_, _, _) -> _) };
+        let view = view.register();
+
+        let object: Retained<AnyObject> = unsafe { msg_send![view, new] };
+        let offered = |kind: NSEventType, chars: &str, flags: usize| -> bool {
+            let event = key_event(kind, chars, flags);
+            let taken: objc2::runtime::Bool = unsafe { msg_send![&*object, performKeyEquivalent: &*event] };
+            taken.as_bool()
+        };
+        // Before: the menu bar gets Command-A.
+        assert!(!offered(NSEventType::KeyDown, "a", FLAG_COMMAND));
+
+        assert_eq!(hook_key_equivalent(view, engine), KeyHook::Installed);
+        for chord in crate::mackeys::EDIT_CHORDS {
+            let flags = if chord.shift { FLAG_COMMAND | FLAG_SHIFT } else { FLAG_COMMAND };
+            let chars = if chord.shift { chord.key.to_uppercase() } else { chord.key.to_string() };
+            assert!(offered(NSEventType::KeyDown, &chars, flags), "{chord:?}");
+        }
+        // Caps Lock and the other device-dependent bits do not make it a different chord.
+        assert!(offered(NSEventType::KeyDown, "A", FLAG_COMMAND | (1 << 16) | 0x100));
+        // Mini's own commands stay with the menu bar, so a page cannot swallow them; so does a key release.
+        for (chars, flags) in [("w", FLAG_COMMAND), ("q", FLAG_COMMAND), ("k", FLAG_COMMAND), ("A", FLAG_COMMAND | FLAG_SHIFT), ("a", FLAG_COMMAND | FLAG_OPTION), ("a", 0)] {
+            assert!(!offered(NSEventType::KeyDown, chars, flags), "{chars} {flags:#x}");
+        }
+        assert!(!offered(NSEventType::KeyUp, "a", FLAG_COMMAND));
+
+        // Once is enough: a second web view of the class, or the engine's class itself, changes nothing.
+        assert_eq!(hook_key_equivalent(view, engine), KeyHook::AlreadyPageFirst);
+        assert_eq!(hook_key_equivalent(engine, engine), KeyHook::AlreadyPageFirst);
+        assert!(offered(NSEventType::KeyDown, "a", FLAG_COMMAND));
+    }
+
+    static OWN_COMMANDS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static PASSED_ON: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static FAKE_WINDOW: std::sync::atomic::AtomicPtr<AnyObject> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+    static FAKE_FIRST: std::sync::atomic::AtomicPtr<AnyObject> = std::sync::atomic::AtomicPtr::new(std::ptr::null_mut());
+
+    extern "C-unwind" fn swallows_the_command(_this: &AnyObject, _cmd: Sel, _command: Sel) {
+        OWN_COMMANDS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    extern "C-unwind" fn records_the_command(_this: &AnyObject, _cmd: Sel, _command: Sel) {
+        PASSED_ON.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    extern "C-unwind" fn fake_window(_this: &AnyObject, _cmd: Sel) -> *mut AnyObject {
+        FAKE_WINDOW.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    extern "C-unwind" fn fake_first_responder(_this: &AnyObject, _cmd: Sel) -> *mut AnyObject {
+        FAKE_FIRST.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    #[test]
+    fn a_command_is_the_views_own_only_when_it_has_the_keyboard() {
+        let (view, other) = (8usize as *const AnyObject, 16usize as *const AnyObject);
+        assert!(command_is_own(view, view));
+        assert!(command_is_own(view, std::ptr::null()));
+        assert!(!command_is_own(view, other));
+    }
+
+    /// The defect this guards: with pages given the Edit chords first, the window's view swallowed the engine's "did
+    /// anyone want this?" for a chord the page left alone, so Command-A, C, X, V and Z did nothing in a text field.
+    #[test]
+    fn a_command_from_a_view_inside_the_window_view_goes_on_along_the_chain() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let sel = sel!(doCommandBySelector:);
+        // A window view like tao's, which takes every command; a window that reports who has the keyboard; and the
+        // responder after the view, standing in for the engine's sink at the end of the chain.
+        let mut view = objc2::runtime::ClassBuilder::new(c"MiniCommandTestView", objc2::class!(NSView)).expect("a fresh class name");
+        unsafe {
+            view.add_method(sel, swallows_the_command as extern "C-unwind" fn(_, _, _));
+            view.add_method(sel!(window), fake_window as extern "C-unwind" fn(_, _) -> _);
+        }
+        let view = view.register();
+        let mut window = objc2::runtime::ClassBuilder::new(c"MiniCommandTestWindow", objc2::class!(NSObject)).expect("a fresh class name");
+        unsafe { window.add_method(sel!(firstResponder), fake_first_responder as extern "C-unwind" fn(_, _) -> _) };
+        let window = window.register();
+        let mut next = objc2::runtime::ClassBuilder::new(c"MiniCommandTestNext", objc2::class!(NSResponder)).expect("a fresh class name");
+        unsafe { next.add_method(sel, records_the_command as extern "C-unwind" fn(_, _, _)) };
+        let next = next.register();
+
+        let view_object: Retained<AnyObject> = unsafe { msg_send![view, new] };
+        let window_object: Retained<AnyObject> = unsafe { msg_send![window, new] };
+        let next_object: Retained<AnyObject> = unsafe { msg_send![next, new] };
+        let page: Retained<AnyObject> = unsafe { msg_send![objc2::class!(NSObject), new] };
+        let _: () = unsafe { msg_send![&*view_object, setNextResponder: &*next_object] };
+        FAKE_WINDOW.store(Retained::as_ptr(&window_object).cast_mut(), SeqCst);
+        let send = |first: &AnyObject| -> (usize, usize) {
+            FAKE_FIRST.store(std::ptr::from_ref(first).cast_mut(), SeqCst);
+            let (own, passed) = (OWN_COMMANDS.load(SeqCst), PASSED_ON.load(SeqCst));
+            let _: () = unsafe { msg_send![&*view_object, doCommandBySelector: sel!(noop:)] };
+            (OWN_COMMANDS.load(SeqCst) - own, PASSED_ON.load(SeqCst) - passed)
+        };
+        // Before: the view swallows a command that came up from the page.
+        assert_eq!(send(&page), (1, 0));
+
+        assert_eq!(hook_window_view_command(view), KeyHook::Installed);
+        assert_eq!(send(&page), (0, 1));
+        // Keys typed at the view itself are still its own.
+        assert_eq!(send(&view_object), (1, 0));
+        // Once is enough, and a class that only inherits the method is left alone.
+        assert_eq!(hook_window_view_command(view), KeyHook::AlreadyPageFirst);
     }
 
     /// A 1×1 8-bit grey uncompressed TIFF (little-endian), as WebKit's image would hand over.

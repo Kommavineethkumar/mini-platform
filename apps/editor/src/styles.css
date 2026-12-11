@@ -54,16 +54,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 26px;
   border: 0;
   background: transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-row-r, var(--r-sm));
   text-align: left;
   font-size: 12.5px;
   color: var(--ink2);
   padding-right: var(--sp-2);
   cursor: pointer;
 }
-.ed .trow:hover { background: var(--hover); color: var(--ink); }
+.ed .trow:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .ed .trow[aria-current="true"] {
-  background: var(--sel);
+  background: var(--c-row-sel-c, var(--sel));
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
@@ -159,7 +159,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   width: var(--hit-sm);
   height: var(--hit-sm);
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--c-btn-r, var(--r-xs));
   background: transparent;
   color: var(--faint);
   display: inline-flex;
@@ -169,7 +169,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: pointer;
 }
 .ed .tab .x:hover { background: var(--fill2); color: var(--ink); }
-.ed .tab button.name:focus-visible, .ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .tab button.name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Pure ground editor surface */
 .ed .body { flex: 1; min-height: 0; position: relative; background: var(--ground); }
@@ -202,9 +203,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 28px;
   padding: 0 var(--sp-25);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
@@ -213,7 +214,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .ed .ed-btn:hover { background: var(--hover); }
 .ed .ed-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp 26px status bar */
@@ -255,8 +256,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: 38px; border-bottom: 1px solid var(--hair); color: var(--muted); }
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
-.ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--r-sm); font-size: 12.5px; }
-.ed .qo .res[aria-selected="true"] { background: var(--sel); }
+.ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--c-row-r, var(--r-sm)); font-size: 12.5px; }
+.ed .qo .res[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
@@ -269,17 +270,17 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
 .ed .fif-status { flex: none; min-height: 26px; padding: var(--sp-15) var(--sp-35); font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--hair); }
 .ed .fif-status.err { color: var(--danger-ink); }
-.ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--r-md); margin-top: var(--sp-05); }
+.ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .d { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .c { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.ed .fif-hit { display: flex; gap: var(--sp-25); padding: 3px var(--sp-25) 3px var(--sp-8); border-radius: var(--r-sm); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre; }
+.ed .fif-hit { display: flex; gap: var(--sp-25); padding: 3px var(--sp-25) 3px var(--sp-8); border-radius: var(--c-row-r, var(--r-sm)); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre; }
 .ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: var(--fw-semibold); }
-.ed .fif [aria-selected="true"] { background: var(--sel); }
+.ed .fif [aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 
 .ed .phead .mini-seg { flex: none; }
 

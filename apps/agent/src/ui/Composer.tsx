@@ -1,5 +1,6 @@
 import { attachmentDisplayName } from "../core/launch";
 import { takeBack } from "../core/cable";
+import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
@@ -19,9 +20,12 @@ import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./
 import { EFFORT_INFO, effortFor } from "./effort";
 import { IMAGE_ACCEPT, IMAGE_ERRORS, dragHasFiles, imageFiles, imageSrc } from "./images";
 import { lazyModule } from "./lazy";
+import { RunSummaryCard } from "./RunSummaryCard";
 import { ContextStrip, DictateButton, Listening, NowStrip, ToolChips, useDictation, useShades } from "./Shades";
 import { useLook } from "./look";
 import { runningPlaceholder } from "./shadesModel";
+import { SteerAsk } from "./SteerAsk";
+import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./steerAskModel";
 import { PortholeCard, usePorthole } from "./Porthole";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
@@ -622,7 +626,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   useEffect(() => {
     if (!back) return;
     const el = ta.current;
-    const next = takeBack(el?.value ?? text, back.text);
+    // Living seams (labs): Undo or Take the change from the seam's ledger swaps only text that stands here exactly once.
+    const next = back.put !== undefined ? swapOnce(el?.value ?? text, back.text, back.put, !!back.tidy) : takeBack(el?.value ?? text, back.text);
     if (next !== null) {
       edits.current++;
       setText(next);
@@ -631,7 +636,18 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     }
     c.tookBack(back.n, next !== null);
   }, [back?.n]);
-  const followUp = c.followUpDefault();
+  // Flow AGT-04: ask each time (the default), or always queue, or always steer (Settings › Agent).
+  const followUp = followUpChoiceOf(c.followUpDefault());
+  const words = runningWords(followUp);
+  /** The steer-or-queue choice is up for the words in the box (`edits` as they were): any edit or the run ending takes it down. */
+  const [asking, setAsking] = useState<number | undefined>(undefined);
+  const askOpen = asking !== undefined && asking === edits.current && running;
+  useEffect(() => { if (asking !== undefined && !running) setAsking(undefined); }, [running]);
+  const backToBox = () => {
+    setAsking(undefined);
+    const el = ta.current;
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
   const noModels = s.modelsLoaded && !s.models.length;
   /** The oldest unsent message kept from a new chat that never became a chat (older views' state may lack the list). */
   const kept = s.recovered?.[0];
@@ -640,18 +656,29 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
    *  typed text (`fromBox`) is cleared from the composer, and only if it was not edited since: a starter never
    *  touches an unsent draft. The attachment chips belong to that draft too (a hand-off from Browser or Terminal puts
    *  its text and its context there together), so a starter goes out with none of them and leaves them in place.
-   *  `flip` is Alt+Enter: steer instead of queue, or the other way round. */
-  const sendText = (value: string, { flip = false, fromBox = false }: { flip?: boolean; fromBox?: boolean } = {}) => {
+   *  `flip` is Alt+Enter: steer instead of queue, or the other way round (with Ask each time: steer without asking).
+   *  `chosen` is the answer picked on the steer-or-queue choice. A message that would steer or queue with no answer yet
+   *  and the setting on Ask each time is not sent: the choice is put up at the composer (typed text only; a starter
+   *  chip has no box to ask over, so it waits its turn, the run's own default). */
+  const sendText = (value: string, { flip = false, fromBox = false, chosen }: { flip?: boolean; fromBox?: boolean; chosen?: "queue" | "steer" } = {}) => {
     if (!value.trim() || s.failedSend || noModels) return;
+    const skillNamed = (name: string) => name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+    const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
+    if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
+      if (dict.listening) dict.abort();
+      setAsking(edits.current);
+      return;
+    }
     if (fromBox && dict.listening) dict.abort();
-    const how = running ? (flip ? (followUp === "steer" ? "queue" : "steer") : followUp) : undefined;
+    setAsking(undefined);
+    const how = running ? (chosen ?? (pending === "ask" ? "queue" : pending)) : undefined;
     const submitted = value;
     const cmd = typeof c.setInteractionMode === "function" ? SLASH_LINE.exec(submitted.trim()) : null;
     if (cmd) {
       const name = cmd[1]!.toLowerCase();
       const arg = (cmd[2] ?? "").trim();
       // A skill of the same name wins (as it always has), and /compact stays the controller's own.
-      const taken = name === "compact" || (name !== "goal" && name !== "resume" && usable(s.skills ?? []).some((k) => k.name === name));
+      const taken = skillNamed(name);
       const draftAtSubmit = fromBox ? c.draftRevision(convId) : undefined;
       const editsAtSubmit = edits.current;
       const done = (keep = "") => {
@@ -685,6 +712,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     });
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
+  const pickHow = (how: "queue" | "steer") => {
+    // The answer goes with the words it was asked about; a run that ended meanwhile takes them as a new turn.
+    sendText(text, { fromBox: true, chosen: how });
+    ta.current?.focus();
+  };
   // Prompt 35: a launched review sent the text it was opened with; the box empties only if it still holds that text.
   const reviewLaunched = (sentText: string) => {
     if (!ta.current || ta.current.value !== sentText) return;
@@ -949,6 +981,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       <div class="composer-inner">
         {!convId && !compact && !to && !running && !s.contextReview && c.mini?.context?.account && c.mini.context.project &&
           typeof c.reviewCurrentProjectDraft === "function" && <ProjectDraftChoice c={c} />}
+        {/* AGT-18: in a chat the summary card sits in the thread; a new chat has no thread yet, so it sits here. */}
+        {s.contextReview && !convId && <RunSummaryCard review={s.contextReview} />}
         {s.contextReview && <LazyContextReviewPanel c={c} s={s} onLaunched={reviewLaunched} />}
         {/* Over the backdrop the notices sit on one solid panel, so their washes read as they do on the page. */}
         {hero ? <div class="hero-notes">{notes}</div> : notes}
@@ -980,6 +1014,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               <span>There is no command, template or skill called <b>/{unknown}</b>. Type <kbd>/</kbd> to see the list.</span>
             </div>
           )}
+          {askOpen && <SteerAsk text={text} onPick={pickHow} onCancel={backToBox} />}
           <label class="visually-hidden" for="ag-input">{to ? `Message ${to}` : "Message the agent"}</label>
           <textarea
             id="ag-input"
@@ -988,8 +1023,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             rows={1}
             value={text}
             disabled={noModels}
-            title={shades && running ? (followUp === "steer" ? "Steers the run: it stops what it is saying and takes this in. Alt+Enter queues instead." : "Sent when this run is done. Alt+Enter steers the run instead.") : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? (followUp === "steer" ? "Steer the run: it stops what it is saying and takes this in (Alt+Enter queues instead)" : "Reply, or ask something else (sent when this run is done; Alt+Enter steers instead)") : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            title={shades && running ? words.title : undefined}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
@@ -1021,6 +1056,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               if (menuLen > 1 && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
                 e.preventDefault();
                 setSel((active + (e.key === "ArrowDown" ? 1 : -1) + menuLen) % menuLen);
+              } else if (askOpen && e.key === "Escape") {
+                // Back in the box with the choice still up: Escape takes the choice down and leaves the words.
+                e.preventDefault();
+                setAsking(undefined);
               } else if (mentions.length && e.key === "Escape") {
                 e.preventDefault();
                 setMentionOff(at!.start);
@@ -1064,7 +1103,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
                 <Icon name="stop" size={13} />
               </button>
             )}
-            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? (followUp === "steer" ? "Steer the run" : "Queue message") : "Send"} title={running ? (followUp === "steer" ? "Steer the run now (Alt+Enter queues)" : "Queue message (Alt+Enter steers)") : "Send"} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
+            <button type="button" class={`send${text.trim() ? "" : " empty"}`} aria-label={running ? words.sendLabel : "Send"} title={running ? words.sendTitle : "Send"} aria-expanded={running && followUp === "ask" ? askOpen : undefined} disabled={!text.trim() || noModels || !!s.failedSend} onClick={() => submit()}>
               <Icon name="send" size={14} />
             </button>
           </div>

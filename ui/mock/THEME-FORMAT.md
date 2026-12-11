@@ -115,7 +115,8 @@ theme be a small difference from another one.
 
 This section records the format as the shell reads it today. Where it differs from the proposal above, this section is right.
 
-One file, `theme.json`: `{ "kind": "pack", "theme": { id, name, material, radius, layout, frame, frameOptions, style, tokens } }`.
+One file, `theme.json`: `{ "kind": "pack", "theme": { id, name, material, radius, layout, frame, frameOptions, style, tokens } }`
+(a format 2 file also has `format`, `scales` and `components`, below).
 Anything else in the file is an error, and every error is listed.
 
 | Field | Tier | What it does | Code |
@@ -264,3 +265,111 @@ A pack cannot add a step of its own: every step's words, rehearsal and button ar
 and never adds anything that runs. Anything else in the block is an error, as everywhere in the file. `packFile` writes it
 back, and a mod made with `extends` inherits it unless it gives its own (`state/rehearse.ts`). The list also takes the
 pack's style through the parts `welcome`, `welcome-step` and `ghost`.
+
+### Added: `format` 2, `scales` and `components` (how the controls look)
+
+A theme says `"format": 2` to describe how the kit's controls look, not only what colours they use. A format 2 theme may carry two more keys, and the file is still one `theme.json`.
+
+| Key | What it does |
+|---|---|
+| `format` | `1` (the default when absent) or `2`. `scales` and `components` need `2`. Anything else is an error: `theme.format must be 1 or 2`. A format 2 theme must have `"material": "solid"`. |
+| `scales` | Names for values a theme uses more than once. `radii`: a name to a whole number 0 to 40, or `"round"`. `shadows`: a name to 1 to 3 layers `{ x, y, blur, spread, color, inset }`, where `color` is `$token` or `$token@N`. At most 16 radii and 12 shadows. A name is a lowercase letter, then lowercase letters, digits or hyphens, 21 characters at most. The limits of a layer are listed under "Scales in detail". |
+| `components` | Component, then state, then slot, then a value. The names are the closed set in the table below; anything else is an error. |
+
+A value is one of five kinds, and each slot takes exactly one:
+
+- `fill`: `$token` or `$token@N` (N is 1 to 99). A `@N` colour is flattened over the mode's `ground` into an opaque colour. A token that already carries transparency (`hair`, or an `x-` colour written with 8 digits) cannot take `@N`.
+- `ink`: `$token` only, never `$accent` or `$on-accent`.
+- `radius`: `$name` from `scales.radii`, or a whole number 0 to 40.
+- `elevation`: `$name` from `scales.shadows`, or `none`.
+- `weight`: 400 to 700 in steps of 50.
+- A few slots are a single word that switches something on (`enum:pill` and the like). Those are the marks.
+
+`$token` names the theme's own colours for the mode being drawn: the seven surfaces, `ink`, `ink2`, `muted`, `faint`, `accent`, `on-accent`, `hair`, `find`, `on-find` and every `x-` token. `$accent` means the person's accent, so a look follows the accent they choose.
+
+**Scales in detail.** The file is refused, with the path of the value, when any of these is broken:
+
+- A scale name matches `^[a-z][a-z0-9-]{0,20}$`: a lowercase letter first, then lowercase letters, digits or hyphens, 21 characters at most.
+- A shadow has 1 to 3 layers. A layer may only have the keys `x`, `y`, `blur`, `spread`, `color` and `inset`; any other key is an error.
+- `x`, `y` and `spread` are whole numbers from -40 to 40. `blur` is a whole number from 0 to 80. `inset` is `true` or `false`, nothing else.
+- An omitted `x`, `y`, `blur` or `spread` is 0, and an omitted `inset` is `false`. `color` has no default and is required.
+- `color` is `$token` or `$token@N` (N is 1 to 99), as for a `fill`, and `$accent` is allowed. A token that already carries transparency cannot take `@N`.
+- A shadow, written out as CSS, is at most 79 characters. The count is the whole value: every layer is written with all four lengths (an omitted one as `0px`), `inset ` where it applies, and `, ` between layers. A colour counts as its hex: 7 characters (`#rrggbb`), or 9 (`#rrggbbaa`). A token that carries its own transparency (such as `hair`) is already 9, and `@N` makes a 7-character token 9; `$accent` follows the same rule. Three layers with long numbers do not fit.
+- `"round"` is a value only in `scales.radii`. A component's `radius` takes `$name` or a whole number 0 to 40, so a literal `"round"` there is an error; write `$name` for a radius scale entry that is `"round"`.
+
+**The marks.** Ten slots set no colour or size; they switch a shape on. They are `tab-pill`, `row-sel-ink`, `row-sel-tile`, `row-sel-badge`, `chip-sh`, `chip-glyph`, `check-circle`, `check-dashed`, `ph-accent` and `label-plain`, written on the root as `data-look`. The CSS behind a mark is off under forced colours, `prefers-contrast: more` and Increase contrast, so a person who needs the kit's own plain look gets it, and a look adds no transition or animation.
+
+**Contrast rules**, checked for light and dark when the file is read, in the same style as the rules above:
+
+- C1: every `fill` is an eighth surface. `ink`, `ink2`, `muted` and `faint` must keep 4.5:1 on it. A fill that uses `$accent` is checked with a black and a white accent; there `faint` needs 3:1, and the others still need 4.5:1.
+- C2: `row.selected.ink` keeps 4.5:1 on the selected row's fill (on `ground` if there is none), and `chip.rest.glyph`, when a theme sets it, keeps 3:1 on the chip's fill (on `raised` if there is none). The glyph slot is optional: Mist sets none, so its chip icons take the chip's own ink.
+- C3: when `field.rest.elevation` (and `field.hover.elevation`) is set, one layer must be a solid edge: not inset, `blur` 0, `spread` 1 or more, a colour with no transparency and not `$accent`, and 3:1 against all seven surfaces.
+- C4: a fill with `$accent@N` has to pass C1 with the two extreme accents, which in practice limits N.
+- C5: the kit's own washes. A chip takes `--sel` on hover, and `--press` over `--sel` on press; the selected shell tab takes `--hover` over its fill. A theme cannot set these washes. Light is black at .035 (hover), .06 (sel) and .065 (press); dark is white at .045, .085 and .075. The composite of the wash over the fill is checked: `ink`, `ink2` and `muted` must hold 4.5:1 on it, and the glyph mark 3:1 where the slot has one. `faint` is not checked, because the kit never draws it on these fills. A refusal reads `<mode>: <ink> <hex> on <component>.<state>.fill while hovered|pressed <hex> is N:1, and it needs M:1`, for example `dark: muted #a8a8a8 on chip.rest.fill while hovered #404040 is 4.36:1, and it needs 4.5:1`. A chip-only token such as `x-chip` tunes the chip fill without moving the other fills that share `x-lift`.
+
+**Old shells.** A shell built before this format refuses a format 2 file whole, with `theme.format is not part of a theme file`. It never draws half of it. An old app SDK inside a new shell ignores the look and shows the default.
+
+#### The slot table
+
+One row per slot: the component, its state, the slot, the kind of value, and what it changes. A slot that is not in this table does not exist. The `tile-accent`, `tile` and `group` slots work only on the kit's own `Tile` and `Group`; a plain element with no class is not themed. `row.selected.tile-fill` and `row.selected.badge-fill` work only on the kit's `ListRow`.
+
+| Component | State | Slot | Kind | What it changes |
+|---|---|---|---|---|
+| `tab` | `rest` | `shape` | `enum:pill` | Tabs become pills (the mark `tab-pill`). |
+| `tab` | `selected` | `fill` | `fill` | The selected tab's background. |
+| `seg` | `rest` | `fill` | `fill` | The segmented control's track. |
+| `seg` | `rest` | `radius` | `radius` | The segmented control's track corners. |
+| `seg-thumb` | `rest` | `fill` | `fill` | The sliding thumb's background. |
+| `seg-thumb` | `rest` | `radius` | `radius` | The thumb's corners. |
+| `seg-thumb` | `rest` | `elevation` | `elevation` | The thumb's shadow. |
+| `row` | `rest` | `radius` | `radius` | Corners of a list row. |
+| `row` | `hover` | `fill` | `fill` | A row's background under the pointer. |
+| `row` | `selected` | `fill` | `fill` | A selected row's background. |
+| `row` | `selected` | `ink` | `ink` | A selected row's text, in place of its muted text (the mark `row-sel-ink`). Checked against the selected fill, 4.5:1. |
+| `row` | `selected` | `tile-fill` | `fill` | The tile in a selected row (the mark `row-sel-tile`). Kit rows only: the classic sidebar and app-drawn rows do not read it. |
+| `row` | `selected` | `badge-fill` | `fill` | The count badge in a selected row (the mark `row-sel-badge`). Kit rows only: the classic sidebar and app-drawn rows do not read it. |
+| `tile` | `rest` | `fill` | `fill` | A tile's background. Only through the kit's `Tile`; a plain element is unthemed. |
+| `tile` | `rest` | `radius` | `radius` | A tile's corners. Only through the kit's `Tile`. |
+| `tile` | `rest` | `elevation` | `elevation` | A tile's shadow. Only through the kit's `Tile`. |
+| `tile-accent` | `rest` | `fill` | `fill` | The background of a tile with the accent tone. Only through the kit's `Tile`. |
+| `tile-accent` | `rest` | `elevation` | `elevation` | The shadow of a tile with the accent tone. Only through the kit's `Tile`. |
+| `badge` | `rest` | `fill` | `fill` | A neutral count badge's background. |
+| `badge` | `rest` | `radius` | `radius` | A badge's corners. |
+| `chip` | `rest` | `fill` | `fill` | A chip's background (not a toned or pressed chip). |
+| `chip` | `rest` | `radius` | `radius` | A chip's corners. |
+| `chip` | `rest` | `elevation` | `elevation` | A chip's shadow (the mark `chip-sh`; not a toned or pressed chip). |
+| `chip` | `rest` | `glyph` | `ink` | The colour of a chip's glyph (the mark `chip-glyph`). Optional, and Mist sets none, so its chip icons take the chip's ink. Checked against the chip fill, 3:1, and under the kit's hover and press washes (C5). |
+| `button` | `rest` | `fill` | `fill` | A plain button's background. |
+| `button` | `rest` | `radius` | `radius` | A button's corners. |
+| `button` | `rest` | `elevation` | `elevation` | A button's shadow at rest. |
+| `button` | `hover` | `elevation` | `elevation` | A button's shadow under the pointer. |
+| `check` | `rest` | `shape` | `enum:circle` | Checkboxes become circles (the mark `check-circle`). |
+| `check` | `rest` | `edge` | `enum:dashed` | A checkbox's unchecked edge becomes dashed (the mark `check-dashed`). |
+| `field` | `rest` | `radius` | `radius` | A text field's corners. |
+| `field` | `rest` | `elevation` | `elevation` | A text field's edge and glow at rest. It must hold a solid 1px edge layer of 3:1 against every surface. |
+| `field` | `hover` | `elevation` | `elevation` | A text field's edge and glow under the pointer. The same edge rule. |
+| `field` | `rest` | `placeholder` | `enum:accent` | Placeholder text takes the accent (the mark `ph-accent`). |
+| `card` | `rest` | `fill` | `fill` | A card's background. |
+| `card` | `rest` | `radius` | `radius` | A card's corners. |
+| `card` | `rest` | `elevation` | `elevation` | A card's shadow. |
+| `group` | `rest` | `fill` | `fill` | A group's background. Only through the kit's `Group`; a plain element is unthemed. |
+| `group` | `rest` | `radius` | `radius` | A group's corners. Only through the kit's `Group`. |
+| `group` | `rest` | `elevation` | `elevation` | A group's shadow. Only through the kit's `Group`. |
+| `label` | `rest` | `weight` | `weight` | The weight of small labels, 400 to 700 in steps of 50. |
+| `label` | `rest` | `case` | `enum:plain` | Small labels are written in plain case, not capitals (the mark `label-plain`). |
+
+#### What format 2 cannot set
+
+The slot table is a closed set. A format 2 theme cannot set:
+
+- The segmented control's track elevation or ring (`seg` has a fill and corners only).
+- A tab's background at rest or on hover, or a tab's corners (a tab has `shape` and a selected fill only).
+- The ink of a tile or a badge.
+- A button's ink, or button variants such as primary and danger (a button has one fill, one corner radius and two elevations).
+- A chip's fill on hover or press.
+- A link's colour (links are not themeable; the kit leaves the underline as it is).
+- A divider's weight (the colour of a divider is the `hair` token).
+- A heading's size, weight or letter-spacing (only the weight and case of small labels are slots).
+- The font family.
+
+Anything beyond this list is a change to the kit, made once, and then available to every theme.

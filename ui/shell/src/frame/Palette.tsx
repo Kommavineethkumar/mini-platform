@@ -8,6 +8,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, usageInfo } from "../state/usage";
+import { activeChordHints, shortcutOs } from "../state/shortcuts";
+import { formatChord } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
@@ -31,6 +33,7 @@ import { PASTED_GROUP_KEY, PASTED_ID, PASTED_MISS_ID, isPastedRow, parseCallLine
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { findControl, showPastedHand } from "./PastedHand";
+import { performPasted } from "./PastedPerform";
 import { openedFrom } from "./callOpen";
 import { controlSentence } from "./palette/pastedControl";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
@@ -47,15 +50,18 @@ import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelect
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
+import { actionSource } from "./palette/actionSource";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
+import { commandQuestion } from "./paneCommands";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
 import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
-import { openUrl } from "../state/openUrl";
+import { openLink, openUrl } from "../state/openUrl";
+import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
@@ -176,10 +182,20 @@ export const symbolItem = (s: SymbolEntry): PaletteItem => ({
   keywords: symbolWords(s).slice(1), data: { symbol: s.value },
 });
 
+/** The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key. */
+export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
+  const cmd = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string } | undefined)?.command : undefined;
+  const chord = cmd ? hints.get(cmd) : undefined;
+  return chord ? formatChord(chord, shortcutOs) : null;
+}
+
 /** Everything the palette can search, derived from the store (pure given its inputs). */
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const out: PaletteItem[] = [];
-  for (const a of actions) out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: a.id, keywords: [a.description ?? "", a.appName ?? ""].filter(Boolean), icon: "zap", data: a });
+  for (const a of actions) {
+    const source = actionSource(a.appId, apps.value);
+    out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: source ? `${source} · ${a.id}` : a.id, keywords: [a.description ?? "", a.appName ?? "", source ?? ""].filter(Boolean), icon: "zap", data: a });
+  }
   for (const a of launcherApps.value) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
     for (const v of a.manifest.views) {
@@ -456,9 +472,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pastedAction = pasted && !pasted.error ? actions.find((a) => a.id === pasted.actionId) ?? null : null;
   const pastedRow = useMemo<PaletteItem | null>(() => {
     if (!pasted) return null;
-    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id, icon: "term", data: pastedAction };
+    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: [actionSource(pastedAction.appId, apps.value), pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id].filter(Boolean).join(" · "), icon: "term", data: pastedAction };
     return { id: PASTED_MISS_ID, kind: "view", title: pasted.error ?? `No app in Mini offers ${pasted.actionId}`, sub: "From a pasted line. Nothing runs.", icon: "term", data: {} };
-  }, [pasted, pastedAction]);
+  }, [pasted, pastedAction, apps.value]);
+  // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
+  // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
+  const installedApps = appById.value;
+  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps)), [locked, q, installedApps]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -479,7 +499,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   // A row that is not an action's form but still asks once before it runs (SRC-06): a command of Mini's own or a system
   // command the shell marks as throwing something away, a quick verb or a hit's own Run whose action sends data out or
   // deletes. `go` is exactly what the first press would have done; only the confirm step's own press calls it.
-  const [ask, setAsk] = useState<{ itemId: string; sentence: string; label: string; danger: boolean; go: () => void } | null>(null);
+  // `question`: the sentence is already the question (flow SHL-22's "Put the panes back to the default? …"), so no "Run it?";
+  // `name` is the row's title, for the step's accessible name, when the button says something shorter.
+  const [ask, setAsk] = useState<{ itemId: string; sentence: string; label: string; danger: boolean; go: () => void; question?: boolean; name?: string } | null>(null);
   const confirmBox = useRef<HTMLElement | null>(null);
   /** One stable ref callback for both confirm steps: a div in the run row, a fieldset under the bar's undo. */
   const keepConfirmBox = useRef((el: HTMLElement | null) => { confirmBox.current = el; }).current;
@@ -695,14 +717,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
-    const pastedLead: PaletteGroup[] = pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
+    // So does a Mini link: the field holds a place to go.
+    const pastedLead: PaletteGroup[] = linkItem
+      ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
+      : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
     const out = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
     // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
     return first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, undoAsk]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -990,6 +1015,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       void ran.then((status) => { if (status === "ok") showPastedHand(run); });
     }
   };
+  /** A pasted line's confirm step, "Run it on the button": the person's second press, as Run is, but Mini's hand moves to the
+   *  control on screen that sends this exact call and presses it there, so they see where it acts and can stop it before the
+   *  press (PastedPerform.tsx). It runs exactly what the step showed, through the same path as Run. */
+  const performConfirmed = (e: MouseEvent) => {
+    const c = confirm;
+    if (!c || standalone || !isPastedRow(c.itemId)) return;
+    const from = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.() ?? null;
+    const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
+    close();
+    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
+  };
   /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
    *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
   const runUndo = (row: PaletteItem) => {
@@ -1049,6 +1085,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
 
   const run = (item: PaletteItem | undefined, opts: { fromList?: boolean; asked?: boolean } = {}) => {
     if (!item) return;
+    // A command with its own question asks it first, in its own words (SHL-22: "Put the panes back to the default?"), with
+    // its own button and Back; the confirm step's own press runs it.
+    const own = !opts.asked && item.kind === "view" ? commandQuestion((item.data as { command?: string } | undefined)?.command, { always: standalone }) : null;
+    if (own) {
+      setAsk({ itemId: item.id, sentence: own.line, label: own.button, name: item.title, danger: false, question: true, go: () => run(item, { ...opts, asked: true }) });
+      return;
+    }
     // A command the shell marks as throwing something away asks once first (SRC-06); the confirm step's own press runs it.
     if (!opts.asked && commandAsks(item)) {
       setAsk({ itemId: item.id, sentence: commandAskSentence(item), label: item.title, danger: true, go: () => run(item, { ...opts, asked: true }) });
@@ -1072,6 +1115,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // A pasted line Mini cannot use: nothing runs.
     if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
+    // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
+    if (item.id === LINK_MISS_ID) { setSaid("Nothing opens from that link."); return; }
+    if (item.id === LINK_ROW_ID) {
+      const url = (item.data as { url: string }).url;
+      close();
+      if (standalone) dispatchPalettePayload({ kind: "openUrl", url });
+      else openLink(url);
+      return;
+    }
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
@@ -1275,7 +1327,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ? "copy"
       : barOn && undoOfItem(cur)
         ? "undo"
-      : cur?.id === PASTED_MISS_ID
+      : cur?.id === PASTED_MISS_ID || cur?.id === LINK_MISS_ID
         ? "do nothing"
         : isPastedRow(cur?.id)
           ? "check, then confirm"
@@ -1301,9 +1353,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       </div>
       {cur.kind === "action" && (() => {
         const a = cur.data as ActionInfo;
+        const source = actionSource(a.appId, apps.value);
         return (
           <>
-            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}{source && <Pill>{source}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
             {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} from={standalone ? null : openedFrom(q)} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -1316,8 +1369,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
+                  {pastedWhere?.match.exact && <div id="pal-perform-why" class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-perform-why">Or let Mini's hand press it there so you see where it runs. Esc stops it before the press.</div>}
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
+                    {pastedWhere?.match.exact && <Button size="sm" class="pal-perform" describedBy="pal-perform-why" onClick={performConfirmed}>Run it on the button</Button>}
                     <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
                   </div>
                 </div>
@@ -1380,8 +1435,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </>
       )}
       {ask?.itemId === cur.id && (
-        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.label}`} aria-describedby="pal-ask-why">
-          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : "warn"} size={14} />{ask.sentence} Run it?</div>
+        <fieldset ref={keepConfirmBox} class="pal-confirm" aria-label={`Confirm ${ask.name ?? ask.label}`} aria-describedby="pal-ask-why">
+          <div id="pal-ask-why" class="pal-confirm-why"><Icon name={ask.danger ? "danger" : ask.question ? "refresh" : "warn"} size={14} />{ask.sentence}{ask.question ? "" : " Run it?"}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)" }}>
             <Button kind={ask.danger ? "danger" : "primary"} size="sm" onClick={() => { const go = ask.go; setAsk(null); go(); }}>{ask.label}</Button>
             <Button size="sm" onClick={() => { setAsk(null); input.current?.focus(); }}>Back</Button>
@@ -1601,6 +1656,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
+                  const rowKey = rowKeyHint(it, activeChordHints.value);
                   // The call line and the preview are the row's description (not its name), read after the title.
                   const descId = call || (selected && (preview || appPreview)) ? `${optionId(it.id)}-desc` : undefined;
                   // Reel on a stop: each find lands as a card under the name of the app it came from.
@@ -1626,7 +1682,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press Return.</span>}
                       </span>
-                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call && <Kbd>↵</Kbd>}
+                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
                     </button>
                   );
                   if (!call) return row;

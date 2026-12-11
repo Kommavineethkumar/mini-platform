@@ -28,7 +28,7 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 .inp::placeholder, textarea.inp::placeholder { color: var(--muted); opacity: 1; }
 
 /* Field states shared by every .inp control: hover, disabled and invalid. Focus is tokens.css (`.inp:focus`). */
-.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: 0 0 0 1px var(--hair3); }
+.inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
 .inp:disabled { opacity: .55; cursor: not-allowed; }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
@@ -163,4 +163,9 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
   .mini-range::-webkit-slider-runnable-track, .mini-range::-moz-range-track { background: ButtonText; }
   .mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
   .mini-color { forced-color-adjust: none; box-shadow: 0 0 0 1px ButtonText; }
+}
+
+/* The look's placeholder rule (spec 2.1 row 34): gated by the ph-accent mark, never under forced colours or more contrast. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="ph-accent"]:not([data-contrast="more"]) .inp::placeholder, :root[data-look~="ph-accent"]:not([data-contrast="more"]) textarea.inp::placeholder { color: var(--accent-text); opacity: 1; }
 }

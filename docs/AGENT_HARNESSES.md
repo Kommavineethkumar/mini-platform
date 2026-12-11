@@ -29,7 +29,7 @@ The host decides which protocol a registered runtime speaks in one place, `Regis
 
 Make it speak ACP over standard input and output, then register its command. Nothing in Mini has to change, and it gets everything in the ACP row above.
 
-Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body of `name`, `command`, `args` and `allowTurns`. Turns are refused until `allowTurns` is true. `POST /api/v1/models/acp/{id}/check` starts it once and reports its models and whether it offers sign-in.
+Register it in Settings → Models, or with `POST /api/v1/models/acp` and a body of `name`, `command`, `args` and `allowTurns`. Turns are refused until `allowTurns` is true. `POST /api/v1/models/acp/{id}/check` starts it once and reports its models and whether it offers sign-in. When the runtime reports quota, the answer carries it in `status.usage`, and `status.usageAt` (ms) says when that reading was taken. `?quiet=1` is for a refresh nobody asked for (Settings → Models uses it to keep the quota current): a failed check is answered but not recorded on the registration.
 
 ### What Mini sends
 

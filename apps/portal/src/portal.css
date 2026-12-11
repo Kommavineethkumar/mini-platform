@@ -24,12 +24,11 @@
   min-height: var(--hit-lg);
   padding: 0 var(--sp-35);
   border: var(--bw) solid var(--hair2);
-  border-radius: var(--pt-btn-radius);
+  border-radius: var(--c-btn-r, var(--pt-btn-radius));
   font-weight: var(--pt-btn-weight);
 }
 .portal-page .btn.primary:not(.sm):not(.lg), .portal-page .btn.danger:not(.sm):not(.lg) { border-color: transparent; }
-.portal-page .card { border-radius: var(--r-2xl); box-shadow: inset 0 0 0 1px var(--hair), var(--card-shadow); }
-.portal-page .chip { border-radius: var(--r-pill); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
+.portal-page .chip { border-radius: var(--c-chip-r, var(--r-pill)); font-size: var(--fs-sm); padding: 0 var(--pt-chip-pad-x); }
 .portal-page .tbl th { font-family: var(--mono); font-size: var(--fs-micro); height: auto; padding: var(--sp-2) var(--sp-25); }
 .portal-page .tbl td { height: auto; padding: var(--sp-2) var(--sp-25); }
 
@@ -89,9 +88,9 @@
   border: 0;
   margin: 0;
   padding: var(--sp-3);
-  border-radius: var(--r-xl);
+  border-radius: var(--c-card-r, var(--r-xl));
   background: var(--raised);
-  box-shadow: 0 0 0 var(--bw) var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 var(--bw) var(--hair));
   color: var(--ink);
   font: inherit;
   transition: background-color var(--dur-fast) var(--ease);
@@ -123,7 +122,7 @@
   border: 0;
   margin: 0;
   padding: var(--sp-1) var(--sp-15);
-  border-radius: var(--r-sm);
+  border-radius: var(--c-row-r, var(--r-sm));
   background: transparent;
   color: var(--ink);
   font: inherit;
@@ -131,7 +130,7 @@
   min-height: 32px;
   transition: background-color var(--dur-fast) var(--ease);
 }
-.portal-rowbtn:hover { background: var(--hover); }
+.portal-rowbtn:hover { background: var(--c-row-hov-c, var(--hover)); }
 
 /* Org chart: nested lists, each level indented on a hairline so a branch reads as one group. */
 .portal-chart, .portal-chart ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -173,9 +172,9 @@
 .portal-table {
   overflow-x: auto;
   min-width: 0;
-  border-radius: var(--r-lg);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  border-radius: var(--c-card-r, var(--r-lg));
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .portal-table .tbl th {
   text-transform: none;
@@ -183,7 +182,7 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
   height: 32px;
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
 }
 .portal-table .tbl td { height: 36px; }
 .portal-table .tbl tbody tr td:first-child, .portal-table .tbl tbody tr td:last-child { border-radius: 0; }
@@ -203,8 +202,8 @@
 /* Fields written without the kit's .inp class (most inline form rows) still wear its look instead of the platform's: zero specificity so any section rule or .inp wins. */
 .portal-shell :where(select, textarea, input:not([type]), input[type="text"], input[type="search"], input[type="url"], input[type="password"], input[type="number"], input[type="email"], input[type="datetime-local"]):where(:not(.inp)) {
   box-sizing: border-box; font: inherit; font-size: var(--field-fs); color: var(--ink);
-  border: 0; border-radius: var(--r-md); background-color: var(--field);
-  box-shadow: 0 0 0 var(--bw) var(--hair3);
+  border: 0; border-radius: min(var(--c-field-r, var(--r-md)), 16px); background-color: var(--field);
+  box-shadow: var(--c-field-sh, 0 0 0 var(--bw) var(--hair3));
   padding: 0 var(--sp-25); min-height: var(--field-h);
 }
 .portal-shell :where(textarea):where(:not(.inp)) { padding: var(--sp-15) var(--sp-25); }
@@ -217,7 +216,7 @@
 .portal-shell input[type="file"]::file-selector-button {
   font: inherit; font-weight: var(--fw-medium); color: var(--ink); cursor: default;
   min-height: var(--hit-sm); margin-right: var(--sp-25); padding: 0 var(--sp-3);
-  border: 0; border-radius: var(--r-md); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair);
+  border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair);
 }
 .portal-shell input[type="file"]::file-selector-button:hover { background: var(--hover); box-shadow: inset 0 0 0 1px var(--hair2); }
 .portal-shell :where(select, textarea, input):where(:not(.inp)):focus-visible { outline: none; box-shadow: 0 0 0 var(--bw-strong) var(--focus-ring); }
@@ -238,7 +237,7 @@
 .portal-orggrid { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 30px; align-items: start; }
 
 /* Roadmap: lanes of projects over months. The track scrolls inside its own box, never the page. */
-.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--r-lg); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); padding: var(--sp-2) var(--sp-3) var(--sp-25); }
+.portal-roadmap { overflow-x: auto; min-width: 0; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-2) var(--sp-3) var(--sp-25); }
 .portal-roadmap-inner { display: flex; flex-direction: column; }
 .portal-roadmap-head, .portal-roadmap-lane { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: var(--sp-25); align-items: center; }
 .portal-roadmap-head { height: 24px; border-bottom: 1px solid var(--hair); }
@@ -318,8 +317,9 @@
 .portal-chip {
   font: var(--fs-meta)/1 var(--mono);
   padding: var(--sp-1) 7px;
-  border-radius: var(--r-sm);
-  background: var(--fill2);
+  border-radius: var(--c-chip-r, var(--r-sm));
+  background: var(--c-chip-c, var(--fill2));
+  box-shadow: var(--c-chip-sh, none);
   color: var(--muted);
 }
 /* A fact the person must not miss, for example "still has access because …" (project access preview). */
@@ -337,13 +337,13 @@
 /* Calm neutral planes: matte side rail + flat raised cards with 1px hairlines. */
 .portal-shell { background: var(--ground); }
 .portal-shell > nav { background: var(--side); border-right: 1px solid var(--hair) !important; }
-.portal-shell > nav .row { border-radius: var(--r-sm); transition: background-color var(--dur-fast) var(--ease); }
-.portal-shell > nav .row[aria-current="page"] { background: var(--sel) !important; font-weight: var(--fw-semibold); box-shadow: none; }
+.portal-shell > nav .row { border-radius: var(--c-row-r, var(--r-sm)); transition: background-color var(--dur-fast) var(--ease); }
+.portal-shell > nav .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)) !important; font-weight: var(--fw-semibold); box-shadow: none; }
 .portal-page .card, .portal-stats > *, .portal-provider {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .portal-stats .num {
   font-family: var(--mono);
@@ -432,14 +432,14 @@
 .net-tab-n { color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .net-tools { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; min-width: 0; flex-wrap: wrap; }
 .net-search {
-  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 9px; border: 1px solid var(--hair); border-radius: var(--r-md);
+  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 9px; border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md));
   background: var(--raised); color: var(--muted); width: 210px; max-width: 100%;
 }
 .net-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .net-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: calc(12.5px * var(--text-scale)); padding: 0; }
 .net-search input::placeholder { color: var(--muted); }
 .net-tbtn {
-  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md);
+  display: inline-flex; align-items: center; gap: var(--sp-15); height: 28px; padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-md));
   background: var(--raised); color: var(--ink); font: inherit; font-size: calc(12.5px * var(--text-scale)); cursor: pointer; white-space: nowrap;
 }
 .net-tbtn:hover { background: var(--fill2); }
@@ -482,7 +482,7 @@
 .net-orb { display: block; width: 36px; height: 36px; border-radius: var(--r-round); flex: none; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); transition: box-shadow 120ms var(--ease), transform 120ms var(--ease); }
 .net-tile-wrap { position: relative; display: block; width: 36px; height: 36px; flex: none; }
 .net-tier { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--raised); }
-.net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 var(--sp-15); border-radius: 99px; background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: 9.5px; font-weight: var(--fw-bold); line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 var(--sp-15); border-radius: var(--c-badge-r, 99px); background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: 9.5px; font-weight: var(--fw-bold); line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .net-name {
   max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-size: calc(10.5px * var(--text-scale)); line-height: 1.25; color: var(--muted);
@@ -520,7 +520,7 @@
 .net-pop-meta { color: var(--muted); font-size: var(--fs-meta); }
 .net-pop-actions { display: flex; gap: var(--sp-15); justify-content: flex-end; }
 .net-btn {
-  height: var(--icon-hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink);
+  height: var(--icon-hit); padding: 0 var(--sp-25); border: 1px solid var(--hair); border-radius: var(--c-btn-r, var(--r-sm)); background: var(--raised); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .net-btn:hover:not(:disabled) { background: var(--fill2); }
@@ -551,7 +551,7 @@
 }
 .net-zbtn, .net-zpct {
   display: inline-flex; align-items: center; justify-content: center; gap: 3px; height: 28px; min-width: 28px; padding: 0 var(--sp-15); border: 0;
-  border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer;
 }
 .net-zpct { min-width: 60px; font-variant-numeric: tabular-nums; }
 .net-zbtn:hover:not(:disabled), .net-zpct:hover, .net-zpct[aria-expanded="true"] { background: var(--fill2); }
@@ -595,7 +595,7 @@
 .pt-queue-head { display: flex; flex-direction: column; gap: var(--sp-2); }
 .pt-card-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-3); margin: 0; }
 @media (max-width: 900px) { .pt-card-cells { grid-template-columns: 1fr 1fr; } }
-.pt-card-cell { border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-25) var(--sp-3); min-width: 0; }
+.pt-card-cell { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-25) var(--sp-3); min-width: 0; }
 .pt-card-cell dd { margin: var(--sp-1) 0 0; font-size: var(--fs-body); overflow-wrap: anywhere; }
 .pt-card-cell.unknown dd { color: var(--warn-ink); }
 /* Agent IDs (Labs): who the MCP call signs in as, quietly under the cells. Information only. */
@@ -607,7 +607,7 @@
 .pt-queue-split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .pt-queue-acts { display: flex; gap: var(--sp-2); justify-content: flex-end; align-items: center; }
 .pt-queue-hint { font-size: var(--fs-sm); margin-right: auto; }
-.pt-facts-card { border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.pt-facts-card { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .pt-facts-small { font-size: var(--pt-facts-small-size); }
 .pt-facts-hash { font-size: var(--pt-facts-hash-size); }
 .pt-facts-caps { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
@@ -654,8 +654,8 @@
 .pt-touch-tile[data-state="lit"][data-new] { outline: 2px solid var(--accent); outline-offset: 1px; }
 .pt-touch-tile[data-state="lit"][data-wider] { outline: 2px dashed var(--accent); outline-offset: 1px; }
 .pt-touch-tile[data-dropped] { color: var(--muted); }
-.pt-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--fill2); color: var(--muted); }
-.pt-touch-tag[data-k="new"] { background: var(--accent); color: var(--on-accent); }
+.pt-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--c-chip-r, var(--r-sm)); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); }
+.pt-touch-tag[data-k="new"] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .pt-touch-tag[data-k="wider"] { background: none; color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .pt-touch-tag[data-k="dropped"] { background: none; box-shadow: inset 0 0 0 1px var(--hair); }
 .pt-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }

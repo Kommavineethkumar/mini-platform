@@ -1,7 +1,7 @@
 //! WebSockets: events (CONTRACT § 7) and PTY I/O.
 
 use crate::auth::Caller;
-use crate::backends::PtyInput;
+use crate::backends::{PtyInput, PtyResume};
 use crate::error::{err, ApiResult};
 use crate::state::{Frame, FRAME_EVENT, S};
 use crate::{apps, dispatch};
@@ -19,6 +19,11 @@ use tokio::sync::broadcast::Receiver;
 pub fn visible(caller: &Caller, ev: &Event) -> bool {
     if ev.kind == crate::caps::OPEN_HERE_EVENT {
         return caller.is_shell();
+    }
+    // Channels are set up and read on this computer only (`channels::routes`): a relay session is the person, and
+    // is still refused there, so it is not told when one changes either. Nor is a surface, or any app.
+    if ev.kind == crate::channels::CHANGED_EVENT {
+        return caller.is_user() && caller.relay_session.is_none() && caller.surface.is_none();
     }
     if caller.is_user() {
         return true;
@@ -332,14 +337,36 @@ pub(crate) fn pty_ctl(t: &str) -> PtyCtl {
     }
 }
 
+/// The `after` position a reconnecting client named, if it is a plain decimal number. Every other key is ignored
+/// (the token travels in the same query), and a value that is not a `u64` in digits means "no position".
+pub(crate) fn pty_after(query: Option<&str>) -> Option<u64> {
+    let value = query?.split('&').find_map(|pair| pair.strip_prefix("after="))?;
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok()
+}
+
 /// What the host tells a client about the protocol, as the first text frame. Older clients skip unknown control frames; a
-/// client that understands `flow` answers `{"type":"flow"}` and then acknowledges what it has processed.
-pub(crate) fn pty_hello() -> String {
-    format!(
-        r#"{{"type":"hello","protocol":2,"flow":{{"high":{},"step":{}}}}}"#,
-        mini_caps::pty_stream::FLOW_HIGH,
-        32 * 1024
-    )
+/// client that understands `flow` answers `{"type":"flow"}` and then acknowledges what it has processed. `resume` says
+/// where the replay that follows starts in the session's output, and whether it continues from the position the client
+/// named (`delta`) or is a snapshot that replaces what the client shows.
+pub(crate) fn pty_hello(flow: bool, resume: Option<PtyResume>) -> String {
+    let mut hello = String::from(r#"{"type":"hello","protocol":2"#);
+    if flow {
+        hello.push_str(&format!(r#","flow":{{"high":{},"step":{}}}"#, mini_caps::pty_stream::FLOW_HIGH, 32 * 1024));
+    }
+    if let Some(r) = resume {
+        hello.push_str(&format!(r#","resume":{{"start":{},"delta":{}}}"#, r.start, r.delta));
+    }
+    hello.push('}');
+    hello
+}
+
+/// Sent to a client that fell too far behind to be caught up: it must drop what it shows, and the next binary frame
+/// is a snapshot whose first byte is at stream position `start`.
+pub(crate) fn pty_reset_frame(start: u64) -> String {
+    format!(r#"{{"type":"reset","start":{start}}}"#)
 }
 
 pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
@@ -349,7 +376,7 @@ pub(crate) fn pty_exit_frame(code: Option<i32>) -> String {
     }
 }
 
-pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws: WebSocketUpgrade) -> ApiResult<Response> {
+pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, RawQuery(query): RawQuery, ws: WebSocketUpgrade) -> ApiResult<Response> {
     if !caller.is_shell() {
         if caller.kind == TokenKind::External {
             return Err(err(ErrorCode::Forbidden, "External agents cannot attach to terminals."));
@@ -362,17 +389,22 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
         .pty
         .clone()
         .ok_or_else(|| err(ErrorCode::UnsupportedRole, "Terminals are not available in this host."))?;
-    let ((input, mut output, scrollback), flow) = pty.attach_flow(&id).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
+    let ((input, mut output, replay), mut flow, resume) =
+        pty.attach_from(&id, pty_after(query.as_deref())).ok_or_else(|| err(ErrorCode::NotFound, "No such terminal session."))?;
     Ok(ws.on_upgrade(move |mut socket| async move {
         let _open = crate::metrics::ws_guard(crate::metrics::WsKind::Pty);
         tokio::select! {
             biased;
             _ = crate::auth::wait_until_invalid(&s, &caller.token_hash) => {},
             _ = async {
-                if flow.is_some() && socket.send(Message::Text(pty_hello().into())).await.is_err() {
+                if (flow.is_some() || resume.is_some()) && socket.send(Message::Text(pty_hello(flow.is_some(), resume).into())).await.is_err() {
                     return;
                 }
-                if !scrollback.is_empty() && socket.send(Message::Binary(scrollback.into())).await.is_err() {
+                // Stream position after the last byte sent (`None`: the backend has no positions).
+                let mut sent = resume.map(|r| r.start + replay.len() as u64);
+                // The client asked for flow control, so a handle that replaces `flow` must gate too.
+                let mut flow_on = false;
+                if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() {
                     return;
                 }
                 let mut live = crate::auth::LiveCheck::new(&s, &caller.token_hash);
@@ -381,7 +413,9 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                     tokio::select! {
                         out = output.recv() => match out {
                             Ok(bytes) if !bytes.is_empty() => {
+                                let n = bytes.len() as u64;
                                 if socket.send(Message::Binary(bytes.into())).await.is_err() { break; }
+                                if let Some(p) = sent.as_mut() { *p += n; }
                             }
                             // Live receivers get an end marker. An attach after the final snapshot sees a closed receiver.
                             Ok(_) | Err(RecvError::Closed) => {
@@ -389,7 +423,30 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                                 let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
                                 break;
                             }
-                            Err(RecvError::Lagged(_)) => continue,
+                            // This client fell behind and the channel dropped chunks it had not read. With positions,
+                            // attach again from where it got to: the new receiver is subscribed under the lock that
+                            // produces the replay, so replay + receiver cover everything after `p` exactly once.
+                            Err(RecvError::Lagged(_)) => {
+                                let Some(p) = sent else { continue };
+                                match pty.attach_from(&id, Some(p)) {
+                                    None => {
+                                        let code = pty.exit_status(&id).flatten();
+                                        let _ = socket.send(Message::Text(pty_exit_frame(code).into())).await;
+                                        break;
+                                    }
+                                    Some(((_, caught_up, replay), handle, Some(r))) => {
+                                        output = caught_up;
+                                        // Dropping the old handle unregisters it.
+                                        flow = handle;
+                                        if flow_on { if let Some(f) = &flow { f.enable(); } }
+                                        // Too far behind for the scrollback: the client starts over from a snapshot.
+                                        if !r.delta && socket.send(Message::Text(pty_reset_frame(r.start).into())).await.is_err() { break; }
+                                        sent = Some(r.start + replay.len() as u64);
+                                        if !replay.is_empty() && socket.send(Message::Binary(replay.into())).await.is_err() { break; }
+                                    }
+                                    Some((_, _, None)) => continue,
+                                }
+                            }
                         },
                         msg = socket.recv() => match msg {
                             // The writer can close before the output stream has drained.
@@ -397,8 +454,8 @@ pub async fn pty(State(s): State<S>, caller: Caller, Path(id): Path<String>, ws:
                             Some(Ok(Message::Text(t))) => {
                                 let ev = match pty_ctl(t.as_str()) {
                                     PtyCtl::Resize { cols, rows } => PtyInput::Resize { cols, rows },
-                                    PtyCtl::Flow => { if let Some(f) = &flow { f.enable(); } continue; }
-                                    PtyCtl::Ack(n) => { if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
+                                    PtyCtl::Flow => { flow_on = true; if let Some(f) = &flow { f.enable(); } continue; }
+                                    PtyCtl::Ack(n) => { flow_on = true; if let Some(f) = &flow { f.enable(); f.ack(n); } continue; }
                                     PtyCtl::Text => PtyInput::Data(t.as_bytes().to_vec()),
                                 };
                                 let _ = input.send(ev);
@@ -452,6 +509,33 @@ mod pty_tests {
         let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None);
         for c in [&app, &agent, &external] {
             assert!(!visible(c, &shown()), "{:?}", c.actor);
+        }
+    }
+
+    /// `channels.changed` goes where the channels routes answer: the person on this computer (the shell, the CLI). A
+    /// Relay session is a user caller and still does not get it, full or read-only; nor does an app or a surface.
+    #[test]
+    fn a_channel_change_reaches_the_person_on_this_computer_only() {
+        let changed = || Event::new(crate::channels::CHANGED_EVENT, serde_json::json!({"id": "telegram"}));
+        let caller = |actor: Actor, kind: TokenKind, app_id: Option<&str>, read_only: bool, relay: Option<&str>, surface: Option<&str>| Caller {
+            actor, kind, app_id: app_id.map(Into::into), token_hash: String::new(), surface: surface.map(Into::into), read_only,
+            relay_session: relay.map(Into::into), instance: None, view_authority: None,
+        };
+        for kind in [TokenKind::Shell, TokenKind::Cli] {
+            assert!(visible(&caller(Actor::User, kind, None, false, None, None), &changed()), "{kind:?}");
+        }
+        for (read_only, session) in [(false, "s1"), (true, "s2")] {
+            let relay = caller(Actor::User, TokenKind::Shell, None, read_only, Some(session), None);
+            assert!(!visible(&relay, &changed()), "a relay session ({session}) is told when a channel changes");
+            assert!(visible(&relay, &Event::new("toast", serde_json::json!({}))), "and only that is kept from it");
+        }
+        let app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, None);
+        let surface = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, None, Some("panel"));
+        let remote_app = caller(Actor::App { app_id: "dev.mini.agent".into() }, TokenKind::App, Some("dev.mini.agent"), false, Some("s1"), None);
+        let external = caller(Actor::External { agent_id: "ext".into(), name: "Ext".into() }, TokenKind::External, None, false, None, None);
+        for c in [&app, &surface, &remote_app, &external] {
+            assert!(!visible(c, &changed()), "{:?}", c.actor);
+            assert!(!visible(c, &changed().for_app("dev.mini.agent")), "{:?}", c.actor);
         }
     }
 
@@ -519,10 +603,41 @@ mod pty_tests {
     }
 
     #[test]
+    fn after_is_read_from_the_query_and_bad_values_are_ignored() {
+        assert_eq!(pty_after(Some("token=x&after=42")), Some(42));
+        assert_eq!(pty_after(Some("after=0&token=x")), Some(0));
+        assert_eq!(pty_after(Some("after=18446744073709551615")), Some(u64::MAX));
+        for bad in ["after=", "after=-1", "after=+1", "after=1e3", "after=99999999999999999999999", "after=%34%32", "after", "token=x", "xafter=42", "token=after=42", ""] {
+            assert_eq!(pty_after(Some(bad)), None, "{bad:?}");
+        }
+        assert_eq!(pty_after(None), None);
+    }
+
+    #[test]
+    fn reset_frame_names_the_snapshot_start() {
+        assert_eq!(pty_reset_frame(0), r#"{"type":"reset","start":0}"#);
+        let r: serde_json::Value = serde_json::from_str(&pty_reset_frame(262144)).unwrap();
+        assert_eq!((r["type"].as_str(), r["start"].as_u64()), (Some("reset"), Some(262144)));
+        // Not a frame a client could send back as control or keystrokes by accident.
+        assert_eq!(pty_ctl(&pty_reset_frame(7)), PtyCtl::Text);
+    }
+
+    #[test]
     fn hello_and_exit_frames_are_valid_json_that_older_clients_understand() {
-        let h: serde_json::Value = serde_json::from_str(&pty_hello()).unwrap();
+        let h: serde_json::Value = serde_json::from_str(&pty_hello(true, None)).unwrap();
         assert_eq!(h["type"], "hello");
         assert_eq!(h["flow"]["high"], mini_caps::pty_stream::FLOW_HIGH);
+        assert!(h.get("resume").is_none());
+        // Without resume the frame is what hosts sent before positions existed, byte for byte.
+        assert_eq!(pty_hello(true, None), r#"{"type":"hello","protocol":2,"flow":{"high":2097152,"step":32768}}"#);
+        assert_eq!(
+            pty_hello(true, Some(PtyResume { start: 18233, delta: true })),
+            r#"{"type":"hello","protocol":2,"flow":{"high":2097152,"step":32768},"resume":{"start":18233,"delta":true}}"#
+        );
+        let h: serde_json::Value = serde_json::from_str(&pty_hello(false, Some(PtyResume { start: u64::MAX, delta: false }))).unwrap();
+        assert_eq!((h["type"].as_str(), h["protocol"].as_u64()), (Some("hello"), Some(2)));
+        assert!(h.get("flow").is_none(), "a backend without flow control offers none");
+        assert_eq!((h["resume"]["start"].as_u64(), h["resume"]["delta"].as_bool()), (Some(u64::MAX), Some(false)));
         let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(Some(3))).unwrap();
         assert_eq!((e["type"].as_str(), e["code"].as_i64()), (Some("exit"), Some(3)));
         let e: serde_json::Value = serde_json::from_str(&pty_exit_frame(None)).unwrap();

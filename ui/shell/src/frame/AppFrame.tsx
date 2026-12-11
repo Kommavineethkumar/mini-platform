@@ -34,6 +34,7 @@ import { frameById, markReady, post, registerFrame, type FrameCtx } from "./brid
 import { micBridge, micFrameOf } from "./micRuntime";
 import { onPlaced } from "./layer/placed";
 import { mountedFrames, rememberTitle } from "../state/frames";
+import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
@@ -71,8 +72,12 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
  */
 export function withBoot(url: string, appId: string): string {
   const theme = resolvedTheme.peek();
-  const tokens = lookMessages(appId, theme).pack.tokens;
-  return `${url}&mb=${enc(JSON.stringify({ d: theme === "dark" ? 1 : 0, t: tokens }))}`;
+  const { tokens, look } = lookMessages(appId, theme).pack;
+  // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  if (look && Object.keys(look.c).length > 0) mb.c = look.c;
+  if (look && look.m.length > 0) mb.m = look.m;
+  return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 
 const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
@@ -162,6 +167,10 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (visSent.current !== visible) { visSent.current = visible; post(ctx, { type: "visibility", visible }); }
     post(ctx, { type: "lifecycle", state: lifecycleOf(hidden) });
   }, [hidden, item.id]);
+  // The open being timed (state/frameTiming.ts). "Shown" is the first moment the frame is on screen: for a frame kept warm
+  // that is after it started loading.
+  const openTimer = useRef<FrameTimer | null>(null);
+  useEffect(() => { if (!hidden) openTimer.current?.shown(); }, [hidden, item.id, attempt]);
 
   // A layout effect: the frame must be registered with the bridge in the same task that put its iframe in the page.
   // A passive effect runs after the next paint (or a timer), and by then a small app has loaded and said `hello` to
@@ -172,6 +181,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     if (!win || !view || !src) return;
     setPhase("loading");
     setLoaded(false);
+    const timer = startFrameTimer(app.id, item.id, !!live.current.hidden);
+    openTimer.current = timer;
     let rectOn = false;
     let raf = 0;
     let gone = false;
@@ -181,6 +192,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     let opened = !viaGrant;
     const onLoad = () => {
       clearTimeout(loadTimer);
+      // The document's load counts even when its handshake beat it here.
+      if (opened) timer.loaded();
       if (!opened || reg.ctx.ready) return;
       loadTimer = setTimeout(() => setLoaded(true), 1500);
     };
@@ -225,7 +238,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
       }
       return issued;
     });
-    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); } });
+    tokenR.catch((e) => { if (!gone) { setErr(explain(e)); setPhase("error"); timer.finish(false); } });
 
     // Liquid Glass: the app's `glass.panels`, offset by this iframe and clipped to it; nothing while hidden.
     const glass = registerGlassFrame(iframe, () => !live.current.hidden);
@@ -329,6 +342,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             post(reg.ctx, { type: "events.status", connected: connectedNow });
             ho?.ready(reg.ctx);
             setPhase("ready");
+            timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
             // A new document always hears where it stands, whatever the last one was told.
@@ -356,6 +370,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             if (gone || thisDoc !== handoffDoc) break;
             const message = explain(e);
             setErr(message); setPhase("error");
+            timer.finish(false);
             void api.started(app, false, message).catch(() => {});
           }
           break;
@@ -560,6 +575,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
     const stop = layered ? () => {} : effect(() => { layout.value; sidebarWidth.value; sidebarMode.value; sidebarSheet.value; dragging.value; follow(); });
     return () => {
       gone = true; clearTimeout(renewTimer);
+      timer.finish(false); // an open still unfinished here never got ready: leave it on the record (a no-op after ready)
       clearTimeout(loadTimer); iframe.removeEventListener("load", onLoad);
       if (tabDrag.value?.sourceInstance === item.id) setTabDrag(null);
       micBridge.release(micFrameOf(reg.ctx), "drop"); // the frame is gone: nobody to give audio to

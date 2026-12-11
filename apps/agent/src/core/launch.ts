@@ -8,6 +8,8 @@
 //                  and a view already open starts a new chat for it so nothing from the chat on screen goes with it)
 //   Circle it:     { prefill, source: "ink" }  (the shell, after the person's press of "Ask the Agent about this" on a block
 //                  they looped with a pen; the block quoted as their draft question, never sent, whatever else it says)
+//   Living seams:  { prefill, source: "seam" }  (the shell, after the person's press of "Quote into Agent" on the Lasso card;
+//                  the quote with its source line as a draft, never sent, whatever else it says)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
@@ -124,7 +126,7 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
 }
 
 /** Hand-offs that are only ever a draft for the person to read and send: `send` is ignored for these. */
-export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink"]);
+export const DRAFT_ONLY: ReadonlySet<string> = new Set(["customs", "cable", "ink", "seam"]);
 
 /** Read the launch hand-off from view params (or a `view.params` command). Never throws. */
 export function parseLaunch(params: unknown): Launch {

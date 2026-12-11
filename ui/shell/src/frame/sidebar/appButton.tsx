@@ -1,11 +1,11 @@
-// What an app button does, wherever it is drawn: press opens the app, a drag carries it to a pane, the context menu lists its
+// What an app button does, wherever it is drawn: press opens the app (with Alt or Shift, beside the focused pane), a drag carries it to a pane, the context menu lists its
 // surfaces and settings. The sidebar's AppButton (Sidebar.tsx) and the theme frames' rails (frames/actions.tsx) both spread these,
 // so a frame's button behaves as the sidebar's does. A frame cannot import Sidebar.tsx (it reaches Panes, which imports the frame
 // registry), so this lives here, beside the sidebar's other leaf pieces.
 import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { ShellApp } from "../../api/client";
-import { openApp } from "../../state/launcher";
+import { arrangeApp, openApp } from "../../state/launcher";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
 import { pairTarget } from "../../state/pair";
@@ -18,7 +18,7 @@ export interface AppButtonHandlers {
   /** The Pair lab finds the button under a drag by this, and lights the one a drop would pair with. */
   "data-app-id": string;
   "data-pair-target": "" | undefined;
-  onClick: () => void;
+  onClick: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
   onPointerDown: (e: JSX.TargetedPointerEvent<HTMLElement>) => void;
   onContextMenu: (e: JSX.TargetedMouseEvent<HTMLElement>) => void;
   onDragOver: (e: JSX.TargetedDragEvent<HTMLElement>) => void;
@@ -33,7 +33,8 @@ export function useAppButton(a: ShellApp): { props: AppButtonHandlers; menu: JSX
     props: {
       "data-app-id": a.id,
       "data-pair-target": pairTarget.value === a.id ? "" : undefined,
-      onClick: () => openApp(a),
+      // Alt- or Shift-click opens the app beside the focused pane (the arrange bar's "Attach Right"); a plain click opens it as ever.
+      onClick: (e) => { if (e.altKey || e.shiftKey) arrangeApp(a, "attach-right"); else openApp(a); },
       onPointerDown: (e) => beginPaneDrag(e, { appId: a.id, title: a.manifest.name }),
       onContextMenu: (e) => { e.preventDefault(); setCtx({ x: e.clientX, y: e.clientY }); },
       // A Browser tab dropped on the Agent's icon (Pair lab); every other drop is left alone.

@@ -21,6 +21,7 @@ import { capText, computeUnifiedDiff } from "./diff";
 import { addFile, fileRecord, writePath } from "./files";
 import { RunGuard, inspectResult, isBlockedByDialog, stricterMode, withoutEnvelope, wrapUntrusted } from "./guard";
 import { stainForHost } from "./stain";
+import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
@@ -40,7 +41,9 @@ import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
+import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { stampRun } from "./run-health-store";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
@@ -267,6 +270,8 @@ const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
 /** The most model attempts one model step makes (retries and a fallback included). */
 const MAX_MODEL_ATTEMPTS = 6;
+/** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
+const STAMP_BUDGET_MS = 2_000;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -488,6 +493,18 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       await boundedHook(() => input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation }), input.signal);
     } catch {
       // a hook never changes how the run ended
+    }
+    // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
+    if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
+      const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
+      try {
+        // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
+        const clock = () => (p.now ? p.now() : Date.now());
+        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
+      } catch {
+        // run health never changes how the run ended
+      }
     }
   }
   return result;
@@ -1011,8 +1028,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
+    // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
+    const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
-    appendUser(conv.history, tagMessage(userContent(input.text, attachments), roomOfContext(run.context)));
+    appendUser(conv.history, tagMessage(userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments), roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);
@@ -2537,13 +2556,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   let lastChange: string | undefined;
   const heldRepeats = new Set<string>();
   // ---- one tool call
-  /** `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew. */
-  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }): Promise<ContentBlock> => {
+  /**
+   * `reattach`: the approval request an interrupted dispatch of this same call raised, to wait on instead of asking anew.
+   * `retried`: the person chose Retry for this call after an interruption left its outcome unknown.
+   */
+  // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
+  const invokeKeys = new Map<string, string>();
+  const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
-      const step: Step = { id: newId("step"), kind: "tool", action: action?.id ?? tu.name, toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
@@ -2556,7 +2581,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       // A name that is an offered tool's in all but case, punctuation or version is that tool: the call goes on under
       // the real name, through the same gate and approval as if it had been spelled right.
       const near = repairToolName(tu.name, specs.map((s) => s.name));
-      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach);
+      if (near.name && near.name !== tu.name) return execTool({ ...tu, name: near.name }, stopReason, reattach, retried);
       // A tool that exists but whose schema is not loaded yet is a different mistake from a made-up name: say how to load it.
       const hidden = progressive ? allTools.byName.get(tu.name) : undefined;
       const hint = hidden
@@ -2691,7 +2716,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // What the person washed earlier in the run goes with it: words on the host's card, never another choice.
     const hostStain = baseStain && washed ? { ...baseStain, washed } : baseStain;
     const invokeMode = stain && !hostStain ? stricterMode(callMode, "ask") : callMode;
-    const invokeExtra = hostStain ? { stain: hostStain } : undefined;
+    // The call's retry key goes with every invoke of it, so one the host already ran is not run again.
+    const idempotencyKey = simulated ? undefined : invokeKeys.get(tu.id);
+    const extraWith = (key: string | undefined) => hostStain || key ? { ...(hostStain ? { stain: hostStain } : {}), ...(key ? { idempotencyKey: key } : {}) } : undefined;
+    let invokeExtra = extraWith(idempotencyKey);
     const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: stepTitle(action, action.id, input), input: storable(input, 4000), cause: stepCause, status: "running", risk, startedAt: now(), ...(simulated ? { simulated: true } : {}), ...(stain ? { stain } : {}) };
     run.steps.push(step);
     run.segments.push({ type: "step", stepId: step.id });
@@ -2728,6 +2756,18 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       res = simulated ? simulateDryRunTool(action.id, input, risk)
         : reattach ? { status: "pending", request: reattach.request, expiresAt: reattach.expiresAt ?? 0, invocation: "" }
         : await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+      // The person chose Retry, and the host still holds the interrupted attempt's receipt without knowing how it ended,
+      // so the stored key can only be refused again. Their decision is what runs the action: it goes once more under a
+      // new key, saved first so a second interruption finds the key this attempt was sent with. A receipt that says the
+      // call finished or is still running stays the answer it is.
+      if (retried && idempotencyKey && receiptReason(res) === "outcome_unknown") {
+        const fresh = retryKey(idempotencyKey);
+        if (fresh) invokeKeys.set(tu.id, fresh);
+        else invokeKeys.delete(tu.id);
+        await execution?.rekey(tu.id, fresh);
+        invokeExtra = extraWith(fresh);
+        res = await p.invoke(action.id, scoped, runId, invokeMode, runContext, invokeExtra);
+      }
       for (let round = 0; res.status === "pending" && round < MAX_WAIT_ROUNDS; round++) {
         step.status = "waiting";
         step.request = res.request;
@@ -2960,6 +3000,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         : content;
       return { type: "tool_result", toolUseId: tu.id, content: resultContent, ...(blocked ? { isError: true } : {}) };
     }
+    // The host had already run this very call (its retry key has a receipt): it says so instead of running it again.
+    const replayed = replayOutcome(res);
+    if (replayed) {
+      step.status = replayed.isError ? "error" : "ok";
+      if (replayed.isError) step.error = replayed.content;
+      else step.summary = "Already ran; not run again";
+      if (res.invocation) step.invocation = res.invocation;
+      await saveRun();
+      return { type: "tool_result", toolUseId: tu.id, content: replayed.content, ...(replayed.isError ? { isError: true } : {}) };
+    }
     if (res.status === "denied") {
       step.status = "denied";
       step.error = res.error?.message || "Not allowed.";
@@ -3144,10 +3194,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       let uses: ToolUse[];
       let steered = false;
       const recoveringTurn = !!restoredTurn;
+      invokeKeys.clear();
       if (restoredTurn) {
         turn = restoredTurn;
         uses = turn.toolUses;
         restoredTurn = undefined;
+        // The keys the interrupted turn's calls were first sent with, as stored: a call that already ran is not run again.
+        for (const tool of run.resume?.pendingTools ?? []) if (tool.idempotencyKey) invokeKeys.set(tool.toolUseId, tool.idempotencyKey);
       } else {
       await applySteers();
       const bgNotices = await pollBg(p, run).catch(() => []);
@@ -3322,9 +3375,19 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       if (turn.text || uses.length) conv.history.push({ role: "assistant", content: tagReply(blocks, runRoom) });
       // The history and every intent are durable before a tool can be dispatched.
       await saveConv();
+      // Each call that can change something gets its retry key here, before it can be dispatched. The turn is told apart
+      // by how many steps the run has taken, which only grows: every model turn adds one, and a resumed run cuts back no
+      // further than the checkpoint of the turn whose keys it reads back. The history length would not do, because a
+      // summary mid-run shortens the history and a later turn could land on an earlier turn's length.
+      for (const u of uses) {
+        const tool = resolveTool(tools, u.name);
+        const key = tool && tool.sideEffect !== "none" ? invokeKey(runId, run.steps.length, u.id) : undefined;
+        if (key) invokeKeys.set(u.id, key);
+      }
       if (execution) await execution.boundary({ text: turn.text, stopReason: turn.stopReason }, uses.map((u) => ({
         toolUseId: u.id, name: u.name, action: resolveTool(tools, u.name)?.id ?? virtualActionId(u.name), input: u.input,
         readOnly: READ_ONLY_VIRTUAL.has(u.name) || resolveTool(tools, u.name)?.sideEffect === "none", state: "intent" as const,
+        ...(invokeKeys.has(u.id) ? { idempotencyKey: invokeKeys.get(u.id) } : {}),
       })));
       else await saveRun();
       }
@@ -3439,7 +3502,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         // on that one card rather than on it and a second request for the same call. A request that was already
         // answered (the step moved past "waiting") is not re-used: retrying then means invoking again.
         const reattach = retriedUnknown && !recovered ? awaitingApproval.get(use.id) : undefined;
-        let result = recovered ?? await execTool(use, turn.stopReason, reattach);
+        let result = recovered ?? await execTool(use, turn.stopReason, reattach, retriedUnknown);
         if (retriedUnknown && !recovered && result.type === "tool_result") {
           const note = "The previous dispatch had an unknown outcome. The person chose to retry. ";
           result = { ...result, content: typeof result.content === "string" ? note + result.content : [{ type: "text", text: note }, ...result.content] };

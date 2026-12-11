@@ -741,7 +741,7 @@ async fn run_once(state: &S, app: InstalledApp, ctx: Context, block: BackgroundB
     let actor = Actor::App { app_id: app.id.clone() };
     let limits = block.limits();
     let claim = Claim::new(&app, &background_surface(block.needs(&app.manifest)));
-    let req = InvokeRequest { action: trigger.action.clone(), input: input_for(&trigger, &why), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None };
+    let req = InvokeRequest { action: trigger.action.clone(), input: input_for(&trigger, &why), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
     let sink = Arc::new(Mutex::new(RunStats::default()));
     let started = now_ms();
     let t0 = std::time::Instant::now();

@@ -30,7 +30,7 @@ Priority: **P0** blocks daily use. **P1** expected by users of the category. **P
 | Errors | capability and role errors are mapped to plain sentences | `src/App.tsx` (`explain`) |
 
 ### 1.3 Host limits that apply (`crates/mini-caps/src/pty.rs`)
-- Scrollback held by the host: `SCROLLBACK_BYTES` = 256 KiB per session.
+- Scrollback held by the host: `SCROLLBACK_BYTES` = 1 MiB per session.
 - At most `MAX_RUNNING` = 32 running sessions; `MAX_FINISHED` = 8 ended sessions kept.
 - `MAX_WRITE` = 1 MiB per write.
 - CONTRACT section 3 lists `host.pty` ops as spawn, write, resize, kill and list. There is no read or scrollback op, so `terminal.output` can read only what the view's xterm buffer holds.
@@ -100,7 +100,7 @@ Aside's developer surface (CLI, MCP server, browser REPL) is a separate tool, no
 | G14 | Renderer may be slow on heavy output | Output-heavy tasks | P2 | S | A 50 MB output fixture stays responsive (measured); WebGL addon only if it helps | `@xterm/addon-webgl` (app) |
 | G15 | No copy on select, clear screen | Convenience | P2 | S | Setting copies on selection; Cmd+K clears the visible buffer | none |
 | G16 | No global hotkey or quick terminal | Ghostty, iTerm2 | P2 | M | A hotkey brings the Terminal forward with a session | core: palette or hotkey (PARITY PAR12) |
-| G17 | No remote hosts | SSH is a category expectation for many users | P2 | L | Decision only | core: mini-caps; policy |
+| G17 | No remote hosts | SSH is a category expectation for many users | P2 | L | Partly done: Profiles has "New SSH host" (one shared connection per host, dead links noticed in under a minute). A remote-aware file or editor view is still a decision | core: mini-caps; policy |
 
 No P0 gap was found in the terminal itself. The basic shell, reattach, copy, paste and the agent hand-off work in code. The top items are P1.
 

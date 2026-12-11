@@ -1,5 +1,5 @@
 /* The "All apps" launcher (frame/Launcher.tsx). Same family as the palette: a centred sheet over a scrim, the kit's tokens only. */
-.lc-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
+.lc-scrim { position: fixed; inset: 0; background: var(--scrim-picker); z-index: var(--z-picker-scrim); animation: mini-fade var(--dur-base) var(--ease); }
 /* --lc-top: its top edge, clear of the notch and of macOS's window buttons (--traffic-clear, kit tokens.css); its height keeps 12 px clear of the home indicator or the keyboard (--bottom-inset). */
 .lc-panel { --lc-top: max(calc(12 * var(--dvh)), calc(var(--safe-top) + 12px), var(--traffic-clear)); position: fixed; left: 50%; top: var(--lc-top); width: min(760px, calc(100vw - 32px));
   max-height: min(580px, calc(78 * var(--dvh)), calc(100 * var(--dvh) - var(--lc-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
@@ -19,7 +19,7 @@
 /* Pinned is an icon grid (the order is the person's); the other groups stay lists, for their descriptions and badges. */
 .lc-grid[data-group="pinned"] { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--sp-2); }
 .lc-grid[data-group="pinned"] .lc-open { flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-15) var(--sp-2); min-height: max(96px, var(--hit)); }
-.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: 13px; }
+.lc-grid[data-group="pinned"] .lc-ico { width: 48px; height: 48px; border-radius: var(--c-tile-r, 13px); }
 .lc-grid[data-group="pinned"] .lc-t { flex: none; width: 100%; align-items: center; }
 .lc-grid[data-group="pinned"] .lc-n { max-width: 100%; font-size: var(--fs-sm); }
 .lc-grid[data-group="pinned"] .lc-s, .lc-grid[data-group="pinned"] .lc-badges { display: none; }
@@ -38,7 +38,7 @@
 .lc-row:hover, .lc-row:focus-within { background: var(--hover); }
 .lc-open { flex: 1; min-width: 0; min-height: max(44px, var(--hit)); display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-15) var(--sp-1) var(--sp-15) var(--sp-2); border: 0; background: transparent; text-align: left; border-radius: var(--r-md); color: var(--ink); }
 .lc-open:focus-visible, .lc-pin:focus-visible, .lc-arr:focus-visible, .lc-arrbar button:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
-.lc-ico { flex: none; width: 32px; height: 32px; border-radius: 9px; background: var(--raised); box-shadow: var(--card-shadow); display: grid; place-items: center; color: var(--ink); }
+.lc-ico { flex: none; width: 32px; height: 32px; border-radius: var(--c-tile-r, 9px); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--card-shadow)); display: grid; place-items: center; color: var(--ink); }
 .lc-ico:has(.mini-app-icon) { background: transparent; box-shadow: none; }
 .lc-t { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .lc-n { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

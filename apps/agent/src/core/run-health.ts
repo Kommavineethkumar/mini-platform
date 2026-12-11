@@ -1,0 +1,141 @@
+import type { Cost } from "./pricing";
+import type { Conversation, ErrorClass, Run, RunStatus, Step } from "./types";
+import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "./virtual-names";
+
+export type SignalId =
+  | "run_failed" | "stopped_by_limit" | "empty_answer" | "repeated_tool_error" | "retry_storm"
+  | "high_tool_error_rate" | "no_progress_loop" | "circuit_opened" | "undelivered_handoff"
+  | "unknown_outcome" | "cost_spike" | "slow_run" | "broken_tool_across_runs"
+  | "used_fallback_model" | "escalated" | "guard_tripped" | "finished_clean";
+export type SignalLevel = "bad" | "info";
+export interface RuleHit { id: SignalId; level: SignalLevel | null; key?: string }
+
+/** Counts, enums and ids only. Never free text: no prompt, answer, error message, tool input or output. */
+export interface RunFacts {
+  v: 1; runId: string; conversationId: string; subject: string;
+  status: RunStatus; reason?: string; startedAt: number; endedAt?: number; durationMs?: number;
+  steps: number; toolSteps: number; toolErrors: number;
+  /** Declared tool id (or "unknown") -> error steps, top 8. */
+  errorsByTool: Record<string, number>;
+  /** Tool in a no-progress loop. */
+  loopTool?: string;
+  /** Error class of the last attempt only; absent when that attempt succeeded, even if an earlier one failed. */
+  attempts: number; errorClass?: ErrorClass;
+  costUsd?: number; costEstimated?: boolean;
+  hasFinalText: boolean; hasChangeSet: boolean;
+  handoffFailed: boolean;
+  /** The run's model id, only when it is a short id (`MODEL_ID`); never a display name. */
+  model?: string;
+  /** An attempt ran on the fallback model. */
+  fallbackUsed: boolean;
+  /** The run escalated from its triage model to its primary one. */
+  escalated: boolean;
+  /** The prompt-injection guard flagged content the run read (the flag only, never its reasons or source). */
+  guardTripped: boolean;
+  origin: "ui" | "worker";
+}
+export interface RunStamp extends RunFacts { signals: RuleHit[]; backfilled?: true }
+
+/** Reasons a run stops on a limit (confirmed from the `finish(...)` reasons in loop.ts). */
+export const STOPPED_BY_LIMIT_REASONS: readonly string[] = [
+  "max_steps", "cost_budget", "max_cost", "output_limit", "budget", "max_tokens", "max_minutes", "max_continuations",
+];
+
+export const THRESHOLDS = {
+  repeatedToolError: 3, retryStorm: 3, brokenToolRuns: 3, brokenToolWindow: 5,
+  baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000,
+  // The next three are this plan's choices; tuned on the Phase 5 printout.
+  loopRepeats: 3, errorRateMinTools: 5, errorRate: 0.5,
+  issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
+} as const;
+
+/** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
+const REASON_CODE = /^[a-z0-9_.-]{1,40}$/i;
+/** A model id as providers write them (`claude-sonnet-4.5`, `openrouter/anthropic/claude:beta`); anything else is left out. */
+const MODEL_ID = /^[A-Za-z0-9._:/@-]{1,80}$/;
+const TOOLS_KEPT = 8;
+
+/**
+ * The only tool names a stamp keeps: an app's declared action id (`files.read.v1`, the contract's `<app>.<name>.v<n>`),
+ * an MCP tool id (`mcp.<server>.<tool>`, the host's own server and tool name rules) or one of the loop's own bare tools.
+ * A step's action can hold a name the model wrote (a call nothing resolved), so anything else counts as "unknown".
+ * Each is at most 106 characters.
+ */
+const DECLARED_ID = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z0-9_]{1,32}){1,4}\.v[0-9]{1,3}$/;
+const MCP_ID = /^mcp\.[a-z0-9][a-z0-9_-]{0,31}\.[A-Za-z0-9_-]{1,64}$/;
+const LOOP_TOOLS: ReadonlySet<string> = new Set([ESCALATE_MODEL, DELEGATE_PARALLEL_TOOL]);
+
+export function subjectOf(conversation: Conversation | undefined): string {
+  return conversation?.bot ? `bot:${conversation.id}` : "chats";
+}
+
+function toolName(step: Step): string {
+  // Never `step.title`: it is display text and can carry the person's words.
+  const id = typeof step.action === "string" ? step.action.trim() : "";
+  return DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id) ? id : "unknown";
+}
+
+function errorsByTool(tools: Step[]): Record<string, number> {
+  const counts = new Map<string, number>();
+  for (const s of tools) {
+    if (s.status !== "error") continue;
+    const name = toolName(s);
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const top = [...counts].sort((a, b) => b[1] - a[1]).slice(0, TOOLS_KEPT);
+  return Object.fromEntries(top);
+}
+
+/** The tool of the first run of `loopRepeats` consecutive tool steps with equal action, input and output. Memory only. */
+function loopToolOf(tools: Step[]): string | undefined {
+  const need = THRESHOLDS.loopRepeats;
+  let prev = "";
+  let len = 0;
+  for (const s of tools) {
+    let key: string;
+    try { key = `${s.action}\u0000${JSON.stringify(s.input)}\u0000${JSON.stringify(s.output)}`; } catch { key = ""; }
+    len = key !== "" && key === prev ? len + 1 : 1;
+    prev = key;
+    if (key !== "" && len >= need) return toolName(s);
+  }
+  return undefined;
+}
+
+export function factsOf(run: Run, conversation: Conversation | undefined): RunFacts {
+  const steps = run.steps ?? [];
+  const tools = steps.filter((s) => s.kind === "tool");
+  const attempts = run.attempts ?? [];
+  const cost: Cost | undefined = run.cost;
+  const durationMs = typeof run.endedAt === "number" && typeof run.startedAt === "number" && run.endedAt >= run.startedAt
+    ? run.endedAt - run.startedAt : undefined;
+  const lastClass = attempts.at(-1)?.errorClass;
+  const facts: RunFacts = {
+    v: 1,
+    runId: run.id,
+    conversationId: run.conversationId,
+    subject: subjectOf(conversation),
+    status: run.status,
+    startedAt: run.startedAt,
+    steps: steps.length,
+    toolSteps: tools.length,
+    toolErrors: tools.filter((s) => s.status === "error").length,
+    errorsByTool: errorsByTool(tools),
+    attempts: attempts.length,
+    hasFinalText: (run.segments ?? []).some((g) => g.type === "text" && typeof g.text === "string" && g.text.trim() !== ""),
+    hasChangeSet: run.changeSet !== undefined,
+    handoffFailed: steps.some((s) => s.virtual === "handoff" && s.status === "error"),
+    fallbackUsed: attempts.some((a) => a.fallback === true),
+    escalated: run.escalatedAt !== undefined || steps.some((s) => s.virtualKind === "escalate"),
+    guardTripped: run.guard?.flagged === true,
+    origin: run.origin,
+  };
+  if (typeof run.model === "string" && MODEL_ID.test(run.model)) facts.model = run.model;
+  if (run.reason !== undefined) facts.reason = REASON_CODE.test(run.reason) ? run.reason : "other";
+  if (run.endedAt !== undefined) facts.endedAt = run.endedAt;
+  if (durationMs !== undefined) facts.durationMs = durationMs;
+  const loopTool = loopToolOf(tools);
+  if (loopTool !== undefined) facts.loopTool = loopTool;
+  if (lastClass !== undefined) facts.errorClass = lastClass;
+  if (cost) { facts.costUsd = cost.usd; facts.costEstimated = cost.unpriced; }
+  return facts;
+}

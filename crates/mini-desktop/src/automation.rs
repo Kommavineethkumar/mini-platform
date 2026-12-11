@@ -1337,7 +1337,8 @@ fn punct_code(c: char) -> &'static str {
     }
 }
 
-fn key_named(name: &str, mods: Mods) -> Option<Key> {
+/// The key with a DOM name ("Enter", "ArrowLeft", "F5" …), `None` for a name that is not one.
+pub fn key_named(name: &str, mods: Mods) -> Option<Key> {
     let n = NAMED.iter().find(|n| n.key == name)?;
     // Space types a space and Enter a newline even when Shift is held; Ctrl, Alt and Meta make them commands.
     let text = if mods.command() { None } else { n.text.map(String::from) };

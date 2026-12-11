@@ -74,7 +74,27 @@ The body text is 13 px. Mini is dense on purpose; do not scale everything up you
 * **Right-click and menus.** Use `mini.ui.contextMenu` for a context menu so it matches the system's; it is drawn by the shell and appears above everything.
 * **Titles.** Set the pane title with `mini.ui.setTitle(title, subtitle?)`, and keep it current: it is what the person sees in the tab and in the Library.
 * **Resizing.** Your view lives in panes of any size from a narrow sidebar panel (about 300 px) to a full page. No fixed widths larger than the narrowest slot you declared, and no horizontal scroll.
-* **Loading.** Show the layout first and fill in (`Skeleton`, `Spinner` after a short delay). Never a blank page.
+* **Loading.** Show the layout first and fill in with `Skeleton`. Never a blank page. For an action, what the control shows depends on how long the work has run, so a fast call does not flash and a slow one is not silent:
+
+  | The work has run | Show |
+  |---|---|
+  | under 100 ms | Nothing new. Ignore a repeat press, but do not dim the control. |
+  | up to 1 s | The control disabled. Nothing else. |
+  | 1 to 3 s | Add a spinner in the control. |
+  | over 3 s | Name the step in the label ("Installing…"). The button must not shrink. |
+
+  When a refresh may be fast here and slow over the network, keep what is on screen and wait 200 ms before a spinner or skeleton replaces it. A first paint still shows the layout at once. The kit has the ladder as code: `BusyButton` draws it on a button, `usePending` gives the stage for your own control, `useDelayed` is the 200 ms wait, and `FEEDBACK_MS` holds the numbers. Do not pick your own thresholds.
+
+  ```tsx
+  import { BusyButton, Spinner, useDelayed } from "@mini/kit";
+
+  // Give it `busy` and it follows the ladder; from 3 s the label becomes `busyLabel` without the button shrinking.
+  <BusyButton kind="primary" busy={saving} busyLabel="Saving…" onClick={save}>Save</BusyButton>
+
+  // A refresh: the rows stay, and the spinner joins the heading only if the reload takes more than 200 ms.
+  const slow = useDelayed(reloading);
+  <h2>Recent {slow && <Spinner />}</h2>
+  ```
 * **Empty.** Say what is missing and offer the next step:
 
 ```tsx file=examples/cap-tour/src/kit.tsx region=empty
@@ -102,6 +122,8 @@ export function ConfirmDelete({ onDone }: { onDone: (deleted: boolean) => void }
   );
 }
 ```
+
+* **Backing out is never destructive.** Cancel, Close, Dismiss, Not now, Back and Keep editing are plain or ghost, never `kind="danger"`, `tone="danger"` or a `danger` menu item. Danger is for the action that loses something. Discard is danger only when it throws away unsaved work. A verb with an object ("Cancel job", "Close and stop the app") is an action, not a back-out.
 
 ## Touch, small screens and text size
 
@@ -202,7 +224,7 @@ Mini keeps each platform's own window frame. You never draw window controls or a
 * Works at 300 px and at full page, in light and dark, under a finger and at 130 % text.
 * Everything reachable and operable by keyboard, with the kit's solid focus ring (or `outline: 2px solid var(--focus-ring)`) on every control.
 * Glass only on floating layers, from the material tokens; no window controls or drag regions in the view.
-* Loading, empty and error states exist.
+* Loading, empty and error states exist; loading follows the duration ladder.
 * Plain, short, sentence-case words; verbs on buttons.
 * No timers or animation while hidden.
 * Reduced motion respected.
