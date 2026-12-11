@@ -27,7 +27,7 @@ it("a true first run opens the Agent and asks for focus instead of showing the n
 });
 
 // `firstRunHandled` lives in the store module, so each case loads a fresh copy; `boot` is one page load of the shell.
-async function boot(ids: Array<{ id: string; enabled?: boolean }>, search = "") {
+async function boot(ids: Array<{ id: string; enabled?: boolean }>, search = "", saved: unknown = null) {
   vi.resetModules();
   window.history.replaceState(null, "", `/${search}`);
   const { api } = await import("../api/client");
@@ -35,7 +35,7 @@ async function boot(ids: Array<{ id: string; enabled?: boolean }>, search = "") 
   vi.spyOn(api, "contexts").mockResolvedValue({ active: { workspace: "local:a" }, local: [], accounts: [] } as never);
   const app = (a: { id: string; enabled?: boolean }) => ({ id: a.id, enabled: a.enabled ?? true, manifest: { name: a.id, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }] } });
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(ids.map(app)), { headers: { "Content-Type": "application/json" } })));
-  vi.spyOn(api, "layout").mockResolvedValue(null as never);
+  vi.spyOn(api, "layout").mockResolvedValue(saved as never);
   vi.spyOn(api, "requests").mockResolvedValue([]);
   vi.spyOn(api, "sessions").mockResolvedValue([]);
   await store.loadContext(false, true);
@@ -66,6 +66,27 @@ describe("first run without the happy path", () => {
     expect(s.firstRunChoice.value).toBe(true);
     expect(s.firstRunFocusAgent.value).toBe(false);
     expect(s.layout.value.items).toEqual([]);
+  });
+
+  it("without ?firstrun=1 a profile with recents and the seen flag gets no choice", async () => {
+    localStorage.setItem("mini.firstRunSeen", "true");
+    localStorage.setItem("mini.recents.local:a", JSON.stringify([{ appId: "dev.mini.browser", viewId: "main" }]));
+    const s = await boot([{ id: "dev.mini.browser" }, { id: "dev.mini.agent" }]);
+    expect(s.firstRunChoice.value).toBe(false);
+  });
+
+  it("?firstrun=1 also wins over recents on an empty layout", async () => {
+    localStorage.setItem("mini.firstRunSeen", "true");
+    localStorage.setItem("mini.recents.local:a", JSON.stringify([{ appId: "dev.mini.browser", viewId: "main" }]));
+    const s = await boot([{ id: "dev.mini.browser" }, { id: "dev.mini.agent" }], "?firstrun=1");
+    expect(s.firstRunChoice.value).toBe(true);
+  });
+
+  it("?firstrun=1 never replaces saved panes", async () => {
+    const saved = { mode: 1, panes: [{ id: "kept", appId: "dev.mini.browser", viewId: "main" }] };
+    const s = await boot([{ id: "dev.mini.browser" }, { id: "dev.mini.agent" }], "?firstrun=1", saved);
+    expect(s.layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.browser"]);
+    expect(s.firstRunChoice.value).toBe(false);
   });
 
   it("a second load of the same profile is not a first run", async () => {

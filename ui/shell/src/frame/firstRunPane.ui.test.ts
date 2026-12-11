@@ -64,6 +64,27 @@ it("the empty pane shows no recents group when nothing was closed", () => {
   expect(root.querySelector(".slot-recents")).toBeNull();
 });
 
+it("two closed views of one app read apart, by the view's own title", () => {
+  const notes = app("dev.mini.notes", "Notes", "productivity") as unknown as { manifest: { views: unknown[] } };
+  notes.manifest.views = [{ id: "main", title: "Notes", slots: ["pane"] }, { id: "archive", title: "Archive", slots: ["pane"] }];
+  apps.value = [app("dev.mini.agent", "Agent", "agent"), notes as never];
+  recents.value = [{ appId: "dev.mini.notes", viewId: "archive" }, { appId: "dev.mini.notes", viewId: "main" }];
+  act(() => render(h(Panes, {}), root));
+  expect([...root.querySelectorAll(".slot-recents button")].map((b) => b.textContent)).toEqual(["Notes · Archive", "Notes"]);
+});
+
+it("a view the app no longer has is not offered back", () => {
+  recents.value = [{ appId: "dev.mini.notes", viewId: "removed" }];
+  act(() => render(h(Panes, {}), root));
+  expect(root.querySelector(".slot-recents")).toBeNull();
+});
+
+it("core pages come back by their title, and a page that no longer exists does not", () => {
+  recents.value = [{ appId: "core", viewId: "no-such-page" }, { appId: "core", viewId: "settings" }];
+  act(() => render(h(Panes, {}), root));
+  expect([...root.querySelectorAll(".slot-recents button")].map((b) => b.textContent)).toEqual(["Settings"]);
+});
+
 it("a recent brings its view back into the pane", () => {
   recents.value = [{ appId: "dev.mini.notes", viewId: "main" }];
   act(() => render(h(Panes, {}), root));

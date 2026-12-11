@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { appliedSummary, countsAsInteraction, emptyPaneRecents, firstRunChoices, firstRunForced, isTrueFirstRun, listPaneNames, resumeSummary, resumeVisible } from "./resumeModel";
+import { appliedSummary, countsAsInteraction, emptyPaneRecents, firstRunChoices, firstRunForced, isTrueFirstRun, listPaneNames, recentViewName, resumeSummary, resumeVisible } from "./resumeModel";
 
 describe("resumeSummary", () => {
   it("says what came back", () => {
@@ -89,5 +89,18 @@ describe("emptyPaneRecents", () => {
     const out = emptyPaneRecents(list, [], nameOf, 2);
     expect(out).toHaveLength(2);
     expect(out[0]?.params).toEqual({ id: 1 });
+  });
+});
+
+describe("recentViewName", () => {
+  const app = { name: "Notes", views: [{ id: "main", title: "Notes" }, { id: "archive", title: "Archive" }, { id: "bare" }] };
+  it("names a view by the app and its own title, and a plain view by the app", () => {
+    expect(recentViewName(app, "archive")).toBe("Notes · Archive");
+    expect(recentViewName(app, "main")).toBe("Notes");
+    expect(recentViewName(app, "bare")).toBe("Notes");
+  });
+  it("is null when the app or the view is gone", () => {
+    expect(recentViewName(undefined, "main")).toBeNull();
+    expect(recentViewName(app, "gone")).toBeNull();
   });
 });

@@ -63,8 +63,8 @@ import { PaneLeash } from "./PaneLeash";
 import { ForkPaneNote, ForkSlotNote } from "./ForkBranch";
 import { DeskHour } from "./DeskHour";
 import { MiseCard } from "./MiseCard";
-import { emptyPaneRecents } from "../state/resumeModel";
-import { pageIcon, pageTitle } from "../state/pages";
+import { emptyPaneRecents, recentViewName } from "../state/resumeModel";
+import { pageIcon, resolvePage } from "../state/pages";
 import { NextThingCard } from "./NextThingCard";
 import { SeasonCard } from "./SeasonCard";
 import { LentBand } from "./PassingPaper";
@@ -327,7 +327,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, mise }: 
   // Always this column of the split, never the full page; an app already open in another column gets a second pane here.
   const open = (appId: string, viewId?: string, params?: unknown) => openView({ appId, ...(viewId ? { viewId } : {}), ...(params !== undefined ? { params } : {}), slot: "pane", placement: "replace", column: index, newInstance: columns(layout.value).some((c) => c.appId === appId && (!viewId || c.viewId === viewId)) });
   // Closed views to bring back, on the first empty pane only (the others stay a plain list of apps).
-  const back = mise ? emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? pageTitle(viewId) : appById.value.get(appId)?.manifest.name ?? null)) : [];
+  const back = mise ? emptyPaneRecents(recents.value, layout.value.items, (appId, viewId) => (appId === CORE ? (resolvePage(viewId).def?.title ?? null) : recentViewName(appById.value.get(appId)?.manifest, viewId))) : [];
   // The desk at this hour (labs.deskhour) draws the first empty pane as a desk; the next thing then sits on it as a note.
   const desk = !!mise && deskHourOn.value;
   const body = (

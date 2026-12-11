@@ -43,6 +43,17 @@ export function firstRunForced(search: string): boolean {
   return new URLSearchParams(search).get("firstrun") === "1";
 }
 
+/**
+ * How an empty pane names a closed view of an installed app: the view's own title after the app's name, so two views of
+ * one app tell apart, and the app's name alone when the view carries none. Null when the app or the view is gone.
+ */
+export function recentViewName(app: { name: string; views: readonly { id: string; title?: string }[] } | undefined, viewId: string): string | null {
+  if (!app) return null;
+  const view = app.views.find((v) => v.id === viewId);
+  if (!view) return null;
+  return view.title && view.title !== app.name ? `${app.name} · ${view.title}` : app.name;
+}
+
 export interface EmptyRecent { appId: string; viewId: string; params?: unknown; name: string }
 
 /**
