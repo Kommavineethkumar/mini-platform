@@ -1,5 +1,6 @@
 // X-ray (Labs), scripts as layers in site information: one read of the engine's request log, from when this page's
-// counts began, shown as layers with counts and sizes. It only shows: no button cuts, stores or sends anything.
+// counts began, shown as layers with counts and sizes. Without cutting it only shows; with it, each other sites' layer has
+// Cut, which cuts on the person's press only, with Reload and Undo.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -67,5 +68,57 @@ describe("X-ray, scripts by layer", () => {
     expect([...root.querySelectorAll("button")]).toHaveLength(0);
     expect(root.textContent).toContain("Sites Mini doesn't know");
     expect(root.textContent).toContain("px.test");
+  });
+});
+
+describe("X-ray, cutting a layer", () => {
+  type Cutting = { page: string; here: string[]; cut: string[]; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onReload: () => void };
+  let state: { here: string[]; calls: [string[], boolean][]; reloads: number };
+  const cutting = (): Cutting => ({
+    page: "news.test", here: state.here, cut: state.here, letThrough: [],
+    onCut: (sites, on) => { state.calls.push([[...sites], on]); state.here = on ? [...new Set([...state.here, ...sites])] : state.here.filter((s) => !sites.includes(s)); },
+    onReload: () => { state.reloads++; },
+  });
+  const draw = async () => { await act(async () => { render(h(XrayLayers, { wvId: "wv_1", top: "https://news.test", since: 50, cutting: cutting() }), root); }); await settle(); };
+  const button = (text: string, scope: ParentNode = root) => [...scope.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+  const ads = () => root.querySelector(".xray-layer-ads") as HTMLElement;
+
+  beforeEach(() => {
+    state = { here: [], calls: [], reloads: 0 };
+    network.mockResolvedValue({ next: 4, complete: true, entries: [
+      e("https://news.test/app.js", 1024),
+      e("https://securepubads.g.doubleclick.net/t.js", 2048),
+      e("https://c.amazon-adsystem.com/a.js", 1024),
+      e("https://px.test/p.js", 512),
+    ] });
+  });
+
+  it("cuts nothing until the press, and never offers this site's own layer", async () => {
+    await draw();
+    expect(state.calls).toEqual([]);
+    expect(button("Cut", root.querySelector(".xray-layer-own")!)).toBeUndefined();
+    expect(button("Cut 2", ads())?.title).toBe("Pages of news.test load nothing more from doubleclick.net and amazon-adsystem.com.");
+    expect(button("Cut", root.querySelector(".xray-layer-unknown")!)?.title).toContain("Mini doesn't know what these sites are for");
+  });
+
+  it("cuts the layer's sites on this site on a press, then offers Reload and Undo, which lifts only that press", async () => {
+    await draw();
+    await act(async () => { button("Cut 2", ads())!.click(); });
+    expect(state.calls).toEqual([[["doubleclick.net", "amazon-adsystem.com"], true]]);
+    await draw();
+    expect(ads().querySelector(".xray-layer-done")?.textContent).toContain("Cut 2 sites on news.test. Reload to see this page without them.");
+    expect(button("Cut 2", ads())).toBeUndefined();
+    await act(async () => { button("Reload", ads())!.click(); });
+    expect(state.reloads).toBe(1);
+    // A cut made since then, elsewhere, of another site stays: Undo lifts only what this press cut and still holds.
+    state.here = ["doubleclick.net", "px.test"];
+    await draw();
+    expect(ads().querySelector(".xray-layer-done")?.textContent).toContain("Cut 1 site on news.test. Reload to see this page without it.");
+    await act(async () => { button("Undo", ads())!.click(); });
+    expect(state.calls[1]).toEqual([["doubleclick.net"], false]);
+    expect(state.here).toEqual(["px.test"]);
+    await draw();
+    expect(button("Cut 2", ads())).toBeDefined();
+    expect(root.querySelector(".xray-layer-unknown .xray-layer-cut")?.textContent).toBe("Cut on news.test");
   });
 });

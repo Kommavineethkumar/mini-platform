@@ -391,4 +391,27 @@ describe("X-ray in site information", () => {
     expect(part().querySelector(".xray-stopped-n")).toBeNull();
     cutState.page = ""; cutState.sites = []; cutState.everywhere = []; cutState.paused = false;
   });
+
+  it("gives each other sites' layer a Cut on this site, through the same cut path, but not while cuts are paused", async () => {
+    cutState.page = "news.test"; cutState.sites = ["px.test"]; cutState.everywhere = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = []; cutState.reloads = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 1)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 2, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+      { seq: 3, url: "https://px.test/p.js", type: "script", ts: 80, bytes: 100 },
+    ] });
+    await show();
+    expect(cutState.calls).toEqual([]);
+    const ads = root.querySelector(".xray-layer-ads") as HTMLElement;
+    const cut = [...ads.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement;
+    expect(root.querySelector(".xray-layer-unknown .xray-layer-cut")?.textContent).toBe("Cut on news.test");
+    await act(async () => { cut.click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    cutState.paused = true;
+    render(null, root);
+    await show();
+    expect(root.querySelector(".xray-layer-ads")).not.toBeNull();
+    expect([...root.querySelectorAll(".xray-layer button")].map((b) => b.textContent)).not.toContain("Cut");
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
+  });
 });
