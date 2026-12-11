@@ -245,9 +245,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   top: 10px;
   transform: translateX(-50%);
   width: min(480px, calc(100% - 24px));
-  background: var(--pop);
-  border-radius: var(--r-lg);
-  box-shadow: var(--pop-shadow);
+  background: var(--c-pop-c, var(--pop));
+  border-radius: var(--c-pop-r, var(--r-lg));
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
   overflow: hidden;
   display: flex;
   flex-direction: column;

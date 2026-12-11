@@ -69,7 +69,7 @@
 .ag-resizer:hover::after, .ag-resizer:focus-visible::after, .ag-resizer.dragging::after { background: var(--agent-line); }
 
 /* ---- Appearance panel: the look's choices, off the top bar */
-.ag-look-pop { position: absolute; top: 44px; right: var(--sp-2); z-index: 35; width: min(340px, calc(100% - var(--sp-4))); max-height: calc(100% - 56px); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--r-xl); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); outline: none; font-size: var(--fs-sm); } /* style-ok: the Appearance popover floats above the shell chrome */
+.ag-look-pop { position: absolute; top: 44px; right: var(--sp-2); z-index: 35; width: min(340px, calc(100% - var(--sp-4))); max-height: calc(100% - 56px); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); outline: none; font-size: var(--fs-sm); } /* style-ok: the Appearance popover floats above the shell chrome */
 .ag-look-row { min-width: 0; margin: 0; padding: 0; border: 0; }
 .ag-look-title { padding: 0 0 var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 .ag-look-seg { display: flex; flex-wrap: wrap; gap: var(--sp-1); }

@@ -275,7 +275,7 @@
 /* Full-skin, sidebar: the sidebar is the window, capped at 420 px and centred above that. */
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sidebar:not(.sheet) { width: min(100%, 420px); left: max(0px, calc(50% - 210px)); }
 .shell[data-stage="full-skin"][data-skin="sidebar"] .sb-grip { display: none; }
-.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--r-2xl); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--pop-shadow); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
+.sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--c-dlg-r, var(--r-2xl)); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--c-pop-sh, var(--pop-shadow)); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
 .shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }

@@ -16,8 +16,8 @@
 .cs-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs, as Rehearsal's list */
   -webkit-app-region: no-drag; }
 .cs-panel { box-sizing: border-box; width: 400px; max-width: calc(100vw - var(--sp-6)); max-height: calc(var(--vvh) - var(--sp-8)); overflow: auto;
-  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg);
-  background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: var(--lh);
+  display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg));
+  background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); line-height: var(--lh);
   animation: cs-pop var(--dur-fast) var(--ease); }
 @keyframes cs-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .cs-panel { animation: none; } }
