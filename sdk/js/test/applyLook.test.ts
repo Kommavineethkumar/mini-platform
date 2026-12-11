@@ -22,7 +22,7 @@ function setup(mq?: { matches: boolean }) {
   const shell = makeShell();
   const matchMedia = () => ({ get matches() { return query.matches; }, addEventListener: (_t: "change", l: () => void) => { listeners.push(l); } });
   const mini = createMini({ bridge: shell.bridge, fetch: makeFetch(() => ({ json: {} })).fetch, root, matchMedia });
-  return { shell, root, mini, props, attrs, query, change: () => listeners.forEach((l) => l()) };
+  return { shell, root, mini, props, attrs, query, change: () => { for (const l of listeners) l(); } };
 }
 const LOOK = { c: { "btn-r": "12px", "card-c": "#112233" }, m: ["soft", "pill"] };
 const own = (p: Map<string, string>) => Object.fromEntries([...p].filter(([k]) => k.startsWith("--c-")));
