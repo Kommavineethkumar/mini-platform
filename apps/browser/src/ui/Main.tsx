@@ -20,6 +20,7 @@ import { automationOf, engineById, engines as engineList, engineBusy } from "../
 import { reportsUnsupported } from "../core/automation";
 import { accessRequests } from "../access";
 import { quietToast } from "../live";
+import { closeTabWithUndo } from "../closeUndo";
 import { closeRewrite, openRewrite, rewriteFor } from "../rewrite";
 import { downloads, downloadsUnseen, dismissToast, forgetAnswer, forgetSiteAnswers, prompts, queuePrompt, permissionSiteKey, sitePerms, toasts } from "../live";
 import { activeTab, bm, bookmarks, dispatch, history, homeUrl, instanceId, mutateBookmarks, ready, refreshTabs, settings, tabs, uid, wakeSnoozed } from "../state";
@@ -389,7 +390,7 @@ export function Main() {
       case "browser.find": openFind(); break;
       // Look again (Labs): on a page with a kept earlier reading, ⌘R looks again (reloads, then shows what changed); else it reloads.
       case "browser.reload": if (tab) void reloadOrLookAgain(tab.id, (id) => control(id, "reload")).catch(toastErr); break;
-      case "browser.closeTab": if (tab) void closeTab(tab.id); break;
+      case "browser.closeTab": if (tab) void closeTabWithUndo(tab.id); break;
       case "browser.reader": void toggleReader(); break;
       case "browser.reopenClosedTab": void reopenClosed(); break;
       case "browser.inspect": void inspect(); break;
@@ -856,7 +857,7 @@ export function Main() {
           {tab && profileHeld.value[tab.id] && !covered && (
             <PageNote icon="folder" title="This tab is waiting for its project profile"
               action={{ label: "Open in Personal", run: () => { void openIn(tab.url, { kind: "personal" }, { after: tab.id }); void closeTab(tab.id); } }}
-              secondary={{ label: "Close tab", run: () => void closeTab(tab.id) }}>
+              secondary={{ label: "Close tab", run: () => void closeTabWithUndo(tab.id) }}>
               {profileHeld.value[tab.id]}
             </PageNote>
           )}

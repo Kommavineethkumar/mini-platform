@@ -20,7 +20,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -191,11 +191,12 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
 
 // ---------------------------------------------------------------- commands
 
-async function perform(e: Effect): Promise<void> {
+/** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
+async function perform(e: Effect): Promise<{ undo?: string } | void> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;
-    case "close": await closeTab(e.id); break;
+    case "close": if (await closeTab(e.id)) return { undo: UNDO_CLOSE_ACTION }; break;
     case "mute": await setTabMuted(e.id, e.muted); break;
     case "retryMute": await retryTabMute(e.id); break;
     case "duplicate": await duplicateTab(e.id); break;
@@ -258,6 +259,14 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
     schedulePublish(0);
     return { ok: true, ...back };
   }
+  // Undo of a close from the sidebar (flow TAB-03): the tab is closed, so it is not planned against the open tabs.
+  if (name === "sidebar.action" && a.action === UNDO_CLOSE_ACTION) {
+    const back = typeof a.id === "string" ? await undoCloseTab(a.id) : null;
+    // Not `not_found`: the shell would take that for "no handler here" and ask another frame, which has nothing either.
+    if (!back) throw new MiniApiError("conflict", "That tab is no longer in recently closed tabs, so it can't be brought back.");
+    schedulePublish(0);
+    return { ok: true, ids: [back] };
+  }
   if (isClosedId(a.id)) return closedCommand(name, a);
   let plan;
   try { plan = planCommand(tabs.value, name, args, { now: Date.now(), uid }); }
@@ -266,10 +275,11 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
     throw e;
   }
   if (plan.actions.length) await dispatch(...plan.actions);
-  for (const e of plan.effects) await perform(e);
+  let extra: { undo?: string } = {};
+  for (const e of plan.effects) extra = { ...extra, ...(await perform(e)) };
   // The tab list changed on disk: publish without waiting for the effect's debounce so the sidebar answers at once.
   schedulePublish(0);
-  return { ok: true, ...plan.result };
+  return { ok: true, ...plan.result, ...(name === "sidebar.close" ? extra : {}) };
 }
 
 /**

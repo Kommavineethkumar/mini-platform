@@ -180,9 +180,35 @@ describe("answering the sidebar", () => {
   it("close removes the tab and its page", async () => {
     await open("a"); await open("b");
     await P.ensurePage(S.tabs.value.tabs[0]!);
-    expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true });
+    // The tab is kept in recently closed tabs, so the answer names the Undo the shell may offer (flow TAB-03).
+    expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
     expect(S.tabs.value.tabs.map((t) => t.id)).toEqual(["b"]);
     expect(P.iframeSrc.value["a"]).toBeUndefined();
+  });
+
+  it("Undo of a close (TAB-03) brings that very tab back, in front, once; a private tab offers no Undo", async () => {
+    const { mini } = await import("./mini");
+    await open("a"); await open("b");
+    await S.dispatch({ type: "createGroup", id: "g_q", name: "Queues", tabId: "a", color: "#123456" } as any);
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() } as any);
+    expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
+    await S.dispatch({ type: "removeGroup", id: "g_q" } as any); // its group went meanwhile: it is made again
+    vi.mocked(mini.ui.focus).mockClear();
+    const res = await cmd("sidebar.action", { id: "a", action: "undoClose" });
+    expect(res).toEqual({ ok: true, ids: ["a"] });
+    const back = S.tabs.value.tabs.find((t) => t.id === "a");
+    expect(back).toMatchObject({ url: "https://a.example/", title: "Title a", group: "g_q" });
+    expect(S.tabs.value.groups.map((g) => g.name)).toEqual(["Queues"]);
+    expect(S.tabs.value.activeId).toBe("a");
+    expect(store.get("browser.closed")).toEqual([]);
+    expect(mini.ui.focus).not.toHaveBeenCalled();
+    // Pressed again: nothing opens twice, and the shell is told why (not `not_found`, which would ask another frame).
+    await expect(cmd("sidebar.action", { id: "a", action: "undoClose" })).rejects.toMatchObject({ code: "conflict" });
+    expect(S.tabs.value.tabs.filter((t) => t.id === "a")).toHaveLength(1);
+
+    await open("p", { private: true });
+    expect(await cmd("sidebar.close", { id: "p" })).toEqual({ ok: true });
+    await expect(cmd("sidebar.action", { id: "p", action: "undoClose" })).rejects.toMatchObject({ code: "conflict" });
   });
 
   it("snooze hides the tab until the time, tells the person, and sets the headless wake-up", async () => {

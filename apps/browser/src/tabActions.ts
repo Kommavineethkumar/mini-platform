@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { closedEntry, closedIds, isTabId, keptClosedIds, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
@@ -62,9 +62,13 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
 /** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
 const pagesClosing = new Map<string, Promise<void>>();
 
-export async function closeTab(id: string) {
+/**
+ * Close a tab. Answers whether it went into recently closed tabs with its own id, so Undo (`undoCloseTab`) can bring that
+ * very tab back (flow TAB-03); a private, agent or blank tab is never kept and answers false.
+ */
+export async function closeTab(id: string): Promise<boolean> {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (!t) return;
+  if (!t) return false;
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   const entry = await closing(t);
@@ -77,6 +81,26 @@ export async function closeTab(id: string) {
   const page = closePage(id).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
   await page;
+  return !!entry && entry.tabId === id;
+}
+
+/** The sidebar action that undoes a close (flow TAB-03); `sidebar.close` names it in its answer when the tab can come back. */
+export const UNDO_CLOSE_ACTION = "undoClose";
+
+/**
+ * Undo of a close (flow TAB-03): bring back the one tab the person just closed, with its own id, address, group (made again
+ * when it is gone), pin, profile and scroll, in front, through Shift+Cmd+T's path (`reopenClosed`), and take it out of
+ * recently closed tabs. Answers the reopened tab's id, or null when it is no longer kept (reopened already, fell off the end)
+ * or a tab with that id is open again.
+ */
+export async function undoCloseTab(tabId: string): Promise<string | null> {
+  if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
+  const list = await closedSerial(readStored);
+  const at = list.findIndex((e) => e.tabId === tabId);
+  const sid = at < 0 ? undefined : closedIds(list)[at];
+  if (!sid) return null;
+  const back = await reopenClosed([sid]);
+  return back[0]?.id ?? null;
 }
 
 /**
