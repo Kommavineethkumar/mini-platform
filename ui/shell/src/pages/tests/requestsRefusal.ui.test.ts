@@ -36,13 +36,13 @@ describe("a refused decision on the Requests page", () => {
   it("says the plain sentence and keeps only what the refusal leaves", async () => {
     decide.mockRejectedValueOnce(refusal("stained"));
     await mount();
-    expect(labels()).toEqual(expect.arrayContaining(["Deny", "Allow once", "Allow for this task", "Always allow"]));
+    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "Allow for this task", "Always allow"]));
     await press("Allow for this task");
     expect(root.textContent).toContain("This has text from other sites, so it can only be allowed once.");
     expect(root.textContent).not.toContain("refused: stained");
     expect(button("Allow for this task")).toBeUndefined();
     expect(button("Always allow")).toBeUndefined();
-    expect(button("Deny")).toBeTruthy();
+    expect(button("Don't allow")).toBeTruthy();
     expect(button("Allow once")!.className).toContain("primary");
     expect(toast).not.toHaveBeenCalled();
     await press("Allow once");
@@ -50,13 +50,13 @@ describe("a refused decision on the Requests page", () => {
     expect(toast).toHaveBeenCalledWith("Allowed once");
   });
 
-  it("leaves only Deny, not the main button, for a blocked request", async () => {
+  it("leaves only Don't allow, not the main button, for a blocked request", async () => {
     decide.mockRejectedValueOnce(refusal("blocked"));
     await mount();
     await press("Allow once");
     expect(root.textContent).toContain("This can only be declined.");
     expect(button("Allow once")).toBeUndefined();
-    expect(button("Deny")!.className).not.toContain("primary");
+    expect(button("Don't allow")!.className).not.toContain("primary");
   });
 
   it("shows any other error as before", async () => {

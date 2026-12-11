@@ -4,7 +4,6 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { updateFailures, updateOffers, updatingApps, startUpdate, UPDATE_TIP } from "../state/updates";
 import { errorChip, iconState, REVIEW_TIP, showsUpdate, updateLabel, type UpdateOffer } from "../state/updatesModel";
-import { labTouch } from "../state/labs";
 
 /** Where the tip's centre goes so a tip `width` wide stays `pad` px inside a window `win` wide: over the button when
  *  there is room, otherwise as near to it as the window's edge allows (an icon in the sidebar's first column). */
@@ -27,8 +26,8 @@ export function UpdateButton({ appId, offer, class: cls = "", tabIndex }: { appI
   const busy = updatingApps.value.has(appId);
   const failure = updateFailures.value[appId];
   const state = iconState(o, busy, failure);
-  // With the What it can touch lab, an update that asks for more is marked Needs review (amber): its click opens the review.
-  const needs = labTouch.value && state === "ready" && o.added.length > 0;
+  // An update that asks for more is marked Needs review (amber, LIB-09): its click opens the review.
+  const needs = state === "ready" && o.added.length > 0;
   const text = state === "error" ? errorChip(o, failure, o.error) : needs ? REVIEW_TIP : UPDATE_TIP;
   const show = (el: HTMLElement) => { const r = el.getBoundingClientRect(); setTip({ x: Math.max(8, Math.min(r.left + r.width / 2, window.innerWidth - 8)), y: r.bottom + 6 }); };
   return (

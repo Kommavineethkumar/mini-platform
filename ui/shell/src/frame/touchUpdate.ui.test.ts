@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-// "What it can touch" lab on updates (LIB-09): the update icon says Needs review when the update asks for more, and Keep
-// current in the review leaves the installed version and says so. Nothing is granted without a press.
+// Updates that ask for more (LIB-09, core; the map and diff are the "What it can touch" lab's): the update icon says Needs
+// review, and Keep current in the review leaves the installed version and says so. Nothing is granted without a press.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -26,11 +26,10 @@ const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0))
 const action = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name);
 const added = [{ id: "vault", change: "new" as const }];
 
-it("marks an update that asks for more as Needs review, with the lab on only", () => {
-  act(() => { render(h(UpdateButton, { appId: "a", offer: offer({ added }) }), root); });
+it("marks an update that asks for more as Needs review, with the lab off too (LIB-09 is core)", () => {
+  act(() => { render(h(UpdateButton, { appId: "a", offer: offer() }), root); });
   expect(btn().hasAttribute("data-needs")).toBe(false);
   expect(btn().getAttribute("aria-label")).toBe(`${UPDATE_TIP}: Alpha`);
-  labTouch.value = true;
   act(() => { render(h(UpdateButton, { appId: "a", offer: offer({ added }) }), root); });
   expect(btn().dataset.needs).toBe("review");
   expect(btn().getAttribute("aria-label")).toBe(`${REVIEW_TIP}: Alpha`);
@@ -41,8 +40,8 @@ it("marks an update that asks for more as Needs review, with the lab on only", (
   expect(btn().hasAttribute("data-needs")).toBe(false);
 });
 
-it("keeps the installed version on Keep current, grants nothing, and says the update stays in Updates", async () => {
-  labTouch.value = true;
+it.each([true, false])("keeps the installed version on Keep current, grants nothing, and says the update stays in Updates (lab %s)", async (lab) => {
+  labTouch.value = lab;
   apps.value = [{ id: "a", version: "1.0.0", enabled: true, manifest: { id: "a", name: "Alpha", capabilities: [{ id: "host.pty" }, { id: "host.git" }] } } as never];
   const review = { reviewId: "r1", app: { id: "a", name: "Alpha", version: "1.1.0", publisher: "Acme" }, scope: { kind: "user" },
     capabilities: [{ id: "host.pty", autoGranted: false }, { id: "vault", autoGranted: false }], update: { from: "1.0.0", added } };
@@ -53,8 +52,12 @@ it("keeps the installed version on Keep current, grants nothing, and says the up
   act(() => { btn().click(); });
   await flush();
   expect(root.textContent).toContain("Alpha 1.1.0 needs more");
-  expect(root.querySelector('[data-testid="update-diff"]')!.textContent).toBe("1.1.0 adds Vault. 1.0.0 already asked for Terminal. It no longer asks for Git.");
-  expect(root.querySelector<HTMLElement>('[data-cap="host.git"]')!.hasAttribute("data-dropped")).toBe(true);
+  expect(action("Accept and update")).toBeTruthy();
+  expect(action("Update without new access")).toBeTruthy();
+  if (lab) {
+    expect(root.querySelector('[data-testid="update-diff"]')!.textContent).toBe("1.1.0 adds Vault. 1.0.0 already asked for Terminal. It no longer asks for Git.");
+    expect(root.querySelector<HTMLElement>('[data-cap="host.git"]')!.hasAttribute("data-dropped")).toBe(true);
+  }
   act(() => action("Keep current")!.click());
   await flush();
   expect(confirm).not.toHaveBeenCalled();

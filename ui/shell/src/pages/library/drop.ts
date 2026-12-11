@@ -3,6 +3,7 @@
 // hosts that expose it), or a typed path dropped as text. A bare File without a path is read (FileReader) only to check
 // that it is a package, and the person is asked for its location. In a remote window only the typed path is taken.
 import { current } from "../../state/environments";
+import { bytes } from "../common/format";
 
 /** `file:///Users/me/a%20b.minipkg` → `/Users/me/a b.minipkg`; `file:///C:/x.minipkg` → `C:/x.minipkg`. */
 export function fileUrlToPath(url: string): string | null {
@@ -36,7 +37,7 @@ export function pathFromText(text: string): string | null {
 }
 
 export type DropResult =
-  | { kind: "path"; path: string }
+  | { kind: "path"; path: string; file?: File }
   | { kind: "file"; file: File }
   | { kind: "remote-unsupported" }
   | { kind: "none" };
@@ -57,12 +58,23 @@ export function readDrop(dt: DataLike | null | undefined): DropResult {
   if (current.value.kind === "remote" && carriesLocalFile(dt)) return { kind: "remote-unsupported" };
   const file = dt.files && dt.files.length ? dt.files[0] : undefined;
   const native = file && typeof (file as File & { path?: unknown }).path === "string" ? (file as File & { path: string }).path : "";
-  if (native) return { kind: "path", path: native };
+  if (native) return { kind: "path", path: native, file: file! };
+  // The engine's File, when the drop carries one beside the path, gives the dialog the file's name and size (LIB-05).
+  const withFile = (path: string): DropResult => (file && baseName(path) === file.name ? { kind: "path", path, file } : { kind: "path", path });
   const fromUri = pathFromUriList(safeGet(dt, "text/uri-list"));
-  if (fromUri) return { kind: "path", path: fromUri };
+  if (fromUri) return withFile(fromUri);
   const fromText = pathFromText(safeGet(dt, "text/plain"));
-  if (fromText) return { kind: "path", path: fromText };
+  if (fromText) return withFile(fromText);
   return file ? { kind: "file", file } : { kind: "none" };
+}
+
+/** The last part of a path, `/` or `\\` separated. */
+export const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
+
+/** "notes-1.0.0.minipkg · 38 KB": a chosen package's name and, when the engine gave the file, its size. */
+export function packageLine(path: string, file?: Pick<File, "size"> | null): string {
+  const name = baseName(path.trim());
+  return file && Number.isFinite(file.size) ? `${name} · ${bytes(file.size)}` : name;
 }
 
 function safeGet(dt: DataLike, type: string): string {
