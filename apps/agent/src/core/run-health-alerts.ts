@@ -1,4 +1,4 @@
-// Run health failure alerts. The planners and the text are pure (what is new, what is throttled, what the text says: no storage, no clock,
+// Run health failure alerts. The planners are pure (what is new, what is throttled, which declared alert to fire: no storage, no clock,
 // no host); the observer at the end reads and writes through the injected `AlertDeps`. The numbers are `THRESHOLDS.alert*`; the spec's throttle (section 5) is one per issue per 6 h,
 // one per bot per hour, at most 3-5 an hour per device (4 here); "per issue" is kept per bot and kind.
 import { THRESHOLDS } from "./run-health";
@@ -13,7 +13,7 @@ import type { Conversation, DeadLetterEntry, KvStore, Run } from "./types";
 export type AlertKind = "circuit_opened" | "dead_letter" | "run_failed";
 export const ALERT_KINDS: readonly AlertKind[] = ["circuit_opened", "dead_letter", "run_failed"];
 
-export interface AlertCandidate { kind: AlertKind; botId: string; botTitle: string }
+export interface AlertCandidate { kind: AlertKind; botId: string }
 /** Per bot (`rh:alert:<botId>`): what was last seen, and when each kind was last sent. Ids and times only. */
 export interface BotAlertState { v: 1; circuitAt?: number; deadLetters: string[]; runs: string[]; sent: Partial<Record<AlertKind, number>>; lastSentAt?: number }
 /** Per device (`rh:alert-device`): times alerts were sent in the last hour, and how many were held back since the last one went out. */
@@ -86,7 +86,7 @@ export function planBotAlert(
   if (throttled) return { next };
   next.sent[kind] = now;
   next.lastSentAt = now;
-  return { next, candidate: { kind, botId: bot.id, botTitle: bot.title } };
+  return { next, candidate: { kind, botId: bot.id } };
 }
 
 export function planDevice(state: DeviceAlertState | undefined, n: number, now: number): { next: DeviceAlertState; allowed: boolean; count: number } {
@@ -94,26 +94,6 @@ export function planDevice(state: DeviceAlertState | undefined, n: number, now: 
   const held = state?.suppressed ?? 0;
   if (sent.length >= THRESHOLDS.alertDeviceMax) return { next: { v: 1, sent, suppressed: held + n }, allowed: false, count: 0 };
   return { next: { v: 1, sent: [...sent, now], suppressed: 0 }, allowed: true, count: n + held };
-}
-
-// The host takes a title of at most 80 characters (counted as code points) with no control character, and refuses the whole activity otherwise. So the clip counts
-// code points (never half an emoji, which is not valid JSON text) and drops the control characters (NUL, DEL, C1) that whitespace folding leaves.
-const clip = (title: string): string | undefined => {
-  const t = title.replace(/\s+/g, " ").replace(/\p{Cc}/gu, "").trim();
-  const chars = Array.from(t);
-  return t === "" ? undefined : chars.length > THRESHOLDS.alertTitleChars ? `${chars.slice(0, THRESHOLDS.alertTitleChars - 1).join("").trimEnd()}…` : t;
-};
-/** Closed templates. The only free text is the bot's own title, clipped; never a run's text, an error or a reason. `extra`: alerts held back earlier. */
-export function alertText(candidates: readonly AlertCandidate[], extra = 0): string {
-  const total = candidates.length + extra;
-  const only = candidates[0];
-  if (total === 1 && only) {
-    const title = clip(only.botTitle);
-    return only.kind === "circuit_opened" ? `${title ?? "A bot"} stopped itself after repeated failures.`
-      : only.kind === "dead_letter" ? `${title ?? "A bot"} has a failed run waiting for a retry.`
-      : title ? `A run of ${title} failed.` : "A bot run failed.";
-  }
-  return `${total} things need a look in Agent.`;
 }
 
 // ---------------------------------------------------------------- the observer: reads, writes with compare-and-swap, never throws
@@ -124,9 +104,7 @@ export interface AlertDeps {
   /** The person's two switches, read fresh at each look. */
   enabled: () => Promise<{ health: boolean; alerts: boolean }>;
   /** Fires the declared top-bar activity of `key` through the host's engine, which applies do-not-disturb, mute and limits (the in-app island is not gated by do-not-disturb; the declared activity is). Resolves `true` when the host started it, `false` when it skipped it because the same alert is still on its way. Rejects when it could not. */
-  fire?: (key: AlertKey) => Promise<boolean>;
-  /** Shows `text` to the person through a plain island activity, which no do-not-disturb gate sees. Used only when `fire` is absent. Rejects when it could not. */
-  notify?: (text: string) => Promise<void>;
+  fire: (key: AlertKey) => Promise<boolean>;
   /** The bot's dead letters that may need a person (pending and retrying ones). Rejects when the store cannot be read. */
   pendingDeadLetters: (botId: string) => Promise<ReadonlyArray<Pick<DeadLetterEntry, "id" | "attempts" | "status" | "outcomeUnknown">>>;
 }
@@ -153,7 +131,7 @@ async function collect(kv: KvStore, o: Observed, seen: BotSeen, now: number): Pr
   return found;
 }
 
-async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire" | "notify">, candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
+async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire">, candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
   if (candidates.length === 0) return "none";
   let plan: ReturnType<typeof planDevice> | undefined;
   try {
@@ -167,12 +145,8 @@ async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire" | "notify">, ca
   if (!plan) return "none";
   if (!plan.allowed) return "suppressed";
   const extra = plan.count - candidates.length;
-  if (deps.fire) {
-    // the same key says the same thing, and the host drops a second firing inside the trigger's minimum interval: a skipped one is not retried
-    try { return (await deps.fire(alertKeyOf(candidates, extra))) ? "sent" : "suppressed"; } catch { return "sent"; } // a rejection is lost quietly, as a failed notice always was
-  }
-  await deps.notify?.(alertText(candidates, extra)).catch(() => undefined);
-  return "sent";
+  // the same key says the same thing, and the host drops a second firing inside the trigger's minimum interval: a skipped one is not retried
+  try { return (await deps.fire(alertKeyOf(candidates, extra))) ? "sent" : "suppressed"; } catch { return "sent"; } // a rejection is lost quietly, as a failed notice always was
 }
 
 async function forgetBots(kv: KvStore, items: readonly Observed[]): Promise<void> {

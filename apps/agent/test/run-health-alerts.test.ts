@@ -1,11 +1,11 @@
 // @vitest-environment node
-// Run health failure alerts, the pure part: what is new, what is throttled, what the text says (no store, no host).
+// Run health failure alerts, the pure part: what is new, what is throttled, what is said by key (no store, no host).
 import { describe, expect, it } from "vitest";
 import { MAX_DEAD_LETTERS } from "../src/core/bot-engine";
 import { THRESHOLDS } from "../src/core/run-health";
 import {
-  ALERT_KINDS, alertBotKey, alertText, ALERT_DEVICE_KEY, botAlertStateOf, deviceAlertStateOf, isUnattendedFailure, needsAPerson,
-  planBotAlert, planDevice, type AlertCandidate, type BotAlertState, type DeviceAlertState,
+  ALERT_KINDS, alertBotKey, ALERT_DEVICE_KEY, botAlertStateOf, deviceAlertStateOf, isUnattendedFailure, needsAPerson,
+  planBotAlert, planDevice, type BotAlertState, type DeviceAlertState,
 } from "../src/core/run-health-alerts";
 import { isNewerValue } from "../src/core/run-health-records";
 import type { DeadLetterEntry, Run } from "../src/core/types";
@@ -15,11 +15,11 @@ const now = 10 * H;
 const bot = { id: "b1", title: "Scout" };
 
 describe("alert THRESHOLDS", () => {
-  it("holds the ten alert constants", () => {
+  it("holds the alert constants", () => {
     expect(THRESHOLDS).toMatchObject({
       alertIssueMs: 21_600_000, alertBotMs: 3_600_000, alertDeviceMax: 4, alertDeviceMs: 3_600_000,
-      alertDeadLettersKept: 200, alertRunsKept: 10, alertTitleChars: 40,
-      alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000, alertShowMs: 30_000,
+      alertDeadLettersKept: 200, alertRunsKept: 10,
+      alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000,
     });
   });
   it("remembers at least as many dead letters as the bot engine keeps", () => {
@@ -71,7 +71,7 @@ describe("planBotAlert", () => {
 
   it("still alerts for a failed run on the first look", () => {
     const r = planBotAlert(undefined, bot, { deadLetterIds: [], failedRunId: "r1" }, now);
-    expect(r.candidate).toEqual({ kind: "run_failed", botId: "b1", botTitle: "Scout" });
+    expect(r.candidate).toEqual({ kind: "run_failed", botId: "b1" });
     expect(r.next.runs).toEqual(["r1"]);
   });
 
@@ -193,45 +193,6 @@ describe("planDevice", () => {
     expect(r.count).toBe(2);
     expect(r.next.suppressed).toBe(0);
     expect(r.next.sent).toEqual([now + 2, now + 3, now + H + 1]);
-  });
-});
-
-describe("alertText", () => {
-  const c = (kind: AlertCandidate["kind"], botTitle = "Scout"): AlertCandidate => ({ kind, botId: "b1", botTitle });
-  it("uses a closed template for one candidate", () => {
-    expect(alertText([c("circuit_opened")])).toBe("Scout stopped itself after repeated failures.");
-    expect(alertText([c("dead_letter")])).toBe("Scout has a failed run waiting for a retry.");
-    expect(alertText([c("run_failed")])).toBe("A run of Scout failed.");
-  });
-  it("counts two or more things, including ones held back earlier", () => {
-    expect(alertText([c("circuit_opened"), c("run_failed")])).toBe("2 things need a look in Agent.");
-    expect(alertText([c("run_failed")], 1)).toBe("2 things need a look in Agent.");
-    expect(alertText([c("run_failed"), c("run_failed"), c("dead_letter")])).toBe("3 things need a look in Agent.");
-  });
-  it("clips a long title and collapses whitespace", () => {
-    const text = alertText([c("circuit_opened", "x".repeat(100))]);
-    expect(text).toBe(`${"x".repeat(THRESHOLDS.alertTitleChars - 1)}… stopped itself after repeated failures.`);
-    expect(text.length).toBeLessThanOrEqual(80);
-    expect(alertText([c("run_failed", " My \n\t bot  ")])).toBe("A run of My bot failed.");
-  });
-  it("is always text the host accepts: never half a character, never a control character, at most 80 characters as the host counts them", () => {
-    const hostOk = (t: string) => Array.from(t).length <= 80 && !/\p{Cc}/u.test(t) && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t);
-    // A clip that lands inside an emoji must not leave a lone surrogate (it is not valid JSON text, and the host rejects the whole activity).
-    for (const lead of [37, 38, 39, 40, 41]) {
-      const text = alertText([c("circuit_opened", `${"a".repeat(lead)}${"😀".repeat(10)}`)]);
-      expect(hostOk(text)).toBe(true);
-      expect(text).toMatch(/ stopped itself after repeated failures\.$/);
-    }
-    // Control characters other than whitespace (NUL, DEL, C1) are not carried into the text.
-    const dirty = alertText([c("run_failed", "Sc\u0000ou\u007ft\u0085\u009f")]);
-    expect(dirty).toBe("A run of Scout failed.");
-    expect(hostOk(dirty)).toBe(true);
-    expect(alertText([c("circuit_opened", "\u0000\u007f")])).toBe("A bot stopped itself after repeated failures.");
-  });
-  it("falls back to a neutral name for an empty title", () => {
-    expect(alertText([c("circuit_opened", "  \n ")])).toBe("A bot stopped itself after repeated failures.");
-    expect(alertText([c("dead_letter", "")])).toBe("A bot has a failed run waiting for a retry.");
-    expect(alertText([c("run_failed", "")])).toBe("A bot run failed.");
   });
 });
 
