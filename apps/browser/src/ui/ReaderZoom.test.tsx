@@ -119,7 +119,7 @@ describe("Reader: Pinch to shorten", () => {
     await press("Short");
     await press("Shorten");
     expect(calls).toHaveLength(1);
-    const changed = { ...article, blocks: [{ t: "p" as const, text: "A new private revision. " + long }, { t: "p" as const, text: long }] };
+    const changed = { ...article, blocks: [{ t: "p" as const, text: `A new private revision. ${long}` }, { t: "p" as const, text: long }] };
     await act(async () => render(h(ReaderView, { article: changed, prefs: DEFAULT_READER, zoom: { condenser, private: true } }), root));
     await settle();
     expect(calls).toHaveLength(1);
