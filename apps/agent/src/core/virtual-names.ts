@@ -23,11 +23,13 @@ export const BOT_SEEN = "bot_seen";
 export const BOT_MEMORY_TOOLS = new Set([BOT_STATE_GET, BOT_STATE_SET, BOT_STATE_LIST, BOT_STATE_DELETE, BOT_SEEN]);
 /** The loop's own tools that only read: they may run in a parallel wave with other reads. */
 export const READ_ONLY_VIRTUAL = new Set([BOT_STATE_GET, BOT_STATE_LIST, READ_OUTPUT_TOOL, GOAL_GET]);
+/** Run health: the agent tells the person what got in its way (core/run-health-reports.ts). Never a tracked tool id. */
+export const REPORT_ISSUE = "report_issue";
 /**
  * The run's own notes about its work. Keeping them changes nothing the run is working on, so a checklist update
  * between two identical polls is not progress, and does not hide that the polls are going nowhere.
  */
-export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE]);
+export const SELF_NOTE_TOOLS = new Set([TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, GOAL_GET, GOAL_UPDATE, REPORT_ISSUE]);
 export const FINISH_QUIET_CHECK = "finish_quiet_check";
 /** Labs (Wake me later): a bot's own run sets, lists or cancels its next runs (core/bot-wakes.ts). */
 export const WAKE_SET = "bot_wake_set";

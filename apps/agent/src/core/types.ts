@@ -146,8 +146,8 @@ export interface Step {
    * person a surface in the chat (Labs: generative UI).
    */
   virtual?: "ask" | "delegate" | "plan" | "review" | "handoff" | "surface";
-  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`). */
-  virtualKind?: "fanout" | "escalate";
+  /** Sub-classification for loop steps (`"fanout"` for `delegate_parallel`, `"escalate"` for `escalate_model`, `"report"` for `report_issue`). */
+  virtualKind?: "fanout" | "escalate" | "report";
   /** The sub-agent run of a delegate step; its steps are grouped under this one. */
   subRunId?: string;
   /** Child sub-agent runs of a parallel `fanout` step (`delegate_parallel`). */

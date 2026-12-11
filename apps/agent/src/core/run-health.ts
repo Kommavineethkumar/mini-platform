@@ -80,6 +80,8 @@ export const THRESHOLDS = {
   alertDeadLettersKept: 200, alertRunsKept: 10,
   // Time limits (a look after a run: the stamp's own 2 s, STAMP_BUDGET_MS; a look at every bot in the health sweep).
   alertBudgetMs: 2_000, alertSweepBudgetMs: 10_000,
+  // Stage 4, report_issue (spec section 7): at most this many per run, and the longest note kept.
+  reportsPerRun: 3, reportNoteChars: 280,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
@@ -139,7 +141,8 @@ function loopToolOf(tools: Step[]): string | undefined {
 }
 
 export function factsOf(run: Run, conversation: Conversation | undefined): RunFacts {
-  const steps = run.steps ?? [];
+  // A self-report is counted nowhere: not as work, not as a loop, not in `steps` (Ruling 22).
+  const steps = (run.steps ?? []).filter((s) => s.virtualKind !== "report");
   const tools = steps.filter((s) => s.kind === "tool");
   const attempts = run.attempts ?? [];
   const cost: Cost | undefined = run.cost;
