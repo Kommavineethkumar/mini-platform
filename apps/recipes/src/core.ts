@@ -1108,7 +1108,7 @@ export interface BotInfo { id: string; title: string; role: string; mode: string
 export function botUnavailable(b: Pick<BotInfo, "enabled" | "paused" | "circuitState">): string | null {
   if (!b.enabled) return "Disabled";
   if (b.paused) return "Paused";
-  if (/open|trip/i.test(b.circuitState)) return "Circuit open";
+  if (/open|trip/i.test(b.circuitState)) return "Stopped after repeated failures"; // the shared words: apps/agent/src/core/bot-standing-words.ts
   return null;
 }
 
