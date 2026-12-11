@@ -3387,6 +3387,13 @@
       "default": true
     },
     {
+      "key": "runHealth",
+      "type": "boolean",
+      "title": "Notice when a run goes wrong",
+      "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that.",
+      "default": true
+    },
+    {
       "key": "memory",
       "type": "boolean",
       "title": "Use memory",

@@ -29,6 +29,8 @@ export interface AgentSettings {
   memory: boolean;
   rememberTasks: boolean;
   autoCompact: boolean;
+  /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
+  runHealth: boolean;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
   /**
@@ -94,6 +96,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
     autoCompact: s.autoCompact !== false,
+    runHealth: s.runHealth !== false,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
     // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.
