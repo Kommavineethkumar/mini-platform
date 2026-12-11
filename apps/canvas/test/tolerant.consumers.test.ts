@@ -1,0 +1,42 @@
+// A board can hold a kind this build has never heard of. Until the model keeps such shapes, the
+// inputs here are hand-built and cast: what each consumer says about one must still be a name.
+import { describe, expect, it } from "vitest";
+import { shapeDetails, shapeLabel, targetPhrase } from "../src/annotate";
+import { frameBoard } from "../src/boardBots";
+import type { Shape, ShapeId, ShapeKind } from "../src/model";
+import { shapeName } from "../src/review";
+import { Layout } from "../src/spatial";
+
+const unk = (o: object = {}) => ({ kind: "sparkle", ...o }) as never;
+
+describe("consumers that name a shape's kind", () => {
+  it("annotate names an unknown kind by its stored string", () => {
+    expect(shapeLabel(unk())).toBe("sparkle");
+    expect(targetPhrase({ label: "sparkle", kind: "sparkle" as ShapeKind })).toBe("a shape");
+    expect(shapeDetails({ shape: "a:1" as ShapeId, label: "sparkle", kind: "sparkle" as ShapeKind, rect: { x: 1, y: 2, w: 3, h: 4 } })).toContain('sparkle "sparkle" at x 1, y 2, 3 × 4');
+  });
+
+  it("annotate gives a labelled unknown kind the noun 'shape'", () => {
+    expect(targetPhrase({ label: "Launch", kind: "sparkle" as ShapeKind })).toBe('the "Launch" shape');
+  });
+
+  it("review names an unknown kind", () => {
+    expect(shapeName(unk())).toBe("sparkle");
+  });
+
+  it("frameBoard pins an unknown-kind shape by its stored string", () => {
+    const F = "f:1" as ShapeId, U = "u:1" as ShapeId;
+    const base = { rot: 0, fill: "neutral", stroke: "neutral" };
+    const layout = new Layout(new Map<ShapeId, Shape>([
+      [F, { ...base, kind: "frame", x: 0, y: 0, w: 400, h: 300, parent: { id: "root", pos: "a" } } as Shape],
+      [U, { ...base, kind: "sparkle", x: 10, y: 20, w: 50, h: 40, parent: { id: F, pos: "a" } } as unknown as Shape],
+    ]));
+    expect(frameBoard(layout, F, U)?.pinned).toBe("sparkle");
+  });
+
+  it("no consumer mistakes an Object.prototype name for a kind", () => {
+    expect(shapeLabel(unk({ kind: "toString" }))).toBe("toString");
+    expect(targetPhrase({ label: "Launch", kind: "constructor" as ShapeKind })).toBe('the "Launch" shape');
+    expect(shapeName(unk({ kind: "toString" }))).toBe("toString");
+  });
+});

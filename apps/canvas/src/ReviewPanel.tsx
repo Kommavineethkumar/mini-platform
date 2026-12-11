@@ -7,13 +7,14 @@ import { isCollabPermissionError } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
 import { clipChoice, clipOps } from "./clip";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
+import { kindName } from "./kinds";
 import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
 import {
-  FILL_LABEL, KIND_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
+  FILL_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
 } from "./review";
 
@@ -102,7 +103,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
-        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={KIND_LABEL[one.kind]} drafts={drafts} draftKey={draftKey} onDraft={() => redrawDrafts(n => n + 1)} />}
+        {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={kindName(one.kind)} drafts={drafts} draftKey={draftKey} onDraft={() => redrawDrafts(n => n + 1)} />}
         {p.children}
       </div>
     </aside>

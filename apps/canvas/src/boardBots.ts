@@ -8,7 +8,8 @@
 // Everything but the engine's I/O (passed in as `BoardBotsDeps`) is pure.
 import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
-import { KIND_NAME, isConnector, type BoxKind, type Fill, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { kindName } from "./kinds";
+import { isConnector, type BoxKind, type Fill, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
@@ -209,7 +210,7 @@ export function frameBoard(layout: { doc: ReadonlyMap<ShapeId, Shape>; tree: Pic
     size: { w: Math.round(fb.w), h: Math.round(fb.h) },
     shapes: shown.map((r) => r.s),
     ...(rows.length > shown.length ? { more: rows.length - shown.length } : {}),
-    ...(p ? { pinned: p.text ? `${KIND_NAME[p.kind]} "${clip(p.text, 60)}"` : KIND_NAME[p.kind] } : {}),
+    ...(p ? { pinned: p.text ? `${kindName(p.kind)} "${clip(p.text, 60)}"` : kindName(p.kind) } : {}),
   };
 }
 
