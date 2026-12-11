@@ -8,12 +8,15 @@ Plan: `docs/superpowers/plans/2026-12-11-standalone-products-phase-0.md`
 | # | Question | Answer | Decision | Effect on phase 1 |
 |---|---|---|---|---|
 | 1 | Can an app be present but not launchable? | Yes for listing. A turned-off app keeps its row, and its frame token and actions are refused | go with change | `activation` is a new field beside `enabled`. "Consent required" hooks in where the action index is built |
-| 2 | Do Browser's actions run with the Browser never shown? | Yes. Open, navigate, read, snapshot and click ran through the hidden mount | go with change | No headless entry and no refactor. Handle a call that arrives before the hidden view is ready |
+| 2 | Do Browser's actions run with the Browser never shown? | Only for calls close together. Open, navigate, read, snapshot and click ran through the hidden mount, but calls more than 5 s apart failed every other time (section 8) | go with change | No headless entry and no refactor. Fix the hidden view's page handover first; handle a call that arrives before the hidden view is ready |
 | 3 | Can a Browser page be shown inside Agent's view? | The host can draw it there, for Browser only. It does not follow the view or a pop-out | go with change | Embedding needs a host-side broker. Pop-outs are refused in the first version |
 | 4 | Can two branded bundles share a profile's keychain and permissions? | A launcher over one shared app: yes, silently, under the shared app's name. A bundle with its own identifier: a password prompt that blocks start-up | go with change | Launchers over one shared core app. Product naming stops at the icon |
 | 5 | What breaks when Browser, Agent or Canvas is the only app? | Nothing stops them starting. Entries that reach for a missing app are still offered and end in a message | go with change | Hide those entries. Agent alone has no web tools |
 | 6 | Does live collaboration work through a free tunnel? | Reads and writes pass. Live updates do not, and the address changes on every start | go with change | Four pieces of work before sharing from a Local Portal can be offered |
 | 7 | What must be added to the second-launch hand-off? | The hand-off exists on main, for showing the window and for `mini://` links | go with change | Add the edition, a file or web address, a version check, and a wait for the start-up gap |
+
+Section 8 holds a second round of measurements, made on 2026-12-12 after the owner's answers. It changes the
+answer to question 2 and fixes the page capture that section 3 found broken.
 
 Not run, and why: the "Always Allow" keychain path and the microphone prompt (section 4) need a person to type
 the login password and to speak. Agent's Recipes, Editor and take-over entries (section 5) need a model
@@ -40,6 +43,10 @@ These are product choices, not engineering ones. Each has a recommendation.
 4. **Downloads of self-signed builds.** macOS refuses to open one: "Apple could not verify…", with Move to Trash
    and Done. This is the same for every product name and lasts until Developer ID signing. Recommendation: no
    change of plan; each product's download page needs the same opening instructions the current release has.
+
+The owner answered on 2026-12-12: the shared app's name is accepted (1); the free tunnel is accepted (2); the
+agentic features can be in all the apps, so Agent is not held back as a product (3); every product is signed
+the same way (4). The spec records them under "Owner answers (2026-12-12)".
 
 All `file:line` references are to branch `spike/standalone-phase0`. The branch was first cut from commit
 `9177d8935` and was rebased onto `origin/main` at `2a4449f70` on 2026-12-11. Sections 1, 5 and 6 were written
@@ -463,3 +470,56 @@ desktop app.
   - Section 5 "Journeys", item 6: the sentence "This extends the existing handoff, which today only brings the
     window forward." becomes "Reading `runtime.json` and the authenticated post exist today, for showing the
     window and for `mini://` links. The version check, the edition and a file or web address are new."
+
+## 8. Second round of measurements (2026-12-12)
+
+- Method: a debug build of main at `b56783a28`, on macOS, on scratch profiles. The desktop app and `mini serve`
+  were driven through the host's HTTP interface with the shell token. Nobody typed or clicked, so nothing that
+  needs a person at the keyboard was run. The scripts lived in a temp folder and are not in the repository.
+
+- Result (run), Browser actions with the Browser not on screen. Agent was the only view in the layout.
+  `browser.read.v1` was sent every 7 s, eight times: 4 answered in about 0.4 s and 4 failed, in strict
+  alternation. Each failure took 20.2 s and said "The page is not open yet." (`not_found`). `browser.snapshot.v1`
+  and `browser.screenshot.v1` failed the same way after an 8 s gap, with `unsupported_role`. Calls 0 to 3 s
+  apart all answered (6 of 6). The Browser was then opened in a pane on the same profile: 0 of 8 reads
+  answered, a `browser.navigate.v1` took 20.3 s, and the 6 reads after it failed too.
+- What this shows: the shell removes a hidden view 5 s after the action that mounted it
+  (`ui/shell/src/frame/uiInvoke.ts:125`), also when later actions used it. The next view has to take the tab's
+  page over, and waits 20 s for a page that does not arrive (`apps/browser/src/agentGuard.ts:87`). An agent
+  run leaves more than 5 s between actions as a rule, so this is the normal case, not an edge. Why the
+  takeover fails was not found. The profile had been started several times and held tabs from earlier runs,
+  so a clean profile was not tested.
+
+- Result (run), page capture. Before the fix `browser.screenshot.v1` failed every time on the desktop app:
+  "The capture is not a PNG" (500). The page snapshot was encoded as JPEG, which the shell's stand-in pictures
+  use (`crates/mini-desktop/src/occlusion.rs:31`), and the capture path checks for PNG. Fixed on this branch:
+  the encoder takes the format from its caller, and capture asks for PNG
+  (`crates/mini-desktop/src/macos.rs`, `native.rs`). After the fix the action returned a 1968 x 1458 PNG of
+  226,405 bytes in 0.06 to 0.42 s. Section 3's "capture of the page: 500" row is the same fault.
+
+- Result (run), a turned-off app. With Browser turned off its row stays listed with `enabled: false` and all
+  31 manifest actions. `GET /api/v1/actions` drops from 31 Browser rows to 0, an action call answers 404
+  "No installed app provides browser.tabs.list.v1 here.", and a frame token is refused with 403 "Browser is
+  turned off." Turning it on brings all of it back at once. This matches section 1.
+
+- Result (run), a host with no window (`mini serve`). An action a worker handles answered in 0.2 s. An
+  action that needs the Browser's view failed after 30 s with 408 "Browser did not answer within 30 s. Is
+  its view open?". The reason is clear but arrives late.
+
+- Result (run), the start-up gap from section 7. `runtime.json` appeared 0.13 to 0.23 s after start. A second
+  start 0.3, 1, 2 or 6 s after the first handed off and exited 0 in 0.02 s (4 of 4). Two starts at the same
+  instant never handed off: in 6 of 6 runs one process took the profile and the other exited 1 with "This
+  Mini profile is already in use by another Host". The gap is about a quarter of a second wide.
+
+- Result (run), signing. The release identity on this Mac ("Mini Release Signing", the one the installed
+  Mini Platform is signed with) signed a throwaway binary with no keychain prompt, inside a 15 s limit.
+
+- Not checked: resizing the window with a page placed in another app's view (this session has no permission
+  to move windows). "Always Allow" on the keychain prompt and the microphone prompt, which need a person.
+  Agent's entries that need a model provider. Canvas on screen. Windows and Linux.
+
+- Decision: go with change. Questions 1, 3, 4, 5, 6 and 7 stand as answered. Question 2 stands only for
+  calls close together.
+- Changes to the spec: "Risks and open items" gains the hidden-view fault as the first thing to fix before
+  any product relies on another app's actions. Journey 6 keeps its wait for `runtime.json`; a quarter of a
+  second covers the gap measured here. "Owner answers (2026-12-12)" is added.
