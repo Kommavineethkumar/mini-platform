@@ -197,6 +197,11 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "Reject the write if the active workspace has changed"
+          },
+          "expectedUpdatedAt": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Leave the note alone if it changed after this time (a guarded write)"
           }
         },
         "required": [

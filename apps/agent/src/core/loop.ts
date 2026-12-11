@@ -33,6 +33,7 @@ import { UNKNOWN_FILES_ROOM, filesCallStop, filesCustomsNote, isFilesAction, rea
 import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
+import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -1274,9 +1275,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   // Workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) of a chat in a workspace or project, cached on the chat.
   const projectScoped = !!(conv.projectId || opts.context?.project || opts.context?.workspace);
-  const loadedProjectInfo = opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
+  // Customs (labs), round forty: where the run is (its Room, and its workspace when known), for the walls on workspace files.
+  const runRoom = roomOfContext(run.context);
+  const runWorkspace = (run.context as { workspace?: unknown } | undefined)?.workspace;
+  const filesHere: FilesHere | undefined = runRoom ? { room: runRoom, ...(typeof runWorkspace === "string" && runWorkspace ? { workspace: runWorkspace } : {}) } : undefined;
+  // An instruction file a run wrote in another Room is taken out before anything (the review included) sees it.
+  const instructionsWall = await walledInstructions(p.store, opts.hooks?.inheritedProjectInstructions ?? (!isSub && projectScoped
     ? await loadProjectInstructions(p, { conversation: conv, actions, task: runId, mode: guard.mode, scope: runContext, now: now() }).catch(() => undefined)
-    : undefined);
+    : undefined), filesHere, conv.worktree?.path);
+  const loadedProjectInfo = instructionsWall.info;
   const pinnedSource = isSub ? undefined : opts.pinnedContext ?? conv.pinnedContext;
   // Prompt 35: a reviewed run collects its context the same way the preview did and keeps only what the person approved.
   // Anything changed, missing or denied blocks the run (or, if the review says so, is left out); nothing unreviewed is
@@ -1325,10 +1332,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   // Customs (labs): the wall on tool results and replies. A result this chat got in another Room (a page, a file, any
   // action's output), or a reply the assistant made there, reaches the model only as a customs note; the run records one stop per Room, which only the person can let across.
   // No Room (the lab off): nothing is held back.
-  const runRoom = roomOfContext(run.context);
-  // Round thirty-eight: where the run is, for the walls on workspace files (its Room, and its workspace when known).
-  const runWorkspace = (run.context as { workspace?: unknown } | undefined)?.workspace;
-  const filesHere: FilesHere | undefined = runRoom ? { room: runRoom, ...(typeof runWorkspace === "string" && runWorkspace ? { workspace: runWorkspace } : {}) } : undefined;
+  // Round thirty-eight: `runRoom` and `filesHere` (where the run is, for the walls on workspace files) are worked out above,
+  // before the instruction files are read. Round forty: each Room whose instruction files were held back is one stop.
+  if (!isSub) {
+    for (const s of instructionsWall.stops) {
+      if (s.room !== UNKNOWN_FILES_ROOM) customsBorder(s, `${(s.count ?? 1) === 1 ? "an instruction file" : `${s.count} instruction files`} from ${s.roomName ?? "another room"}`);
+    }
+  }
   const walled = (history: readonly ModelMessage[]) => walledHistory(history, runRoom?.id).messages;
   if (runRoom && !isSub) {
     for (const w of walledHistory(conv.history, runRoom.id).rooms) {
@@ -1503,7 +1513,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     persona: conv.bot ? personaPrompt(conv.botPersona) : "",
     pinned: pinnedText,
     dryRun,
-    project: projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)),
+    project: [projectInstructionsBlock(projectInfo?.text, projectInfo?.files.map((f) => f.path)), isSub ? "" : instructionsCustomsNote(instructionsWall.stops)].filter(Boolean).join("\n\n"),
     botSkills: botSkillsBlock(botSkills),
     toolsUnavailable,
   }) + (conv.bot ? `\n\nBot role: ${conv.botRole ?? "Assistant"}\nBot instructions: ${conv.botInstructions ?? ""}\nThese instructions do not change permissions or safety rules.` : "");

@@ -1,6 +1,6 @@
 // X-ray cuts (Labs, BRW-20): per page site, the other sites its pages load nothing from. Pure.
 import { describe, expect, it } from "vitest";
-import { cutsFor, everywhereFor, MAX_CUTS, MAX_EVERYWHERE, MAX_PAUSED, pageSiteOf, readCuts, readEverywhere, readPaused, sameCompany, withCut, withEverywhere, withPaused } from "./cuts";
+import { cutsFor, everywhereFor, letThroughFor, MAX_CUTS, MAX_EVERYWHERE, MAX_PAUSED, pageSiteOf, readCuts, readEverywhere, readPaused, sameCompany, withCut, withEverywhere, withoutSite, withPaused } from "./cuts";
 
 describe("X-ray cuts", () => {
   it("keeps only well-formed sites when reading the saved map, never a page's own site", () => {
@@ -66,5 +66,13 @@ describe("X-ray cuts", () => {
     expect(everywhereFor(list, "news.test")).toEqual({ applied: ["doubleclick.net", "facebook.net"], spared: [] });
     expect(everywhereFor(list, "youtube.com")).toEqual({ applied: ["facebook.net", "news.test"], spared: ["doubleclick.net"] });
     expect(everywhereFor(list, "")).toEqual({ applied: [], spared: [] });
+  });
+
+  it("lets a site cut on every site through on one site, and drops a site's exceptions everywhere at once", () => {
+    expect(letThroughFor(["doubleclick.net", "facebook.net"], ["facebook.net", "other.test"])).toEqual({ applied: ["doubleclick.net"], letThrough: ["facebook.net"] });
+    expect(letThroughFor(["doubleclick.net"], [])).toEqual({ applied: ["doubleclick.net"], letThrough: [] });
+    const m = { "news.test": ["facebook.net", "px.test"], "shop.test": ["facebook.net"] };
+    expect(withoutSite(m, "facebook.net")).toEqual({ "news.test": ["px.test"] });
+    expect(withoutSite(m, "nothing.test"), "unchanged when no page site lets it through").toBe(m);
   });
 });

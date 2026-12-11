@@ -447,6 +447,8 @@ export default defineWorker<NotesActions>({
     const cur = await kv.get(ctx, id, input.expectedWorkspace);
     if (!cur) throw new Error(`No note with id ${id}`);
     if (isTrashed(cur)) throw new Error(IN_TRASH);
+    // A guarded write (Stain's swap in a note, its undo): leave the note alone if anyone changed it after it was read.
+    if (input.expectedUpdatedAt !== undefined && input.expectedUpdatedAt !== cur.updatedAt) throw new Error(CHANGED_SINCE);
     let next: Note = { ...cur };
     if (input.text !== undefined) next.text = requireText(input.text);
     if (input.pinned !== undefined) next.pinned = input.pinned === true;

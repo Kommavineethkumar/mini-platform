@@ -17,3 +17,7 @@ export const privatePaused = signal<readonly string[]>([]);
 export const everywhere = signal<readonly string[]>([]);
 /** Sites cut on every site from a private tab: they hold in private tabs only, until the Browser closes. */
 export const privateEverywhere = signal<readonly string[]>([]);
+/** Per page site, sites cut on every site that its pages may still load from (saved), each let through on a press. */
+export const letThrough = signal<Cuts>({});
+/** Let through from private tabs: they hold in private tabs only, until the Browser closes. */
+export const privateLetThrough = signal<Cuts>({});
