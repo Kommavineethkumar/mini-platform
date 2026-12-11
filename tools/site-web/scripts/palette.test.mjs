@@ -177,6 +177,28 @@ test("every palette token used as text colour in site.css is one parsePalette ch
   for (const name of asText) assert.ok(TEXT_VARS.includes(name) || name === "--ink", `${name} is text on the page but its contrast is not checked`);
 });
 
+test("--dim is a border colour, never a text colour, so parsePalette does not hold it to the text contrast", () => {
+  const css = readFileSync(fileURLToPath(new URL("../public/site.css", import.meta.url)), "utf8");
+  const js = ["palette-ui.js", "surprise.js", "site.js"].map((f) => readFileSync(fileURLToPath(new URL(`../public/${f}`, import.meta.url)), "utf8")).join("\n");
+  // Every use of --dim in the page, outside the token's own definition.
+  const uses = [...css.matchAll(/[^;{}]*var\(--dim\)[^;}]*/g)].map((m) => m[0].trim());
+  assert.ok(uses.length > 0, "--dim is no longer used: drop it from PALETTE_VARS");
+  for (const use of uses) assert.match(use, /^box-shadow:|^border|^outline/, `--dim as text or fill: ${use}`);
+  assert.ok(!js.includes("--dim"));
+  // The shipped default is itself below 4.5:1 on the raised surface, which is fine for a ring and would not be for text.
+  const palette = randomPalette(seeded(3));
+  assert.ok(contrast(palette["--dim"], palette["--raised"]) < MIN_CONTRAST);
+  assert.notEqual(parsePalette(JSON.stringify(palette)), null);
+});
+
+test("the page is dark only: it declares a dark colour scheme and has no light variant to check", () => {
+  const css = readFileSync(fileURLToPath(new URL("../public/site.css", import.meta.url)), "utf8");
+  const html = readFileSync(fileURLToPath(new URL("../public/index.html", import.meta.url)), "utf8");
+  assert.match(html, /<meta name="color-scheme" content="dark">/);
+  assert.ok(!/prefers-color-scheme/.test(css), "site.css gained a light variant: check it, then drop this test");
+  assert.ok(!/prefers-color-scheme/.test(html));
+});
+
 test("page chrome colours follow the palette tokens instead of fixed greys", () => {
   const css = readFileSync(fileURLToPath(new URL("../public/site.css", import.meta.url)), "utf8");
   for (const grey of ["color: #e6e6e8", "#d4d5d8", "#c9cace", "#1a1b1e", "rgba(18,19,20"]) assert.ok(!css.includes(grey), `${grey} is still hard-coded`);

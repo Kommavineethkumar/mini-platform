@@ -6,11 +6,19 @@
   const groups = [...document.querySelectorAll(".mega")];
   const narrow = window.matchMedia("(max-width: 900px)");
 
+  const bar = document.querySelector(".top");
+
   const closeGroups = (except) => groups.forEach((g) => { if (g !== except) g.open = false; });
   const setMenu = (open) => {
     nav.classList.toggle("open", open);
     menu.setAttribute("aria-expanded", String(open));
     if (!open) closeGroups();
+    // The panel hangs from the sticky bar and is sized to the space below it. While the release strip still sits above
+    // the bar, that space starts lower on the page and the panel's end falls off the screen: bring the bar to the top.
+    else if (narrow.matches && bar) {
+      const gap = Math.round(bar.getBoundingClientRect().top);
+      if (gap > 0) window.scrollBy({ top: gap, behavior: "instant" });
+    }
   };
 
   // One open group at a time on wide screens.

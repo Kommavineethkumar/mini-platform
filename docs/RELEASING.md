@@ -170,6 +170,12 @@ The homepage's Numbers section states the binary size and its limit. `node tools
 
 `pnpm test:tools` (the CI "Tool tests" step) runs this check on the committed page, so the page cannot drift from the record or from the catalog versions. It cannot see a new release build, so the `--binary` run above stays a manual release step until the figure below is settled. The homepage figure (31,218,944 bytes, over the limit by 5,004,544) comes from a macOS arm64 build of a working tree with other uncommitted edits (base b7a45bdd2), and the page says so. Re-measure it from a clean commit with `node tools/binary-budget.mjs --json`, update the Numbers section and `docs/performance/2026-12-11/size-budget.json` together (record the commit), and drop the page's uncommitted-changes caveat.
 
+## Check the homepage layout
+
+`node tools/site-web/scripts/nav-layout.mjs` opens the homepage in Chrome at 390, 390x667 (a short phone), 641, 768, 900, 901 and 1280 px wide and checks what a visitor meets: no sideways scroll, the Menu button only below 901 px, and in the open Menu (with a group expanded) every link and button inside the screen, the panel ending inside the window, and the last button reachable. Pass other sizes as `WxH` arguments. It needs a Chrome (`CHROME=<path>`, see `tools/chrome-path.mjs`), so it is not in `pnpm test:tools`; run it after changing `site.css` or `site.js`. The rules it applies are unit-tested in `tools/site-web/scripts/site-nav.test.mjs`.
+
+The page has no light mode and none is planned: `index.html` declares `<meta name="color-scheme" content="dark">` and `site.css` has no `prefers-color-scheme` rule, so there is no light layout to check (`palette.test.mjs` fails if one appears). Colours the visitor can change are the Surprise me and Mini themes palettes, which are always dark.
+
 The release workflow's Linux job reports the binary against the size budget (`tools/binary-budget.mjs`, written to the job summary), but the step is `continue-on-error`, so it is not yet a gate: it is not run with `--strict` and cannot fail a release, because release builds measured over the 26,214,400-byte limit on 2026-12-05 and the gate would fail every release. Making it a gate means first either shrinking the binary or raising `DEFAULTS.budget` (a decision for the maintainers), then deleting `continue-on-error` from the "Binary size budget" step in `.github/workflows/release.yml` and adding `--strict`.
 
 ## Before publishing the direct beta
