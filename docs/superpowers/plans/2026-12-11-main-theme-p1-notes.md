@@ -536,3 +536,112 @@ What changed (commits `69518efda`, `e9c4f0fbe`, `8c1bb5f6d`, `92df783c4`, `b3287
 **Host look** (shots host, 7432, PID 69696, rebuilt binary, stopped afterwards; `$P1/t8-host.mjs` lists the disabled controls per Settings page, `$P1/t8-shot.mjs` takes the pictures). Real disabled controls found, effective opacity 0.4 on one level in light and dark: Settings > General (two switches, the "3 panes" top bar icon button), Settings > Appearance (the Look fieldset with Classic and Liquid Glass, old .5, because Liquid Glass is unsupported in headless Chromium; "Reset all" `.btn`, old .45), Settings > Engine (a switch), Settings > Privacy ("Forget" `.btn.ghost` and "Save" `.btn.primary`, old .45). Pictures in `docs/superpowers/specs/shots/main-theme-p1/task-8/` (4 PNG, 2x): `host-look-setting-light.png`, `host-look-setting-dark.png`, `host-privacy-forget-light.png`, `host-privacy-forget-dark.png`. What I see: the Classic/Liquid Glass segmented control reads as a pair of options in a track and clearly not live (labels are faint grey, no hover); the "Forget" button keeps its trash icon and label and reads as a button that is off. In dark both are readable. In light, "Liquid Glass" (old .5, now .4) is the faintest text I looked at: still legible at 2x, but light grey on near white; the owner may want to look at it at 1x on a real display. Nothing else got hard to read.
 
 Left for Task 11: pack sites above; the hover or press candidates above; `.ed-num` is `.off` not `:disabled`, so its inner input is not natively disabled (cursor and focus still work, pre-existing); `Radio` has no `disabled` prop (the install flow dims a wrapper instead).
+
+## Task 9: radius grammar
+
+What changed (commits `42c50e6c2` kit, `50b557111` shell plus the test): eight rules with a literal radius now read their kind's token, and `ui/shell/src/radiusGrammar.test.ts` (new, 17 tests) pins the grammar. Nothing already on a token changed. No transition, colour or size was touched.
+
+**Final table (the test's `GRAMMAR`, one row per rule):**
+
+| File | Selector | Token | Before | Result |
+| --- | --- | --- | --- | --- |
+| kit/tokens.css:364 | `.btn` | `--r-md` | 7px | converted |
+| kit/tokens.css:369 | `.btn.lg` | `--r-md` | token | already on it |
+| kit/tokens.css:374 | `.inp` | `--r-md` | token | already on it (Field, TextArea, `select.inp` use it) |
+| shell/sidebar.css:91 | `.search-pill` | `--r-md` | 9px | converted (in sidebar.css, not styles.css) |
+| shell/sidebar.css:117 | `.sb-item` | `--r-md` | 7px | converted |
+| shell/sidebar.css:127 | `.sb-r` (the button inside the item) | `--r-md` | 7px | converted |
+| shell/sidebar.css:442 | `.sb-lay` (saved layout row) | `--r-md` | 7px | converted |
+| shell/sidebar.css:445 | `.sb-lay-go` (its button) | `--r-md` | 7px | converted |
+| shell/sidebar.css:304 | `.sb-allapps` | `--r-md` | token | already on it |
+| shell/styles.css:420 | `.set-layout > nav .row` (settings nav row) | `--r-md` | 7px | converted |
+| shell/styles.css:234 | `.pal-item` (palette row) | `--r-md` | token | already on it |
+| kit/widgets.css:92 | `.wv-row` | `--r-md` | 9px | converted |
+| shell/sidebar.css:98 | `.sb-pin` | `--r-lg` | token | already on it |
+| shell/sidebar.css:109 | `.app-btn.sb-pin` (the app button as a tile) | `--r-lg` | token | already on it |
+| kit/tokens.css:591 | `.mi` (menu row) | `--r-xs` | token | already on it |
+
+8 converted, 7 already on the token. The test also asserts that `Toggle` in components.tsx has no numeric `borderRadius` (passes from the start, it is a guard; Task 3 moved the switch to classes) and that its scanner reads a literal, a token and a missing selector.
+
+**Red then green.** Red (`$P1/t9-red.txt`, before any CSS change): 8 failed, 9 passed. Failed: `.btn` ("expected [ '7px' ] to deeply equal [ 'var(--r-md)' ]"), `.search-pill` 9px, `.sb-item` 7px, `.sb-r` 7px, `.sb-lay` 7px, `.sb-lay-go` 7px, `.set-layout > nav .row` 7px, `.wv-row` 9px. Passed: the seven token rows, the Toggle guard and the scanner test. Green after the change: 17 of 17. A selector that is not found fails with `no rule "<sel>" with a border-radius in <file>`. Commit order: the kit commit (`.btn`, `.wv-row`) is green without the test; the test arrived in the shell commit with the rest.
+
+**Rules of a listed kind on a different token (left alone, for the owner):**
+- `.app-btn` (sidebar.css:106) is `--r-md`; the brief's table names "app button" as a tile at `--r-lg`. Only `.app-btn.sb-pin` (the pinned tile form) is at `--r-lg`. The plain `.app-btn` is the rail / strip button. Per ruling 2 it was not moved. Owner: decide if the plain app button is a tile (`--r-lg`) or a button (`--r-md`).
+- `.btn.sm` `--r-sm`, `.btn.mini-linkbtn` `--r-xs` (parts/linkButton.css:7), `.ib`, `.chip`, `.mk-swap-ib` `--r-sm` (icon buttons and chips stay on `--r-sm` by the rule).
+- `.row` (kit base, tokens.css:359) `--r-sm`; `.set-hit` `--r-sm`; `.pal-item.pal-reel-card` `--r-lg` (palette/reel.css:100, a card variant); `.sb-loose` `--r-md` (a header, not a row).
+- Inputs: `.inp` is on `--r-md` (a row above). `.mini-color` is `--r-md`; `.mini-listbox` and `select.inp` take `.inp`. No input has a literal. Nothing "on a token, unchanged per D6" besides these.
+
+**Judgement calls (literal, not changed, for Task 11 or the owner):** `.acct-btn` (sidebar.css:225, 7px, the account button in the footer): a button inside the sidebar, not in the brief's research list for item 1; left. `.sidebar .sb-inbox-open` (sidebar.css:359, 9px) and `.sb-inbox-row` (frame/sidebar/inbox-sites.css:6, 9px): inbox rows, same family as `.sb-pilerow` (named in ruling 3); left.
+
+**Related radii (ruling 5):** no `::before`/`::after`, focus ring, hover fill or child repeats the old literal on `.btn`, `.sb-item`, `.sb-r`, `.sb-lay`, `.sb-lay-go`, `.search-pill`, `.wv-row`, the settings nav row or the pin: the washes and fills are `background`/`box-shadow` on the same element. The only pseudo-elements on those selectors are the 1 px drop line (`.sb-item[data-drop]::before/::after`, radius 1px, a line not a corner) and the selection bar (sidebar.css:469, 2 px wide, 1px). Nothing moved with them. `.sb-r` sits flush inside `.sb-item` and both are now 8px (before both 7px), so they stay concentric.
+
+**Variants (check 2):** a scan of every CSS file in ui/kit/src and ui/shell/src (frames included) for any rule whose selector mentions these classes and has a `border-radius` found no `[data-density]`, `[data-pointer]`, `[data-material]`, platform, forced-colours or later rule that sets another literal. The rail form `.sidebar.rail .app-btn` (sidebar.css:285, 9px) is the only variant; ruling 3 names rail buttons as not moved, and its base `.app-btn` is on a different token anyway. Not moved.
+
+**Pack overrides:** none. No frame stylesheet under `ui/shell/src/frame/frames/` and no built-in `theme.json` style names `.btn`, `.search-pill`, `.sb-item`, `.sb-r`, `.sb-lay`, `.app-btn`, `.pal-item`, `.wv-row`, `.sb-pin` or the settings nav row with a radius.
+
+**Per built-in pack** (`theme.radius`; `--r-md` = 8 x factor, `--r-lg` = 10 x factor, rounded to .01 px; "before" is the old fixed literal, so before for a button was 7px in every pack; the tile was already `--r-lg` and is unchanged; rows were 7px, the search field and widget row 9px):
+
+| Pack | Factor | Button before | Button after (`--r-md`) | Tile before = after (`--r-lg`) | Search / widget row before -> after |
+| --- | --- | --- | --- | --- | --- |
+| classic (default) | 1 | 7px | 8px | 10px | 9px -> 8px |
+| dial | .85 | 7px | 6.8px | 8.5px | 9px -> 6.8px |
+| matte | 1.5 | 7px | 12px | 15px | 9px -> 12px |
+| night | 1 | 7px | 8px | 10px | 9px -> 8px |
+| pearl | 1.35 | 7px | 10.8px | 13.5px | 9px -> 10.8px |
+| pencil | .35 | 7px | 2.8px | 3.5px | 9px -> 2.8px |
+| poster | 0 | 7px | 0px | 0px | 9px -> 0px |
+| shapes | 1.5 | 7px | 12px | 15px | 9px -> 12px |
+| spine | .5 | 7px | 4px | 5px | 9px -> 4px |
+| tint | 1 | 7px | 8px | 10px | 9px -> 8px |
+
+Poster's buttons, rows and search field go square (they were 7 to 9px); that is the pack's own scale, as intended.
+
+**Nested corners (ruling 4):** `.wv-row` (8px) in `.wg-glass` (`--wg-radius-pane` 15px): inset about 6px at the sides (pane padding `--sp-3` 12px less the row's -6px margin), concentric radius would be 9px, so the row is 1px tighter (it was exactly 9px). `.sb-item` and `.search-pill` (8px) in the sidebar: the docked sidebar has no radius; in the sheet form (14px) the row is inset 8px, concentric would be 6px, so 2px rounder than concentric. `.sb-r` (8px) in `.sb-item` (8px), gap 0. Settings nav row in a square nav: no outer radius. `.btn` sits in many containers (cards `--r-xl` and others); not enumerated here.
+
+**Other literal radii seen in the files touched (for Task 11):**
+- kit/tokens.css: 362 `.pane` 11px; 400 `.rl-t` 4px; 671 `.mini-tabs .bar` 2px; 700 `.mini-pline` 2px; 757 `.mini-toast .tbar` 1px; 950, 959, 973, 975, 998, 1006 `999px` pills (`.collab-pill`, `.collab-pill-badge`, `.peer-chip`, `.presence-more`, `.live-timer`, `.live-burst`); 980 `.peer-tag` 4px; 1106 `.ns-orb` 9px.
+- kit/widgets.css: 66 `.wg-chip-ic img` 5px; 180 `.wv-rd-bar` 5px; 193 `.wv-skel span` 5px.
+- shell/sidebar.css: 178 `.sb-now .ln` 1px; 189 `.sb-pilerow` 9px (row, named); 225 `.acct-btn` 7px; 234 `.sb-grip::after` 1px; 285 `.sidebar.rail .app-btn` 9px (rail button, named); 309 `.app-btn .cnt` 7px; 327 `.upd-tip` 7px (named); 359 `.sidebar .sb-inbox-open` 9px; plus 1px selection and drop lines at 396, 397, 469.
+- shell/styles.css: 146 `.pane` 11px (and tokens.css:362; the 14px override is at 557 via `--pane-r`); 193 `.zone` 11px; 313 `.onb-mark.busy` 13px.
+- kit/components.tsx inline `borderRadius` derived from a number: 375 and 381 (`height / 2`), 393 (cell), 721 (`h`), and props at 351 and 583 (`radius`). No numeric literal on `Toggle`.
+- Other files in the same family with a 7px literal on a button or row (outside the files this task touches): `layoutPicker.css:56,62`, `AutoLook.css:19,28`, `shareLayout.css:9,15`, `quickStyle.css:45,100`, `layoutEdit.css:106,111,122,127`, `sidebarStatus.css:2` (`.sb-status`), `sidebar/rooms.css:21`, `sidebar/inbox-sites.css:6` (9px), `frame/widgetView.css:18,24` (9px, `.sw-add`, `.sw-drop`).
+
+**Pinned tests changed:** none. `scales.test.ts`, `density.test.ts`, `tokens.test.ts`, `themePack.test.ts` and the frame and pack tests all pass unchanged. **Outside pins:** grep of `apps/*/test`, `sdk/js/test`, `tools/*.test.mjs` for these selectors near `radius`: only `tools/lint-style.test.mjs` and `tools/tokenize-style.test.mjs` mention `border-radius`, on made-up strings. Nothing under `apps/` changed.
+
+**lint-style baseline lowered (`tools/lint-style-baseline.json`, radius only):** `ui/kit/src/widgets.css` 4 -> 3, `ui/shell/src/sidebar.css` 15 -> 10, `ui/shell/src/styles.css` 4 -> 3. `tokens.css` has no entry. The tool would also offer `ui/kit/src/components.tsx` color 15 -> 12, radius 3 -> 2, shadow 5 -> 2: those fell in earlier tasks (not this one), so they are left for whoever locks the gain in.
+
+**Gate.** `pnpm typecheck` exit 0. Kit: 63 files, 1083 pass. Shell: 8920 pass, 12 skipped, 1 failed (baseline `handshake.ui.test.ts`; `importOrder.ui.test.ts` passed in the full run). `pnpm lint`: the four baseline counts only (10664, 604, 243, clippy 1). `pnpm lint:style`: names only `apps/agent/src/ui/look.css`. Outside tests: dashboard 28, terminal 12, agent bot-studio 37, sdk/js 41, `node --test` tools exit 0. `test:browser`: not run, cannot run on this machine. The reduced-motion guards, `pressScale.test.ts` and `disabledOpacity.test.ts` are in the shell run and pass with unchanged allowlists.
+
+**Visual gate** (host rebuilt with `scripts/build.sh --debug`, `$P1/build-t9.log`, gate host restarted on 7431, HTTP 200; runs `$P1/gate-out-t9`, `$P1/gate-out-phone-t9`; compare `$P1/cmp-t9.txt`, `$P1/cmp-phone-t9.txt`, per-state diff `$P1/t9-diff.txt`). Against `gate-out-t8` / `gate-out-phone-t8`:
+- Desktop dark: S2 8 -> 8, S3 174 -> 168, 128 -> 128 states. Desktop light: S2 9 -> 9, S3 171 -> 173, 129 -> 129; printed `COUNT UP: S3 171 -> 173`, 1 regression line.
+- Phone dark: S2 16 -> 16, S3 8 -> 8, 51 -> 51 (clean). Phone light: S2 14 -> 14, S3 4 -> 8, 51 -> 51; printed `COUNT UP: S3 4 -> 8` and `NEW SIGNATURE: console-http | # POST http://host/api/v#/actions/invoke`.
+- Per-state diff: every differing line is the first unstable signature (the `actions/invoke` 404 `console-http` and `console-error` pair moving between states): desktop light `app-dashboard` -1 pair, `palette-scopes` +1 pair; desktop dark `app-dashboard` -1 pair, `palette-scopes` -1 pair; phone light `palette-empty` +1 pair. No contrast, text-covered, target, hairline-fractional or clipping line changed, and none is unreached. So 3 regression lines printed, none real.
+
+**Lab** (`$P1/t9-lab.mjs`, light and dark identical, computed `border-radius`): `.btn` 8px (92 on the page; `.btn.lg` 8px, `.btn.sm` 6px, unchanged), `input.inp` and `select.inp` 8px, `.wv-row` 8px, `.mi` 4px.
+
+**Host look** (shots host 7432, rebuilt binary, PID 58514, stopped afterwards; `$P1/t9-host.mjs`, output `$P1/t9-host-main.txt`). Computed `border-radius`, main theme, identical in light and dark:
+
+| Element | Before (old CSS) | After (computed) |
+| --- | --- | --- |
+| search field `.search-pill` | 9px | 8px |
+| sidebar item `.sb-item` (two rows injected, see below) | 7px | 8px |
+| settings nav row | 7px | 8px |
+| palette row `.pal-item` | 8px | 8px (already on the token) |
+| sidebar pin `.sb-pin` / `.app-btn.sb-pin` | 10px | 10px (already on the token) |
+| `.btn` (Settings page) | 7px | 8px |
+
+This profile has no activity, so the Day list is empty and no real `.sb-item` exists; two rows with the real markup (`.sb-item > .sb-r`, rows.tsx) were added to the page in the test browser to read and photograph them. The plain `.app-btn` is not on screen in the docked sidebar (it is the rail form), so it was not read; its rule is `--r-md` (left alone, above).
+
+Packs, switched per throw-away browser context with `localStorage["mini.themePack"] = JSON.stringify("pearl" | "dial")` (the gate's way); nothing was saved to the host profile, and a fresh context afterwards reads `data-theme-pack` null, `mini.themePack` null, `--r-md` 8px (reset confirmed). The Pearl (island) and Dial frames draw no `.sidebar` (`toggleSidebar` returns true but no `.sidebar` appears), so the sidebar, pin and search-field rules cannot be seen there; the settings nav row, `.btn` and palette row can:
+
+| Pack | `--r-md` / `--r-lg` | settings nav row | `.btn` | palette row |
+| --- | --- | --- | --- | --- |
+| main (classic) | 8px / 10px | 8px | 8px | 8px |
+| Pearl | 10.8px / 13.5px | 10.8px | 10.8px | 10.8px |
+| Dial | 6.8px / 8.5px | 6.8px | 6.8px | 6.8px |
+
+Screenshots in `docs/superpowers/specs/shots/main-theme-p1/task-9/` (6 PNG, 2x for the main ones): `host-sidebar-light.png`, `host-sidebar-dark.png` (search field, the Notes / Dashboard / Files pins, the All apps row, two rows; the second hovered), `host-palette-light.png`, `host-palette-dark.png` (a palette row highlighted), and `host-pearl-settings.png`, `host-dial-settings.png` (Settings, nav row hovered, in place of a sidebar shot the frames cannot draw). What I see: in the main theme the search field, the item rows and the pin tiles read as one family (8px fields and rows, 10px tiles, concentric to each other); the selected row's rim and the hover fill follow the row's corner with nothing poking out; the highlighted palette row's blue fill has the same 8px corner as its icon tile neighbours and sits inside the list with a visible gap. Pearl's nav rows and search box are visibly rounder and Dial's tighter, and both still look like themselves (Pearl pale with the island pill on top, Dial with its orange accent line and flat pill bar).
+
+**Baselines (ruling 7):** the gate has no stored image baselines, so `$P1/gate-out-t9` and `$P1/gate-out-phone-t9` become the baseline for the next task.
+
+Left for Task 11: the literal list above; `.app-btn` token decision; the 7px buttons in other frame stylesheets; the `components.tsx` lint-style numbers above.
