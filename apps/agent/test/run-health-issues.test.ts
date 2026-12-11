@@ -133,11 +133,58 @@ describe("applyStamp: resolving and coming back", () => {
     expect(book.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
   });
 
+  it("an Issue resolved by clean runs carries resolvedAt, and a reopened one does not", () => {
+    const cleans = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean]));
+    const resolved = applyAll([...opened, ...cleans], emptyBook(), T0 + 5 * DAY);
+    expect(resolved.issues[0]?.resolvedAt).toBe(T0 + 5 * DAY);
+    const all = [...opened, ...cleans, stampOf(8, [fetchErr]), stampOf(9, [fetchErr])];
+    const back = applyStamp(resolved, at(all, 8), all.map(ringRowOf), T0 + 6 * DAY);
+    expect(back.issues[0]).toMatchObject({ state: "open", cameBack: true });
+    expect("resolvedAt" in (back.issues[0] ?? {})).toBe(false);
+  });
+
+  it("a run with neither a clean nor a hit between clean runs does not reset the count", () => {
+    const stamps = [...opened, stampOf(3, [clean]), stampOf(4, [], { status: "stopped" }), ...[5, 6, 7, 8].map((n) => stampOf(n, [clean]))];
+    expect(applyAll(stamps.slice(0, 7)).issues[0]).toMatchObject({ state: "open", cleanSince: 4 });
+    expect(applyAll(stamps).issues[0]).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+  });
+
+  it("a different bad hit between clean runs neither counts nor resets", () => {
+    const other = bad("retry_storm");
+    const stamps = [...opened, stampOf(3, [clean]), stampOf(4, [other]), ...[5, 6, 7, 8].map((n) => stampOf(n, [clean]))];
+    expect(applyAll(stamps.slice(0, 7)).issues[0]).toMatchObject({ state: "open", cleanSince: 4 });
+    expect(applyAll(stamps).issues[0]).toMatchObject({ state: "resolved" });
+  });
+
+  it("a row carrying the Issue's own hit puts the count back to zero", () => {
+    const stamps = [...opened, ...[3, 4, 5].map((n) => stampOf(n, [clean])), stampOf(6, [fetchErr])];
+    expect(applyAll(stamps.slice(0, 5)).issues[0]).toMatchObject({ cleanSince: 3 });
+    const book = applyAll(stamps);
+    expect(book.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+    const more = [...stamps, stampOf(7, [clean]), stampOf(8, [clean])];
+    expect(applyAll(more).issues[0]).toMatchObject({ cleanSince: 2 });
+  });
+
   it("clean runs of another subject do not count", () => {
     const other = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean], { subject: "chats" }));
     const book = applyAll(opened);
     const out = other.reduce((b, s) => applyStamp(b, s, [ringRowOf(s)], T0 + DAY), book);
     expect(out.issues[0]).toMatchObject({ state: "open", cleanSince: 0 });
+  });
+});
+
+describe("applyStamp: scope without the current row", () => {
+  it("gives the same book with or without the current run's row, and leaves scope alone", () => {
+    const first = stampOf(1, [fetchErr]);
+    const second = stampOf(2, [fetchErr]);
+    const without = [ringRowOf(first)];
+    const snapshot = structuredClone(without);
+    const a = applyStamp(applyAll([first]), second, without, T0 + DAY);
+    const b = applyStamp(applyAll([first]), second, [ringRowOf(first), ringRowOf(second)], T0 + DAY);
+    expect(a.issues).toHaveLength(1);
+    expect(a).toEqual(b);
+    expect(without).toEqual(snapshot);
+    expect(without).toHaveLength(1);
   });
 });
 
@@ -170,6 +217,14 @@ describe("ageBook", () => {
     const out = ageBook({ v: 1, issues: [issue({ lastSeenAt: now - 31 * DAY }), issue({ fp: "x", lastSeenAt: now - 29 * DAY })] }, now);
     expect(out.issues[0]).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
     expect(out.issues[1]?.state).toBe("open");
+  });
+
+  it("keeps an aged-out Issue through later sweeps until it is 30 days old again", () => {
+    const aged = ageBook({ v: 1, issues: [issue({ lastSeenAt: T0 - 40 * DAY })] }, T0);
+    expect(aged.issues[0]).toMatchObject({ state: "resolved", resolvedReason: "aged_out", resolvedAt: T0 });
+    expect(ageBook(aged, T0).issues[0]).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
+    expect(ageBook(aged, T0 + 29 * DAY).issues[0]).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
+    expect(ageBook(aged, T0 + 31 * DAY).issues).toHaveLength(0);
   });
 
   it("drops resolved, muted, snoozed and ignored Issues 31 days old", () => {

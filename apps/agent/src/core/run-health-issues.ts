@@ -1,5 +1,6 @@
 import { THRESHOLDS } from "./run-health";
 import type { RunStamp, SignalId } from "./run-health";
+import { ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
 
 export type IssueState = "open" | "resolved" | "snoozed" | "muted" | "ignored";
@@ -10,6 +11,8 @@ export interface Issue {
   subject: string; signal: SignalId; key?: string;
   state: IssueState; openedAt: number; lastSeenAt: number; count: number;
   cameBack?: true; resolvedReason?: "clean" | "aged_out";
+  /** When it became resolved; absent while open and for muted, ignored and snoozed Issues. */
+  resolvedAt?: number;
   /** The last (at most 5) run ids that hit it, newest last. */
   runIds: string[];
   /** Consecutive clean runs in scope since the last hit. */
@@ -42,13 +45,14 @@ function capped(issues: Issue[]): Issue[] {
   return issues.filter((i) => !drop.has(i));
 }
 
-/** Clean runs at the end of `scope` (newest first) that are newer than the last hit, capped at the resolve threshold. */
-function cleanRunsSince(scope: RingRow[], lastSeenAt: number): number {
+/** Clean rows in `scope` (oldest first) after the newest row carrying this Issue's own hit; every clean row when none carries it. */
+function cleanRunsSince(scope: RingRow[], issue: Issue): number {
   let n = 0;
-  for (let i = scope.length - 1; i >= 0 && n < THRESHOLDS.autoResolveClean; i--) {
+  for (let i = scope.length - 1; i >= 0; i--) {
     const row = scope[i];
-    if (!row || row.startedAt <= lastSeenAt || !row.hits.some((h) => h.id === "finished_clean")) break;
-    n += 1;
+    if (!row) continue;
+    if (row.hits.some((h) => sameHit(h, issue.signal, issue.key))) break;
+    if (row.hits.some((h) => h.id === "finished_clean")) n += 1;
   }
   return n;
 }
@@ -57,8 +61,9 @@ function recordHit(issue: Issue, stamp: RunStamp): Issue {
   return { ...issue, count: issue.count + 1, lastSeenAt: stamp.startedAt, cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
 }
 
-/** Folds one finished run into the book. `scope` is the subject's ring rows including this run's own row, oldest first. */
-export function applyStamp(book: IssueBook, stamp: RunStamp, scope: RingRow[], now: number): IssueBook {
+/** Folds one finished run into the book. `scope` is the subject's ring rows, oldest first; this run's own row is added when absent. */
+export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[], now: number): IssueBook {
+  const scope = scopeIn.some((r) => r.runId === stamp.runId) ? scopeIn : [...scopeIn, ringRowOf(stamp)];
   const issues = book.issues.map((i) => ({ ...i }));
   const window = scope.slice(-THRESHOLDS.issueWindow);
   const bads = stamp.signals.filter((h) => h.level === "bad");
@@ -89,6 +94,7 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scope: RingRow[], n
       next.state = "open";
       next.cameBack = true;
       delete next.resolvedReason;
+      delete next.resolvedAt;
     } else if (existing.state === "snoozed" && existing.snoozedUntil !== undefined && now > existing.snoozedUntil) {
       next.state = "open";
       delete next.snoozedUntil;
@@ -100,9 +106,9 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scope: RingRow[], n
     issues.forEach((issue, i) => {
       if (issue.state !== "open" || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
       // Recomputed from the scope, not incremented, so applying the same stamp twice is harmless.
-      const cleanSince = cleanRunsSince(scope, issue.lastSeenAt);
+      const cleanSince = cleanRunsSince(scope, issue);
       issues[i] = cleanSince >= THRESHOLDS.autoResolveClean
-        ? { ...issue, cleanSince, state: "resolved", resolvedReason: "clean" }
+        ? { ...issue, cleanSince, state: "resolved", resolvedReason: "clean", resolvedAt: now }
         : { ...issue, cleanSince };
     });
   }
@@ -114,8 +120,9 @@ export function ageBook(book: IssueBook, now: number): IssueBook {
   const cutoff = now - THRESHOLDS.ageDays * DAY_MS;
   const issues: Issue[] = [];
   for (const issue of book.issues) {
-    if (issue.lastSeenAt >= cutoff) issues.push(issue);
-    else if (issue.state === "open") issues.push({ ...issue, state: "resolved", resolvedReason: "aged_out" });
+    if (issue.state === "open") {
+      issues.push(issue.lastSeenAt >= cutoff ? issue : { ...issue, state: "resolved", resolvedReason: "aged_out", resolvedAt: now });
+    } else if (Math.max(issue.lastSeenAt, issue.resolvedAt ?? 0) >= cutoff) issues.push(issue);
   }
   return { v: 1, issues };
 }
