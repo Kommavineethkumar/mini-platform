@@ -105,6 +105,8 @@ export function clearFramePart(): void { asked = null; clear(); }
 
 /** Each frame's last asked `point.list` and its newest answer (rects in the frame's viewport, as they were when it answered). */
 const lists = new Map<string, { asked: number; taken: number; parts: readonly PointPart[] }>();
+/** Bumped whenever a frame's list is taken or the lists are forgotten, so the layer's map of every part redraws (PointOverlay.tsx). */
+export const frameListsSeen = signal(0);
 
 /**
  * Ask every app frame shown in one of `targets` (a pane's body with a running frame) for all its named parts. Called when pointing
@@ -131,6 +133,7 @@ export function takeFrameList(ctx: FrameCtx, msg: PointPartsMessage, active: boo
   const l = lists.get(ctx.itemId);
   if (!active || !l || msg.seq > l.asked || msg.seq <= l.taken) return;
   lists.set(ctx.itemId, { asked: l.asked, taken: msg.seq, parts: msg.parts });
+  frameListsSeen.value++;
 }
 
 /** One stop for Tab and the arrow keys: a shell part, or a named part inside the app frame of that pane's body. */
@@ -191,7 +194,7 @@ export function showFramePart(fp: FramePart): void { asked = null; framePart.val
 export function endFrameProbe(): void {
   for (const id of told) { const ctx = frameById(id); if (ctx?.ready) post(ctx, { type: "point.end" }); }
   told.clear();
-  lists.clear();
+  if (lists.size) { lists.clear(); frameListsSeen.value++; }
   asked = null;
   clear();
   releaseFramePart();

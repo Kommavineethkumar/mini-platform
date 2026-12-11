@@ -4,6 +4,13 @@
   font: calc(12px * var(--text-scale, 1))/1.4 var(--sans, system-ui); color: var(--ink); }
 .pt > * { position: absolute; box-sizing: border-box; pointer-events: none; }
 .pt[data-ready="0"] > * { visibility: hidden; }
+/* The map: every part that can be picked, faintly, while pointing (the window as a diagram of itself). Under the hovered part's box. */
+.pt-map { inset: 0; }
+.pt-ghost { position: absolute; box-sizing: border-box; pointer-events: none; border-radius: var(--r-2xs);
+  outline: 1px dashed color-mix(in srgb, var(--guide) 38%, transparent); outline-offset: -.5px; }
+:root[data-contrast="more"] .pt-ghost { outline-color: color-mix(in srgb, var(--guide) 75%, transparent); }
+@media (prefers-contrast: more) { .pt-ghost { outline-color: color-mix(in srgb, var(--guide) 75%, transparent); } }
+@media (forced-colors: active) { .pt-ghost { outline-color: GrayText; } }
 .pt-box { outline: 1.5px solid color-mix(in srgb, var(--guide) 70%, transparent); outline-offset: -.75px; border-radius: var(--r-2xs);
   background: color-mix(in srgb, var(--guide) 6%, transparent); transition: left var(--dur-fast) var(--ease), top var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease), height var(--dur-fast) var(--ease); }
 .pt-box.sel { outline-color: var(--guide); background: color-mix(in srgb, var(--guide) 9%, transparent); }

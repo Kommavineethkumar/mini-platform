@@ -53,6 +53,16 @@ export function stopPointing(): void {
   backTo = null;
 }
 
+/**
+ * Leave pointing with Escape. Pointing a gesture started (⌘, with no part under the pointer: pointGesture.ts) gives focus back to
+ * where it was, as closing a gesture's panel does; pointing from the palette leaves as before.
+ */
+export function leavePointing(): void {
+  const back = pointVia.peek() === "gesture" ? backTo : null;
+  stopPointing();
+  if (back?.isConnected) back.focus({ preventScroll: true });
+}
+
 /** Open one part's panel at once, as a gesture over it does. False (nothing changes) when pointing cannot start. */
 export function openPartByGesture(el: HTMLElement): boolean {
   if (pointPhase.peek() !== "off" || !startPointing("gesture")) return false;

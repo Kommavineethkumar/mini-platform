@@ -3,9 +3,14 @@
 // two-finger long press. Behind `labs.point` (state/labs.ts): with the lab off, ⌘, opens Settings exactly as before and nothing is
 // listened to.
 //
-// ⌘, still opens Settings whenever no part is being pointed at: the pointer has not moved over the window in the last few seconds
+// ⌘, still opens Settings whenever the person is not pointing: the pointer has not moved over the window in the last few seconds
 // (a pointer resting where the person types is not pointing), it left the window, or the last thing it did was a click. While a part's
 // panel is open, ⌘, again opens Settings on that part's first row, so the whole window is one more press away.
+//
+// "With nothing under the pointer, ⌘, turns every part into a target and the next click picks one" (round forty-one): a pointer that
+// is moving over the window but over no part (a gap between panes, an empty desk) starts pointing, with every part outlined
+// (PointOverlay.tsx's map). Nothing opens until a click or Enter picks a part; Esc leaves and gives focus back; ⌘, again, with
+// nothing outlined, opens Settings.
 //
 // Inside an app frame the shell sees no pointer moves (frames are cross-origin), only the pointer entering the frame, and the frame
 // forwards ⌘, as `shell.key` (@mini/types/shellKeys). An app that names its parts adds `point` to it (round twenty-three,
@@ -21,7 +26,7 @@
 import { POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOVER_FRESH_MS, type PointHoldMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { handleCentrally, post, type FrameCtx } from "../bridge";
 import { openCore } from "../../state/store";
-import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, pointTargets, stopPointing, targetAt } from "./point";
+import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, pointTargets, startPointing, stopPointing, targetAt } from "./point";
 import { clearFramePart, framePartOf, paneItemOf, showFramePart } from "./pointFrame";
 import { markPointHintSeen, offerPointHint, resetPointHintForTests } from "./pointHint";
 
@@ -57,11 +62,17 @@ export function hoveredPart(): HTMLElement | null {
   return targetAt(hover.x, hover.y);
 }
 
+/** Whether the pointer moved over the window in the last few seconds (and did not click or leave since). */
+export function hoverIsFresh(): boolean {
+  return !!hover && pointGestureClock.now() - hover.at <= HOVER_FRESH_MS;
+}
+
 /**
  * The Settings shortcut (⌘, / Ctrl+,), pressed in the shell or forwarded from an app frame. Opens the part being pointed at when there
- * is one, else Settings as always. What it did, for tests.
+ * is one; with the pointer moving over the window but over no part, starts pointing so the next click picks one; else Settings as
+ * always. `fromNothing` false (a frame said its pointer rests inside it) never starts pointing. What it did, for tests.
  */
-export function settingsKey(): "part" | "settings" {
+export function settingsKey(fromNothing = true): "part" | "pointing" | "settings" {
   const ph = pointPhase.peek();
   let hint = false;
   if (ph === "open") {
@@ -77,6 +88,9 @@ export function settingsKey(): "part" | "settings" {
   } else if (canPoint()) {
     const el = hoveredPart();
     if (el && openPartByGesture(el)) { hover = null; markPointHintSeen(); return "part"; }
+    // The person is pointing (the pointer moved over the window just now) but at no part, a gap between panes or an empty desk:
+    // "⌘, turns every part into a target and the next click picks one". Pointing starts with every part outlined; nothing opens yet.
+    if (!el && fromNothing && hoverIsFresh() && startPointing("gesture")) { hover = null; markPointHintSeen(); return "pointing"; }
     // Nothing was pointed at, so the whole window opens; the first time, a notice says ⌘, could have opened one part (pointHint.ts).
     hint = true;
   }
@@ -92,13 +106,13 @@ export function settingsKey(): "part" | "settings" {
  * that says its pointer is not pointing there opens Settings rather than its pane. Without `point` (an app that names no parts, an
  * older SDK), or while pointing is already on, it is ⌘, as in the shell. What it did, for tests.
  */
-export function settingsKeyFromFrame(ctx: FrameCtx, point: ShellKeyPoint | undefined): "part" | "settings" {
+export function settingsKeyFromFrame(ctx: FrameCtx, point: ShellKeyPoint | undefined): "part" | "pointing" | "settings" {
   if (!point || pointPhase.peek() !== "off" || !canPoint()) return settingsKey();
   const body = pointTargets().find((el) => paneItemOf(el) === ctx.itemId) ?? null;
   if (!point.here) {
     // The shell saw the pointer go into this frame, but the frame says it rests or pressed there since: not pointing at the pane.
     if (body && hoveredPart() === body) hover = null;
-    return settingsKey();
+    return settingsKey(false);
   }
   const fp = body && point.part ? framePartOf(ctx, point.part) : null;
   if (fp) showFramePart(fp);
