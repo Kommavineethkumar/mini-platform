@@ -573,7 +573,11 @@ it.each([true, false])("keeps a late conversation send refusal on its original v
   world.sendResult = () => held;
   await mount();
   await open(/^Direct message: Bea Lund/);
-  const message = () => root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+  const message = () => {
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+    if (!box) throw new Error("the Message box is not on the page");
+    return box;
+  };
   await type(message(), "A private first conversation draft");
   await act(() => button(/^Send$/).click());
   expect(world.calls.filter(([call]) => call === "send")).toEqual([
