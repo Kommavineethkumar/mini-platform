@@ -554,11 +554,11 @@ describe("shortcut chip on a filled button", () => {
 });
 
 describe("one hover for an icon button", () => {
-  it("is a single rule that fills with --fill2, lifts the glyph to ink and stands down while disabled", () => {
-    const rules = [...code.matchAll(/(?:^|\})\s*\.ib:hover(:not\(:disabled\))?\s*\{([^}]*)\}/g)];
+  it("is a single rule that fills with --fill2, lifts the glyph to ink and stands down while disabled or aria-disabled", () => {
+    const rules = [...code.matchAll(/(?:^|\})\s*\.ib:hover(:not\(:disabled\)(?::where\(:not\(\[aria-disabled="true"\]\)\))?)?\s*\{([^}]*)\}/g)];
     expect(rules, "a second .ib:hover rule would fight the first over the background").toHaveLength(1);
-    expect(present(rules[0])[1]).toBe(":not(:disabled)");
-    expect(present(rules[0])[2]).toMatch(/background:\s*var\(--fill2\)/);
+    expect(present(rules[0])[1]).toBe(':not(:disabled):where(:not([aria-disabled="true"]))');
+    expect(present(rules[0])[2]).toMatch(/background(-color)?:\s*var\(--fill2\)/);
     expect(present(rules[0])[2]).toMatch(/color:\s*var\(--ink\)/);
   });
 });

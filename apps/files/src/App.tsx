@@ -53,16 +53,17 @@ export function rewindItems(rows: Checkpoint[], file: string | null, now = Date.
 }
 
 /** Copy text; the sandbox may refuse the async clipboard, so fall back to the old way and report whether it worked. */
-async function copyText(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+async function copyText(text: string, current: () => boolean = () => true): Promise<boolean> {
+  if (!current()) return false;
+  try { await navigator.clipboard.writeText(text); return current(); } catch { /* try the old way */ }
+  if (!current()) return false;
+  const ta = document.createElement("textarea");
   try {
-    const ta = document.createElement("textarea");
     ta.value = text; ta.setAttribute("readonly", ""); ta.className = "copy-buffer";
     document.body.append(ta); ta.select();
-    const ok = document.execCommand("copy");
-    ta.remove();
-    return ok;
+    return document.execCommand("copy");
   } catch { return false; }
+  finally { ta.remove(); }
 }
 
 type JsonBudget = { nodes: number; truncated: boolean };
@@ -441,9 +442,25 @@ export function App() {
     if (restoreFlight.current) return;
     restoreFlight.current = true;
     setRestoring(true);
-    try { await api.restore(target.id, review); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
-    catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
-    finally { restoreFlight.current = false; setRestoring(false); }
+    const workspace = mini.context?.workspace, view = previewRequest.current, list = checkpointListRequest.current;
+    const current = (expectedView: number, expectedList: number) => mounted.current && workspace === mini.context?.workspace
+      && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
+    const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
+    try {
+      await api.restore(target.id, review);
+      closeSpentConfirmation();
+      if (!current(view, list)) return;
+      await openFile(target.path, true);
+      if (!current(view + 1, list)) return;
+      await loadCheckpointList(target.path, () => current(view + 1, list + 1));
+      if (current(view + 1, list + 1)) mini.ui.toast("Checkpoint restored");
+    } catch (e) {
+      closeSpentConfirmation();
+      if (current(view, list)) { restoreComparison.current = null; setDiffText(""); setError(explain(e)); }
+    } finally {
+      restoreFlight.current = false;
+      if (mounted.current) setRestoring(false);
+    }
   };
   const confirmRestore = (target: RestoreChoice) => {
     if (activeRestoreTarget.current !== target || restoreFlight.current) return;
@@ -619,7 +636,9 @@ export function App() {
     inspected: inspectId !== CURRENT_ID && diffText ? { id: inspectId, diff: diffText } : null,
   }));
   const dryMark = dryRowMark(dryRun, path);
-  const copyPath = () => (selection ? copyText(selection) : false);
+  const pathCopyPreview = previewRequest.current, pathCopyWorkspace = mini.context?.workspace;
+  const copyPath = () => selection ? copyText(selection, () =>
+    mounted.current && previewRequest.current === pathCopyPreview && mini.context?.workspace === pathCopyWorkspace) : false;
   const openCheckpoints = useCallback(() => { setCheckpointOpen(true); void loadCheckpointList(selection ?? undefined); }, [loadCheckpointList, selection]);
   const toggleBookmark = async () => {
     if (bookmarkFlight.current) return;
@@ -747,7 +766,7 @@ export function App() {
         </div>}
       </section>
       <section class={`preview-column ${narrow && !showPreview ? "hidden-narrow" : ""}`} aria-label="File preview" data-mini-region="preview" data-mini-region-label="Preview">
-        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
+        <div class="preview-head" data-mini-region="preview/header" data-mini-region-label="Preview header">{narrow && <IconButton icon="left" label="Back to files" onClick={() => setShowPreview(false)} />}<div class="preview-title"><span class="ficon" aria-hidden="true"><Icon name={selection ? "file" : "reader"} size={14}/></span><strong>{selection ? basename(selection) : "Preview"}</strong>{selection && <span class="preview-path">{selection}</span>}{selection && <IconSwapButton key={pathCopyPreview} icon="copy" activeIcon="check" label="Copy path" activeLabel="Copied path" size={14} onClick={copyPath} />}</div><span class="toolbar-grow" />{selection && rawText(preview) !== undefined && <>{edit ? <><Button size="sm" onClick={cancelEdit}>Cancel</Button><Button size="sm" kind="primary" disabled={savingFile || !!pendingNav} onClick={() => void saveEdit()}>{savingFile ? "Saving file…" : "Save file"}</Button></> : <Button size="sm" onClick={() => setEdit(true)}>Edit</Button>}</>}</div>
         {edit && saveError && (failCard ? <div class="files-save-fail" data-failure={failCard.kind}>
           <ErrorCard title={failCard.title} happened={failCard.happened} safe={failCard.safe} todo={failCard.todo} details={failCard.details} level={2} focusAction
             action={failCard.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void saveEdit() }

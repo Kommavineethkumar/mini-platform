@@ -128,3 +128,11 @@ button.cmap-tile[aria-disabled="true"] { cursor: default; }
 .cmap-tile[data-state="lit"][data-picked] { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .cmap-tile[data-state="lit"][data-amber][data-picked] { outline-color: var(--warn-ink); }
 @media (forced-colors: active) { .cmap-tile[data-picked] { border-width: 3px; } }
+
+/* Round fifty-three, "tick it again": a tile revoked from an installed app's map that can still come back for 10 minutes.
+   Readable, with a dashed outline like a switched-off tile; a press puts it back. */
+.cmap-tile[data-revoked] { color: var(--muted); box-shadow: none; outline: 1px dashed var(--line); outline-offset: -1px; }
+.cmap-tile[data-revoked] .cmap-name { text-decoration: line-through; }
+.cmap[data-mode="installed"] button.cmap-tile[data-revoked]:hover { background: var(--fill2); }
+.cmap-tag[data-k="revoked"] { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+@media (forced-colors: active) { .cmap-tile[data-revoked] { border-style: dashed; } }

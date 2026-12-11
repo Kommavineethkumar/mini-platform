@@ -238,6 +238,24 @@ export function listingSentences(lines: readonly TouchLine[], o: { version: stri
 /** How long a revoke from the map can be undone from the map: its toast and the tile's inline "Revoked · Undo". */
 export const TOUCH_UNDO_MS = 10_000;
 
+/**
+ * How long a tile revoked from an installed app's map can be put back from the tile itself (portal.html#touch, Installed:
+ * "Undo for 10 minutes (tick it again)"). Only for a revoke whose every grant the Trust ledger struck and keeps whole (the
+ * host keeps that tombstone for 30 days), so a press puts back exactly that grant. The toast's Undo stays TOUCH_UNDO_MS.
+ */
+export const TILE_UNDO_MS = 10 * 60_000;
+
+/** What a revoked tile says to screen readers and in its tip while it can still be put back. */
+export const putBackText = (until?: number): string =>
+  until === undefined ? "Revoked. Press to put it back." : `Revoked. Press to put it back, until ${clock(until)}.`;
+
+/**
+ * Whether a revoke's record no longer stands for the tile: the capability is held again by a grant that press did not take
+ * (the app asked again and the person allowed it). Its put-back is then dropped, so it can never add a second grant.
+ */
+export const heldAnew = (r: Pick<MapRevoke, "capability" | "struck" | "deleted">, grants: readonly Pick<Grant, "id" | "capability" | "decision">[]): boolean =>
+  grants.some((g) => g.capability === r.capability && g.decision !== "deny" && !r.struck.includes(`grant:${g.id}`) && !r.deleted.includes(g.id));
+
 /** What the map needs of the api client to revoke and restore (the client itself in the app, a fake in tests). */
 export interface RevokeApi {
   revokeGrant: (id: string) => Promise<unknown>;

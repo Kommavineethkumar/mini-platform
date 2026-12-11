@@ -5,12 +5,13 @@
 // panel slot, the run card and the footer. Styles: sidebar.css.
 import { anchorOf, slowUse } from "../state/firstHints";
 import { batch } from "@preact/signals";
+import type { ComponentChildren } from "preact";
 import { UpdateButton } from "./UpdateButton";
 import { SidebarStatus } from "./SidebarStatus";
 import { EnvironmentBadge } from "./EnvironmentMenu";
 import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges } from "@mini/kit";
+import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
 import { sidePanelRoom } from "../state/agentPanel";
@@ -177,6 +178,28 @@ function PendingAppButton({ a, big }: { a: SetupApp; big?: boolean }) {
 // ---------------------------------------------------------------- the sidebar
 type Menu = { kind: "ctx" | "acct" | "layout"; x: number; y: number } | null;
 
+/** The "All apps" button of the rail and of the apps row: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function AllAppsButton({ label, onClick, children }: { label: string; onClick: () => void; children: ComponentChildren }) {
+  const { anchor, tip } = useTooltip({ label: "All apps", shortcut: "Mod+Shift+A" });
+  return (
+    <>
+      <button type="button" class="app-btn" aria-label={label} {...anchor} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={onClick}>{children}</button>
+      {tip}
+    </>
+  );
+}
+
+/** The header's "Sidebar layout" menu button. */
+function SidebarMenuButton({ open, onClick }: { open: boolean; onClick: (e: MouseEvent) => void }) {
+  const { anchor, tip } = useTooltip({ label: "Sidebar layout" });
+  return (
+    <>
+      <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={open} aria-label="Sidebar menu: layout" {...anchor} onClick={onClick}><Icon name="more" size={15} /></button>
+      {tip}
+    </>
+  );
+}
+
 /** The resize grip at the width it shows. A component of its own: a drag sets one width per frame, and that renders this, not the sidebar. */
 function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
@@ -325,7 +348,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
               <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} /><span class="t">{workspaceName}</span><Icon name="down" size={11} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
-            <button type="button" class="sb-ib" aria-haspopup="menu" aria-expanded={menu?.kind === "layout"} aria-label="Sidebar menu: layout" title="Sidebar layout" onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })}><Icon name="more" size={15} /></button>
+            <SidebarMenuButton open={menu?.kind === "layout"} onClick={(e) => setMenu({ kind: "layout", ...at(e as any, -230) })} />
           </>
         )}
       </div>
@@ -336,7 +359,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           <IconButton icon="search" label="Search, open or ask" onClick={(e) => { paletteOpen.value = true; slowUse("palette", anchorOf(e.currentTarget as Element)); }} />
           <div class="app-row" role="toolbar" aria-label="Apps">
             {rail_.shown.map((a) => <AppButton key={a.id} a={a} rail />)}
-            <button type="button" class="app-btn" aria-label={hiddenLabel(rail_.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</button>
+            <AllAppsButton label={hiddenLabel(rail_.hidden.length)} onClick={openLauncher}>{allBtn(rail_.hidden.length)}</AllAppsButton>
           </div>
           <PinnedLayouts rail />
           <IconButton icon="sidebar" label="Show sidebar" onClick={() => { sidebarSheet.value = true; }} />
@@ -384,7 +407,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
         <div class="sb-apps" role="toolbar" aria-label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
           {row.shown.map((a) => <AppButton key={a.id} a={a} />)}
           {pending.map((a) => <PendingAppButton key={`pending/${a.id}`} a={a} />)}
-          <button type="button" class="app-btn" aria-label={hiddenLabel(row.hidden.length)} title={shortcutTitle("All apps", "Mod+Shift+A")} aria-haspopup="dialog" aria-expanded={launcherOpen.value} onClick={openLauncher}>{allBtn(row.hidden.length)}</button>
+          <AllAppsButton label={hiddenLabel(row.hidden.length)} onClick={openLauncher}>{allBtn(row.hidden.length)}</AllAppsButton>
         </div>
       )}
 

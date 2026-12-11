@@ -1,0 +1,12 @@
+/* The kit tooltip (tooltip.tsx). Its z-index is beside .mini-menu in tokens.css. Opaque on every platform: no material, no blur. */
+.mini-tooltip { position: fixed; left: 0; top: 0; box-sizing: border-box; width: max-content; max-width: min(280px, calc(100vw - 16px)); display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font-size: var(--fs-sm); line-height: 1.35; box-shadow: 0 0 0 var(--bw) var(--hair), var(--pop-shadow);
+  pointer-events: none; -webkit-app-region: no-drag; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.mini-tooltip[data-shown="1"] { opacity: 1; }
+/* Mounted but not shown yet (tooltip.tsx): out of the accessibility tree and of hit-testing, still measurable. */
+.mini-tooltip[data-ready="0"] { visibility: hidden; }
+/* Shown with no fade when motion is reduced (and off, which cuts --dur-fast to 1 ms). Both forms, as everywhere in the kit. */
+:root[data-motion="reduced"] .mini-tooltip { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .mini-tooltip { transition: none; }
+}

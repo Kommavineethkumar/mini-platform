@@ -60,6 +60,40 @@ it("does not clear the download list from a dismissed popover", async () => {
   expect(live.downloads.value).toHaveLength(0);
 });
 
+it("does not fall back to copying a download after the popup closes", async () => {
+  live.noteDownload({ downloadId: "file", state: "completed", suggestedFilename: "fixture.pdf", path: "/fixture/fixture.pdf" }, { private: true });
+  let fail!: (error: Error) => void;
+  const pending = new Promise<void>((_resolve, reject) => { fail = reject; });
+  void pending.catch(() => {});
+  const writeText = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+  const fallback = vi.fn(() => true);
+  const original = Object.getOwnPropertyDescriptor(document, "execCommand");
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+  const copy = () => document.querySelector<HTMLButtonElement>('[aria-label="Copy the location of fixture.pdf"]');
+  const mount = () => act(() => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  try {
+    await mount();
+    const old = copy();
+    if (!old) throw new Error("Missing copy location control");
+    await act(() => old.click());
+    expect(writeText).toHaveBeenCalledExactlyOnceWith("/fixture/fixture.pdf");
+    await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { fail(new Error("Fixture clipboard denied")); await pending.catch(() => {}); });
+    expect(fallback).not.toHaveBeenCalled();
+    await act(() => render(null, root));
+    await mount();
+    await act(async () => { copy()?.click(); });
+    expect(writeText).toHaveBeenCalledTimes(2);
+    expect(writeText).toHaveBeenLastCalledWith("/fixture/fixture.pdf");
+  } finally {
+    fail(new Error("Fixture cleanup"));
+    if (original) Object.defineProperty(document, "execCommand", original); else Reflect.deleteProperty(document, "execCommand");
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
 it("preserves a download that finishes before an older Clear button repaints", async () => {
   live.noteDownload({ downloadId: "old-finished", state: "completed", path: "/fixture/old.pdf" }, { private: true });
   live.noteDownload({ downloadId: "new", state: "started", suggestedFilename: "new.pdf" }, { private: true });

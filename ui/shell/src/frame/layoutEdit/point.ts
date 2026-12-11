@@ -190,13 +190,22 @@ export function partName(el: HTMLElement): string {
   return app ? `${own} · ${app}` : own;
 }
 
+/** The part a Settings row was opened from, so Settings can show only that part's rows (pages/settings/partFilter.ts). */
+export interface OpenedFrom { region: string; name: string }
+
+/** Where a shell part's panel was opened, for `openSetting`: its region id and the name the panel shows. */
+export const openedFrom = (el: HTMLElement | null | undefined): OpenedFrom | undefined =>
+  el && partOf(el) ? { region: regionIdOf(el), name: partName(el) } : undefined;
+
 /**
  * Open Settings on a part's row and light it. The page lights a row named in its route when it opens; when Settings is already open
  * that does not run again, so the row is lit here too (SettingsUi's own focusSettingSoon, loaded with the Settings page's chunk).
+ * Opened from a part, the route also names the part (`part`, `partName`, `partAt`), and Settings lists only that part's rows until
+ * the person shows all of them. It only opens a page.
  */
-export function openSetting(s: Pick<PartSetting, "section" | "row">): void {
+export function openSetting(s: Pick<PartSetting, "section" | "row">, from?: OpenedFrom): void {
   stopPointing();
-  openCore("settings", s.section, { section: s.section, row: s.row });
+  openCore("settings", s.section, { section: s.section, row: s.row, ...(from ? { part: from.region, partName: from.name, partAt: Date.now() } : {}) });
   void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
 }
 

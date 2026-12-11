@@ -128,17 +128,31 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);
   if (!made || !d.commit(made.ops)) return { problem: "The next version could not be placed: your access to this canvas may be view only." };
   const late: string[] = [];
+  const pending: string[] = [];
+  const history = "its place in version history";
   if (d.versions && !d.versions.readOnly) {
-    await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from))
-      .catch(() => late.push("its place in the version history"));
-  } else late.push("its place in the version history");
-  let receipts = 0;
+    try {
+      const saved = await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from));
+      if (saved.pending) pending.push(history);
+    } catch { late.push(history); }
+  } else late.push(history);
+  let receipts = 0, pendingReceipts = 0;
   if (d.feedback && !d.feedback.readOnly) {
     const author = miniAuthor(d.me);
     for (const a of d.proposal.answers) {
-      try { await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now)); receipts++; } catch { /* counted below */ }
+      try {
+        const saved = await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now));
+        if (saved.pending) pendingReceipts++; else receipts++;
+      } catch { /* counted below */ }
     }
   }
-  if (receipts < d.proposal.answers.length) late.push(`${d.proposal.answers.length - receipts} comment receipt${d.proposal.answers.length - receipts === 1 ? "" : "s"}`);
-  return { frame: made.frame, receipts, ...(late.length ? { problem: `The version is on the board, but ${late.join(" and ")} could not be saved.` } : {}) };
+  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts;
+  const receiptCount = (count: number) => `${count} comment receipt${count === 1 ? "" : "s"}`;
+  if (pendingReceipts) pending.push(receiptCount(pendingReceipts));
+  if (failedReceipts) late.push(receiptCount(failedReceipts));
+  const notes = [
+    ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
+    ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
+  ];
+  return { frame: made.frame, receipts, ...(notes.length ? { problem: `The version is on this board. ${notes.join(" ")}` } : {}) };
 }

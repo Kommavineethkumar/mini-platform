@@ -508,10 +508,10 @@
       "duration": 1
     },
     "ui/kit/src/components.tsx": {
-      "color": 15,
-      "radius": 3,
+      "color": 12,
+      "radius": 2,
       "spacing": 7,
-      "shadow": 4
+      "shadow": 2
     },
     "ui/kit/src/doorway.css": {
       "duration": 5
@@ -535,7 +535,7 @@
     "ui/kit/src/widgets.css": {
       "color": 2,
       "fontSize": 27,
-      "radius": 4,
+      "radius": 3,
       "spacing": 20,
       "shadow": 5,
       "zIndex": 2,
@@ -694,7 +694,7 @@
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
       "fontSize": 21,
-      "radius": 21,
+      "radius": 18,
       "spacing": 22,
       "shadow": 12,
       "zIndex": 5
@@ -765,7 +765,6 @@
     },
     "ui/shell/src/frame/sidebar/inbox-sites.css": {
       "fontSize": 2,
-      "radius": 1,
       "spacing": 4
     },
     "ui/shell/src/frame/sidebar/thread.css": {
@@ -920,7 +919,7 @@
     "ui/shell/src/sidebar.css": {
       "color": 7,
       "fontSize": 36,
-      "radius": 13,
+      "radius": 7,
       "spacing": 29,
       "shadow": 10,
       "zIndex": 9,

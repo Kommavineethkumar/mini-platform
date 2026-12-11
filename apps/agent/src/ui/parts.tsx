@@ -426,9 +426,12 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const panes = stop.kind === "panes";
   // Round forty-seven: a terminal session a run used in another Room stays there too.
   const terminal = stop.kind === "terminal";
-  const notes = stop.kind === "notes" || files || panes || terminal;
+  // Round fifty-three: an item in another app (a Board task, a recipe) a run wrote in another Room stays there too.
+  const stores = stop.kind === "stores";
+  const notes = stop.kind === "notes" || files || panes || terminal || stores;
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>

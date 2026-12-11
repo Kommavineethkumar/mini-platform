@@ -221,6 +221,28 @@ if (process.env.MINI_P162_DELETE_PORTAL) it("reviews deletion through a real dis
   expect(request.mock.calls.filter(c => c[0] === "POST")).toHaveLength(2);
 });
 
+it("retires Apply after a fast conflict and requires a fresh Team Board review", async () => {
+  const f = fixture();
+  const saved = await show(f.request as PortalClient["request"]);
+  await notes("Keep my draft");
+  await click("Review edits");
+  await vi.waitFor(() => expect(button("Apply reviewed edits")?.disabled).toBe(false));
+  const old = must(button("Apply reviewed edits"), "old Apply");
+  f.set("Old checks", second);
+  await act(async () => {
+    old.click();
+    for (let n = 0; n < 15; n++) await Promise.resolve();
+    old.click();
+  });
+  expect(f.patches()).toEqual([["PATCH", "/tasks/t1", { notes: "Keep my draft", reviewedRevision: first }]]);
+  expect(saved).not.toHaveBeenCalled();
+  await click("Load latest task");
+  await vi.waitFor(() => expect(button("Apply reviewed edits")?.disabled).toBe(false));
+  await click("Apply reviewed edits");
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  expect(f.patches().at(-1)).toEqual(["PATCH", "/tasks/t1", { notes: "Keep my draft", reviewedRevision: second }]);
+});
+
 it("reviews the current task, showing a teammate title and applying only the draft notes", async () => {
   const f = fixture();
   const saved = await show(f.request as PortalClient["request"]);

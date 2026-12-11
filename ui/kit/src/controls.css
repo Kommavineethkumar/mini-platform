@@ -9,6 +9,8 @@
 
 /* One chevron for every select that is a kit field (`select.inp` and the kit `Select`), drawn from two token-coloured
    strokes so it follows the theme. Apps do not add their own: a second chevron would double-draw. */
+/* A gradient cannot ease, but a registered colour can: the chevron's strokes read --select-chev, which eases from --muted to --ink. */
+@property --select-chev { syntax: "<color>"; inherits: false; initial-value: transparent; }
 select.inp {
   appearance: none; -webkit-appearance: none; cursor: default; text-overflow: ellipsis;
   padding-right: calc(var(--sp-2) * 3 + var(--sp-15)); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
@@ -16,12 +18,11 @@ select.inp {
   background-size: 6px 6px, 6px 6px;
   background-position: calc(100% - 13px) 50%, calc(100% - 9px) 50%;
   background-image:
-    linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%),
-    linear-gradient(135deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+    linear-gradient(45deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%),
+    linear-gradient(135deg, transparent 38%, var(--select-chev) 38% 62%, transparent 62%);
+  --select-chev: var(--muted); transition: box-shadow var(--dur-fast) var(--ease), --select-chev var(--dur-fast) var(--ease);
 }
-select.inp:hover:not(:disabled) { background-image:
-    linear-gradient(45deg, transparent 38%, var(--ink) 38% 62%, transparent 62%),
-    linear-gradient(135deg, transparent 38%, var(--ink) 38% 62%, transparent 62%); }
+select.inp:hover:not(:disabled) { --select-chev: var(--ink); }
 select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-right: var(--sp-25); background-image: none; }
 
 /* The placeholder is --muted, not --faint: --faint is under 4.5:1 on the field in several theme packs (controlsContrast.test.ts). */
@@ -29,7 +30,7 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 
 /* Field states shared by every .inp control: hover, disabled and invalid. Focus is tokens.css (`.inp:focus`). */
 .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: var(--c-field-hov-sh, 0 0 0 1px var(--hair3)); }
-.inp:disabled { opacity: .55; cursor: not-allowed; }
+.inp:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
@@ -56,16 +57,16 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-range::-webkit-slider-thumb {
   -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: var(--r-round); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
   background: var(--accent); box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--faint), 0 1px 3px rgba(0,0,0,.25); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .mini-range::-moz-range-thumb {
-  box-sizing: border-box; width: 16px; height: 16px; border: 0; border-radius: var(--r-round); background: var(--accent);
+  box-sizing: border-box; width: 16px; height: 16px; border: 0; border-radius: var(--r-round); background: var(--accent); transition: background-color var(--dur-fast) var(--ease);
   box-shadow: 0 0 0 2px var(--raised), 0 0 0 3px var(--faint), 0 1px 3px rgba(0,0,0,.25); /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 }
 .mini-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
 .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-range:disabled { opacity: .45; }
+.mini-range:disabled { opacity: var(--op-disabled); }
 .mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
 .mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
 
@@ -79,10 +80,10 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-num[data-steppers][data-unit] > .inp { padding-right: calc(var(--hit-sm) * 2 + var(--sp-1) + 3ch); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-num[data-steppers] .mini-num-unit { right: calc(var(--hit-sm) * 2 + var(--sp-1)); }
 .mini-num-steps { position: absolute; right: 3px; top: 0; bottom: 0; display: flex; align-items: center; gap: 1px; }
-.mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; }
+.mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .mini-num-steps button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.mini-num-steps button:disabled { opacity: .35; }
+.mini-num-steps button:disabled { opacity: var(--op-disabled); }
 
 /* ---------------------------------------------------------------- date and time fields (any native date-ish input with .inp) */
 .inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
@@ -113,7 +114,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .inp[type="date"]::-webkit-calendar-picker-indicator, .inp[type="datetime-local"]::-webkit-calendar-picker-indicator, .inp[type="month"]::-webkit-calendar-picker-indicator, .inp[type="week"]::-webkit-calendar-picker-indicator,
 .inp[type="time"]::-webkit-calendar-picker-indicator {
   opacity: 1; width: 16px; height: 16px; padding: 3px; position: absolute; right: var(--sp-25); top: 50%; translate: 0 -50%; margin: 0; box-sizing: content-box; border-radius: var(--r-xs); cursor: default; /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-  background: var(--muted); background-image: none;
+  background: var(--muted); background-image: none; transition: background-color var(--dur-fast) var(--ease);
   -webkit-mask: var(--picker-icon) center / 16px 16px no-repeat; mask: var(--picker-icon) center / 16px 16px no-repeat;
 }
 .inp[type="date"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
@@ -139,7 +140,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-color::-moz-color-swatch { border: 0; border-radius: calc(var(--r-md) - 3px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-color:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--ink); }
 .mini-color:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-color:disabled { opacity: .45; cursor: not-allowed; }
+.mini-color:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .mini-color[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
 /* ---------------------------------------------------------------- FilePicker */

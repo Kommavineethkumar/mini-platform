@@ -91,7 +91,7 @@ describe("Downloads land", () => {
     await finish("a", "setup.dmg");
     expect(btn("Open setup.dmg in Reader")).toBeUndefined();
     await act(async () => { btn("Copy the location of setup.dmg")!.click(); });
-    expect(copyText).toHaveBeenCalledWith("/Users/me/Downloads/setup.dmg");
+    expect(copyText).toHaveBeenCalledWith("/Users/me/Downloads/setup.dmg", expect.any(Function));
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
 

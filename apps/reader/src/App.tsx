@@ -103,10 +103,11 @@ export function App() {
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
   const [recent, setRecent] = useState<DocRecord[]>([]);
   const [notice, setNotice] = useState("");
-  const agentPending = useRef(false);
-  const [sendingToAgent, setSendingToAgent] = useState(false);
-  const notesPending = useRef(false);
-  const [savingToNotes, setSavingToNotes] = useState(false);
+  const agentPending = useRef<number>();
+  const notesPending = useRef<number>();
+  const [, paintHandoffs] = useState(0);
+  const sendingToAgent = agentPending.current === s.generation;
+  const savingToNotes = notesPending.current === s.generation;
   const [announce, setAnnounce] = useState("");
   const [dragging, setDragging] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -586,12 +587,12 @@ export function App() {
 
   const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
-    if (!model || agentPending.current || !currentMenuPage()) return;
+    if (!model || agentPending.current === s.generation || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
-    agentPending.current = true;
-    setSendingToAgent(true);
+    agentPending.current = s.generation;
+    paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the handoff. Check Agent before trying again.";
@@ -604,17 +605,19 @@ export function App() {
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
     } finally {
-      agentPending.current = false;
-      setSendingToAgent(false);
+      if (agentPending.current === s.generation) {
+        agentPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
     }
   };
   const sendToNotes = async () => {
-    if (!model || notesPending.current || !currentMenuPage()) return;
+    if (!model || notesPending.current === s.generation || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
-    notesPending.current = true;
-    setSavingToNotes(true);
+    notesPending.current = s.generation;
+    paintHandoffs(n => n + 1);
     setPopover("");
     setNotice("");
     const unconfirmed = "Could not confirm the save. Check Notes before trying again.";
@@ -628,8 +631,10 @@ export function App() {
     } catch {
       if (s.generation === session.state.generation) setNotice(unconfirmed);
     } finally {
-      notesPending.current = false;
-      setSavingToNotes(false);
+      if (notesPending.current === s.generation) {
+        notesPending.current = undefined;
+        if (s.generation === session.state.generation) paintHandoffs(n => n + 1);
+      }
     }
   };
   const citationRequest = useRef(0);

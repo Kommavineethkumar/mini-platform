@@ -36,6 +36,8 @@ import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
 import { searchSettings, stepIndex, type SettingsHit } from "./search";
+import { currentPartRow, partFilterFrom, type PartFilter } from "./partFilter";
+import { PartFilterList } from "./PartFilterList";
 
 type NavItem = { group: string } | { value: string; label: string; icon: string };
 
@@ -204,6 +206,19 @@ export function SettingsPage(props: PageProps) {
   }, []);
   const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
+  // Opened from a part (Change it by pointing): only that part's rows are listed until the person shows all settings. A route that
+  // names no part (a step through the part's own rows, a section picked) leaves the filter as it is; the same part opened again
+  // from its panel (a new `partAt`) shows its rows again.
+  const [partF, setPartF] = useState<PartFilter | null>(() => partFilterFrom(props.params));
+  const partKey = `${String(props.params?.part ?? "")}@${String(props.params?.partAt ?? "")}`;
+  useEffect(() => { const f = partFilterFrom(props.params); if (f) setPartF(f); }, [partKey]);
+  const showAll = useRef(false);
+  const clearPart = () => { showAll.current = true; setPartF(null); };
+  useEffect(() => {
+    if (partF || !showAll.current) return;
+    showAll.current = false;
+    body.current?.parentElement?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+  }, [partF]);
   // ⌘F / Ctrl+F finds a setting (G4).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -221,7 +236,9 @@ export function SettingsPage(props: PageProps) {
   const fullNav: NavItem[] = pages.length ? [...baseNav, { group: "Apps" }, ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" }))] : baseNav;
   const hits = searchSettings(fullNav.filter((n): n is { value: string; label: string; icon: string } => !("group" in n)), q);
   // While searching, the results list (with the setting that matched) takes the place of the section list.
-  const nav = q.trim() ? [] : fullNav;
+  const nav = q.trim() || partF ? [] : fullNav;
+  const labelOf = (v: string) => fullNav.find((n): n is { value: string; label: string; icon: string } => !("group" in n) && n.value === v)?.label ?? "Settings";
+  const partRow = partF ? currentPartRow(partF, section, jump && jump.section === section ? jump.row : routeRow || undefined) : undefined;
   const picked = parsePageValue(section);
   const page = picked ? pages.find((p) => p.appId === picked.appId && p.surface.id === picked.surface) : undefined;
   const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, menubar: MenuBarSettings, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
@@ -230,7 +247,8 @@ export function SettingsPage(props: PageProps) {
       <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
-            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
+            header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} />
+              {partF && !q.trim() && <PartFilterList f={partF} current={{ section, row: partRow }} labelOf={labelOf} onPick={(r) => go(r.section, r.row)} onClear={clearPart} />}</>} />
           <div ref={body} class="set-pane">
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
             <Body max={920} gap={20}>

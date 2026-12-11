@@ -294,7 +294,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     return (
       <section class="rcl rsk" ref={root} aria-label="Things I had: sketch where it was">
         {head}
-        <RecallSketch seed={seed} onOpen={(ref) => onPick(`thing:${ref}`)} />
+        <RecallSketch seed={seed} onOpen={(ref) => onPick(`thing:${ref}`)} onForget={() => setRecord(recallRecord(now))} />
       </section>
     );
   }
