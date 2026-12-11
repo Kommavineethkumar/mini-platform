@@ -23,13 +23,13 @@ html[data-in-shell="true"] .page-h { align-items: center; }
 html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .row-gap { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
 
-.card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--r-lg); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
+.card { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-35) var(--sp-4) var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; }
 .card-h { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
 .card-h p { margin-top: var(--sp-05); font-size: var(--fs-sm); }
 .note { font-size: var(--fs-sm); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: var(--sp-25); }
-.tile { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--r-lg); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.tile { background: var(--c-card-c, var(--raised)); border: 0; border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); padding: var(--sp-3) var(--sp-35); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .tile-l, .c-l { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--muted); line-height: 1.3; letter-spacing: 0; }
 .tile-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: 22px; font-weight: var(--fw-semibold); letter-spacing: -.02em; line-height: 1.2; color: var(--ink); }
 .tile .t-meta { font-size: var(--fs-meta); color: var(--muted); }
@@ -70,7 +70,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .confirm .muted { font-size: var(--fs-sm); }
 
 /* tables */
-.tbl-wrap { overflow-x: auto; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--hair); }
+.tbl-wrap { overflow-x: auto; border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .sm .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .sm .tbl th, .sm .tbl td { height: 32px; padding: 0 var(--sp-25); text-align: left; border-bottom: 1px solid var(--hair); white-space: nowrap; border-radius: 0; }
 .sm .tbl thead th { font-family: var(--font); color: var(--muted); font-weight: var(--fw-medium); font-size: var(--fs-sm); letter-spacing: 0; text-transform: none; height: 30px; background: var(--raised); position: sticky; top: 0; }
@@ -86,11 +86,11 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 7px var(--sp-5); margin: 0; font-size: var(--fs-body); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
-.report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); }
+.report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-field-r, var(--r-md)), 16px); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); } /* style-ok: 16px clamp so a large field radius cannot make this textarea a stadium */
 
 /* compact (sidebar panel) */
 body.compact-view { background: var(--side); }
-.sm.compact { margin: var(--sp-2) var(--sp-25); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--r-lg); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.sm.compact { margin: var(--sp-2) var(--sp-25); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .c-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 32px; min-width: 0; }
 .c-row .spark { max-width: 45%; height: auto; flex-shrink: 1; }
 .c-v { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: 1.2; }
@@ -103,7 +103,7 @@ body.compact-view { background: var(--side); }
 /* System Monitor as a pond (Labs, labsPond). Calm water in the series blue; creatures in blue (fish, using the processor)
    or grey (stones, resting); a heavy part sinks and glows in the warn colour. Ripples and the gentle drift are the only
    motion, and both stop under Reduce Motion: a still pond, no rings. */
-.pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-lg); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
+.pond-lead { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .pond-lead.warn { background: var(--warn-wash); }
 .pond-lead-t { font-size: var(--fs-lead); font-weight: var(--fw-medium); line-height: var(--lh-tight); color: var(--ink); }
 .pond-card { gap: var(--sp-2); }
@@ -141,7 +141,7 @@ body.compact-view { background: var(--side); }
 .pond-list-h { display: flex; align-items: center; gap: var(--sp-2); }
 .pond-list-h .btn { margin-left: auto; }
 .pond-list-s { font-size: var(--fs-sm); color: var(--ink2); }
-.pond-flag { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-xs); padding: 0 var(--sp-15); }
+.pond-flag { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--c-chip-r, var(--r-xs)); padding: 0 var(--sp-15); }
 .pond-trend { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
 @media (forced-colors: active) {
   .sm .pond-lead, .sm .pond { border: 1px solid CanvasText; box-shadow: none; }
