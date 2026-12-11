@@ -3,13 +3,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Portfolio } from "../src/Portfolio";
+import { GoalChangeProposal } from "../src/GoalChangeProposal";
 import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
 const fx = vi.hoisted(() => ({ request: vi.fn() }));
 vi.mock("@mini/sdk", async load => ({
   ...await load<object>(),
-  mini: { view: { params: {} }, portal: { request: fx.request }, ui: { setTitle() {} } },
+  mini: { view: { params: {} }, kv: { get: async () => undefined }, portal: { request: fx.request }, ui: { setTitle() {} } },
 }));
 it.each(["duplicate click", "switch portfolio"] as const)("records only the current portfolio review after a %s", async action => {
   fx.request.mockReset();
@@ -86,6 +87,46 @@ it("does not show a stale goal-sharing status after a failed refresh", async () 
     await vi.waitFor(() => expect(root.textContent).toContain("Shared · Acknowledged"));
     expect(root.textContent).not.toContain("Fixture Portal unavailable");
     expect(fx.request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture", "GET", path, undefined]));
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it("previews the latest goal and selected work orders before repaint", async () => {
+  const recipient = { id: "peer", name: "Peer team" };
+  const orders = ["one", "two"].map(id => ({ workOrderId: id, label: id, status: "queued", recipient }));
+  const previewPath = "portfolios/first/goal-change-preview";
+  fx.request.mockReset().mockImplementation(async (_account, method, path, body) => {
+    if (method === "GET") return { portfolioId: "first", requestingWorkspaceId: "requester", orders, next: null };
+    if (path === previewPath) return {
+      portfolioId: "first", requestingWorkspaceId: "requester", proposedGoal: body.proposedGoal,
+      latestProposalRevision: 1, reviewBinding: "a".repeat(64), changesApplied: false, approvalsCarriedForward: false,
+      impact: body.workOrderIds.map((workOrderId: string) => ({ workOrderId, recipient, status: "queued",
+        disposition: "review_before_dispatch", reusableUnderProposedGoal: false })),
+    };
+    throw new Error("No proposal should be recorded by Preview");
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const findButton = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === "Preview goal impact");
+  try {
+    await act(() => render(<GoalChangeProposal ctx={{ account: "fixture", workspace: "fixture/requester" }}
+      portfolio="first" owner="lead" onClose={() => {}} />, root));
+    await vi.waitFor(() => expect(document.querySelectorAll('ul[aria-label="Work orders available to review"] input')).toHaveLength(2));
+    const text = document.querySelector("textarea");
+    const [first, second] = document.querySelectorAll<HTMLInputElement>('ul[aria-label="Work orders available to review"] input');
+    if (!text || !first || !second) throw new Error("Missing goal draft fixture");
+    const type = (value: string) => { text.value = value; text.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => { type("Earlier goal"); first.click(); });
+    const preview = findButton();
+    if (!preview || preview.disabled) throw new Error("Missing enabled goal preview");
+    await act(() => { type("Latest goal"); second.click(); first.click(); preview.click(); preview.click(); });
+    const writes = fx.request.mock.calls.filter(call => call[1] === "POST");
+    expect(writes).toEqual([["fixture", "POST", previewPath, {
+      proposedGoal: "Latest goal", requestingWorkspaceId: "requester", workOrderIds: ["two"],
+    }]]);
+    await vi.waitFor(() => expect(document.querySelector("h4")?.textContent).toBe("Latest goal"));
   } finally {
     await act(() => render(null, root));
     root.remove();
