@@ -240,6 +240,32 @@ describe("modes and disabled controls", () => {
     expect(btn("Add").hasAttribute("title")).toBe(false);
     expect(btn("Add").getAttribute("aria-label")).toBe("Add");
   });
+  it("kit mode: a button that goes from disabled to enabled loses its title, and gets it back when it is disabled again", () => {
+    const ui = (disabled: boolean) => <IconButton icon="plus" label="Add" shortcut="Mod+K" disabled={disabled} />;
+    act(() => { render(ui(true), root); });
+    expect(btn("Add").getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    act(() => { render(ui(false), root); });
+    expect(btn("Add").hasAttribute("title")).toBe(false);
+    // enabled again, it is a kit tooltip: the pointer rests and it opens
+    enter(btn("Add"));
+    wait(TOOLTIP_REST_MS);
+    expect(tip()).not.toBeNull();
+    leave(btn("Add"));
+    act(() => { render(ui(true), root); });
+    expect(btn("Add").getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    expect(tip()).toBeNull();
+    act(() => { render(ui(false), root); });
+    expect(btn("Add").hasAttribute("title")).toBe(false);
+  });
+  it("the same with a plain label, and for a button that was never hovered", () => {
+    const ui = (disabled: boolean) => <IconButton icon="x" label="Close" disabled={disabled} />;
+    act(() => { render(ui(true), root); });
+    expect(btn("Close").getAttribute("title")).toBe("Close");
+    act(() => { render(ui(false), root); });
+    expect(btn("Close").hasAttribute("title")).toBe(false);
+    act(() => { render(ui(true), root); });
+    expect(btn("Close").getAttribute("title")).toBe("Close");
+  });
   it("an explicit title still wins as the text of the tooltip", () => {
     act(() => { render(<IconButton icon="plus" label="Add" title="Add a thing" />, root); });
     enter(btn("Add"));

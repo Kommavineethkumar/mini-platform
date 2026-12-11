@@ -43,6 +43,8 @@ const focusVisible = (el: Element): boolean => { try { return el.matches(":focus
 const NO_RECTS: DOMRect[] = [];
 
 export interface TooltipAnchor {
+  /** The control's element, kept so a `title` that Preact cleared to "" can be dropped. A control that has a ref of its own calls this from it. */
+  ref(el: HTMLElement | null): void;
   onPointerEnter(e: PointerEvent): void;
   onPointerLeave(): void;
   onPointerDown(): void;
@@ -61,7 +63,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   const text = shortcut ? shortcutTitle(label, shortcut) : label;
   const [phase, setPhase] = useState<Phase>("closed");
   const [id] = useState(() => `mini-tip-${++seq}`);
-  const s = useRef({ el: null as HTMLElement | null, timer: 0, hushed: false, phase: "closed" as Phase, slot: null as Slot | null, onKey: null as (() => void) | null, rects: NO_RECTS });
+  const s = useRef({ el: null as HTMLElement | null, timer: 0, hushed: false, phase: "closed" as Phase, slot: null as Slot | null, onKey: null as (() => void) | null, rects: NO_RECTS, ref: null as ((el: HTMLElement | null) => void) | null });
   const r = s.current;
 
   const hide = () => {
@@ -81,6 +83,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   if (!r.slot) {
     r.slot = { close: () => hide() };
     r.onKey = () => { r.hushed = true; hide(); };
+    r.ref = (el) => { r.el = el; };
   }
 
   const toTitle = () => {
@@ -133,8 +136,9 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
   }, [phase]);
   useEffect(() => { if (disabled) hide(); }, [disabled]);
-  // Preact clears a removed `title` by writing "", which leaves an empty attribute behind; drop it so the control has none.
-  useLayoutEffect(() => { if (phase !== "title" && r.el?.getAttribute("title") === "" && !(mode === "native" || disabled)) r.el.removeAttribute("title"); }, [phase]);
+  // Preact clears a removed `title` by writing "", which leaves an empty attribute behind; drop it so the control has none. Also when
+  // the control goes from disabled (which carries the title) to enabled with the phase still closed: the element is the one the ref gave.
+  useLayoutEffect(() => { if (phase !== "title" && r.el?.getAttribute("title") === "" && !(mode === "native" || disabled)) r.el.removeAttribute("title"); }, [phase, disabled]);
   useEffect(() => () => {
     window.clearTimeout(r.timer);
     if (r.onKey) window.removeEventListener("keydown", r.onKey, true);
@@ -144,6 +148,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   }, []);
 
   const anchor: TooltipAnchor = {
+    ref: r.ref ?? (() => {}),
     onPointerEnter: (e) => { if (e.pointerType === "mouse" || e.pointerType === "pen") request(e.currentTarget as HTMLElement, false); },
     onPointerLeave: () => { r.hushed = false; hide(); },
     // A press hides it and keeps it hidden until the pointer leaves or focus moves on.
