@@ -67,6 +67,7 @@ import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
 import { HealthActions, type NoticeRead } from "./controllerHealth";
+import type { BackgroundActions } from "./controllerBackground";
 import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
@@ -274,6 +275,9 @@ export class Controller {
   /** Bot Studio, responsibilities, a bot's working state and Save as recipe (controllerBots.ts), once loaded (`loadBots`). */
   private botsLoaded: BotActions | undefined;
   private botsLoading: Promise<BotActions> | undefined;
+  /** Background AI in the Issues tab (controllerBackground.ts), once loaded (`loadBackground`). */
+  private backgroundLoaded: BackgroundActions | undefined;
+  private backgroundLoading: Promise<BackgroundActions> | undefined;
   /** Project playbooks: capture, publish, list, prepare and review (controllerPlaybooks.ts; Prompt 42), once loaded (`loadPlaybooks`). */
   private playbooksLoaded: PlaybookActions | undefined;
   private playbooksLoading: Promise<PlaybookActions> | undefined;
@@ -1412,6 +1416,19 @@ export class Controller {
       return bots;
     }, (e: unknown) => { this.botsLoading = undefined; throw e; });
     return this.botsLoading;
+  }
+  /** The background AI actions, loaded on first use; a failed load is asked again next time. */
+  private loadBackground(): Promise<BackgroundActions> {
+    if (this.backgroundLoaded) return Promise.resolve(this.backgroundLoaded);
+    this.backgroundLoading ??= import("./controllerBackground").then(({ BackgroundActions }) => {
+      const b = new BackgroundActions({
+        mini: this.mini, store: this.store, kv: this.platform.store,
+        getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
+      });
+      this.backgroundLoaded = b;
+      return b;
+    }, (e: unknown) => { this.backgroundLoading = undefined; throw e; });
+    return this.backgroundLoading;
   }
   /** Run a bot action once the actions are loaded. */
   private async bots<R>(act: (b: BotActions) => R): Promise<Awaited<R>> {
@@ -5440,6 +5457,13 @@ export class Controller {
   loadIssues(): Promise<void> { return this.health.loadIssues(); }
   changeIssue(fp: string, change: IssueChange): Promise<"changed" | "unchanged" | "failed"> { return this.health.changeIssue(fp, change); }
   clearHealthData(): Promise<boolean> { return this.health.clearData(); }
+
+  // ---------------------------------------------------------------- background AI (controllerBackground.ts, loaded on first use)
+  // These reject only when the dynamic import fails; callers add `.catch(() => undefined)`.
+  loadBackgroundAi(): Promise<void> { return this.loadBackground().then((b) => b.load()); }
+  chooseBackgroundModel(key: string): Promise<boolean> { return this.loadBackground().then((b) => b.choose(key)); }
+  setBackgroundAi(on: boolean): Promise<"on" | "off" | "needs_model" | "failed"> { return this.loadBackground().then((b) => b.setOn(on)); }
+  previewBackgroundDigest(): Promise<void> { return this.loadBackground().then((b) => b.previewDigest()); }
 
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
