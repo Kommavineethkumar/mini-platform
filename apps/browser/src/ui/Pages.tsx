@@ -18,6 +18,7 @@ import { LookAgainForget } from "./LookAgainForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
 import { historyChipText, historyOpensAtChange, historyRowTitle } from "../core/lookAgainHistory";
 import { historyChangeFor, lookUpHistoryChanges, resetHistoryChanges, type HistoryViewer } from "../lookAgainHistory";
+import { lookUpTileChanges, resetTileChanges, tileChangeFor, type TileViewer } from "../lookAgainTiles";
 
 // ---------------------------------------------------------------- start page
 
@@ -204,7 +205,32 @@ function StarterTile({ s, onOpen }: { s: (typeof STARTERS)[number]; onOpen(url: 
   );
 }
 
-export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; privateTab: boolean }) {
+/** The tab a list of pages is shown in (Look again's chips read in its profile), with its id so a list shown in another tab looks again. */
+type ListViewer = (NonNullable<TileViewer> & { id?: string }) | null;
+
+/** A click on a page in one of Mini's own lists (Look again, Labs): at the change on a plain click when it wears a chip, else as it is now. */
+function openPage(url: string, change: ReturnType<typeof tileChangeFor>, e: MouseEvent, onOpen: (url: string) => void, onOpenAtChange?: (url: string) => void) {
+  if (onOpenAtChange && historyOpensAtChange(change, { alt: e.altKey, meta: e.metaKey, shift: e.shiftKey })) { resetTileChanges(); onOpenAtChange(url); }
+  else onOpen(url);
+}
+
+/** A start page tile. With Look again on, a page holding changes not looked at yet wears "2 changes since Tue" in place of its host. */
+function PageTile({ url, title, viewer, onOpen, onOpenAtChange }: { url: string; title: string; viewer: TileViewer; onOpen(url: string): void; onOpenAtChange?(url: string): void }) {
+  const ch = onOpenAtChange ? tileChangeFor(url, viewer) : undefined;
+  return (
+    <button type="button" class="qtile" onClick={(e) => openPage(url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(url, ch, Date.now())}>
+      <SiteBadge url={url} title={title} />
+      <span class="tx"><span class="n">{title || hostOf(url)}</span>{ch ? <Chip class="qtile-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip> : <span class="d">{hostOf(url) || url}</span>}</span>
+    </button>
+  );
+}
+
+/**
+ * The new tab. `viewer` is the tab it is shown in: with Look again on (Labs), a Bookmarks or Recently visited tile whose page holds
+ * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
+ * Option-click opens it as it is now. A private or Agent tab shows no counts.
+ */
+export function StartPage({ onOpen, onOpenAtChange, privateTab, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; privateTab: boolean; viewer?: ListViewer }) {
   useEffect(() => { void loadStartersHidden(); }, []);
   const recent = useMemo(() => {
     const seen = new Set<string>(); const out = [];
@@ -217,6 +243,11 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
   const showStarters = fresh && startersHidden.value === false;
   const starterKeys = new Set(STARTERS.map((x) => urlKey(x.url)));
   const quick = (showStarters ? marks.filter((b) => !starterKeys.has(urlKey(b.url))) : marks).slice(0, 8);
+  // Look again: one local read per tile, afresh each time the page is shown, in another tab or profile, or the switch turns on.
+  const lookOn = lookAgainOn.value && !!onOpenAtChange;
+  const tileUrls = [...quick.map((b) => b.url), ...(privateTab ? [] : recent.map((h) => h.url))];
+  useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
+  useEffect(() => { if (lookOn) void lookUpTileChanges(tileUrls, viewer); }, [tileUrls.join("\n"), lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
   return (
     <div class="int int-start"><div class={`int-in start${privateTab ? " private" : ""}`}>
       <div class="start-hero">
@@ -227,12 +258,12 @@ export function StartPage({ onOpen, privateTab }: { onOpen(url: string): void; p
       {privateTab && <PrivateShield />}
       {quick.length > 0 && (
         <section aria-label="Bookmarks"><div class="start-sec" style={{ marginBottom: "var(--sp-2)" }}>Bookmarks</div>
-          <div class="qgrid">{quick.map((b) => <button type="button" class="qtile" onClick={() => onOpen(b.url)} title={b.url}><SiteBadge url={b.url} title={b.title} /><span class="tx"><span class="n">{b.title || hostOf(b.url)}</span><span class="d">{hostOf(b.url) || b.url}</span></span></button>)}</div>
+          <div class="qgrid">{quick.map((b) => <PageTile url={b.url} title={b.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}</div>
         </section>
       )}
       {!privateTab && recent.length > 0 && (
         <section aria-label="Recently visited"><div class="start-sec" style={{ marginBottom: "var(--sp-2)" }}>Recently visited</div>
-          <div class="qgrid">{recent.map((h) => <button type="button" class="qtile" onClick={() => onOpen(h.url)} title={h.url}><SiteBadge url={h.url} title={h.title} /><span class="tx"><span class="n">{h.title || hostOf(h.url)}</span><span class="d">{hostOf(h.url) || h.url}</span></span></button>)}</div>
+          <div class="qgrid">{recent.map((h) => <PageTile url={h.url} title={h.title} viewer={viewer} onOpen={onOpen} onOpenAtChange={onOpenAtChange} />)}</div>
         </section>
       )}
       {showStarters && (
@@ -392,7 +423,12 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   );
 }
 
-export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
+/**
+ * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
+ * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
+ * opens it as it is now. A private or Agent tab shows no counts.
+ */
+export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string): void; onOpenAtChange?(url: string): void; viewer?: ListViewer }) {
   const [selectedFolder, setFolder] = useState("all");
   const [name, paintName] = useState("");
   const folderDraft = useRef({ name: "" });
@@ -416,6 +452,10 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   const items = b.items.filter((x) => (folder === "all" || (folder === "none" ? !x.folder : x.folder === folder))
     && words.every((w) => `${x.title} ${x.url}`.toLowerCase().includes(w)));
+  // Look again: one local read per row shown, afresh each time the page is shown.
+  const lookOn = lookAgainOn.value && !!onOpenAtChange;
+  useEffect(() => { resetTileChanges(); }, [viewer?.id, viewer?.profile, lookOn]);
+  useEffect(() => { if (lookOn) void lookUpTileChanges(items.map((x) => x.url), viewer); }, [items.map((x) => x.url).join("\n"), lookOn, viewer?.id, viewer?.profile, viewer?.private, viewer?.agent]);
   const rename = async (r: Renamed, undoing = false) => {
     setRenaming(null);
     setFolderProblem("");
@@ -524,7 +564,9 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
               <SiteTile url={x.url} title={x.title} />
               {renaming?.kind === "bookmark" && renaming.id === x.id
                 ? <RenameField value={x.title} label={`New name for bookmark ${x.title}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "bookmark", id: x.id, from: x.title, to })} />
-                : <button type="button" class="lnk" onClick={() => onOpen(x.url)} title={x.url}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span></button>}
+                : (() => { const ch = lookOn ? tileChangeFor(x.url, viewer) : undefined; return (
+                  <button type="button" class="lnk" onClick={(e) => openPage(x.url, ch, e, onOpen, onOpenAtChange)} title={historyRowTitle(x.url, ch, Date.now())}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span>{ch && <Chip class="hist-changes" size="sm" icon="eye">{historyChipText(ch, Date.now())}</Chip>}</button>
+                ); })()}
               <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
