@@ -16,6 +16,18 @@ describe("cleanNote", () => {
   it("drops control characters, folds white space and trims", () => {
     expect(cleanNote("  The  \n tool\tfailed \u0007 twice ")).toBe("The tool failed twice");
   });
+  it("drops a bidi override", () => {
+    expect(cleanNote("pay ‮gnp.exe‬ now")).toBe("pay gnp.exe now");
+  });
+  it("drops zero-width and byte-order-mark characters", () => {
+    expect(cleanNote("a​b‍c﻿d")).toBe("abcd");
+  });
+  it("gives an empty string for a note of format characters only", () => {
+    expect(cleanNote("‮​")).toBe("");
+  });
+  it("still folds a line separator and a no-break space to one space", () => {
+    expect(cleanNote("one two three")).toBe("one two three");
+  });
   it("gives an empty string for anything but a string", () => {
     for (const v of [undefined, 5, {}, null, ["x"]]) expect(cleanNote(v)).toBe("");
   });
@@ -55,6 +67,11 @@ describe("reportsOf", () => {
     expect(out).toEqual([
       { kind: "blocked", note: "no access", stepId: "s1" },
       { kind: "other", note: "later", stepId: "s6" },
+    ]);
+  });
+  it("cleans a stored note again on read", () => {
+    expect(reportsOf({ steps: [{ id: "s1", virtualKind: "report", input: { kind: "other", note: "hi‮evil" } }] })).toEqual([
+      { kind: "other", note: "hievil", stepId: "s1" },
     ]);
   });
   it("is empty for a run with no steps", () => {

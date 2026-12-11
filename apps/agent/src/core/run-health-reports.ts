@@ -15,13 +15,14 @@ export const REPORT_KIND_WORDS: Record<ReportKind, string> = {
 };
 
 /**
- * The model's words made safe to keep and show: a string only; control characters out; runs of white space one
- * space; trimmed; cut to `THRESHOLDS.reportNoteChars` by code point. Empty in, "" out. Never throws.
+ * The model's words made safe to keep and show: a string only; control and format characters out (bidi overrides,
+ * zero-width characters; a ZWJ emoji sequence splits into its parts); runs of white space one space; trimmed;
+ * cut to `THRESHOLDS.reportNoteChars` by code point. Empty in, "" out. Never throws.
  * It is text, not HTML: escaping is the renderer's job.
  */
 export function cleanNote(v: unknown): string {
   if (typeof v !== "string") return "";
-  const text = v.replace(/\p{Cc}/gu, (c) => (/\s/u.test(c) ? " " : "")).replace(/\s+/gu, " ").trim();
+  const text = v.replace(/\p{Cc}/gu, (c) => (/\s/u.test(c) ? " " : "")).replace(/\p{Cf}/gu, "").replace(/\s+/gu, " ").trim();
   return [...text].slice(0, THRESHOLDS.reportNoteChars).join("").trim();
 }
 
