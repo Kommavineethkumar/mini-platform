@@ -595,7 +595,7 @@ git commit -m "feat(agent): read-only run-health printout action"
 # Later plans (one line each; nothing here is in this plan)
 
 - **Stage 2:** Noticed marker, Issues view, one bot-health vocabulary (this is where lazy backfill is wired into the controller).
-- **Stage 3:** Version and cost stamps in ledger rows and the strip (`botVersionAt`/`instrHash`, `dead_lettered`); failure alerts, off by default.
+- **Stage 3:** Version and cost stamps in ledger rows and the strip (`botVersionAt`/`instrHash`, `dead_lettered`); failure alerts, off by default. Brings back `circuit_opened`, with an observer at the point the circuit opens (stage 1 does not emit it).
 - **Stage 4:** `report_issue` self-report.
 - **Stage 5:** Background model resolver, daily cap, visible spend.
 - **Stage 6:** Close the sandbox hook leak, then bot dry-run before/after.

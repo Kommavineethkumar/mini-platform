@@ -37,6 +37,10 @@ async function seed(store: AgentStore, runs: Run[]) {
   for (const r of runs) await store.saveRun(r);
 }
 
+/** A stamp written as given, so a test controls each hit exactly; backfill leaves a run that has one alone. */
+const stampAs = (kv: MemoryKv, runId: string, status: string, signals: Array<{ id: string; level: string | null; key?: string }>) =>
+  kv.set(runStampKey(runId), { runId, subject: "bot:b1", status, signals });
+
 describe("buildPrintout", () => {
   it("counts rule hits across stamped runs", async () => {
     const { kv, store } = await setup();
@@ -146,6 +150,39 @@ describe("buildPrintout", () => {
     const p = await buildPrintout(store, kv, { now: NOW });
     expect(p.considered).toBe(1);
     expect(p.rules).toEqual([{ id: "retry_storm", level: "bad", runs: 1, sample: [{ runId: "w1", subject: "bot:b1" }] }]);
+  });
+
+  it("counts a run once in a rule that fired on two of its tools", async () => {
+    const { kv, store } = await setup();
+    await seed(store, [run("t1", 1000)]);
+    await stampAs(kv, "t1", "done", [
+      { id: "repeated_tool_error", level: "bad", key: "web.fetch.v1" },
+      { id: "repeated_tool_error", level: "bad", key: "files.read.v1" },
+    ]);
+    const p = await buildPrintout(store, kv, { now: NOW });
+    expect(p.rules).toEqual([{ id: "repeated_tool_error", level: "bad", runs: 1, sample: [{ runId: "t1", subject: "bot:b1", key: "web.fetch.v1" }] }]);
+  });
+
+  it("flags a bad rule that fires on more than the gate's done runs with no other bad hit", async () => {
+    const { kv, store } = await setup();
+    const ids = Array.from({ length: PRINTOUT_GATE + 1 }, (_, i) => `g${i}`);
+    await seed(store, ids.map((id, i) => run(id, 1000 + i * 10)));
+    for (const id of ids) await stampAs(kv, id, "done", [{ id: "empty_answer", level: "bad" }]);
+    const p = await buildPrintout(store, kv, { now: NOW });
+    expect(p.cleanLooking).toBe(0);
+    expect(p.flagged).toEqual([{ id: "empty_answer", cleanLookingRunsHit: PRINTOUT_GATE + 1 }]);
+  });
+
+  it("flags a rule on exactly one more clean-looking run than the gate, and not on exactly the gate", async () => {
+    const at = async (n: number) => {
+      const { kv, store } = await setup();
+      const ids = Array.from({ length: n }, (_, i) => `c${i}`);
+      await seed(store, ids.map((id, i) => run(id, 1000 + i * 10)));
+      for (const id of ids) await stampAs(kv, id, "done", [{ id: "cost_spike", level: "info" }, { id: "finished_clean", level: null }]);
+      return buildPrintout(store, kv, { now: NOW });
+    };
+    expect((await at(PRINTOUT_GATE)).flagged).toEqual([]);
+    expect((await at(PRINTOUT_GATE + 1)).flagged).toEqual([{ id: "cost_spike", cleanLookingRunsHit: PRINTOUT_GATE + 1 }]);
   });
 
   it("gives the same counts when called twice", async () => {

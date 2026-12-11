@@ -253,7 +253,7 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 ## run-health-RH1 — record the run-health data boundary as the next D-number
 
 - **From:** agent-app (run health, `docs/superpowers/specs/2026-12-11-run-health-design.md`).
-- **Needs:** Integrator: record the spec's section 13 text (spec lines 232-240) in `docs/DECISIONS.md` as the next D-number (written "D-new" in app and portal copy). It sets the run-health data boundary: stamps are counts, enums and ids only, device-local and sealed; nothing reaches the portal before stage 8. The owner has approved the wording as written in the spec.
+- **Needs:** Integrator: record the proposed decision text in the spec's section "13. Team view (portal)" in `docs/DECISIONS.md` as the next D-number (written "D-new" in app and portal copy). It sets the run-health data boundary: stamps are counts, enums and ids only, and stay on the device. A device may send closed-vocabulary counts about its own agent runs to the org's own portal only when the org allows it (`agent.teamHealth`) and the person turns it on; that sending is built in stage 8, so nothing reaches the portal before then. The owner was shown the wording on 2026-12-11 and replied "Proceed. Complete all, and push to main."; the integrator confirms the wording with the owner when the decision is given its number.
 - **Status:** open
 
 ## run-health-RH2 — Dashboard "Needs you" reads open Issues

@@ -2168,7 +2168,7 @@
     {
       "id": "agent.health.printout.v1",
       "title": "Run health printout",
-      "description": "Read-only: which health rules fired on the last runs. Ids and counts only.",
+      "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
       "input": {
         "type": "object",
         "properties": {

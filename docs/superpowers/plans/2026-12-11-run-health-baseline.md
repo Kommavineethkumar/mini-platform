@@ -5,7 +5,7 @@
 - Date: 2026-12-11
 - Commit: `b5ac4d92d` (clean worktree on `feat/run-health`, current origin/main)
 - Dirty files at capture: 4 (this work's own: `docs/CHANGE_REQUESTS.md` modified, plus the spec, plan and research note, untracked). No source file was changed.
-- Full output of each command: `/tmp/run-health-baseline/<name>.log` (not committed).
+- The command summaries below are the record; the full command output was not kept.
 
 ## Commands and results
 
@@ -58,7 +58,7 @@ Values copied from `THRESHOLDS` in `apps/agent/src/core/run-health.ts` and `PRIN
 | `issueOpenOf` | 2 | Issues, not a rule |
 | `issueWindow` | 5 | Issues, not a rule |
 | `autoResolveClean` | 5 | Issues, not a rule |
-| `ageDays` | 30 | Issues, not a rule |
+| `ageDays` | 30 | Issues and ring rows, not a rule |
 | `ringMax` | 1000 | Ring size, not a rule |
 | `issueMax` | 200 | Issues cap, not a rule |
 | `PRINTOUT_GATE` | 5 | The `flagged` list below |
@@ -66,14 +66,14 @@ Values copied from `THRESHOLDS` in `apps/agent/src/core/run-health.ts` and `PRIN
 ### Why this is safe to ship untuned
 
 - Stage 1 has no screen and no alert. Only `core/loop.ts` and `worker.ts` import the run-health code, so a mistuned rule shows nothing to the person.
-- A stamp holds ids, counts and enums only. `RunFacts` has no free text, and a stop reason is kept only when it is a short code.
-- Stamps (`runstamp:`), the ring and the Issues (`rh:`) are removed after 30 days by the `retention` entries in `apps/agent/manifest.json`.
+- A stamp holds ids, counts and enums only. `RunFacts` has no free text: a stop reason is kept only when it is a short code, a model id only when it has a model id's shape, and a tool name only when it is a declared action id, an MCP tool id or one of the loop's own tools (anything else counts as `unknown`).
+- Per-run stamps (`runstamp:`) are removed by the host's 30-day retention sweep (`retention` in `apps/agent/manifest.json`, class `transcripts`) and when their chat is deleted. The ring and the Issue book (`rh:`) are single keys rewritten on every stamp, so that sweep, which goes by last write, does not remove them while the agent is in use: ring rows go when they are older than `ageDays` or over the `ringMax` count cap, and Issues go by `ageBook`. Deleting a chat also removes its runs' ring rows, a bot's own Issues, and its run ids from other Issues.
 
 ### How to run the printout
 
 - Action: `agent.health.printout.v1`, input `{ "limit": 200 }`. `limit` is an integer from 1 to 200 (manifest) and defaults to 200 (handler in `apps/agent/src/worker.ts`).
-- There is no documented command or dev console call for running a worker action by hand. The only scripted way is the test-only `apps/agent/test/e2e/agent.e2e.mjs`, which sends `POST <host url>/api/v1/actions/invoke` with header `Authorization: Bearer <shell token>` and body `{ "action": "agent.runs.list.v1", "input": {} }`. The same request with `{ "action": "agent.health.printout.v1", "input": { "limit": 200 } }` is the equivalent. That script starts its own throwaway host, so it was not run against the owner's profile, and whether the owner's app exposes a URL and token is not confirmed here.
-- The first call stamps any unstamped finished runs before counting (`buildPrintout` calls `backfillStamps` first).
+- There is no documented command or dev console call for running a worker action by hand. The only scripted way is the test-only `apps/agent/test/e2e/agent.e2e.mjs`, which sends `POST <host url>/api/v1/actions/invoke` with headers `Authorization: Bearer <shell token>` and `Content-Type: application/json` and body `{ "action": "agent.runs.list.v1", "input": {} }`. The same request with `{ "action": "agent.health.printout.v1", "input": { "limit": 200 } }` is the equivalent. That script starts its own throwaway host, so it was not run against the owner's profile, and whether the owner's app exposes a URL and token is not confirmed here.
+- The first call writes: for finished runs that have no stamp it writes the stamp, the ring row and any Issue update before counting (`buildPrintout` calls `backfillStamps` first). Apart from those derived records the action is read-only.
 
 ### How to read it
 
@@ -82,7 +82,7 @@ Values copied from `THRESHOLDS` in `apps/agent/src/core/run-health.ts` and `PRIN
 | `generatedAt` | When the printout was built. |
 | `considered` | Runs with a readable stamp, newest first, up to `limit`. |
 | `cleanLooking` | Runs with status done and no `bad` hit. |
-| `rules` | One entry per rule that fired: `id`, `level`, `runs` (runs it fired on), `sample` (up to 5 of `runId`, `subject`, optional `key`). |
+| `rules` | One entry per rule that fired: `id`, `level`, `runs` (runs it fired on, each run once), `sample` (up to 5 of `runId`, `subject`, optional `key`). `used_fallback_model`, `escalated` and `guard_tripped` are `info`. Stage 1 never emits `circuit_opened`; it comes back in stage 3. |
 | `openIssues` | Open Issues: `fp`, `state`, `count`, optional `cameBack`. |
 | `flagged` | `id` and `cleanLookingRunsHit` for each rule over the gate. |
 
