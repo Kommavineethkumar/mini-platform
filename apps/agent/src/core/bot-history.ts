@@ -41,6 +41,8 @@ export interface BotVersion {
   settings: BotVersionSettings;
   /** Set on a version made by Restore: the `at` of the version that was put back. */
   restoredFrom?: number;
+  /** Its number: one more than the newest before it, never reused. Absent on a version kept before numbers existed. */
+  n?: number;
 }
 
 /** What Restore writes to the bot's record: every kept setting, named with no value where the version had none. */
@@ -128,6 +130,23 @@ export function versionChangesLine(changed: readonly string[]): string {
 /** Whether two versions hold the same bot, whenever they were made. */
 export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(parts(a)) === JSON.stringify(parts(b));
 
+/** Every kept version with its number: the stored one, or for a version kept before numbers existed one counted up from the oldest kept. Strictly increasing, newest first like the list. */
+export function numberedVersions(list: readonly BotVersion[]): Array<BotVersion & { n: number }> {
+  const out: Array<BotVersion & { n: number }> = [];
+  let next = 1;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const v = list[i];
+    if (!v) continue;
+    const n = typeof v.n === "number" && Number.isInteger(v.n) && v.n >= next ? v.n : next;
+    out.unshift({ ...v, n });
+    next = n + 1;
+  }
+  return out;
+}
+
+/** The number of the kept version saved at `at`, if it is still kept. */
+export const versionNumberAt = (list: readonly BotVersion[], at: number): number | undefined => numberedVersions(list).find((v) => v.at === at)?.n;
+
 /**
  * `list` (newest first) with `v` put on top, unless it is the same bot as the newest one. Cut to the newest ten, then
  * from the old end until the whole list is within `maxBytes`. A version too big to keep by itself leaves nothing: an
@@ -136,12 +155,16 @@ export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(p
  * A version's moment is also its name (Restore picks one by it), so one that would not be later than the newest kept
  * is put a millisecond after it: two saves in the same millisecond, or a clock that stepped back, still give a list
  * in which every moment is its own and the newest is first.
+ *
+ * Every version carries a number, written with the save: one more than the newest's, so a number is never reused when
+ * old versions roll off. A list kept before numbers existed is numbered from its oldest version at its next save.
  */
 export function appendBotVersion(list: readonly BotVersion[], v: BotVersion, maxBytes = BOT_HISTORY_MAX_BYTES): BotVersion[] {
-  const newest = list[0];
-  if (newest && sameBotVersion(newest, v)) return [...list];
-  const top = newest && v.at <= newest.at ? { ...v, at: newest.at + 1 } : v;
-  const next = [top, ...list].slice(0, BOT_HISTORY_MAX);
+  const base = numberedVersions(list);
+  const newest = base[0];
+  if (newest && sameBotVersion(newest, v)) return base;
+  const top = { ...v, ...(newest && v.at <= newest.at ? { at: newest.at + 1 } : {}), n: (newest?.n ?? 0) + 1 };
+  const next = [top, ...base].slice(0, BOT_HISTORY_MAX);
   while (next.length && bytes(next) > maxBytes) next.pop();
   return next;
 }

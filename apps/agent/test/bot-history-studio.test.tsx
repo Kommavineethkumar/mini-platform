@@ -223,3 +223,33 @@ it("restores a bot version once when the same control receives rapid clicks", as
     expect(h.stored(data, scout)?.botRole).toBe("Researcher");
   } finally { release(); spy.mockRestore(); }
 });
+
+describe("each version has a number", () => {
+  /** What each row starts with: its `v` number, ahead of the date. */
+  const numbers = () => rows().map((r) => r.querySelector(".bd-text")?.textContent?.trim().split(/\s/)[0] ?? "");
+
+  it("saving twice numbers the two rows v2 and v1", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    expect(numbers()).toEqual(["v2", "v1"]);
+  });
+
+  it("a bot kept before numbers existed reads v3, v2, v1", async () => {
+    const { c, data, scout } = await h.setup();
+    const v = (at: number, botRole: string): BotVersion => ({ at, title: "Scout", settings: { botRole } });
+    data.set(K.botHistory(scout), [v(30, "C"), v(20, "B"), v(10, "A")]);
+    await h.open(c, scout);
+    expect(numbers()).toEqual(["v3", "v2", "v1"]);
+  });
+
+  it("a restore is the next number", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    await h.type(named("Tagline"), "Finds things out");
+    await saveProfile();
+    await h.click(restoreIn(rows()[1]));
+    expect(numbers()).toEqual(["v3", "v2", "v1"]);
+  });
+});

@@ -3,7 +3,7 @@
 // undone from the same list. A read that fails says so; it is never drawn as a bot with no history.
 import { Button, Chip, EmptyPanel, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { type BotVersion, botVersionOf, sameBotVersion, versionChanges, versionChangesLine } from "../../core/bot-history";
+import { type BotVersion, botVersionOf, numberedVersions, sameBotVersion, versionChanges, versionChangesLine } from "../../core/bot-history";
 import type { Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import type { Controller } from "../controller";
@@ -61,7 +61,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
   };
 
   // The newest kept version is the bot as it is unless something else changed the bot since (a pack import, a run).
-  const list = versions;
+  const list = versions && numberedVersions(versions);
   const top = list?.[0];
   const current = !!top && sameBotVersion(top, botVersionOf(conv, top.at));
   const waitId = `${id}-wait`;
@@ -81,7 +81,7 @@ export function BotHistory({ c, conv, versions, running }: { c: Controller; conv
               return (
                 <li key={v.at} class="bs-handoff-row">
                   <div class="bd-text" id={rowId}>
-                    <time class="bd-t" dateTime={new Date(v.at).toISOString()}>{stampText(v.at)}</time>
+                    <span class="bd-t">v{v.n} <time dateTime={new Date(v.at).toISOString()}>{stampText(v.at)}</time></span>
                     <span class="bd-s bs-history-what">{whatChanged(v, list[i + 1])}</span>
                   </div>
                   {isCurrent
