@@ -49,27 +49,40 @@ test("with motion allowed a clip plays when seen, pauses when not, and shows no 
   assert.deepEqual([page.clip.plays, page.clip.pauses], [1, 1]);
 });
 
-test("with reduced motion a clip is never observed, so it never plays, and keeps its controls", () => {
+test("with reduced motion a clip never starts by itself, keeps its controls and still pauses off screen", () => {
   const page = load({ reduced: true });
   assert.equal(page.clip.controls, true);
-  assert.equal(page.watching.size, 0);
+  page.see(true);
+  assert.equal(page.clip.plays, 0);
+  page.see(false);
+  assert.equal(page.clip.pauses, 2);
 });
 
 test("changing the motion preference re-evaluates the clip without a reload", () => {
   const page = load({ reduced: false });
   assert.equal(page.watching.size, 1);
   page.setReduced(true);
-  assert.deepEqual([page.watching.size, page.clip.controls, page.clip.pauses], [0, true, 1]);
+  assert.deepEqual([page.watching.size, page.clip.controls, page.clip.pauses], [1, true, 1]);
   page.setReduced(false);
   assert.deepEqual([page.watching.size, page.clip.controls], [1, false]);
 });
 
 test("a browser that blocks play() leaves the clip's controls on", async () => {
   const page = load({ reduced: false });
-  page.clip.play = () => Promise.reject(new Error("blocked"));
+  page.clip.play = () => Promise.reject(Object.assign(new Error("blocked"), { name: "NotAllowedError" }));
   page.see(true);
   await Promise.resolve();
+  await Promise.resolve();
   assert.equal(page.clip.controls, true);
+});
+
+test("a play() cut short by scrolling away does not turn the controls on", async () => {
+  const page = load({ reduced: false });
+  page.clip.play = () => Promise.reject(Object.assign(new Error("interrupted"), { name: "AbortError" }));
+  page.see(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(page.clip.controls, false);
 });
 
 test("without IntersectionObserver the clip stays a poster with controls", () => {
