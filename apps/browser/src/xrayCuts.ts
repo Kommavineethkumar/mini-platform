@@ -12,7 +12,7 @@
 // only, until the Browser closes, and a saved one is lifted from a regular tab.
 // Let through here (BRW-20, "per-site toggle"): a site cut on every site can be let through on one site, on a press, and
 // cut there again the same way. Kept like the cuts; lifting the every-site cut drops its exceptions.
-import { effect } from "@preact/signals";
+import { batch, effect } from "@preact/signals";
 import { cutsFor, everywhereFor, letThroughFor, MAX_HOSTS, pageSiteOf, readCuts, readEverywhere, readPaused, withCut, withEverywhere, withoutSite, withPaused, type Cuts } from "./core/cuts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
@@ -133,20 +133,29 @@ export function setPaused(wvId: string, on: boolean): void {
  *  it out of this page site's own list, so lifting it later lifts it here too. In a private tab it changes only the
  *  private list, never what is saved. */
 export function setEverywhere(wvId: string, site: string, on: boolean): void {
+  setEverywhereSites(wvId, [site], on);
+}
+
+/** Cut several sites on every site (or lift those) as one change, on the person's press: the known trackers X-ray
+ *  gathered (core/xrayTrackers.ts), or Undo of that press. One save per list and one call per page. */
+export function setEverywhereSites(wvId: string, sites: readonly string[], on: boolean): void {
   const { page, isPrivate } = cutsForPage(wvId);
-  if (!page) return;
-  if (isPrivate) {
-    privateEverywhere.value = withEverywhere(privateEverywhere.peek(), site, on);
-    if (on) privateCuts.value = withCut(privateCuts.peek(), page, site, false);
-    return;
-  }
-  everywhere.value = withEverywhere(everywhere.peek(), site, on);
-  void mini.kv.set(KV.xrayEverywhere, everywhere.peek()).catch(() => {});
-  if (on && cutsFor(cuts.peek(), page).includes(site)) {
-    cuts.value = withCut(cuts.peek(), page, site, false);
-    void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
-  }
-  if (!on) dropLetThrough(site);
+  if (!page || !sites.length) return;
+  batch(() => {
+    if (isPrivate) {
+      privateEverywhere.value = sites.reduce((l, site) => withEverywhere(l, site, on), privateEverywhere.peek());
+      if (on) privateCuts.value = sites.reduce((m, site) => withCut(m, page, site, false), privateCuts.peek());
+      return;
+    }
+    everywhere.value = sites.reduce((l, site) => withEverywhere(l, site, on), everywhere.peek());
+    void mini.kv.set(KV.xrayEverywhere, everywhere.peek()).catch(() => {});
+    const mine = cutsFor(cuts.peek(), page);
+    if (on && sites.some((site) => mine.includes(site))) {
+      cuts.value = sites.reduce((m, site) => withCut(m, page, site, false), cuts.peek());
+      void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+    }
+    if (!on) for (const site of sites) dropLetThrough(site);
+  });
 }
 
 /** A site's every-site cut was lifted: its saved exceptions go, and its private ones once no private cut holds it either. */

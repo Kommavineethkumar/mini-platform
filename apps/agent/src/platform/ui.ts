@@ -85,6 +85,18 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     async readSkill(id, context) {
       return asSkillBody(await mini.cap("actions.invoke", "skill", { id, ...skillContext(context) }));
     },
+    async canSaveSkills() {
+      try {
+        return (await mini.cap<{ ok?: unknown }>("skills.write", "check", {}))?.ok === true;
+      } catch {
+        return false; // not granted yet, an organisation's workspace, or an older host
+      }
+    },
+    async saveSkill(s) {
+      // The host's refusal (name taken, limit reached, invalid input) is thrown as it came: `saveRefusal` reads it.
+      const saved = await mini.cap<{ id: string; name: string }>("skills.write", "save", { name: s.name, description: s.description, body: s.body });
+      return { id: saved.id, name: saved.name };
+    },
     askBudget: (q, signal) => o.onBudget(q, signal),
     async listTools() {
       try {

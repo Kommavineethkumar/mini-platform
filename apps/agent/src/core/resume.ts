@@ -68,7 +68,8 @@ export class ExecutionCheckpoint {
   }
 
   static initial(run: Run, conv: Conversation, options: RunOptions): ResumePoint {
-    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, ...savedOptions } = options;
+    // `typed` is not saved either: a restored run, or a handoff built from its options, was not typed by the person
+    const { control: _control, parent: _parent, hooks: _hooks, admission: _admission, typed: _typed, ...savedOptions } = options;
     return {
       runId: run.id, conversationId: conv.id, ownerId: OWNER_ID, generation: 0,
       heartbeatAt: Date.now(), historyLength: conv.history.length, stepIndex: run.steps.length, segmentIndex: run.segments.length,

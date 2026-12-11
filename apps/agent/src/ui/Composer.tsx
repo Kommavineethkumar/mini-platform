@@ -4,7 +4,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Ensemble), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, useFieldId, type EffortLevel, type ModelOption } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
@@ -13,7 +13,7 @@ import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
 import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
-import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
+import type { AttachSource, BotCancelState, Controller, SkillOfferUi, UiState } from "./controller";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
 import { chatMarkdown, copyMarkdown, downloadMarkdown, exportFileName } from "./export";
@@ -233,6 +233,80 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * A task typed again and again may become a skill: the offer, then "Writing the skill…", then the draft to review (name,
+ * description, steps) and the line that says it is saved. It appears without taking focus from the composer; after that, when
+ * the button the person pressed goes away with its phase, focus stays in the card. When the card itself goes away from a press
+ * (Not now, Cancel), focus goes back to the composer (`focusComposer`) instead of falling to the page.
+ */
+export function SkillOfferCard({ c, s, focusComposer }: { c: Controller; s: UiState; focusComposer?: () => void }) {
+  const o = s.skillOffer;
+  if (!o || o.convId !== s.conv?.id) return null;
+  return <SkillOfferBody c={c} o={o} focusComposer={focusComposer} />;
+}
+
+function SkillOfferBody({ c, o, focusComposer }: { c: Controller; o: SkillOfferUi; focusComposer?: () => void }) {
+  const card = useRef<HTMLElement>(null);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (!shown.current) { shown.current = true; return; }
+    const at = document.activeElement;
+    // Focus is still somewhere (the composer, another control): leave it. Only a pressed button that went away drops it.
+    if (at && at !== document.body && document.contains(at)) return;
+    (card.current?.querySelector<HTMLElement>("input, button:not(:disabled)") ?? card.current)?.focus();
+  }, [o.phase]);
+  const draft = o.draft;
+  const leave = () => { focusComposer?.(); c.cancelSkillOffer(); };
+  return (
+    <section ref={card} class="req" aria-label="Turn this into a skill?" tabIndex={-1}>
+      <Icon name="wand" size={16} color="var(--agent-ink)" />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        {o.phase === "offer" && <>
+          <div class="q" role="status">Turn this into a skill?</div>
+          <div class="sub">{`You've asked for something like “${o.title}” ${o.count} times in the last two weeks.`}</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+            <Button size="sm" onClick={() => { focusComposer?.(); void c.dismissSkillOffer(); }}>Not now</Button>
+            <Button size="sm" kind="primary" onClick={() => void c.acceptSkillOffer()}>Yes</Button>
+          </div>
+        </>}
+        {o.phase === "drafting" && <>
+          <div class="q" role="status">Writing the skill…</div>
+          <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+            <Button size="sm" onClick={leave}>Cancel</Button>
+          </div>
+        </>}
+        {(o.phase === "preview" || o.phase === "saving") && draft && <SkillPreview c={c} o={o} draft={draft} onCancel={leave} />}
+        {o.phase === "saved" && draft && <div class="q" role="status">{`/${draft.name} saved. Type / to use it.`}</div>}
+      </div>
+    </section>
+  );
+}
+
+/** The draft, to read before it is saved: the name can be changed; the steps are behind a disclosure. */
+function SkillPreview({ c, o, draft, onCancel }: { c: Controller; o: SkillOfferUi; draft: NonNullable<SkillOfferUi["draft"]>; onCancel: () => void }) {
+  const nameId = useFieldId("skill-offer-name");
+  const stepsId = `${nameId}-steps`;
+  const [name, setName] = useState(draft.name);
+  const [open, setOpen] = useState(false);
+  const saving = o.phase === "saving";
+  const save = () => { if (!saving) void c.saveSkillOffer(name); };
+  return (
+    <>
+      <label class="lbl" for={nameId}>Name</label>
+      <input id={nameId} class="inp" value={name} disabled={saving} aria-invalid={o.error ? true : undefined} aria-describedby={o.error ? `${nameId}-error` : undefined}
+        onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); save(); } }} />
+      <div class="sub">{draft.description}</div>
+      <button type="button" class="plan-risks-toggle" aria-expanded={open} aria-controls={stepsId} onClick={() => setOpen(!open)} style={{ marginTop: "var(--sp-1)" }}>{open ? "Hide steps" : "Show steps"}</button>
+      {open && <div id={stepsId} class="req-preview" style={{ marginTop: "var(--sp-1)" }}>{draft.body}</div>}
+      {o.error && <div style={{ marginTop: "var(--sp-2)" }}><ErrorNote id={`${nameId}-error`} error={o.error} /></div>}
+      <div style={{ display: "flex", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+        <Button size="sm" disabled={saving} onClick={onCancel}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={saving} onClick={save}>Save</Button>
+      </div>
+    </>
   );
 }
 
@@ -952,6 +1026,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       </div>}
       <Queue c={c} s={s} />
       <BudgetCard c={c} s={s} />
+      <SkillOfferCard c={c} s={s} focusComposer={() => ta.current?.focus()} />
       {s.error && <ErrorNote error={s.error} />}
       {s.info && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{s.info}</div>}
       {mic && dict.error && <div class="muted" role="alert" style={{ fontSize: "var(--fs-sm)" }}>{dict.error}</div>}

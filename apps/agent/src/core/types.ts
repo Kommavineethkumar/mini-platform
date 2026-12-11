@@ -1,6 +1,7 @@
 // Core types for Mini's agent loop. Pure: no DOM, no SDK, so the loop runs in the UI and in the worker.
 import type { ActionInfo, Address, BotAddress, InvokeResponse, MiniError, SideEffect, TrustStain } from "@mini/types";
 import type { MemoryConfig } from "./memory/config";
+import type { SkillOffer } from "./skillHints";
 import type { WashRecord } from "./stain-wash";
 
 export type { ActionInfo, InvokeResponse, MiniError, SideEffect };
@@ -1078,8 +1079,8 @@ export type AgentEvent =
   | { type: "thinking"; runId: string; delta: string }
   | { type: "conversation"; conversation: Conversation }
   | { type: "island"; state: "working" | "needs" | "done" | "rest"; text: string; progress?: { done: number; total: number } }
-  /** A run ended and everything that follows it (memory, delivery, hooks) is finished. */
-  | { type: "settled"; conversationId: string; runId: string; status: RunStatus }
+  /** A run ended and everything that follows it (memory, delivery, hooks) is finished. `skillOffer`: the person has now typed this kind of task often enough to be offered a skill (never stored with the run). */
+  | { type: "settled"; conversationId: string; runId: string; status: RunStatus; skillOffer?: SkillOffer }
   /** The messages waiting behind the chat's current run changed. */
   | { type: "queue"; conversationId: string; items: QueuedMessage[] };
 
@@ -1110,6 +1111,10 @@ export interface AgentPlatform {
   /** The current Portal-backed catalog, never an offline fallback. */
   listSkillsForResume?(context: RunContext): Promise<SkillInfo[]>;
   readSkill?(id: string, context?: RunContext): Promise<SkillBody | undefined>;
+  /** Whether the host would take a skill saved from here (the `skills.write` grant, a personal workspace). False on any error. */
+  canSaveSkills?(): Promise<boolean>;
+  /** Save a skill the person has read to the profile. Rejects with the host's refusal (see `saveRefusal` in skillDraft). */
+  saveSkill?(s: import("./skillDraft").SkillDraft): Promise<{ id: string; name: string }>;
   /** Ask the person whether a run that reached its token budget may go on. Headless platforms omit it: the run stops. */
   askBudget?(q: BudgetQuestion, signal?: AbortSignal): Promise<"continue" | "stop">;
   listTools(): Promise<ActionInfo[]>;
@@ -1218,6 +1223,10 @@ export interface RunOptions {
   memory?: boolean;
   /** Keep a short record of finished tasks (default true). */
   rememberTasks?: boolean;
+  /** The message that started this run was typed by the person in the composer and sent unchanged. Set per message, never for the whole session. */
+  typed?: boolean;
+  /** Count finished typed runs, to offer a skill for a task typed again and again (default true). */
+  suggestSkills?: boolean;
   /** Summarise older messages when the context nears 75% of the window (default true). */
   autoCompact?: boolean;
   /**

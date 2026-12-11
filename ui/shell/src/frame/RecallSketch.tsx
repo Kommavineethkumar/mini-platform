@@ -22,7 +22,7 @@ import { keepRecallTitles, recallAppName, recallRecord } from "../state/layoutRe
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
   SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, keptNameFits, namePhrase, nameWords, placeChoiceId, placeNear, placeThing, setKind, setName, setSketchLevel, setWhen, setWho,
-  sketchClueName, sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
+  seedSketch, sketchClueName, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
   type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchPlaceChoice,
 } from "../state/recallSketch";
 import { whoChoices, whoLabel } from "../state/recallWho";
@@ -65,7 +65,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   // Words that could be part of a kept name (title, file name or site): only those are read from the typed search.
   const nameFits = useMemo(() => keptNameFits(record), [record]);
   const titlesKept = useMemo(() => keepRecallTitles(), []);
-  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who, allPlaces, nameFits) ?? emptySketch);
+  const [sketch, setSketch] = useState<Sketch>(() => seedSketch(record, seed, now, recallAppName, { apps: choices.apps, senders: who, places: allPlaces, nameFits }) ?? emptySketch);
   // What is typed in "Words in its name". It follows the sketch when a loosening or Put it back changes the words.
   const [nameText, setNameText] = useState(() => sketch.name?.join(" ") ?? "");
   useEffect(() => {

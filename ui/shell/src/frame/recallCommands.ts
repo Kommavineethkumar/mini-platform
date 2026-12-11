@@ -23,11 +23,14 @@
 // the thing, the neighbour or the time. A sure one leaves out things that miss it, and the row says "Sure: left of Notes.
 // Maybe, fits: Tuesday." When the sure clues leave nothing, one row names the clue to loosen ("Nothing fits “left of
 // Notes” for sure"); it only opens the sketch, seeded with the same levels, where one press loosens it with Put it back.
+// A sure name of several words ("definitely the budget pricing table next to notes") that leaves nothing gets a row naming
+// the one word the sketch will offer to take out ("Without “pricing”, 2 things come back"), the same word, the same count.
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
 import { besideLoosening, besideRecall } from "../state/recallBeside";
 import { clueWords, fuzzyRecall } from "../state/recallMatch";
+import { typedWordLoosening } from "../state/recallSketch";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, withRecallPresence } from "../state/layoutRecallStore";
 import { openOnStage } from "../state/stageMode";
@@ -133,6 +136,20 @@ export function recallThingItems(query: string, now = Date.now()): PaletteItem[]
   if (!hits.length) {
     // Nothing fits what was typed as sure: name the one clue whose loosening brings something back. Nothing is loosened
     // here; the row opens the sketch, seeded with the same levels, where the person's press loosens it.
+    // A sure name of several words that leaves nothing: name the one word the sketch will offer to take out, as it will
+    // offer it there ("Take “pricing” out of the name?"), the rest kept as sure. Only a press in the sketch takes it out.
+    const word = typedWordLoosening(record, query, now, { appName: recallAppName });
+    if (word) {
+      return [{
+        id: RECALL_LOOSEN_ROW,
+        kind: "view" as const,
+        title: `Nothing has every word of “${word.name.join(" ")}” in its name`,
+        sub: `Things I had · Without “${word.word}”, ${word.back === 1 ? "1 thing comes" : `${word.back} things come`} back. Open the sketch to take that word out`,
+        keywords: ["things i had", "beside", "loosen", ...typed],
+        icon: "history",
+        data: { command: RECALL_CLUE },
+      }];
+    }
     const loose = besideLoosening(record, query, now, { appName: recallAppName });
     if (!loose) return [];
     return [{

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3122,6 +3122,10 @@
       "reason": "Keep conversations, runs and recipes."
     },
     {
+      "id": "skills.write",
+      "reason": "Save a task you repeat as a skill, after you review it."
+    },
+    {
       "id": "storage.docs",
       "reason": "Search a local index of your own chats in this workspace"
     },
@@ -3398,6 +3402,13 @@
       "type": "boolean",
       "title": "Remember finished tasks",
       "description": "Keep a short record of tasks the agent finished (30 days by default, 90 when you keep one) so it can recall them.",
+      "default": true
+    },
+    {
+      "key": "suggestSkills",
+      "type": "boolean",
+      "title": "Suggest skills for repeated tasks",
+      "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
       "default": true
     },
     {

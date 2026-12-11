@@ -7,12 +7,14 @@
 //
 // Nothing here runs anything. The shell opens the bar only when all of these hold, else it does nothing:
 // - the lab is on;
-// - the line comes from an app that may send it (the Agent);
+// - the line comes from an app that may send it (the Agent, or the Terminal, whose "Open in Mini's bar" sends a `mini call`
+//   line the person selected in its output, with values that read as secrets already turned into placeholders);
 // - that app's frame has the keyboard, so the line follows the person's own press in it (a frame in the background, or a
 //   timer, never opens the bar over what the person is doing);
 // - the text reads as a `mini call` line (a line Mini cannot use still opens, so the bar can say why nothing runs);
 // - and no other line was opened in the last second.
-// The palette then says where the line came from ("From a line in the Agent"), since it did not come from the person's paste.
+// The palette then says where the line came from ("From a line in the Agent", "From a line in the Terminal"), since it did not
+// come from the person's paste.
 import { effect, signal } from "@preact/signals";
 import { labCopyCall } from "../state/labSignals";
 import { appById, openWorkspaceSearch, paletteOpen } from "../state/store";
@@ -20,7 +22,7 @@ import type { FrameCtx } from "./bridge";
 import { MAX_CALL_LINE, parseCallLine } from "./palette/pasteCall";
 
 /** Apps whose frames may put a line in the bar. */
-export const CALL_OPENERS: ReadonlySet<string> = new Set(["dev.mini.agent"]);
+export const CALL_OPENERS: ReadonlySet<string> = new Set(["dev.mini.agent", "dev.mini.terminal"]);
 /** At most one line a second. */
 export const OPEN_GAP_MS = 1000;
 
