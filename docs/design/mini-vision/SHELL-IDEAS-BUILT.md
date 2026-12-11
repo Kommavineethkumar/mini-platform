@@ -4743,3 +4743,44 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   native pages, which the desktop draws above the shell. The Island app shows the message, not the numbered steps. Per-step
   narration covers headless answers only (a hand-off to the Agent panel ends at "Sent to Agent"). Not looked at in a running Mini
   window. BUILD.md is generated from the gap reports, so its three rows still say Partial.
+
+## Flows LIB-10, LIB-13, LIB-24 and LIB-27: probation note, paused widgets, the source on each card, the offline catalogue (`portal.html#flow=LIB-10`, `#flow=LIB-13`, `#flow=LIB-24`, `#flow=LIB-27`; on by default; Roll back behind the new lab "Roll back a new version", off)
+
+- What was there on main (BUILD.md was partly stale): LIB-13's "Off · stopped, widgets paused" line under a turned-off app in
+  Library › Installed (`installedOffLine`, logic.ts) and LIB-27's "You're offline." banner (OfflineNote.tsx) had shipped. The
+  host keeps a new version on probation for 24 hours and restores the old one when a start fails; the shell reported only a
+  failed start (frame/AppFrame.tsx) and never read the probation list. A turned-off app's sidebar widget showed an empty body.
+  Cards named no source, and a failed catalogue read was a bare error with nothing saved.
+- Built, LIB-10 (state/probation.ts, pages/library/ProbationNotes.tsx): GET /updates' `probation` list is kept in a signal
+  (state/updates.ts). When an app's view first says ready, the shell reports `api.started(app, true)` once per installed copy
+  (sha256 + installedAt) for a copy on probation or installed within a day; a failed report is tried on the next start and can
+  never break the frame. Library › Installed shows one note per app on probation: "Updated, trying it out." with "Terminal Buddy
+  1.0.0 is new. Mini is trying it out for 18 more hours and keeps the version before it ready, in case it fails to start."
+- Behind a Labs switch, off: "Roll back a new version" (core `labs.librollback`, appended at the end of LABS, with its signal,
+  labs.ui test and Settings search words). It adds Roll back to that note, with a confirmation; on yes the shell calls
+  `api.started(app, false, "you chose Roll back in the Library")`, the only request that rolls back, and says "<app> is back on
+  <version>." or, with the failure tone, that nothing was changed. Off because the host has no rollback request of the
+  person's own: this one is recorded in the update history, the update error and the activity log as a failed start.
+- Built, LIB-13 (frame/sidebar/Widgets.tsx, `pausedByAppOff` in state/widgetsModel.ts): a sidebar widget whose app is off
+  keeps its tile, its subtitle reads "Paused", the body says "<widget> is paused while <app> is off.", and the existing status
+  line keeps Turn on. A widget that is gone (not just off) is not called paused.
+- Built, LIB-24 (pages/library/savedCatalog.ts, the card in pages/library/index.tsx): each card ends with a source pill,
+  "Built in" for Mini's catalogue or the portal's host name, then one pill for every other source offering the same package
+  ("Also offered by …"), since `dedupeCatalog` keeps one entry.
+- Built, LIB-27 (savedCatalog.ts, CatalogSources.tsx): after every good catalogue read the card words of each source (no
+  manifests, capabilities or installed state; 400 per source, 8 contexts) are saved in this device's localStorage under
+  `mini.library.savedCatalog`, per context; a source the read did not return keeps its earlier copy, a disconnected portal's
+  copy is dropped. A source is offline when the browser is offline (every portal), when the host could not check an app
+  installed from that portal (`uncheckedUpdates`), or when the host does not answer at all (every source). While one is,
+  Library › Apps lists each source: "2 built-in apps. They still list and install.", "Offline. Showing what was saved on 2 Dec."
+  or "Offline. Nothing from it was saved on this device yet.", with Try again. The saved apps of an offline source join the
+  grid marked Offline in place of Get (Get from elsewhere says, with the failure tone, it can't be installed while offline).
+  With no host answer and a saved list, the grid shows it instead of the error; with nothing saved, the error stays.
+- Nothing new leaves the device and the agent gets nothing new: the saved list is a copy of what the host already gave this
+  shell, and `started` goes to the local host.
+- Tests: state/probation.test.ts, pages/library/savedCatalog.test.ts, pages/tests/library.libhealth.ui.test.ts, two cases in
+  pages/tests/widgets.ui.test.ts, state/labs.ui.test.ts.
+- Left: a probation progress card with crash counts and the "failed probation, you are back on 0.9.2" Updates notice (the host
+  sends no crash count; its update error already says a rollback happened); a rollback request of the person's own (host);
+  detecting a portal that is down while the network is up when no installed app comes from it (needs the host to report
+  which portals it read); the Dashboard app's own tile for a turned-off app still shows its error text; a Catalog sources view.
