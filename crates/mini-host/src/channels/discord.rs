@@ -294,7 +294,8 @@ impl ChannelAdapter for Discord {
         })
     }
 
-    /// Reads the message again for a fresh signed address of the file, then downloads it from Discord's CDN.
+    /// Reads the message again, in the chat its id names, for a fresh signed address of the file, then
+    /// downloads it from Discord's CDN. A message that is not in that chat is not downloaded from.
     /// The size is checked against `max_bytes` three times: as it came with the message, as Discord declares
     /// it now, and as the bytes arrive.
     fn fetch<'a>(&'a self, token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
@@ -311,6 +312,10 @@ impl ChannelAdapter for Discord {
             let (channel_id, message_id, file_id) = (channel_id?, message_id?, file_id?);
             let path = ["channels", channel_id, "messages", message_id];
             let stored: Stored = decode(self.rest.call(token, "file lookup", reqwest::Method::GET, &path, None).await?, "file lookup")?;
+            // The message asked for is the one in the chat the id names, and what came back must say so.
+            if stored.channel_id.as_deref() != Some(channel_id) {
+                return Err(ChannelError::Transient("the Discord file is not in that chat".into()));
+            }
             let file = stored
                 .attachments
                 .into_iter()
@@ -943,6 +948,8 @@ struct File {
 /// A message read back for one of its files.
 #[derive(Deserialize)]
 struct Stored {
+    /// The channel Discord says the message is in.
+    channel_id: Option<String>,
     #[serde(default)]
     attachments: Vec<StoredFile>,
 }
@@ -1988,6 +1995,28 @@ mod tests {
         fake.api.reply(LOOKUP, 200, json!({ "attachments": "none" }));
         let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
         assert_eq!(error, ChannelError::Transient("Discord file lookup returned an unexpected result".into()));
+        assert!(fake.api.downloads.lock().unwrap().is_empty());
+    }
+
+    /// The id names the chat the file came in, and the message read back must say it is in that chat: a file
+    /// of a message in any other channel the bot can read is not downloaded.
+    #[tokio::test]
+    async fn a_file_is_fetched_only_from_the_chat_its_id_names() {
+        let fake = Fake::start().await;
+        *fake.api.download.lock().unwrap() = Download::Whole(b"x".to_vec());
+        // Another channel, ones that only look alike, and no channel at all.
+        for elsewhere in [json!("501"), json!("5000"), json!("50"), json!("0500"), json!(""), Value::Null] {
+            let mut message = stored(&format!("{}{SIGNED}", fake.origin), Some(1));
+            message["channel_id"] = elsewhere.clone();
+            fake.api.reply(LOOKUP, 200, message);
+            let error = fake.discord.fetch(TOKEN, &image("500:920:1001", None), 1024).await.unwrap_err();
+            assert_eq!(error, ChannelError::Transient("the Discord file is not in that chat".into()), "{elsewhere}");
+        }
+        assert!(fake.api.downloads.lock().unwrap().is_empty());
+        // The chat in the id is the one asked about: nothing else in the id chooses the channel.
+        fake.api.reply("GET /channels/777/messages/920", 200, stored(&format!("{}{SIGNED}", fake.origin), Some(1)));
+        let error = fake.discord.fetch(TOKEN, &image("777:920:1001", None), 1024).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient("the Discord file is not in that chat".into()));
         assert!(fake.api.downloads.lock().unwrap().is_empty());
     }
 
