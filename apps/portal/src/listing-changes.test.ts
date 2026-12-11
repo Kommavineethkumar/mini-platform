@@ -22,8 +22,8 @@ describe("versions", () => {
 
 describe("manifestChanges", () => {
   it("names new, dropped and widened permissions first, then actions, widgets and views", () => {
-    const before = { capabilities: [{ id: "storage.kv" }, { id: "net.fetch", hosts: ["a.example"] }, { id: "host.fs", roots: ["${workspace}"], mode: "r" }, { id: "notify" }], actions: [{ id: "a.list.v1" }], widgets: [{ id: "today" }] };
-    const after = { capabilities: [{ id: "storage.kv" }, { id: "net.fetch", hosts: ["a.example", "b.example"] }, { id: "host.fs", roots: ["${workspace}"], mode: "rw" }, { id: "clipboard.write" }], actions: [{ id: "a.list.v1" }, { id: "a.save.v1" }], views: [{ id: "main" }] };
+    const before = { capabilities: [{ id: "storage.kv" }, { id: "net.fetch", hosts: ["a.example"] }, { id: "host.fs", roots: ["/srv/data"], mode: "r" }, { id: "notify" }], actions: [{ id: "a.list.v1" }], widgets: [{ id: "today" }] };
+    const after = { capabilities: [{ id: "storage.kv" }, { id: "net.fetch", hosts: ["a.example", "b.example"] }, { id: "host.fs", roots: ["/srv/data"], mode: "rw" }, { id: "clipboard.write" }], actions: [{ id: "a.list.v1" }, { id: "a.save.v1" }], views: [{ id: "main" }] };
     expect(manifestChanges(before, after)).toEqual([
       { what: "net.fetch", kind: "changed", detail: "adds hosts b.example" },
       { what: "host.fs", kind: "changed", detail: "can now change files, not only read them" },
@@ -48,7 +48,8 @@ describe("versionChanges", () => {
     const c = versionChanges({ version: "0.1.0", capabilities: [], size: 3048 }, vs);
     expect(c.from).toBe("0.0.9");
     expect(c.rows).toEqual([{ what: "notify", kind: "added", detail: "New permission" }]);
-    expect(sizeWords(c.sizeDelta!)).toBe("+2.0 KB");
+    expect(c.sizeDelta).toBe(2048);
+    expect(sizeWords(2048)).toBe("+2.0 KB");
   });
 
   it("has nothing to compare for a first version", () => {

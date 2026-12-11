@@ -52,14 +52,14 @@ describe("Private catalog section", () => {
     await act(() => render(h(PrivateCatalog, { status: status({ lastImport: { outcome: "broken_signature", reason: "", checkedAt: 1, packages: [] } }), email: "op@acme.test" }), root));
     expect(root.textContent).toContain("Refused");
     expect(root.textContent).toContain("does not verify against the key this portal trusts");
-    expect(root.querySelector('.pt-bundle-steps li[data-state="failed"]')!.textContent).toContain("Signature matches");
+    expect(root.querySelector('.pt-bundle-steps li[data-state="failed"]')?.textContent).toContain("Signature matches");
   });
 
   it("opens the import dialog with the operator's email filled in and the command following each field", async () => {
     await act(() => render(h(PrivateCatalog, { status: status({ lastImport: null }), email: "op@acme.test" }), root));
-    const open = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Import signed bundle"))!;
-    await act(() => { open.click(); });
-    const cmd = () => document.querySelector('[aria-label="Command to run on the server"]')!.textContent;
+    const open = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Import signed bundle"));
+    await act(() => { open?.click(); });
+    const cmd = () => document.querySelector('[aria-label="Command to run on the server"]')?.textContent;
     expect(cmd()).toBe("mini portal import-bundle BUNDLE_DIR --trusted-key TRUSTED_KEY_HEX --operator op@acme.test");
     const dir = [...document.querySelectorAll("input")].find((i) => i.getAttribute("placeholder")?.startsWith("/srv/")) as HTMLInputElement;
     await act(() => { dir.value = "/srv/bundles/b1"; dir.dispatchEvent(new Event("input", { bubbles: true })); });

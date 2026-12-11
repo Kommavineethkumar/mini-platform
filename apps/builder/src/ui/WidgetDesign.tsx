@@ -20,7 +20,7 @@ export function WidgetDesigner({ draft, set }: { draft: Draft; set: (d: Draft) =
   const options = actions.map((a) => ({ value: a.id, label: a.title ? `${a.id} · ${a.title}` : a.id }));
   if (!options.some((o) => o.value === w.action)) options.unshift({ value: w.action, label: `${w.action} · not a read-only action` });
   return (
-    <div class="wd" aria-label="Design the widget" role="group">
+    <section class="wd" aria-label="Design the widget">
       <div class="wd-row">
         {widgets.length > 1 && (
           <Select ariaLabel="Widget" value={w.id} options={widgets.map((x) => ({ value: x.id, label: x.title }))} onChange={setPicked} width={180} />
@@ -44,6 +44,6 @@ export function WidgetDesigner({ draft, set }: { draft: Draft; set: (d: Draft) =
         })}
       </fieldset>
       <p class="muted small">Only actions that change nothing can feed a widget: the Dashboard runs it on its own. Its face (a number, a list, a chart, a ring) is the kind of data the action returns, so you change it in the worker code.</p>
-    </div>
+    </section>
   );
 }

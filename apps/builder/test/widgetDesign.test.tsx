@@ -23,7 +23,7 @@ describe("widget design, pure", () => {
   it("lays the chosen action and sizes over the blueprint's widget", () => {
     let d = setWidgetDesign(draftOf("focus"), "today", { action: "focus.today.v1" });
     d = setWidgetDesign(d, "today", { sizes: ["s", "m", "l"], defaultSize: "l" });
-    const w = widgetsOf(draftToManifest(d))[0]!;
+    const w = widgetsOf(draftToManifest(d))[0];
     expect(w).toMatchObject({ id: "today", action: "focus.today.v1", sizes: ["s", "m", "l"], defaultSize: "l" });
   });
 
@@ -34,7 +34,7 @@ describe("widget design, pure", () => {
     expect(designWidget(base, { sizes: ["s", "l"] }, actions)).toMatchObject({ sizes: ["s", "l"], defaultSize: "s" });
     expect(designWidget(base, { defaultSize: "l" }, actions).defaultSize).toBe("m");
     const write = setWidgetDesign(draftOf("focus"), "today", { action: "focus.session.log.v1" });
-    expect(widgetsOf(draftToManifest(write))[0]!.action).toBe("focus.widget.today.v1");
+    expect(widgetsOf(draftToManifest(write))[0]?.action).toBe("focus.widget.today.v1");
   });
 
   it("never takes away the last size, and drops a choice set that is empty", () => {
@@ -72,8 +72,8 @@ describe("Widget tab", () => {
 
   it("shows the data action, the default size and the sizes it offers", async () => {
     await openWidget("focus");
-    const group = root.querySelector('[aria-label="Design the widget"]')!;
-    expect(group).toBeTruthy();
+    const group = root.querySelector('[aria-label="Design the widget"]');
+    if (!group) throw new Error("no design row");
     expect(select("Data action").value).toBe("focus.widget.today.v1");
     expect([...select("Data action").options].map((o) => o.value)).not.toContain("focus.session.log.v1");
     const boxes = [...group.querySelectorAll('input[type="checkbox"]')] as HTMLInputElement[];
@@ -82,8 +82,8 @@ describe("Widget tab", () => {
 
   it("offering Large adds it to the manifest's sizes and the default size list", async () => {
     await openWidget("focus");
-    const large = [...root.querySelectorAll(".wd-sizes label")].find((l) => l.textContent?.includes("Large"))!.querySelector("input") as HTMLInputElement;
-    await act(async () => { large.click(); });
+    const large = [...root.querySelectorAll(".wd-sizes label")].find((l) => l.textContent?.includes("Large"))?.querySelector("input");
+    await act(async () => { large?.click(); });
     expect([...select("Default size").options].map((o) => o.value)).toEqual(["s", "m", "l"]);
     await act(async () => { const s = select("Default size"); s.value = "l"; s.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(select("Default size").value).toBe("l");
@@ -92,6 +92,6 @@ describe("Widget tab", () => {
   it("picking another action re-runs the tile with it", async () => {
     await openWidget("focus");
     await act(async () => { const s = select("Data action"); s.value = "focus.today.v1"; s.dispatchEvent(new Event("change", { bubbles: true })); });
-    await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")!.textContent).toContain("focus.today.v1"));
+    await vi.waitFor(() => expect(root.querySelector("[data-widget-sim]")?.textContent).toContain("focus.today.v1"));
   });
 });

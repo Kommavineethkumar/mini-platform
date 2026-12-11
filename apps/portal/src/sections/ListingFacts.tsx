@@ -63,7 +63,7 @@ export function ChangesCard({ listing, load = api.packageVersions }: { listing: 
     return () => { live = false; };
   }, [listing.packageId, listing.version]);
   return (
-    <div class="pt-facts-card" aria-label="Changes from the version before">
+    <section class="pt-facts-card" aria-label="Changes from the version before">
       <div class="cap">{typeof state === "object" && state.from ? `Changes from ${state.from}` : "Changes"}</div>
       {state === "loading" ? <div class="muted pt-facts-small" role="status">Reading the version before…</div>
         : state === "failed" ? <div class="muted pt-facts-small">The versions of this app could not be read, so there is nothing to compare.</div>
@@ -72,9 +72,9 @@ export function ChangesCard({ listing, load = api.packageVersions }: { listing: 
           <>
             {state.rows.length === 0 ? <div class="pt-facts-small">It declares the same permissions, actions, widgets and views.</div> : (
               <table class="pt-changes">
-                <thead><tr><th scope="col">What</th><th scope="col">Change</th></tr></thead>
+                <thead><tr><th scope="col" class="pt-changes-h">What</th><th scope="col" class="pt-changes-h">Change</th></tr></thead>
                 <tbody>{state.rows.map((r, i) => (
-                  <tr key={i} data-kind={r.kind}><td class="mono">{r.what}</td><td>{CHANGE_WORD[r.kind]}: {r.detail}</td></tr>
+                  <tr key={i} data-kind={r.kind}><td class="pt-changes-c mono">{r.what}</td><td class={`pt-changes-c${r.kind === "added" ? " pt-changes-added" : ""}`}>{CHANGE_WORD[r.kind]}: {r.detail}</td></tr>
                 ))}</tbody>
               </table>
             )}
@@ -82,6 +82,6 @@ export function ChangesCard({ listing, load = api.packageVersions }: { listing: 
             <div class="muted pt-facts-small">Read from the two manifests. The portal keeps no source files, so code changes are not listed.</div>
           </>
         )}
-    </div>
+    </section>
   );
 }

@@ -5628,3 +5628,69 @@ agent anything new, so all of it is on by default.
 - VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
   the menu-bar icon's. Not built.
 - Not looked at in a running Mini window.
+
+## Flows BLD-05, BLD-06, BLD-15, BLD-16 and BLD-21: widget tile design, the Visual studio's generated code, the version diff and own-submission note in Approvals, and the private catalog on the Server page (`portal.html#flow=BLD-05`, `#flow=BLD-06`, `#flow=BLD-15`, `#flow=BLD-16`, `#flow=BLD-21`; on by default, no new Labs entry)
+
+Each flow was checked against main first. Main already had the Builder's side nav with a Widget tab and "Add a widget" (BLD-05),
+drag reorder in the Visual studio (BLD-06), and the Approvals queue's Listings / Agent requests / Devices chips with the scan and
+permissions cards (BLD-15, from PTL-37), so the BUILD.md rows were stale there. Only the gaps were built. All of it fully works in
+the existing UI with existing client calls (no Rust, no new routes or host messages), sends nothing new off the device and gives the
+agent nothing new, so it is on by default.
+
+### BLD-05: design the widget tile (on by default)
+- What: the Builder's Widget tab has a design row above the simulator: Data action (the app's own actions that change nothing; a
+  widget is run by the Dashboard on its own), Default size, and the sizes it offers (Small, Medium, Large; the last one cannot be
+  taken away). The choices go into manifest.json and the tile preview follows; the simulator now draws Large (two by two, seven
+  rows, as the Dashboard's large card).
+- Code: apps/builder/src/core/widgetDesign.ts (`dataActions`, `designWidget`, `setWidgetDesign`, `toggleSize`,
+  `reviveWidgetDesign`), core/generate.ts (`applyWidgetDesign`), core/edit.ts (revive), core/types.ts (`Draft.widgetDesign`),
+  core/widget.ts (`TileSize` "l"), ui/WidgetDesign.tsx, ui/WidgetTile.tsx, ui/App.tsx, ui/PreviewPane.tsx, styles.css (`.wd`).
+- Tests: apps/builder/test/widgetDesign.test.tsx; test/studio.test.tsx (tile sizes).
+- Left: a Face picker. The face (number, sparkline, ring) is the `kind` of data the action returns, so it is set in the worker
+  code; a picker that did not change the code would mislead. The tab says so.
+
+### BLD-06: the Visual studio's generated code (on by default)
+- What: a Code button on the canvas toolbar opens the files the canvas generates, read only, under the canvas: src/main.tsx and
+  src/worker.ts for an app, SKILL.md for a skill, bot.json and SKILL.md for a bot. It follows every change (a reorder moves the
+  blocks in the code), has Copy, and "Edit as code" opens the Code tool. It says plainly that a change on the canvas writes the files
+  again.
+- Code: apps/builder/src/core/visual.ts (`generatedFiles`), ui/VisualStudio.tsx (`GeneratedCode`), studio.css (`.studio-code`).
+- Tests: apps/builder/test/visualCode.test.tsx.
+- Left: the vision's Parts / Canvas model (the studio keeps its intent chooser and blocks) and two-way editing (code edits do not
+  flow back onto the canvas).
+
+### BLD-15: changes from the version before, in Approvals (on by default)
+- What: a listing in Portal › Approvals › Listings now has a "Changes from 0.0.9" card beside Scan and Permissions: a table of
+  permissions added, removed or reaching further (new hosts or folders, read to read-and-change), then actions, widgets and views
+  added or removed, and the package's size change. It reads the two manifests with the existing `GET /packages/{id}/versions`.
+- Code: apps/portal/src/listingChanges.ts (`compareVersions`, `previousVersion`, `manifestChanges`, `versionChanges`,
+  `sizeWords`), sections/ListingFacts.tsx (`ChangesCard`), sections/ApprovalsQueue.tsx, portal.css (`.pt-changes`).
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-15 cases).
+- Left: a file-by-file diff and the "signature valid" and "no obfuscated code" lines: the portal keeps each version's manifest,
+  digest, size and scan, not its files, and signs nothing (ListingFacts.tsx already says so).
+
+### BLD-16: the self-approve note (on by default; the setting left out)
+- What: when an approver opens a listing they submitted themselves, Approvals says "You submitted this. You can approve it yourself
+  because you approve for this place; your decision is kept in the audit log under your name." Approve stays available, as the
+  portal allows it.
+- Code: apps/portal/src/listingChanges.ts (`ownSubmissionNote`), sections/ApprovalsQueue.tsx.
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-16 cases).
+- Left: the organisation's `sharing.selfApprove` switch and the "You can't approve your own submission" block. The portal has no
+  such field and its listing decision never refuses a self-approval (crates/mini-portal/src/service/packages.rs `decide`), so a
+  switch or a blocked note in the Portal would not be true. It needs the server field first.
+
+### BLD-21: the private catalog on the Server page (on by default)
+- What: Server (operator only) has a Private catalog section from the existing `GET /catalog/bundle`: how many app versions came
+  from a signed bundle and the newest bundle version, the last import (Imported or Refused, when, the portal's reason), its four
+  checks in the order the portal runs them (signature; manifest and Mini version; every package present with its sha256; newer, not
+  expired, no changed version) as passed, failed or not reached, and the apps it brought. "Import signed bundle…" opens a dialog
+  that fills in `mini portal import-bundle DIR --trusted-key HEX --operator EMAIL` from three fields (the operator's email filled
+  in, a key that is not 64 hex characters flagged), with Copy, and says to run it on the server with the portal stopped.
+- Code: apps/portal/src/catalogbundle.ts (`verifySteps`, `importCommand`, `keyLooksRight`), sections/Server.tsx
+  (`PrivateCatalog`, `ImportBundleDialog`), portal.css (`.pt-bundle`).
+- Tests: apps/portal/src/private-catalog.ui.test.tsx.
+- Left: importing from the Portal itself (opening the bundle, Confirm import, "works offline: N apps" straight after). The portal
+  has no upload route for a bundle; import runs only from the command line on the server. It needs a POST import route first.
+
+### Not done
+- Not looked at in a running Mini window.

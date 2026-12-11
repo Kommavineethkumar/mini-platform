@@ -536,7 +536,7 @@ function GeneratedCode({
 }) {
   const files = useMemo(() => generatedFiles(draft, visual), [draft, visual]);
   const at = Math.min(index, files.length - 1);
-  const file = files[at]!;
+  const file = files[at] ?? { name: "", text: "" };
   return (
     <section class="studio-code" aria-label="Generated code">
       <div class="studio-code-bar">
@@ -556,9 +556,14 @@ function GeneratedCode({
           Edit as code
         </button>
       </div>
-      <pre class="code mono ro" tabIndex={0} aria-label={`${file.name}, generated, read only`}>
-        {file.text}
-      </pre>
+      <textarea
+        class="code mono ro"
+        readOnly
+        wrap="off"
+        spellcheck={false}
+        aria-label={`${file.name}, generated, read only`}
+        value={file.text}
+      />
       <p class="muted small">
         Generated from the canvas: it changes as you arrange it. A change on the canvas writes these files again, so edits made in
         Code last until the next one.

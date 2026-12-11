@@ -394,7 +394,7 @@ export function PrivateCatalog({ status, email }: { status: BundleStatus; email:
   const imported = Object.keys(status.origins ?? {}).length;
   return <section aria-label="Private catalog" class="pt-bundle">
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
-      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Private catalog</div>
+      <div style={{ fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-title)" }}>Private catalog</div>
       <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>
     </div>
     <p class="muted" style={{ margin: 0 }}>
@@ -408,7 +408,7 @@ export function PrivateCatalog({ status, email }: { status: BundleStatus; email:
       <ol class="pt-bundle-steps" aria-label="Checks on the last bundle">
         {verifySteps(last.outcome).map((st) => {
           const [icon, word] = STEP_MARK[st.state];
-          return <li key={st.label} data-state={st.state}><Icon name={icon} size={13} /><span>{st.label}</span><span class="sr-only">{word}</span></li>;
+          return <li key={st.label} class="pt-bundle-step" data-state={st.state}><span class="pt-bundle-mark" data-state={st.state}><Icon name={icon} size={13} /></span><span>{st.label}</span><span class="sr-only">{word}</span></li>;
         })}
       </ol>
       {summary.ok && last.packages.length > 0 && <p class="muted mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{last.packages.map((p) => `${p.appId} ${p.version}`).join(" · ")}</p>}
@@ -430,7 +430,7 @@ function ImportBundleDialog({ email, onClose }: { email: string; onClose: () => 
       <Field label="Bundle folder on the server" value={dir} onInput={setDir} placeholder="/srv/bundles/halcyon-2026-12" mono />
       <Field label="Trusted key" value={key} onInput={setKey} placeholder="64 hex characters: the Ed25519 public key that signs your bundles" mono error={badKey ? "A trusted key is 64 hex characters." : undefined} />
       <Field label="Operator email" value={who} onInput={setWho} mono />
-      <pre class="mono pt-bundle-cmd" aria-label="Command to run on the server">{cmd}</pre>
+      <figure aria-label="Command to run on the server" style={{ margin: 0 }}><pre class="mono pt-bundle-cmd">{cmd}</pre></figure>
       <p class="muted" style={{ margin: 0 }}>When it finishes, start the portal again: this section shows each check and the apps it imported. A bundle is imported once; send a newer bundle version to change the catalog.</p>
     </div>
   </Dialog>;
