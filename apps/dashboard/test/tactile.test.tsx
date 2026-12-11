@@ -37,9 +37,9 @@ const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => {
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const card = () => root.querySelector<HTMLElement>("section.mk-setup");
 
-async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc) {
+async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc, inOrg = false) {
   if (doc) await kv.set(DOC_KEY, doc);
-  const s = new Store({ host: h, kv, now: () => NOW });
+  const s = new Store({ host: h, kv, now: () => NOW, inOrg: () => inOrg });
   s.minute.value = NOW;
   await s.load();
   await act(async () => { render(<App store={s} />, root); });
@@ -55,14 +55,27 @@ describe("setup steps and pulse (pure)", () => {
     expect(readSetup("yes", "nope")).toEqual({ dismissed: false, asked: false, explored: false });
   });
 
-  it("derives steps from the layout and requests, and drops layout steps on a fixed dashboard", () => {
+  it("lists the five first-run steps in setup's order, each with the Settings page it opens", () => {
+    const steps = setupSteps({ flags: readSetup(false, null), inOrg: false });
+    expect(steps.map((x) => [x.id, x.done, x.known])).toEqual([["recovery", false, false], ["model", false, false], ["engine", false, false], ["team", false, true], ["agent", false, true]]);
+    expect(steps.map((x) => x.open?.params)).toEqual([{ section: "privacy", row: "recovery-key" }, { section: "models", row: "providers" }, { section: "engine", row: "default-engine" }, { section: "accounts", row: "connect-portal" }, undefined]);
+    for (const x of steps.filter((y) => y.open)) expect(x.open).toMatchObject({ app: "core", view: "settings" });
+    // What the Dashboard cannot read never ticks, and says where to look.
+    for (const x of steps.filter((y) => !y.known)) expect(x.detail).toMatch(/Settings, .* shows/);
+  });
+
+  it("ticks the team step from the workspace and the agent step from runs, activity or an ask from here", () => {
     const flags = readSetup(false, null);
-    const open = setupSteps({ flags, doc: doc(), fixed: false, requests: { ok: true, requests: [req("r1")] } });
-    expect(open.map((s) => [s.id, s.done])).toEqual([["ask", false], ["widgets", false], ["customize", false], ["requests", false]]);
-    const app = doc({ edited: true, items: [{ id: "x", ref: { t: "app", app: "dev.mini.notes", widget: "recent" }, size: "m" }] });
-    expect(setupSteps({ flags: { ...flags, asked: true }, doc: app, fixed: false, requests: { ok: true, requests: [] } }).every((s) => s.done)).toBe(true);
-    const fixed = setupSteps({ flags, doc: doc(), fixed: true, requests: { ok: false, reason: "forbidden", message: "no" } });
-    expect(fixed.map((s) => s.id)).toEqual(["ask"]);
+    const done = (i: Partial<Parameters<typeof setupSteps>[0]>) => Object.fromEntries(setupSteps({ flags, inOrg: false, ...i }).map((x) => [x.id, x.done]));
+    expect(done({ inOrg: true }).team).toBe(true);
+    expect(done({ runs: [{ id: "r", status: "done" }] }).agent).toBe(true);
+    expect(done({ runs: [] }).agent).toBe(false);
+    expect(done({ activity: [ev("a", "agent")] }).agent).toBe(true);
+    expect(done({ activity: [ev("u", "user")] }).agent).toBe(false);
+    expect(done({ flags: { ...flags, asked: true } }).agent).toBe(true);
+    // Nothing the Dashboard sees ticks the three it cannot read.
+    const all = done({ inOrg: true, runs: [{}], flags: { dismissed: false, asked: true, explored: true } });
+    expect([all.recovery, all.model, all.engine]).toEqual([false, false, false]);
   });
 
   it("breaks the pulse down by kind, by tile type, and by who acted today", () => {
@@ -80,22 +93,37 @@ describe("setup steps and pulse (pure)", () => {
 });
 
 describe("SetupChecklistCard on the Dashboard", () => {
-  it("shows the steps with progress near the top", async () => {
+  it("shows the five steps with progress near the top, the agent ticked from host activity", async () => {
     const { kv } = memKv();
     const s = await mount(host(), kv, doc());
     expect(card()).toBeTruthy();
-    expect(card()!.textContent).toContain("Get your dashboard ready");
-    expect(card()!.textContent).toContain("0 of 4 ready");
-    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["ask", "widgets", "customize", "requests"]);
+    expect(card()!.textContent).toContain("Finish setting up");
+    expect(card()!.textContent).toContain("1 of 5 ready");
+    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
+    expect(card()!.querySelector('li[data-id="agent"]')!.classList.contains("done")).toBe(true);
     // it comes before the grid
     const grid = root.querySelector(".scroll")!.children;
     expect([...grid].findIndex((e) => e.classList.contains("setup-wrap"))).toBeLessThan([...grid].length - 1);
     s.dispose();
   });
 
+  it("each Open goes to its Settings page through the shell", async () => {
+    const { kv } = memKv();
+    const h = host();
+    const s = await mount(h, kv, doc());
+    const opens = [...card()!.querySelectorAll<HTMLButtonElement>("li button")].filter((b) => b.textContent === "Open");
+    expect(opens.length).toBe(4);
+    for (const b of opens) await act(() => { b.click(); });
+    expect((h.openView as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0].params)).toEqual([
+      { section: "privacy", row: "recovery-key" }, { section: "models", row: "providers" }, { section: "engine", row: "default-engine" }, { section: "accounts", row: "connect-portal" },
+    ]);
+    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "settings" }));
+    s.dispose();
+  });
+
   it("Ask focuses the Greeting's ask box; without one it opens the Agent and counts as done", async () => {
     const { kv, m } = memKv();
-    const h = host();
+    const h = host({ async activity() { return [ev("a1", "user")]; } });
     const s = await mount(h, kv, doc());
     await act(() => { btn("Ask")!.click(); });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Ask the agent anything");
@@ -107,24 +135,16 @@ describe("SetupChecklistCard on the Dashboard", () => {
     await settle();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel" }));
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: true, explored: false });
-    expect(card()!.querySelector('li[data-id="ask"]')!.classList.contains("done")).toBe(true);
+    expect(card()!.querySelector('li[data-id="agent"]')!.classList.contains("done")).toBe(true);
     s2.dispose();
   });
 
-  it("Browse widgets opens the gallery in edit mode and is remembered; Customize enters edit mode; Review opens Requests", async () => {
+  it("opening the widget gallery is still remembered", async () => {
     const { kv, m } = memKv();
-    const h = host();
-    const s = await mount(h, kv, doc());
-    await act(() => { btn("Browse widgets")!.click(); });
+    const s = await mount(host(), kv, doc());
+    await act(() => { modal.value = { t: "gallery" }; });
     await settle();
-    expect(modal.value).toEqual({ t: "gallery" });
-    expect(s.editing.value).toBe(true);
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: true });
-    await act(() => { modal.value = null; s.editing.value = false; });
-    await act(() => { btn("Customize")!.click(); });
-    expect(s.editing.value).toBe(true);
-    await act(() => { btn("Review")!.click(); });
-    expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "core", view: "requests" }));
     s.dispose();
   });
 
@@ -142,11 +162,12 @@ describe("SetupChecklistCard on the Dashboard", () => {
     s2.dispose();
   });
 
-  it("shows nothing until the saved state is read, and only the ask step on a fixed team dashboard", async () => {
+  it("ticks Invite your team in an organisation's workspace, fixed team layout or not", async () => {
     const { kv } = memKv();
-    const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "no" }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv);
-    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["ask"]);
-    expect(btn("Browse widgets")).toBeUndefined();
+    const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "no" }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv, undefined, true);
+    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
+    expect(card()!.querySelector('li[data-id="team"]')!.classList.contains("done")).toBe(true);
+    expect(card()!.querySelector('li[data-id="team"]')!.textContent).toContain("This workspace belongs to a team.");
     s.dispose();
   });
 });
