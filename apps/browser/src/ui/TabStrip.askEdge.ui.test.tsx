@@ -41,9 +41,9 @@ const box = (left: number, width: number) => ({ left, right: left + width, x: le
 
 const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.news.example/watch`, title: id.toUpperCase(), private: false, agent: false, lastActive: 1, ...extra });
 const ask = (tabId: string, extra: Record<string, unknown> = {}) => ({ kind: "permission", requestId: `r-${tabId}`, wvId: "w1", tabId, at: Date.now(), origin: `https://${tabId}.news.example`, permission: "camera", ...extra });
-const strip = () => root.querySelector<HTMLElement>(".br-strip")!;
+const strip = () => root.querySelector(".br-strip") as HTMLElement;
 const edge = (side: "left" | "right") => root.querySelector<HTMLElement>(`[data-ask-edge="${side}"] button`);
-const chip = (id: string) => root.querySelector<HTMLElement>(`[data-tab-id="${id}"]`)!;
+const chip = (id: string) => root.querySelector(`[data-tab-id="${id}"]`) as HTMLElement;
 const show = async () => { await act(async () => render(h(TabStrip, {}), root)); };
 const scrollTo = async (x: number) => { scroll = x; await act(async () => { strip().dispatchEvent(new Event("scroll")); }); };
 const setOn = (on: boolean) => { S.settings.value = { ...S.settings.value, labsAskWhere: on }; };
@@ -108,9 +108,9 @@ describe("a pointer to an asking chip scrolled out of the strip", () => {
     await show();
     const by = vi.fn((o: ScrollToOptions) => { scroll += o.left ?? 0; });
     strip().scrollBy = by as unknown as HTMLElement["scrollBy"];
-    await act(async () => { edge("right")!.click(); });
+    await act(async () => { edge("right")?.click(); });
     expect(by).toHaveBeenCalledTimes(1);
-    expect(by.mock.calls[0]![0].left).toBe(4 * CHIP_W - STRIP_W + 32);
+    expect(by.mock.calls[0]?.[0].left).toBe(4 * CHIP_W - STRIP_W + 32);
     expect(document.activeElement).toBe(chip("d"));
     expect(activate).not.toHaveBeenCalled();
     expect(Live.prompts.value).toHaveLength(1);

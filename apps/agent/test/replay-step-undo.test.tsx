@@ -108,12 +108,10 @@ async function setup(settings: Record<string, unknown> = { labsReplay: true }, o
   await act(async () => { await c.open("conv_1"); });
   return { c, ...s };
 }
-const show = async (c: Controller) => { await act(() => render(<Chat c={c} />, root)); };
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
-const btn = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 
 
 const toasts = () => document.querySelector<HTMLElement>(".mini-toasts");

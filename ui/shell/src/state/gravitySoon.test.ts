@@ -82,7 +82,7 @@ describe("the offer", () => {
 
   it("offers at most three tabs", () => {
     const tabs = ["a", "b", "c", "d"].map((id) => tab(id, `https://a.example/${id}`));
-    const r = resurfaceOfEvents([ev("e", 1, tabs.map((t) => t.url!))], tabs, T);
+    const r = resurfaceOfEvents([ev("e", 1, tabs.map((t) => t.url ?? ""))], tabs, T);
     expect(r?.rows.length).toBe(3);
   });
 });

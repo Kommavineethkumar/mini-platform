@@ -52,8 +52,9 @@ export function askEdges(view: ViewBox, chips: readonly ChipBox[], lines: Readon
     if (out.length === 0) return null;
     // Left to right on screen, so the label lists the tabs in strip order and the nearest is at the matching end.
     const sorted = [...out].sort((a, b) => a.left - b.left);
-    const nearest = side === "left" ? sorted[sorted.length - 1]! : sorted[0]!;
-    return { side, ids: sorted.map((c) => c.id), reveal: nearest.id, label: edgeLabel(side, sorted.map((c) => lines[c.id]!)) };
+    const nearest = side === "left" ? sorted[sorted.length - 1] : sorted[0];
+    if (!nearest) return null;
+    return { side, ids: sorted.map((c) => c.id), reveal: nearest.id, label: edgeLabel(side, sorted.map((c) => lines[c.id] ?? "")) };
   };
   return { left: edge("left"), right: edge("right") };
 }
