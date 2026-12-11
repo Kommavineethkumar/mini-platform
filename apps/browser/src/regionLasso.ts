@@ -1,0 +1,132 @@
+// Flow BRW-22, lasso a region of the page: the live half (rules in core/regionLasso.ts, the layer and card in ui/RegionLasso.tsx).
+// The page area is pictured once as the person sees it when Lasso starts (pages.ts `capturePageRect`); the layer then shows that picture
+// (native pages draw above the Browser's own layer, so it covers them) and the dragged part is cut from it. Pictures stay in memory
+// only, until the person asks the Agent, copies the image, or cancels; they go when the tab moves on or closes. Private tabs, agent
+// tabs and pages that are not websites are refused before anything is pictured.
+import { signal } from "@preact/signals";
+import { pictureSize } from "./core/designPick";
+import { REGION_PICTURE_SIDE, bigEnough, canLassoRegion, regionAsk, regionShare, type Rect, type RegionPicture } from "./core/regionLasso";
+import { quietToast } from "./live";
+import { mini } from "./mini";
+import { capturePageRect, pageContainerRect } from "./pages";
+import { tabs } from "./state";
+
+interface Base { tabId: string; url: string; bounds: Rect }
+export type RegionState =
+  | ({ phase: "starting" } & Base)
+  | ({ phase: "picking"; page: RegionPicture } & Base)
+  | ({ phase: "picked"; page: RegionPicture; rect: Rect; share: string; picture: RegionPicture } & Base);
+
+export const regionLasso = signal<RegionState | null>(null);
+
+export interface RegionDeps {
+  bounds(): Rect | null;
+  capture(tabId: string, rect: Rect): Promise<RegionPicture | null>;
+  crop(page: RegionPicture, bounds: Rect, rect: Rect, maxSide: number): Promise<RegionPicture | null>;
+  ask(data: ReturnType<typeof regionAsk>): Promise<{ ok: boolean; status?: string; error?: { message?: string } }>;
+  copyImage(picture: RegionPicture): Promise<boolean>;
+  note(text: string): void;
+  fail(text: string): void;
+}
+
+async function copyPng(p: RegionPicture): Promise<boolean> {
+  try {
+    const C = (globalThis as { ClipboardItem?: new (items: Record<string, Blob>) => ClipboardItem }).ClipboardItem;
+    if (!C || !navigator.clipboard?.write) return false;
+    const bytes = Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0));
+    await navigator.clipboard.write([new C({ [p.mediaType]: new Blob([bytes], { type: p.mediaType }) })]);
+    return true;
+  } catch { return false; }
+}
+
+/** Cut `rect` (Browser viewport px) out of the picture of the page area `bounds`, scaled so its longest side is at most `maxSide`. */
+async function cropPng(page: RegionPicture, bounds: Rect, rect: Rect, maxSide: number): Promise<RegionPicture | null> {
+  if (typeof document === "undefined") return null;
+  const img = new Image();
+  img.src = `data:${page.mediaType};base64,${page.data}`;
+  await img.decode().catch(() => undefined);
+  if (!img.naturalWidth || !img.naturalHeight || bounds.w <= 0 || bounds.h <= 0) return null;
+  const sx = img.naturalWidth / bounds.w, sy = img.naturalHeight / bounds.h;
+  const src = { x: (rect.x - bounds.x) * sx, y: (rect.y - bounds.y) * sy, w: rect.w * sx, h: rect.h * sy };
+  const size = pictureSize(src.w, src.h, maxSide);
+  const cv = document.createElement("canvas");
+  cv.width = size.w; cv.height = size.h;
+  cv.getContext("2d")?.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, size.w, size.h);
+  const data = cv.toDataURL("image/png").replace(/^data:image\/png;base64,/, "");
+  return data ? { mediaType: "image/png", data } : null;
+}
+
+const live: RegionDeps = {
+  bounds: () => { const r = pageContainerRect(); return r && r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null; },
+  capture: (tabId, rect) => capturePageRect(tabId, rect),
+  crop: cropPng,
+  ask: (data) => mini.intents.send({ intent: "ask.agent", data }),
+  copyImage: copyPng,
+  note: (text) => { quietToast(text); },
+  fail: (text) => { mini.ui.toastError(text); },
+};
+
+const tabOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id);
+/** The tab is still the page the picture was taken of. */
+const still = (s: { tabId: string; url: string }) => { const t = tabOf(s.tabId); return t && t.url === s.url && canLassoRegion(t) ? t : undefined; };
+
+/** Start Lasso on `tabId`'s page: picture the page area as it is now, then let the person drag. False when it cannot start. */
+export async function startRegionLasso(tabId: string, d: RegionDeps = live): Promise<boolean> {
+  const t = tabOf(tabId);
+  if (!canLassoRegion(t)) { d.note("Lasso works on web pages in your own tabs, not in private or agent tabs."); return false; }
+  const bounds = d.bounds();
+  if (!bounds) return false;
+  const s = { tabId, url: t!.url, bounds };
+  regionLasso.value = { phase: "starting", ...s };
+  const page = await d.capture(tabId, bounds).catch(() => null);
+  const now = regionLasso.peek();
+  if (now?.phase !== "starting" || now.tabId !== tabId) return false;
+  if (!page || !still(s)) {
+    regionLasso.value = null;
+    if (!page) d.fail("Couldn't take a picture of this page. Try again once it has loaded.");
+    return false;
+  }
+  regionLasso.value = { phase: "picking", ...s, page };
+  return true;
+}
+
+export function cancelRegionLasso(): void { regionLasso.value = null; }
+
+/** The drag ended over `rect`: cut that part out. A region too small ends Lasso quietly. */
+export async function finishRegion(rect: Rect, d: RegionDeps = live): Promise<void> {
+  const cur = regionLasso.peek();
+  if (cur?.phase !== "picking") return;
+  if (!bigEnough(rect)) { regionLasso.value = null; return; }
+  const picture = await d.crop(cur.page, cur.bounds, rect, REGION_PICTURE_SIDE).catch(() => null);
+  if (regionLasso.peek() !== cur) return;
+  if (!picture) { regionLasso.value = null; d.fail("Couldn't cut out that part of the page."); return; }
+  regionLasso.value = { ...cur, phase: "picked", rect, picture, share: regionShare(rect, cur.bounds) };
+}
+
+/** Ask the Agent about the picture: it arrives there as a draft for the person to finish and send. */
+export async function askAboutRegion(d: RegionDeps = live): Promise<void> {
+  const cur = regionLasso.peek();
+  if (cur?.phase !== "picked") return;
+  regionLasso.value = null;
+  const t = still(cur);
+  if (!t) { d.note("The page changed, so the picture was dropped."); return; }
+  try {
+    const r = await d.ask(regionAsk({ url: t.url, title: t.title }, cur.picture, cur.share));
+    if (!r.ok && r.status === "error") d.fail(r.error?.message ? `Couldn't hand the picture to the Agent: ${r.error.message}` : "Couldn't hand the picture to the Agent.");
+  } catch (e) { d.fail(`Couldn't hand the picture to the Agent: ${(e as Error).message}`); }
+}
+
+/** Copy the picture to the clipboard as an image. */
+export async function copyRegion(d: RegionDeps = live): Promise<void> {
+  const cur = regionLasso.peek();
+  if (cur?.phase !== "picked") return;
+  regionLasso.value = null;
+  if (await d.copyImage(cur.picture)) d.note("Image copied");
+  else d.fail("Couldn't copy the image: Mini could not reach the clipboard.");
+}
+
+/** The tab moved to another address, went away or became the agent's: drop the pictures. */
+export function dropStaleRegion(): void {
+  const cur = regionLasso.peek();
+  if (cur && !still(cur)) regionLasso.value = null;
+}

@@ -745,3 +745,14 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .login-offer-error { color: var(--danger-ink); }
 .login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
 .login-offer-acts .muted { flex: 1; }
+/* Flow BRW-22: lasso a region of the page (ui/RegionLasso.tsx). */
+.region-layer { position: fixed; z-index: var(--z-sheet-scrim); cursor: crosshair; overflow: hidden; outline: none; user-select: none; touch-action: none; }
+.region-layer[data-phase="picked"] { cursor: default; }
+.region-page { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.region-tip { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); pointer-events: none; }
+.region-rect { position: absolute; border: 2px dashed var(--accent); background: var(--wash); border-radius: var(--r-xs); pointer-events: none; }
+.region-rect.picked { border-style: solid; background: transparent; }
+.region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
+.region-card h4 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }

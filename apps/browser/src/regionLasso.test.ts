@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("./mini", () => ({ mini: { intents: { send: vi.fn() }, ui: { toastError: vi.fn() }, kv: { get: vi.fn(), set: vi.fn() } }, standalone: false, viewInstance: () => "v1", viewParams: () => ({}), ready: async () => ({}) }));
+vi.mock("./pages", () => ({ capturePageRect: vi.fn(), pageContainerRect: vi.fn() }));
+vi.mock("./live", () => ({ quietToast: vi.fn() }));
+
+const S = await import("./state");
+const R = await import("./regionLasso");
+
+const bounds = { x: 0, y: 80, w: 1000, h: 600 };
+const page = { mediaType: "image/png" as const, data: "UEFHRQ==" };
+const cut = { mediaType: "image/png" as const, data: "Q1VU" };
+
+describe("lasso a region, live (BRW-22)", () => {
+  const deps = {
+    bounds: vi.fn(() => bounds),
+    capture: vi.fn(async () => page as typeof page | null),
+    crop: vi.fn(async () => cut as typeof cut | null),
+    ask: vi.fn(async () => ({ ok: true })),
+    copyImage: vi.fn(async () => true),
+    note: vi.fn(), fail: vi.fn(),
+  };
+  const setTab = (extra: Record<string, unknown> = {}) => { S.tabs.value = { tabs: [{ id: "t1", url: "https://harbourline.example/ferry", title: "Ferry", private: false, lastActive: 1, ...extra } as never], groups: [], activeId: "t1", rev: 0 }; };
+  beforeEach(() => { Object.values(deps).forEach((f) => f.mockClear()); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); R.cancelRegionLasso(); setTab(); });
+
+  it("pictures the page first, then cuts out the dragged part and offers it", async () => {
+    expect(await R.startRegionLasso("t1", deps)).toBe(true);
+    expect(deps.capture).toHaveBeenCalledWith("t1", bounds);
+    expect(R.regionLasso.value?.phase).toBe("picking");
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    expect(deps.crop).toHaveBeenCalledWith(page, bounds, { x: 120, y: 308, w: 620, h: 204 }, 1600);
+    expect(R.regionLasso.value).toMatchObject({ phase: "picked", share: "62×34%", picture: cut });
+  });
+
+  it("Ask hands the Agent the picture as a draft and closes", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    await R.askAboutRegion(deps);
+    expect(R.regionLasso.value).toBeNull();
+    const data = (deps.ask.mock.calls[0] as unknown as [{ prompt: string; attachments: { kind: string; data?: string }[] }])[0];
+    expect(data.prompt).toBe("");
+    expect(data.attachments[0]).toMatchObject({ kind: "image", data: "Q1VU" });
+  });
+
+  it("Copy image copies the cut picture, and says so when the clipboard refuses", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    await R.copyRegion(deps);
+    expect(deps.copyImage).toHaveBeenCalledWith(cut);
+    expect(deps.note).toHaveBeenCalledWith("Image copied");
+    deps.copyImage.mockResolvedValueOnce(false);
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    await R.copyRegion(deps);
+    expect(deps.fail).toHaveBeenCalledWith(expect.stringContaining("Couldn't copy the image"));
+  });
+
+  it("refuses private and agent tabs before anything is pictured", async () => {
+    setTab({ private: true });
+    expect(await R.startRegionLasso("t1", deps)).toBe(false);
+    setTab({ agent: true });
+    expect(await R.startRegionLasso("t1", deps)).toBe(false);
+    expect(deps.capture).not.toHaveBeenCalled();
+    expect(R.regionLasso.value).toBeNull();
+  });
+
+  it("a click is not a region, and a page that could not be pictured says so", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 10, y: 90, w: 4, h: 4 }, deps);
+    expect(R.regionLasso.value).toBeNull();
+    expect(deps.crop).not.toHaveBeenCalled();
+    deps.capture.mockResolvedValueOnce(null);
+    expect(await R.startRegionLasso("t1", deps)).toBe(false);
+    expect(deps.fail).toHaveBeenCalledWith(expect.stringContaining("Couldn't take a picture"));
+  });
+
+  it("drops the pictures when the tab moves to another page", async () => {
+    await R.startRegionLasso("t1", deps);
+    await R.finishRegion({ x: 120, y: 308, w: 620, h: 204 }, deps);
+    setTab({ url: "https://harbourline.example/other" });
+    R.dropStaleRegion();
+    expect(R.regionLasso.value).toBeNull();
+  });
+});

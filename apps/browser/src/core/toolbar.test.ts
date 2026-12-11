@@ -87,6 +87,14 @@ describe("toolbarState", () => {
   });
 });
 
+describe("toolbarMenu, Lasso a region (BRW-22)", () => {
+  it("offers Lasso a region only for a page the person may picture", () => {
+    expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
+    expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+  });
+});
+
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
   it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
