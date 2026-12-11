@@ -7,6 +7,7 @@ import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordT
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import type { IssueBook } from "./run-health-issues";
+import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
@@ -250,6 +251,8 @@ export const K = {
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
+  /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
+  skillHints: "skillHints",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -2037,6 +2040,9 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
+    // The runs no longer count toward a skill offer. A task the person said "Not now" to stays dismissed.
+    // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
+    await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
     await this.removeRunHealth(id, runs);
   }
 

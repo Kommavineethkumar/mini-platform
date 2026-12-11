@@ -8,10 +8,10 @@
 //
 // Nothing new is recorded and nothing leaves the device: a result only opens that one view again, beside the pane you are
 // in (state/layoutRecallStore.ts `openRecalledThing`, with Undo). Pure: the sketch form (frame/RecallSketch.tsx) calls it.
-import { whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
+import { recallChoices, whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
 import { SIDE_WORDS, WANT_WORDS, readBesideQuery, sideFit, sideOf, thingLabel, viewPlace, type BesideSide } from "./recallBeside";
 import { FILLER, FUZZY_MIN, bestFacet, describeWhen, paramFacets, timeFit, titleFacet, titlePhrase, viewFacets, viewsOf, wordFit, type Facet, type TimeSpec } from "./recallMatch";
-import { readWho, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
+import { readWho, whoChoices, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -553,4 +553,46 @@ function placeFromWords(near: readonly string[], places: readonly SketchPlaceCho
     if (n && (!best || n > best.n)) best = { p, n };
   }
   return best?.p;
+}
+
+/** What a typed search is read against when it starts a sketch: the apps, who put things on screen, kept things and kept name words. */
+export interface SketchSeedChoices {
+  apps: { id: string; name: string }[];
+  senders: { id: string; name: string }[];
+  places: SketchPlaceChoice[];
+  nameFits: (w: string) => boolean;
+}
+/** The choices a sketch reads a typed search with, from the record alone (frame/RecallSketch.tsx and the palette share them). */
+export function sketchSeedChoices(r: RecallRecord, appName: AppName = keepName): SketchSeedChoices {
+  const apps = recallChoices(r, appName).apps;
+  const senderName = (id: string) => apps.find((a) => a.id === id)?.name ?? appName(id, "");
+  return {
+    apps,
+    senders: whoChoices(r.entries).map((id) => ({ id, name: senderName(id) })),
+    places: sketchPlaces(r, appName, Number.POSITIVE_INFINITY),
+    nameFits: keptNameFits(r),
+  };
+}
+/** The sketch a typed search starts, exactly as the sketch itself starts it (`sketchFromQuery`). Null when it starts none. */
+export function seedSketch(r: RecallRecord, query: string, now: number, appName: AppName = keepName, c: SketchSeedChoices = sketchSeedChoices(r, appName)): Sketch | null {
+  return sketchFromQuery(query, c.apps, now, c.senders, c.places, c.nameFits);
+}
+
+/** The one word the sketch would offer to take out of a sure name typed in the search, with the name and how many come back. */
+export interface TypedWordLoosening { word: string; name: readonly string[]; back: number }
+/**
+ * For the palette's loosen row: when a typed search starts a sketch whose sure name of several words leaves nothing, and
+ * the sketch's own loosen line would offer to take one word out (`weakestSketchClue` "word"), that word. The row then names
+ * the same word the sketch offers ("Take “pricing” out of the name?"), instead of the whole thing. Nothing is loosened here;
+ * only the person's press in the sketch takes the word out. Null in every other case.
+ */
+export function typedWordLoosening(r: RecallRecord, query: string, now: number, o: { appName?: AppName } = {}): TypedWordLoosening | null {
+  if (!r.entries.length) return null;
+  const appName = o.appName ?? keepName;
+  const s = seedSketch(r, query, now, appName);
+  if (!s || (s.name?.length ?? 0) < 2 || sketchLevel(s, sketchKey.name) !== "sure") return null;
+  if (sketchRecall(r, s, now, { appName, limit: 1 }).length) return null;
+  const l = weakestSketchClue(r, s, now, { appName });
+  if (l?.to !== "word" || !l.word || !s.name) return null;
+  return { word: l.word, name: s.name, back: l.back };
 }
