@@ -85,7 +85,8 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         e.preventDefault();
         const group = e.currentTarget as HTMLElement;
         const at = CONNECTION_KINDS.findIndex((k) => k.value === config.mode);
-        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length]!;
+        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length];
+        if (!next) return;
         if (next.value !== config.mode) { change({ mode: next.value }); setToken(""); }
         requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-name="${next.value}"]`)?.focus());
       }} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>

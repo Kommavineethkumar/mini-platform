@@ -24,7 +24,7 @@ const input = async (label: string, value: string) => { await act(() => { const 
 const click = async (label: string) => { await act(() => button(label).click()); await settle(); };
 /** The connection cards (SYN-01): a radio group named "Tunnel mode". */
 const kinds = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Tunnel mode"] [role="radio"]')];
-const pickKind = async (mode: "quick" | "named") => { await act(() => kinds().find((b) => b.dataset.name === mode)!.click()); await settle(); };
+const pickKind = async (mode: "quick" | "named") => { await act(() => kinds().find((b) => b.dataset.name === mode)?.click()); await settle(); };
 
 beforeEach(() => {
   current = snapshot(); sessions = []; toast.mockReset();
@@ -352,10 +352,11 @@ describe("Choose your connection (SYN-01)", () => {
 
   it("moves between the cards with the arrow keys", async () => {
     await mount();
-    const group = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Tunnel mode"]')!;
-    await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
+    const group = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Tunnel mode"]');
+    expect(group).not.toBeNull();
+    await act(() => { group?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
     expect(kinds().find((b) => b.getAttribute("aria-checked") === "true")?.dataset.name).toBe("named");
-    await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
+    await act(() => { group?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
     expect(kinds().find((b) => b.getAttribute("aria-checked") === "true")?.dataset.name).toBe("quick");
     expect(api.saveRelay).not.toHaveBeenCalled();
   });
