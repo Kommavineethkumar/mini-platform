@@ -5,7 +5,7 @@
 // says; it never grants, and the Undo cell names only what Mini can really take back from here.
 import type { Grant } from "@mini/types";
 import type { UndoState } from "../../state/trustModel";
-import { AUTO_GRANTED, TOUCH_UNDO_MS, andList, grantsToRevoke, restorable, touchAreas, type TouchLine, type TouchTile } from "../common/touchMap";
+import { AUTO_GRANTED, TILE_UNDO_MS, andList, grantsToRevoke, restorable, touchAreas, type TouchLine, type TouchTile } from "../common/touchMap";
 
 export interface ReviewCell { text: string; sub?: string }
 export interface ReviewUndoCell extends ReviewCell { state: UndoState }
@@ -114,7 +114,7 @@ export interface InstalledCellsInput {
   held?: readonly string[];
 }
 
-const seconds = (ms: number): string => `${Math.round(ms / 1000)} seconds`;
+const minutes = (ms: number): string => `${Math.round(ms / 60_000)} minutes`;
 
 /**
  * The same four cells on an installed app's Library page, under its map: what a press on a lit tile does there. What says
@@ -132,17 +132,18 @@ export function installedCells(i: InstalledCellsInput): ReviewCells {
 }
 
 function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]): ReviewUndoCell {
-  const window = `Undo for ${seconds(TOUCH_UNDO_MS)}`;
+  // A revoke the Trust ledger keeps comes back from its tile for 10 minutes ("tick it again"); the toast's Undo is shorter.
+  const window = `Undo for ${minutes(TILE_UNDO_MS)}`;
   // A revoke whose Undo is still offered comes first: its tile is no longer lit, so name it from the tile table.
   const waiting = (i.pending ?? []).map(tileNameOf);
-  if (waiting.length) return { state: "undoable", text: window, sub: `${andList(waiting)} can still come back, from ${waiting.length === 1 ? "its tile" : "their tiles"} or the toast` };
+  if (waiting.length) return { state: "undoable", text: window, sub: `${andList(waiting)} can still come back: press ${waiting.length === 1 ? "its tile" : "their tiles"} again` };
   const back = (i.held ?? []).map(tileNameOf);
   if (back.length) return { state: "undoable", text: "Undo for 10 minutes", sub: `${andList(back)} can still come back, from Undo under the map` };
   if (!revocable.length) return { state: "readonly", text: "Nothing to undo", sub: litTiles(i.lines).length ? "Automatic access goes only when you uninstall it" : undefined };
   const held = (t: TouchTile) => grantsToRevoke(i.grants, t.id);
   const kept = revocable.filter((t) => held(t).every(restorable));
   const gone = revocable.filter((t) => !held(t).every(restorable));
-  if (!gone.length) return { state: "undoable", text: window, sub: "Each revoke comes back exactly as it was, from its tile or the toast" };
+  if (!gone.length) return { state: "undoable", text: window, sub: "Each revoke comes back exactly as it was: press its tile again" };
   const names = andList(gone.map((t) => t.name));
   const them = gone.length === 1 ? "it" : "them";
   // Only a yes given on a request is restorable; the rest came from the install or update review, or a linked dev folder.

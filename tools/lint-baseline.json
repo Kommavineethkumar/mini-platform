@@ -19,7 +19,7 @@
     "lint/a11y/useIframeTitle": 3,
     "lint/a11y/useKeyWithClickEvents": 27,
     "lint/a11y/useKeyWithMouseEvents": 1,
-    "lint/a11y/useSemanticElements": 275,
+    "lint/a11y/useSemanticElements": 274,
     "lint/a11y/useValidAnchor": 3,
     "lint/complexity/noArguments": 5,
     "lint/complexity/noBannedTypes": 4,

@@ -26,7 +26,7 @@
 import { POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOVER_FRESH_MS, type PointHoldMessage, type ShellKeyPoint } from "@mini/types/pointParts";
 import { handleCentrally, post, type FrameCtx } from "../bridge";
 import { openCore } from "../../state/store";
-import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, partOf, pointPhase, pointTarget, pointTargets, startPointing, stopPointing, targetAt } from "./point";
+import { canPoint, openAppSettings, openFramePart, openPart, openPartByGesture, openSetting, openedFrom, partOf, pointPhase, pointTarget, pointTargets, startPointing, stopPointing, targetAt } from "./point";
 import { clearFramePart, framePartOf, frameItemOf, showFramePart } from "./pointFrame";
 import { markPointHintSeen, offerPointHint, resetPointHintForTests } from "./pointHint";
 
@@ -81,7 +81,7 @@ export function settingsKey(fromNothing = true): "part" | "pointing" | "settings
     if (fp) { openAppSettings(fp.appId, fp.part.section, fp.part.row); return "settings"; }
     const el = pointTarget.peek();
     const first = el ? partOf(el)?.settings[0] : undefined;
-    if (first) { openSetting(first); return "settings"; }
+    if (first) { openSetting(first, openedFrom(el)); return "settings"; }
   } else if (ph === "pointing") {
     const el = pointTarget.peek();
     if (el?.isConnected) { openPart(el); return "part"; }
