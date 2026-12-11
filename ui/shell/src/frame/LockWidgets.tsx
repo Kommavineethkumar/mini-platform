@@ -1,10 +1,12 @@
 // Widgets on the lock screen (AK9): what state/lockWidgets.ts kept, drawn at the level the locked audience allows. Text nodes only;
-// a bar stands where something private was. Nothing here is a button: a locked Mini has no working widget actions.
+// a bar stands where something private was. Nothing here is a button: a locked Mini has no working widget actions. A press on a
+// widget says so once per burst of presses (flow VOI-16): "Locked: unlock Mini to open anything here." in a note on the lock
+// screen itself, since the shell's own toasts are under it and inert.
 import { useEffect } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import type { RedactedWidget } from "@mini/types";
 import { audienceContext } from "../state/audience";
-import { lockFeed, lockLines, scrubLockFeed, viewLockWidget, type LockWidget } from "../state/lockWidgets";
+import { LOCKED_NOTE_MS, LOCKED_PRESS_TEXT, clearLockedPress, lockFeed, lockLines, lockedPressNote, pressLockedWidget, scrubLockFeed, viewLockWidget, type LockWidget } from "../state/lockWidgets";
 import "./lockWidgets.css";
 
 function Body({ out }: { out: RedactedWidget }) {
@@ -34,10 +36,29 @@ function Card({ w }: { w: LockWidget }) {
   );
 }
 
+/** The note a press raises; it goes after `LOCKED_NOTE_MS`. A live region, so it is read out too. */
+function PressNote() {
+  const at = lockedPressNote.value;
+  useEffect(() => {
+    if (!at) return;
+    const t = setTimeout(() => { if (lockedPressNote.peek() === at) clearLockedPress(); }, LOCKED_NOTE_MS);
+    return () => clearTimeout(t);
+  }, [at]);
+  return <div class="lw-toast" role="status" aria-live="polite" data-testid="lock-press-note">{at ? LOCKED_PRESS_TEXT : ""}</div>;
+}
+
 export function LockWidgets() {
-  // The raw data of anything that may not show in full leaves memory as the lock screen comes up.
-  useEffect(() => { scrubLockFeed(audienceContext.peek()); }, []);
+  // The raw data of anything that may not show in full leaves memory as the lock screen comes up; a note left from an earlier
+  // lock does not come back with it.
+  useEffect(() => { scrubLockFeed(audienceContext.peek()); clearLockedPress(); return clearLockedPress; }, []);
   const list = Object.values(lockFeed.value);
   if (!list.length) return null;
-  return <div class="lw-row" role="group" aria-label="Widgets" data-testid="lock-widgets">{list.map((w) => <Card key={w.key} w={w} />)}</div>;
+  return (
+    <>
+      <div class="lw-row" role="group" aria-label="Widgets" data-testid="lock-widgets" onPointerDown={(e) => { if ((e.target as Element).closest(".lw")) pressLockedWidget(); }}>
+        {list.map((w) => <Card key={w.key} w={w} />)}
+      </div>
+      <PressNote />
+    </>
+  );
 }
