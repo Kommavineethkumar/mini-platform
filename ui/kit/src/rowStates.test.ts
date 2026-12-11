@@ -129,11 +129,17 @@ describe("rows, segments and tabs show a press", () => {
     for (const file of ["tokens.css", "widgets.css"]) {
       for (const r of rules[file] ?? []) {
         for (const p of parts(r.sel)) {
-          if (p.includes(":active") && pressed.test(p) && selected.test(strip(p))) hits.push(`${file}: ${p}`);
+          // A table row's hover fill is as weak as a press against the selected fill, so it is held to the same rule.
+          const wash = p.includes(":active") || (p.includes(":hover") && /(?:^|[\s>])\.tbl(?![-\w])/.test(p));
+          if (wash && pressed.test(p) && selected.test(strip(p))) hits.push(`${file}: ${p}`);
         }
       }
     }
     expect(hits).toEqual([]);
+    // the table-row hover is among the rules read, and it excludes .sel
+    const hover = (rules["tokens.css"] ?? []).filter((r) => !r.at && parts(r.sel).some((q) => /^\.tbl tbody tr(?::not\(\.sel\))?:hover td$/.test(q)));
+    expect(hover.length, "a :hover rule for .tbl tbody tr td").toBeGreaterThan(0);
+    for (const r of hover) expect(r.sel, "table-row hover selector").toContain(":not(.sel)");
     // and the check reads the rules it is meant to: the segment and tab presses exist and exclude the selected one.
     expect(pressRules("tokens.css", ".mini-seg > button").length).toBeGreaterThan(0);
     expect(pressRules("tokens.css", ".mini-tabs > button").length).toBeGreaterThan(0);

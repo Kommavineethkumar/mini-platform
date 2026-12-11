@@ -416,7 +416,7 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .ib.mini-ib:disabled { opacity: .4; }
 .row:hover { background: var(--hover); }
 .row:active { background-color: var(--press); }
-.tbl tbody tr:hover td { background: var(--hover); }
+.tbl tbody tr:not(.sel):hover td { background: var(--hover); }
 .tbl tbody tr:not(.sel):active td { background-color: var(--press); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
