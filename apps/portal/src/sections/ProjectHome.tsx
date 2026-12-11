@@ -17,7 +17,7 @@ import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData,
 import { openBoard } from "./Projects";
 import { DocumentReviews } from "./DocumentReviews";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[]; today: string }) {
+export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -33,7 +33,7 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   }, [org, pid], !pid);
   const linkRows = useMemo(() => projectLinks(pid, links.data ?? []), [pid, links.data]);
   const home = useMemo(
-    () => projectHome({ projectId: pid, tasks, snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
+    () => projectHome({ projectId: pid, tasks: tasks ?? [], snapshots: shared.data === undefined ? [] : shared.data, meId: s.me.user.id, today, manages: row.manages }),
     [pid, tasks, shared.data, s.me.user.id, today, row.manages],
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
@@ -46,13 +46,13 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
       )}
 
       <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
-        {home.next.length === 0
+        {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>No open tasks outside review. Add the next piece of work on the project board.</div>
           : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
       </Section>
 
       <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {home.reviews.length === 0
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
           ? <div class="muted" style={{ fontSize: 12.5 }}>Nothing is waiting for review in this project.</div>
           : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
       </Section>
