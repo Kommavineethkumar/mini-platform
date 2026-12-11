@@ -10902,8 +10902,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "6a57067744534ef1466a22fe8b10982d8387453a8ed1a3828a252ecdf04c8d12",
-    "size": 229303,
+    "sha256": "c78bf66439bd776d339cf53330199119f5954ad239bf75e477d99b569ab99065",
+    "size": 229279,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
