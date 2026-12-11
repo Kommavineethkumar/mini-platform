@@ -128,18 +128,18 @@ describe("Work", () => {
     await tick();
     act(() => {
       const retry = byText("Retry scheduled runs");
-      expect(retry).toBeTruthy();
-      retry!.click();
-      retry!.click();
+      if (!retry) throw new Error("no Retry scheduled runs button");
+      retry.click();
+      retry.click();
     });
     expect(scheduledRuns).toHaveBeenCalledTimes(2);
     await act(async () => { finish([run]); });
     expect(document.body.textContent).toContain(run.label);
     act(() => {
       const check = byText("Check scheduled runs");
-      expect(check).toBeTruthy();
-      check!.click();
-      check!.click();
+      if (!check) throw new Error("no Check scheduled runs button");
+      check.click();
+      check.click();
     });
     expect(scheduledRuns).toHaveBeenCalledTimes(3);
     expect(startScheduledRun).not.toHaveBeenCalled();

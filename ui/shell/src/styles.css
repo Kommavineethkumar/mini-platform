@@ -406,6 +406,19 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
+/* A phone-width Settings drills down (flow SET-37, pages/settings/index.tsx): the section list alone, full height, each row with
+   a chevron; pick one and the section alone, under a "‹ Settings" back button. The list keeps its search. Wider, the back bar
+   is not drawn and both show, whatever was last picked. */
+.set-back-bar { display: none; }
+@container (max-width: 440px) {
+  .set-back-bar { display: flex; flex: none; padding: var(--sp-2) var(--sp-3) 0; }
+  .set-back { color: var(--accent); }
+  /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
+  .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
+  .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  .set-responsive[data-drill="page"] .set-layout > nav { display: none; }
+  .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+}
 /* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps
    only when its control does not fit beside the title, so a 180px dropdown stays on its row (D-31). */
 @container (max-width: 440px) {

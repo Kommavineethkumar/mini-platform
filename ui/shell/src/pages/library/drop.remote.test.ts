@@ -43,7 +43,8 @@ test("a typed path dropped as text is still accepted in a remote window", async 
 test("a dropped file in a local window behaves as before", async () => {
   for (const env of [undefined, { id: "local", name: "This Mac", kind: "local" } as const]) {
     const { readDrop } = await load(env);
-    expect(readDrop(dt({}, [{ name: "a.minipkg", path: "/x/a.minipkg" }]))).toEqual({ kind: "path", path: "/x/a.minipkg" });
+    const native = { name: "a.minipkg", path: "/x/a.minipkg" };
+    expect(readDrop(dt({}, [native]))).toEqual({ kind: "path", path: "/x/a.minipkg", file: native });
     expect(readDrop(dt({ "text/uri-list": "file:///x/a.minipkg" }))).toEqual({ kind: "path", path: "/x/a.minipkg" });
     const f = { name: "c.minipkg" };
     expect(readDrop(dt({}, [f]))).toEqual({ kind: "file", file: f });

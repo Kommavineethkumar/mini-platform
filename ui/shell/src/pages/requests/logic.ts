@@ -44,22 +44,23 @@ export function statusPill(r: ApprovalRequest): { kind: PillKind; text: string }
 
 export interface DecisionButton { decision: Decision; label: string; primary?: boolean }
 
-/** Deny is never primary; the safest useful option is (A3 note 7). */
+/** Deny is never primary; the safest useful option is (A3 note 7). It reads "Don't allow", as on the approval card (LIB-04). */
+export const DONT_ALLOW = "Don't allow";
 export function decisionsFor(kind: RequestKind, r?: ApprovalRequest): DecisionButton[] {
   switch (kind) {
     case "question":
       return []; // answered with the question form, or cancelled with its own button
     case "credential":
-      return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
+      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Fill once", primary: true }, { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow here" }];
     case "agent_connect":
       return [{ decision: "deny", label: "Don't connect" }, { decision: "allow_once", label: "Connect", primary: true }];
     case "install":
     case "update":
-      return [{ decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow", primary: true }];
+      return [{ decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow", primary: true }];
     default: {
       const host = r ? taskSite(r) : undefined;
       return [
-        { decision: "deny", label: "Deny" }, { decision: "allow_once", label: "Allow once", primary: true },
+        { decision: "deny", label: DONT_ALLOW }, { decision: "allow_once", label: "Allow once", primary: true },
         ...(host ? [{ decision: "allow_task_site" as Decision, label: `Allow on ${host} for this task` }] : []),
         { decision: "allow_task", label: "Allow for this task" }, { decision: "allow_always", label: "Always allow" },
       ];

@@ -13,6 +13,7 @@ import { AUTO_GRANTED, diffSentences, keepCurrentText, reachSentence, updateDiff
 import { labTouch } from "../../state/labs";
 import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
+import { noteUpdated } from "../../state/updates";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
 import { reviewCells, type ReviewCells } from "./reviewCells";
 import { addedLines, confirmCopy } from "./installSteps";
@@ -55,6 +56,7 @@ export function InstallFlow(props: {
 
   const finish = (app: InstalledApp, reach?: string[]) => {
     props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
+    if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
     if (labTouch.value && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
@@ -243,27 +245,29 @@ export function ReviewDialog(props: {
   const n = asking.filter((l) => l.accepted).length;
   const scope: Scope = { kind: review.scope.kind as Scope["kind"], id: review.scope.id };
   const replaces = review.replaces;
-  // "What it can touch" lab: the map, the update's diff in words, the LIB-09 verbs, and the LIB-05 warning for a file.
+  // "What it can touch" lab: the map and the update's diff in words. The LIB-09 words (needs more, Keep current, Accept and
+  // update) and the LIB-05 warning for a file are the core flow's, so they show with the lab off too. A file is not checked
+  // against a signed catalogue (the review carries no signature), so Mini can't say who made it.
   const lab = labTouch.value;
   const needsMore = props.updating && hasNew;
-  const fromFile = lab && !props.updating && !replaces && review.source === "file";
+  const fromFile = !props.updating && !replaces && review.source === "file";
   const from = props.updating ? target.updating?.version || review.update?.from || undefined : undefined;
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
   const where = scopeLabel(scope, props.tree);
-  const title = replaces ? `Replace ${replaces.name}` : lab && needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
-  const sub = lab && needsMore ? "Added access is marked. Nothing installs until you accept."
+  const title = replaces ? `Replace ${replaces.name}` : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
+  const sub = needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
     : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
   const working = lab ? (props.updating ? "Updating..." : "Installing...") : "Working...";
-  const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (lab && needsMore ? "Accept and update" : "Update and allow")
+  const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
     : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
         {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
-        <Button onClick={lab && needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{lab && needsMore ? "Keep current" : "Not now"}</Button>
-        {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>{lab ? "Update without new access" : "Update without new permission"}</Button>}
+        <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>
+        {needsMore && <Button onClick={() => props.onConfirm(newOff)} disabled={props.busy || stale}>Update without new access</Button>}
         <Button kind={replaces ? "danger" : "primary"} onClick={() => props.onConfirm(lines)} disabled={props.busy || stale}>{primary}</Button>
         {stale && <span ref={recovery}><Button kind="primary" onClick={props.onCheckUpdates}>Check for updates</Button></span>}
       </>}>
