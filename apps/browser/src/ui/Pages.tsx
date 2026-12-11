@@ -4,7 +4,9 @@ import { profiles } from "../profileState";
 import { signal } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
-import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml } from "../core/bookmarkImport";
+import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
+import { ImportPreviewDialog } from "./ImportPreview";
+import { createPortal } from "preact/compat";
 import { groupByDay, searchHistory } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
 import { hostOf, parseInput, urlKey } from "../core/url";
@@ -120,27 +122,33 @@ function PrivateShield() {
   );
 }
 
-/** "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox) and merge it in. */
+/**
+ * "Import bookmarks…": pick an exported bookmarks file (Safari, Chrome, Arc, Edge, Firefox), see its folders and untick
+ * any to leave out (ImportPreview.tsx, flow ONB-18), then merge in what is ticked. Read here as text; nothing is sent.
+ */
 export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm"; kind?: "" | "ghost" | "primary" }) {
   const input = useRef<HTMLInputElement>(null);
   const importing = useRef(false);
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{ file: string; imp: BookmarkImport } | null>(null);
+  // Held from the file pick until the preview is answered, so a second pick cannot start a second import.
+  const previewing = useRef(false);
+  const showPreview = (p: { file: string; imp: BookmarkImport } | null) => { previewing.current = !!p; setPreview(p); };
   const onFile = async (e: Event) => {
     const el = e.currentTarget as HTMLInputElement;
     const file = el.files?.[0];
-    if (!file || importing.current) return;
+    if (!file || importing.current || previewing.current) { if (file && previewing.current) el.value = ""; return; }
     importing.current = true;
     setBusy(true);
     try {
       const html = await file.text();
-      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url) });
+      // No cap yet: the preview counts every new bookmark, and the cap applies to what is left ticked (selectImport).
+      const imp = parseBookmarkHtml(html, { existing: bookmarks.value.items.map((b) => b.url), max: Number.POSITIVE_INFINITY });
       if (!imp.recognized) { setStatus("No bookmarks found in that file"); return; }
-      let added = 0, foldersAdded = 0;
-      if (imp.items.length) {
-        await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
-      }
-      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
+      if (!imp.items.length) { setStatus(importSummary(0, 0, imp.skipped.duplicate, 0)); return; }
+      setStatus("");
+      showPreview({ file: file.name || "bookmarks.html", imp });
     } catch {
       setStatus("Couldn't import that file");
     } finally {
@@ -149,11 +157,23 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
       el.value = "";
     }
   };
+  const doImport = async (imp: BookmarkImport) => {
+    try {
+      let added = 0, foldersAdded = 0;
+      await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
+    } catch {
+      setStatus("Couldn't import that file");
+    }
+    showPreview(null);
+  };
   return (
     <span class="imp">
-      <Button size={size} kind={kind} icon="upload" disabled={busy} onClick={() => input.current?.click()}>Import bookmarks…</Button>
+      <Button size={size} kind={kind} icon="upload" disabled={busy || !!preview} onClick={() => input.current?.click()}>Import bookmarks…</Button>
       <input ref={input} type="file" accept=".html,.htm,text/html" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
-      <span class="imp-status" role="status" aria-live="polite">{busy ? "Importing bookmarks…" : status}</span>
+      <span class="imp-status" role="status" aria-live="polite">{busy ? "Reading the file…" : status}</span>
+      {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
+      {preview && createPortal(<ImportPreviewDialog file={preview.file} imp={preview.imp} onImport={doImport} onClose={() => { showPreview(null); setStatus("Nothing imported"); }} />, document.body)}
     </span>
   );
 }

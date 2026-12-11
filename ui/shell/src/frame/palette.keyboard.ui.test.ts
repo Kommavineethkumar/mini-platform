@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { Context, InvokeRequest } from "@mini/types";
 import { apps, contexts, layout, openView, paletteOpen, paletteSeed, toasts } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
-import { recipeLaunchId, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { recipeLaunchId, recipeSaveOpen, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { usageInfo } from "../state/usage";
 import { PALETTE_COMMANDS, paletteCommands, runCommand } from "./commands";
 import { Palette } from "./Palette";
@@ -134,11 +134,12 @@ describe("palette entries for the workspace flow", () => {
     expect(api.setActive).toHaveBeenCalledWith({ workspace: "ws-b" });
     expect(contexts.value?.active?.workspace).toBe("ws-b");
 
+    // Save as recipe asks for the name first (flow ACC-14): the command opens the name dialog and saves nothing yet.
     const before = savedLayouts.value.length;
     expect(runCommand("saveRecipe")).toBe(true);
-    expect(savedLayouts.value.length).toBe(before + 1);
-    expect(savedLayouts.value[0]!.kind).toBe("recipe");
-    expect(toasts.value.at(-1)?.text).toContain(savedLayouts.value[0]!.name);
+    expect(recipeSaveOpen.value).toBe(true);
+    expect(savedLayouts.value.length).toBe(before);
+    recipeSaveOpen.value = false;
 
     const recipe = savedLayouts.value.find((s) => s.name === "PR review")!;
     expect(runCommand(`savedLayout:${recipe.id}`)).toBe(true);

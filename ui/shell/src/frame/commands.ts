@@ -48,7 +48,7 @@ import { refusalWords } from "../state/refusalWords";
 import { framesOf, handleCentrally, post, type FrameCtx } from "./bridge";
 import { focused, isRuntimeWindow, layout, maxPanes, openCore, tearOff } from "../state/store";
 import { attachStage, enterStrip, openOnStage, shellStageMode, toggleSkin } from "../state/stageMode";
-import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
+import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, openRecipeSave, saveCurrentLayout, savedLayouts } from "../state/savedLayouts";
 import { toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
@@ -107,10 +107,9 @@ function switchToWorkspace(id: string): boolean {
   return true;
 }
 
-/** "Save as recipe" from the layout menu, without the menu: the apps and their arrangement, under a suggested name. */
+/** "Save this workspace as a recipe": asks for its name first, starting from the suggested one (flow ACC-14, RecipeSaveDialog). */
 function saveRecipeCommand() {
-  const s = saveCurrentLayout({ recipe: true });
-  toast(`Saved recipe “${s.name}”. Rename it from the layout menu; launch it from the palette.`, { icon: "check" });
+  openRecipeSave();
 }
 
 /** "Save current layout…": the band's picker when it is on screen (name, apps, pin), otherwise saved at once. */

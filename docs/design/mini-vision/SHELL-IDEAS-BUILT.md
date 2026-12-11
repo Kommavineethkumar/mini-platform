@@ -4046,3 +4046,40 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: Merge into the base branch (needs a host.git merge op in crates/mini-caps); a Repository field in the worktree
   dialog (BUILD.md); the card is not dismissible on its own (it goes when the worktree is removed). Not looked at in a
   running Mini window.
+
+## Flows ONB-18 and ACC-14: preview a bookmarks file's folders before import, and name a recipe before saving it (`start.html#flow=ONB-18`, `#flow=ACC-14`; on by default, no Labs entry)
+
+- Was on main: ONB-18's import (Browser start page on a fresh install, and the Bookmarks page header) read the file and
+  merged it at once, with only a summary afterwards. ACC-14's palette command "Save this workspace as a recipe" saved at
+  once under an auto-name (rename later from the layout menu); launching a recipe already asked for input and confirmed.
+- Built, ONB-18: after the file is picked it is parsed on this device as text (nothing in it is loaded, run or sent) and a
+  dialog shows its folder tree in file order, a browser's own folders (Bookmarks bar) included, each with how many new
+  bookmarks it holds, plus "Not in a folder"; a line says how many are new, already here and left out (not web addresses).
+  Everything starts ticked. Unticking a folder leaves it out with everything inside it (its subfolders show unticked and
+  locked). The footer says what Import will bring in; the 1,000 cap applies to what is still ticked, so leaving out a big
+  folder makes room for the rest. Import merges only the ticked bookmarks through the same merge as before and shows the
+  existing summary; Cancel or Escape imports nothing ("Nothing imported"). A second file is not read while the preview is
+  open. The folders still land as before: a container's contents unfiled, a nested folder joined to its outer one (the
+  dialog says so).
+- First run: not offered there. The shell's first run (FirstRunChoice) only offers apps to open and has no slot for an
+  import, so it is left as it is; the Browser's start page on a fresh install still offers the import.
+- Built, ACC-14: the palette's (and the native menu's) "Save this workspace as a recipe" opens a name dialog, prefilled
+  with the name it would have got by itself (its apps, "Agent + Notes"), selected so typing replaces it. Enter saves,
+  Escape or Cancel saves nothing. An empty name, or one another saved layout has (letter case aside), is refused in
+  words and the dialog stays. With nothing open, the command says so instead of opening the dialog. The layout menu's own
+  "Save as recipe" already takes its name from the menu's name box and is unchanged.
+- On by default: both work fully in the web UI, need nothing from the Rust host, send nothing new off the device and give
+  the agent nothing new.
+- Code: apps/browser/src/core/bookmarkImport.ts (`ImportedBookmark.path`, `importFolderTree`, `flattenImportTree`,
+  `selectImport`, `LOOSE_KEY`), apps/browser/src/ui/ImportPreview.tsx (`ImportPreviewDialog`, `importPreviewLine`,
+  `importChoiceLine`), apps/browser/src/ui/Pages.tsx (`ImportBookmarksButton`), apps/browser/src/ui/styles.css (`.imp-*`);
+  ui/shell/src/state/savedLayouts.ts (`recipeSaveOpen`, `suggestRecipeName`, `recipeNameProblem`, `openRecipeSave`,
+  `saveRecipeNamed`), ui/shell/src/frame/RecipeSaveDialog.tsx, frame/commands.ts (`saveRecipe`), frame/FrameOverlays.tsx.
+- Tests: apps/browser/src/ui/ImportPreview.test.tsx (tree and counts, unticking with subfolders, the cap on what is left,
+  the words, the dialog's ticks, Import, Cancel and Escape), apps/browser/src/ui/Pages.test.tsx (the button through the
+  preview: Cancel imports nothing, an unticked folder stays out; the existing import tests now go through Import);
+  ui/shell/src/frame/RecipeSaveDialog.ui.test.ts (prefilled and selected, Enter saves the typed name, Escape and Cancel,
+  empty and taken names, nothing open), frame/palette.keyboard.ui.test.ts (the command opens the dialog, saves nothing).
+- Left: the Browser's agent action `browser.bookmarks.import.v1` (Moving day) still imports the whole file; it has no
+  folder choice. The preview does not open a folder to list its bookmarks, and two same-named sibling folders are one row
+  (the import merges them by name anyway). Not looked at in a running Mini window. BUILD.md's two rows still say Partial.

@@ -399,6 +399,11 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .imp-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .imp-status { font-size: var(--fs-sm); color: var(--ok-ink); font-variant-numeric: tabular-nums; }
 .imp-status:empty { display: none; }
+/* ONB-18: the import preview's folder tree (ImportPreview.tsx). */
+.imp-line { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.imp-tree { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-15); max-height: 46vh; overflow: auto; }
+.imp-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-left: var(--sp-1); }
+.imp-choice { flex: 1; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 .start-shield { width: 100%; padding: var(--sp-35) var(--sp-4); box-sizing: border-box; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .start-shield-head { display: flex; align-items: center; gap: var(--sp-25); margin-bottom: var(--sp-25); }
