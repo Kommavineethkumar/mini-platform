@@ -256,8 +256,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
 
   function onEditorKey(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
+    if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); if (e.repeat) return; announce("Edit cancelled; nothing was saved."); stopEdit(); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
   }
 
   const draft = comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
