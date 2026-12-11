@@ -92,6 +92,22 @@ describe("Files with no folder", () => {
     expect(sdk.openView.mock.calls[0]?.[0]).toMatchObject({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder" } });
   });
 
+  it("does not open the prior workspace’s folder picker after switching workspaces", async () => {
+    apiMocks.list.mockRejectedValue(NO_FOLDER);
+    await mount();
+    const old = chooseButton();
+    expect(old).toBeTruthy();
+    sdk.workspace = "local:ws_2";
+    await act(() => { old?.click(); });
+    expect(sdk.openView).not.toHaveBeenCalled();
+    await act(() => render(null, host));
+    await mount();
+    await act(() => { chooseButton()?.click(); });
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      app: "core", view: "settings", params: expect.objectContaining({ section: "workspaces", edit: "local:ws_2", focus: "folder" }),
+    }));
+  });
+
   it("loads the tree without a reload once a folder is chosen", async () => {
     apiMocks.list.mockRejectedValue(NO_FOLDER);
     await mount();
