@@ -5628,3 +5628,44 @@ agent anything new, so all of it is on by default.
 - VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
   the menu-bar icon's. Not built.
 - Not looked at in a running Mini window.
+
+## Relay and sync flows (round 41: SYN-01, SYN-12 to SYN-18)
+
+### SYN-01: choose the Relay connection on cards (on by default)
+- What: Settings › Mini Relay has a group "How devices reach this computer" with two cards, Quick tunnel and Named tunnel (a radio
+  group named Tunnel mode; arrow keys move between them; locked while a save or stop runs). Choosing Named shows the public
+  hostname and tunnel token fields under the cards (moved out of Advanced, behaviour unchanged: the token is never read back and
+  clears when the card changes). The choice is a draft until Save settings or Start tunnel, as before. Settings search finds it by
+  "Quick tunnel", "Named tunnel" and "Choose your connection". Advanced keeps the tunnel transport, DNS and diagnostics.
+- Why on: it uses the existing config field (`mode`) and save route, needs nothing from the Rust host, sends nothing new and gives
+  the agent nothing.
+- Code: ui/shell/src/pages/relay/model.ts (`CONNECTION_KINDS`), pages/relay/index.tsx (group `relay-kind`), pages/settings/search.ts.
+- Tests: pages/relay/relay.test.ts ("Choose your connection (SYN-01)", and the existing named-tunnel tests now pick the card).
+- Left: the vision's third card, "This network only" (no tunnel, phones on the same Wi-Fi): the host serves Relay only through
+  cloudflared, so it needs a Rust host change and is not offered. The vision's single connection test (reach relay, TLS, round
+  trip) stays the separate DNS and WARP tests.
+
+### SYN-17: hide, don't break, in the command bar and the sidebar (behind the existing `labs.phoneshell`)
+- What: with the phone shell on and the window under 520 px, an app whose manifest says `needsComputer` is no longer offered by the
+  command bar (its actions, its views and its app row are left out, not greyed) or drawn in the sidebar. A line under the bar's
+  list names it and why: "Lathe needs a computer, so its commands are left out here. Make the window wider, or open Mini on a
+  computer, to use it." The pins themselves are not changed, so a wider window shows the app where it was. This joins what the
+  phone shell already did for such an app's panes (left out of the steps, a line under the strip, "(on a computer)" on a room card).
+- No new switch: it only acts while `phoneMode` is on, which needs the existing lab, so with the lab off or a wider window the bar
+  and the sidebar are exactly as before (tested). No bundled app sets the flag.
+- Code: ui/shell/src/state/phoneShell.ts (`offeredHere`, `leftOutLine`), frame/Palette.tsx (`buildItems`, `phoneLeftOut`, the
+  `.pal-left-out` line), frame/Sidebar.tsx, styles.css.
+- Tests: frame/computerOnlyBar.ui.test.ts (pure part, bar rows on and off the mode, the line, the sidebar sheet).
+- Left: capabilities other than screen size (no shells or process spawning on a phone) and the "Pair a computer" step: both need a
+  native phone Mini.
+
+### Checked and left out
+- SYN-13 (continue a task on another device): read on main. Needs You with Don't allow and Allow once ships; run cards with Stop
+  and Steer chips are behind `labs.runcard`. A typed follow-up from the phone is left out on purpose (the phone sends only fixed
+  chips; "Open Mini to steer in your own words"), so nothing was added. Row updated.
+- SYN-18 (phone shell): already built behind `labs.phoneshell` (see "The shell at phone widths"); the row was stale. Native
+  sheets, Face ID on Allow and system back need a mobile host.
+- SYN-12 (personal sync), SYN-14 (phone as a full host, Noise pairing), SYN-15 (route a capability to a paired desktop) and
+  SYN-16 (org workspace runner): each needs a server, the Rust host, a native phone Mini or a Portal policy and audit route. Not
+  built; rows updated with why.
+- Not looked at in a running Mini window.
