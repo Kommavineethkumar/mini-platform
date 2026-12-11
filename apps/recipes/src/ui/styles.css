@@ -228,3 +228,23 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
 .mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }
+
+/* A failed run's step and reason, above the history (flow AGT-65). */
+.rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rc-fail-t { font-weight: var(--fw-semibold); }
+.rc-fail-why { overflow-wrap: anywhere; }
+.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+
+/* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
+.rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-evt-now { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-evt-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.rc-evt-app { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
+.rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.rc-evt-opt:hover { background: var(--hover); }
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); }
+.rc-evt-opt code { overflow-wrap: anywhere; }
+.rc-evt-foot { display: flex; gap: var(--sp-2); }

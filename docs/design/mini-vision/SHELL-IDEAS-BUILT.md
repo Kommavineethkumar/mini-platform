@@ -4548,3 +4548,38 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the vision's swipe to open the sheet and its colour or emoji for a new stack are not built (the Browser picks the
   group's colour); renaming a stack in place still has no sidebar command. Picking works in the rows drawn by the shared
   `EntryRow`; rows a layout draws its own way (a pile's header, Thread's own rows) do not pick. Not looked at in a running Mini window. BUILD.md's three rows still say Partial.
+
+## Flows AGT-64, AGT-65 and AGT-67: Delete in a routine row's menu, Run again with the failed step, and the event trigger picker (`agent.html#flow=AGT-64`, `#flow=AGT-65`, `#flow=AGT-67`; on by default, no Labs entry)
+
+- What was there on main: the Routines tab of Recipes (an Agent app, `category: agent`) had per-row Pause / Resume (a
+  toggle), Run now, Edit and an expandable history with each run's summary. Delete was only in the edit sheet, with no
+  confirm and no Undo. A failed run showed a Failed pill and a one-line summary; the button still read Run now. The event
+  trigger was a select of four known event names plus "Another event…" for a typed name (the datalist had already gone).
+- Built, AGT-64: each routine row has a "More for …" menu (Run now or Run again, Pause or Resume, Edit, Delete…). Delete…
+  asks in a dialog titled with the routine's name ("Delete “Weekly vendor check”?"; it stops running, its history goes,
+  its recipe stays). On Delete routine, `api.deleteRoutine` reads the stored routine and its whole history, then removes
+  it as the sheet's delete does; the toast "Deleted “…”" offers Undo (`command toast.action`), which calls
+  `api.restoreRoutine`: the routine is scheduled again as it was (a paused one stays paused) and its history written back.
+  Only the latest delete can be undone, once; a failed delete says why and offers no Undo.
+- Built, AGT-65: `runFailure` reads the run record for the first step that failed or was refused (number, label, action,
+  its error), else the run's own error; a mode's skipped steps and a hand-off are not failures. A row whose last run failed
+  shows "Run again" (same `recipes.routine.run.v1` as Run now); opened, it shows "Step 2 failed: Read folder", the reason,
+  the action name, and Run again and Edit inputs above the history. Rows that did not fail keep Run now.
+- Built, AGT-67: the event trigger shows what the routine waits for in words ("Team board · A task is assigned") with
+  Choose an event or Change. That opens a picker of the known events grouped by app (from the event's first part), each
+  in words with its name, and a search over words, name and app. A searched name that is not listed but looks like an
+  event can be used as is, and "Another event…" opens the free-text field as before; No event clears it. Both routine
+  sheets (recipe and chat) use it. No routine can wait for anything it could not wait for before.
+- On by default: all three work fully in the web UI with the host calls Recipes already makes (`schedule` set/remove, kv),
+  need nothing from the Rust host, send nothing new off the device and give the agent nothing new.
+- Code: apps/recipes/src/core.ts (`runFailure`, `KNOWN_EVENTS`, `EVENT_LABELS`, `eventApp`, `eventChoice`, `eventGroups`,
+  `looksLikeEvent`), src/ui/api.ts (`deleteRoutine`, `restoreRoutine`, `DeletedRoutine`), src/ui/App.tsx (row menu,
+  confirm, Undo, failure card), src/ui/parts.tsx (`EventTrigger`), src/ui/styles.css (`.rc-fail*`, `.rc-evt*`).
+- Tests: apps/recipes/test/routine-row-flows.ui.test.tsx (confirm and Cancel, delete with Undo once, failed delete, the
+  api's delete and restore, `runFailure`, Run again and the failed step, the row menu, event groups and search, picking,
+  free text, No event).
+- Left: no app manifest declares the events it sends (the manifest schema has no field for it), so the picker is built
+  from the known list; an app that starts sending a new event needs it added there or typed in. The island activity "A
+  routine did not finish" was already there and is unchanged; the vision's "1 failed" count on the tab and the heartbeat
+  view after an event fires are not built here. The edit sheet's own Delete keeps its old behaviour (no confirm, no
+  Undo). Not looked at in a running Mini window. BUILD.md (generated) still has the old notes for the three rows.
