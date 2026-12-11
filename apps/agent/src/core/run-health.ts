@@ -1,4 +1,5 @@
 import type { Cost } from "./pricing";
+import type { VersionStamp } from "./run-health-versions";
 import type { Conversation, ErrorClass, Run, RunStatus, Step } from "./types";
 import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "./virtual-names";
 
@@ -40,7 +41,7 @@ export interface RunFacts {
   guardTripped: boolean;
   origin: "ui" | "worker";
 }
-export interface RunStamp extends RunFacts { signals: RuleHit[]; backfilled?: true }
+export interface RunStamp extends RunFacts, VersionStamp { signals: RuleHit[]; backfilled?: true }
 
 /** Reasons a run stops on a limit (confirmed from the `finish(...)` reasons in loop.ts). */
 export const STOPPED_BY_LIMIT_REASONS: readonly string[] = [

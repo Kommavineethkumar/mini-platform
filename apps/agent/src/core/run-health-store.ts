@@ -1,6 +1,7 @@
 // Run health storage: one text-free stamp per run, a ring of recent rows, and the Issue book. The keys and validators live
 // in run-health-records.ts (store.ts imports them for a chat's deletion). Every function is safe to call from a run's path:
 // none of them throws, and a run never changes because of them.
+import { readBotHistory } from "./bot-history";
 import { THRESHOLDS, factsOf } from "./run-health";
 import type { RunStamp } from "./run-health";
 import { applyStamp, ageBook, changeIssue, emptyBook } from "./run-health-issues";
@@ -9,6 +10,8 @@ import { FLOOR_KEY, ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns,  isNewerValue
 import type { Ring } from "./run-health-records";
 import { evaluateRules, ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
+import { versionStampOf } from "./run-health-versions";
+import type { VersionStamp } from "./run-health-versions";
 import { updateKv, updateKvAtomic } from "./store";
 import type { AgentStore } from "./store";
 import type { KvStore, Run } from "./types";
@@ -67,6 +70,11 @@ export async function stampRun(
     const conv = await store.getConversation(run.conversationId);
     if (!conv || (await store.isDeleted(run.conversationId))) return "skipped_deleted";
     const facts = factsOf(run, conv);
+    // Read from the bot's own history, so a stamp written later (a backfill) still names the version the run started under.
+    let version: VersionStamp = {};
+    if (facts.subject.startsWith("bot:")) {
+      try { version = versionStampOf(run, conv, await readBotHistory(kv, run.conversationId), now()); } catch { /* a stamp without a version is still a stamp */ }
+    }
 
     // The ring is read, the rules run on it and the row is written in one compare-and-swap, so the row carries its own hits.
     let stamp: RunStamp | undefined;
@@ -84,7 +92,7 @@ export async function stampRun(
       previous = all.find((r) => r.runId === run.id);
       const rows = all.filter((r) => r.runId !== run.id && r.startedAt >= oldest);
       const earlier = rows.filter((r) => r.subject === facts.subject && r.startedAt < facts.startedAt);
-      const built: RunStamp = { ...facts, signals: evaluateRules(facts, earlier), ...(opts.backfilled ? { backfilled: true as const } : {}) };
+      const built: RunStamp = { ...facts, ...version, signals: evaluateRules(facts, earlier), ...(opts.backfilled ? { backfilled: true as const } : {}) };
       const next = capRingPerSubject([...rows, ringRowOf(built)].filter((r) => r.startedAt >= oldest).sort((a, b) => a.startedAt - b.startedAt), THRESHOLDS.ringPerSubject).slice(-THRESHOLDS.ringMax);
       stamp = built;
       // Only rows up to this run's own start: an old run is never judged against runs that came after it.
