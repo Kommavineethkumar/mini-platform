@@ -22,7 +22,7 @@ describe("the Dashboard's part map", () => {
   it("names the Needs you widget, tied to the Dashboard's own setting, and reaches every setting", () => {
     const keys = new Set((manifest.settings ?? []).map((s) => s.key));
     expect(Object.keys(DASHBOARD_POINT_PARTS)).toEqual(["needs-you"]);
-    const def = DASHBOARD_POINT_PARTS["needs-you"]!;
+    const def = DASHBOARD_POINT_PARTS["needs-you"]; if (!def) throw new Error("no needs-you part");
     expect(isPointPartId("needs-you")).toBe(true);
     expect(parsePointPartDef(def)).toEqual(def);
     expect(def).toEqual({ label: "Needs you", section: "settings", row: "inlineApprovals" });

@@ -75,7 +75,7 @@ describe("X-ray, scripts as layers", () => {
 
 describe("X-ray, cutting a layer", () => {
   const page = (top: string, ...urls: string[]) => layersOf(urls.map((u) => e(u, "script", 1024)), top, 0);
-  const layer = (l: ReturnType<typeof layersOf>, key: string) => l.layers.find((x) => x.key === key)!;
+  const layer = (l: ReturnType<typeof layersOf>, key: string) => { const found = l.layers.find((x) => x.key === key); if (!found) throw new Error(`no layer ${key}`); return found; };
 
   it("offers the layer's other sites, never this site's own layer", () => {
     const l = page("https://news.test", "https://news.test/a.js", "https://securepubads.g.doubleclick.net/t.js", "https://c.amazon-adsystem.com/a.js");

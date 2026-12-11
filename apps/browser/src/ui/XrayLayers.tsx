@@ -68,7 +68,7 @@ function LayerItem({ layer, cutting }: { layer: Layer; cutting?: LayerCutting })
         <span style={nameStyle}>{layer.name} <span class="muted">· {layerFigures(layer.scripts, layer.bytes, layer.sizePartial)}</span></span>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           {layer.sites.length > 1 && <Button size="sm" kind="ghost" expanded={open} title={`The sites in ${layer.name}`} onClick={() => setOpen(!open)}>{`${layer.sites.length} sites`}</Button>}
-          {allCut && <span class="muted xray-layer-cut" style={{ fontSize: "var(--fs-meta)" }}>{`Cut on ${cutting!.page}`}</span>}
+          {allCut && cutting && <span class="muted xray-layer-cut" style={{ fontSize: "var(--fs-meta)" }}>{`Cut on ${cutting.page}`}</span>}
           {cutting && !undoable.length && toCut.length > 0 && <Button size="sm" kind="ghost" title={layerCutTitle(layer, toCut, cutting.page)} onClick={() => { const sites = toCut; cutting.onCut(sites, true); setDone(sites); }}>{layerCutButton(toCut)}</Button>}
         </span>
       </div>

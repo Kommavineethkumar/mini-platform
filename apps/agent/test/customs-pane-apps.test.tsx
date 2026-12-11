@@ -41,7 +41,7 @@ const calls = (p: FakePlatform) => p.invocations.filter((x) => !/((AGENTS?|CLAUD
 async function panes() {
   const kv = new MemoryKv();
   await notePanes(kv, SHELL_ROOM);
-  return (await readPaneRooms(kv))!;
+  const rooms = await readPaneRooms(kv); if (!rooms) throw new Error("no panes record"); return rooms;
 }
 
 /** Files, the Editor and the Terminal on fake data: Atlas's price is in the pinned file and in Atlas's shell. */
@@ -70,8 +70,10 @@ function platform() {
 describe("walls on Terminal and Editor panes (pure)", () => {
   it("reads the pinned files and the sessions each Room holds from the panes record, a path with spaces included", async () => {
     const rooms = await panes();
-    expect([...paneFileRooms(rooms)!.values()]).toEqual(expect.arrayContaining([expect.objectContaining({ path: PINNED, room: ATLAS.id, roomName: ATLAS.name })]));
-    expect(paneSessionRooms(rooms)!.get("pty_atlas")).toMatchObject({ room: ATLAS.id });
+    const files = paneFileRooms(rooms); if (!files) throw new Error("no pinned files");
+    expect([...files.values()]).toEqual(expect.arrayContaining([expect.objectContaining({ path: PINNED, room: ATLAS.id, roomName: ATLAS.name })]));
+    const sessions = paneSessionRooms(rooms); if (!sessions) throw new Error("no sessions");
+    expect(sessions.get("pty_atlas")).toMatchObject({ room: ATLAS.id });
     expect(paneFileRooms(undefined)).toBeUndefined();
     expect(paneSessionRooms(undefined)).toBeUndefined();
     // An id with a control character or a space at either end is still dropped.

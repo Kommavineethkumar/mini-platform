@@ -336,7 +336,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
       )}
       {canPutBack && (
         <div class="rcl-loosened">
-          <Button size="sm" kind="ghost" onClick={putBack} label={`Put “${loosened!.name}” back`}>Put it back</Button>
+          <Button size="sm" kind="ghost" onClick={putBack} label={`Put “${loosened?.name}” back`}>Put it back</Button>
         </div>
       )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Layouts that fit" tabIndex={0} onKeyDown={onListKey as never}

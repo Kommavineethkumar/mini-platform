@@ -13,7 +13,7 @@ export const DASHBOARD_POINT_PARTS: Readonly<Record<string, PointPartDef>> = {
 /** The attributes ui/Grid.tsx puts on the Needs you widget's card, so the region and its name come from the map above. */
 export const NEEDS_YOU_REGION = {
   "data-mini-region": "needs-you",
-  "data-mini-region-label": DASHBOARD_POINT_PARTS["needs-you"]!.label,
+  "data-mini-region-label": (DASHBOARD_POINT_PARTS["needs-you"] as PointPartDef).label,
 } as const;
 
 /** Name the Dashboard's parts for pointing. Harmless with an SDK or shell that has no pointing: nothing is asked, nothing is sent. */

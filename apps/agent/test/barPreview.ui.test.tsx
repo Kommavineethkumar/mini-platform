@@ -46,7 +46,7 @@ it("draws the strip on the shell's ask, with nothing to press, and takes it away
   expect(strip?.textContent).toContain("Would stop “Fix the build”. Nothing has run yet.");
   expect(strip?.textContent).toContain("“Fix the build” in “Ring buffers”, 1 step so far.");
   expect(strip?.querySelectorAll("button, a, input, [tabindex]").length).toBe(0);
-  act(() => { drawn!.end(); });
+  act(() => { const d = drawn as ReturnType<Handler>; if (!d) throw new Error("nothing drawn"); d.end(); });
   expect(root.querySelector(".ag-bar-dry")).toBeNull();
 });
 

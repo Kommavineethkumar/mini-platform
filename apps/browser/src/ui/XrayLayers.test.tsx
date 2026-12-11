@@ -96,25 +96,25 @@ describe("X-ray, cutting a layer", () => {
   it("cuts nothing until the press, and never offers this site's own layer", async () => {
     await draw();
     expect(state.calls).toEqual([]);
-    expect(button("Cut", root.querySelector(".xray-layer-own")!)).toBeUndefined();
+    expect(button("Cut", root.querySelector(".xray-layer-own") as Element)).toBeUndefined();
     expect(button("Cut 2", ads())?.title).toBe("Pages of news.test load nothing more from doubleclick.net and amazon-adsystem.com.");
-    expect(button("Cut", root.querySelector(".xray-layer-unknown")!)?.title).toContain("Mini doesn't know what these sites are for");
+    expect(button("Cut", root.querySelector(".xray-layer-unknown") as Element)?.title).toContain("Mini doesn't know what these sites are for");
   });
 
   it("cuts the layer's sites on this site on a press, then offers Reload and Undo, which lifts only that press", async () => {
     await draw();
-    await act(async () => { button("Cut 2", ads())!.click(); });
+    await act(async () => { (button("Cut 2", ads()) as HTMLButtonElement).click(); });
     expect(state.calls).toEqual([[["doubleclick.net", "amazon-adsystem.com"], true]]);
     await draw();
     expect(ads().querySelector(".xray-layer-done")?.textContent).toContain("Cut 2 sites on news.test. Reload to see this page without them.");
     expect(button("Cut 2", ads())).toBeUndefined();
-    await act(async () => { button("Reload", ads())!.click(); });
+    await act(async () => { (button("Reload", ads()) as HTMLButtonElement).click(); });
     expect(state.reloads).toBe(1);
     // A cut made since then, elsewhere, of another site stays: Undo lifts only what this press cut and still holds.
     state.here = ["doubleclick.net", "px.test"];
     await draw();
     expect(ads().querySelector(".xray-layer-done")?.textContent).toContain("Cut 1 site on news.test. Reload to see this page without it.");
-    await act(async () => { button("Undo", ads())!.click(); });
+    await act(async () => { (button("Undo", ads()) as HTMLButtonElement).click(); });
     expect(state.calls[1]).toEqual([["doubleclick.net"], false]);
     expect(state.here).toEqual(["px.test"]);
     await draw();

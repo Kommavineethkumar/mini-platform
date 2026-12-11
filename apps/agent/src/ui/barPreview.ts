@@ -89,13 +89,13 @@ const quoted = (s: string) => `“${short(s) || "Untitled"}”`;
 const n = (v: number) => v.toLocaleString("en-US");
 const plural = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? one : many}`;
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
-const fit = (s: string) => (s.length <= LABEL_MAX ? s : `${s.slice(0, LABEL_MAX - 1)}…`);
+const fitLabel = (s: string) => (s.length <= LABEL_MAX ? s : `${s.slice(0, LABEL_MAX - 1)}…`);
 const going = (r: KnownRun) => r.status === "running" || r.status === "waiting";
 
 type Out = { run: AgentDryRun; label: string };
 const make = (kind: AgentDryKind, caption: string, detail: (string | false | undefined)[], label: string, extra: Partial<AgentDryRun> = {}): Out => ({
   run: { kind, refused: false, caption, detail: detail.filter((x): x is string => !!x).slice(0, 3), quote: null, ...extra },
-  label: fit(label),
+  label: fitLabel(label),
 });
 const refuse = (kind: AgentDryKind, caption: string, detail: (string | false | undefined)[], label: string): Out => make(kind, caption, detail, label, { refused: true });
 
