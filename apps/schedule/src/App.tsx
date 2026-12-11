@@ -134,7 +134,6 @@ export function App() {
   // The day as a river (Labs): Schedule's own `labsRiver` setting, followed live. Off, the River view is not offered.
   const [river, setRiver] = useState(() => { try { return riverLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   const riverRef = useRef(river);
-  riverRef.current = river;
   // Which way the river runs, remembered on this device (a narrow pane always runs down, whatever is chosen).
   const [riverLayout, setRiverLayout] = useState<RiverLayout>("vertical");
   const [planned, renderPlanned] = useState<Planned | null>(null);
@@ -207,7 +206,14 @@ export function App() {
     return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; privateRef.current?.close(); privateRef.current = null; };
   }, []);
 
-  useEffect(() => { try { return mini.on("settings", (s) => setRiver(riverLab(s))); } catch { return undefined; } }, []);
+  useEffect(() => {
+    try {
+      return mini.on("settings", (s) => {
+        riverRef.current = riverLab(s);
+        setRiver(riverRef.current);
+      });
+    } catch { return undefined; }
+  }, []);
   useEffect(() => { if (!river) { setPlanned(null); setView((v) => (v === "river" ? "day" : v)); } }, [river]);
 
   // "Now" moves: the line, what is live, and what is next are read from it. Paused while hidden.
@@ -489,6 +495,7 @@ export function App() {
     : null;
 
   const planTask = async (task: RiverTask, span: Reach) => {
+    if (!riverRef.current) return;
     setNotice(null); setInfo(null);
     const target = planWhere ? roomFor(planWhere === "private") : null;
     if (!planWhere || !target) { setNotice("Your Only me events are not available right now, so nothing was planned."); return; }
@@ -506,7 +513,7 @@ export function App() {
       if (attempt !== planAttempt.current || !riverRef.current || roomFor(planWhere === "private") !== target) return;
       setPlanned({ id, day: riverDay, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     } catch (e) {
-      if (attempt === planAttempt.current && riverDay === currentRiverDay.current && roomFor(planWhere === "private") === target) setNotice(explain(e));
+      if (riverRef.current && attempt === planAttempt.current && riverDay === currentRiverDay.current && roomFor(planWhere === "private") === target) setNotice(explain(e));
     } finally {
       pending.delete(task.id);
     }
