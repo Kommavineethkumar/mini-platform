@@ -8,7 +8,7 @@ const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -24,6 +24,7 @@ vi.mock("../xrayCuts", async () => {
     cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared, letThrough: cutState.letThrough, letThroughOutside: cutState.letThroughOutside }),
     setLetThrough: (id: string, site: string, on: boolean) => { cutState.lets.push([id, site, on]); },
     setEverywhere: (id: string, site: string, on: boolean) => { cutState.every.push([id, site, on]); },
+    setEverywhereSites: (id: string, sites: string[], on: boolean) => { cutState.everySites.push([id, [...sites], on]); },
     setPaused: (id: string, on: boolean) => { cutState.pauses.push([id, on]); },
     reloadPage: async (id: string) => { cutState.reloads.push(id); },
     setCut: (id: string, site: string, cut: boolean) => { cutState.calls.push([id, site, cut]); },
@@ -317,5 +318,43 @@ describe("X-ray in site information", () => {
     await show();
     expect(root.querySelector(".xray-trackers"), "Google runs youtube.com").toBeNull();
     cutState.page = "";
+  });
+  it("cuts the trackers Mini knows on every site in one press, and Undo lifts exactly those on every site", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = ["criteo.com"]; cutState.letThrough = []; cutState.calls = []; cutState.everySites = []; cutState.reloads = []; cutState.paused = false; cutState.isPrivate = false;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://doubleclick.net", 9), o("https://hotjar.com", 3), o("https://criteo.com", 2), o("https://fonts.gstatic.com", 8)] });
+    await show();
+    const part = () => root.querySelector(".xray-trackers") as HTMLElement | null;
+    const btn = (label: string) => [...(part()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent === label);
+    expect(part()?.textContent, "a site already cut on every site is left out").toContain("Mini knows 2 of these sites as ads or session recording.");
+    expect(part()?.textContent).toContain("From Mini's own list, on news.test or on every site.");
+    expect(btn("Cut everywhere")?.title).toBe("Pages of every site load nothing more from doubleclick.net and hotjar.com, except pages the same company runs.");
+    expect(cutState.everySites, "nothing is cut before the press").toEqual([]);
+    await act(async () => { btn("Cut everywhere")?.click(); });
+    expect(cutState.everySites).toEqual([["wv_1", ["doubleclick.net", "hotjar.com"], true]]);
+    expect(cutState.calls, "not cut on this site only").toEqual([]);
+
+    // The state now says they are cut on every site, as setEverywhereSites does; the person then lets hotjar.com through here.
+    cutState.everywhere = ["criteo.com", "doubleclick.net"]; cutState.letThrough = ["hotjar.com"]; cutState.everySites = [];
+    const { everywhere } = await import("../xrayCuts");
+    await act(async () => { everywhere.value = ["criteo.com", "doubleclick.net", "hotjar.com"]; });
+    expect(part()?.textContent).toContain("Cut 1 site on every site. Reload to see this page without it.");
+    expect(btn("Undo")?.title).toBe("Let every site load from it again");
+    await act(async () => { btn("Undo")?.click(); });
+    expect(cutState.everySites, "Undo lifts only what the press cut and still holds here, not criteo.com").toEqual([["wv_1", ["doubleclick.net"], false]]);
+    cutState.page = ""; cutState.everywhere = []; cutState.letThrough = []; cutState.everySites = []; cutState.reloads = [];
+  });
+
+  it("says a tracker cut on every site from a private tab holds in private tabs only", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.letThrough = []; cutState.everySites = []; cutState.paused = false; cutState.isPrivate = true;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://hotjar.com", 3)] });
+    await show();
+    const btn = [...root.querySelectorAll<HTMLButtonElement>(".xray-trackers button")].find((b) => b.textContent === "Cut everywhere");
+    expect(btn?.title).toBe("Pages in private tabs load nothing more from hotjar.com, until the Browser closes, except pages the same company runs.");
+    await act(async () => { btn?.click(); });
+    cutState.everywhere = ["hotjar.com"];
+    const { privateEverywhere } = await import("../xrayCuts");
+    await act(async () => { privateEverywhere.value = ["hotjar.com"]; });
+    expect(root.querySelector(".xray-trackers")?.textContent).toContain("Cut 1 site on every site in private tabs.");
+    cutState.page = ""; cutState.everywhere = []; cutState.everySites = []; cutState.isPrivate = false;
   });
 });

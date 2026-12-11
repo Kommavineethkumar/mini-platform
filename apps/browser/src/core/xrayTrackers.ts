@@ -53,3 +53,27 @@ export const trackersTitle = (t: Trackers, page: string): string => `Pages of ${
 export function trackersDone(n: number, page: string): string {
   return `Cut ${n} ${n === 1 ? "site" : "sites"} on ${page}. Reload to see this page without ${n === 1 ? "it" : "them"}.`;
 }
+
+// ---- The same press on every site (BRW-20 content blocking): the known trackers this page reached, cut on every site
+// at once through the existing every-site cut (xrayCuts.ts `setEverywhereSites`), and undone the same way. A site the
+// page's own company runs is spared on that company's pages, as for any every-site cut.
+
+/** The button: "Cut everywhere". */
+export const TRACKERS_EVERYWHERE = "Cut everywhere";
+
+/** What that press will do: "Pages of every site load nothing more from doubleclick.net and hotjar.com, except pages the
+ *  same company runs." In a private tab it holds in private tabs only, until the Browser closes. */
+export function trackersEverywhereTitle(t: Trackers, isPrivate: boolean): string {
+  const where = isPrivate ? "Pages in private tabs" : "Pages of every site";
+  const until = isPrivate ? ", until the Browser closes" : "";
+  return `${where} load nothing more from ${join(t.sites)}${until}, except pages the same company runs.`;
+}
+
+/** Said once that press cut them: "Cut 3 sites on every site. Reload to see this page without them." */
+export function trackersDoneEverywhere(n: number, isPrivate: boolean): string {
+  const where = isPrivate ? "on every site in private tabs" : "on every site";
+  return `Cut ${n} ${n === 1 ? "site" : "sites"} ${where}. Reload to see this page without ${n === 1 ? "it" : "them"}.`;
+}
+
+/** The note under the line: where the presses cut, from what list, and what is never offered. */
+export const trackersNote = (page: string): string => `From Mini's own list, on ${page} or on every site. Files, fonts, video, payments and chat stay.`;

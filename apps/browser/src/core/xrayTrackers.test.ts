@@ -2,7 +2,7 @@
 // ads, analytics, session recording or marketing, never the page's own company, a site already cut or one let through. Pure.
 import { describe, expect, it } from "vitest";
 import { xrayOf } from "./xray";
-import { trackersButton, trackersDone, trackersLine, trackersOf, trackersTitle } from "./xrayTrackers";
+import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "./xrayTrackers";
 
 const o = (origin: string, count: number) => ({ origin, count, failed: 0, kinds: ["script"] });
 const x = (top: string, ...origins: ReturnType<typeof o>[]) => xrayOf({ top, other: 0, since: 1, complete: true, origins });
@@ -33,5 +33,14 @@ describe("X-ray known trackers", () => {
   it("says what the press did", () => {
     expect(trackersDone(3, "news.test")).toBe("Cut 3 sites on news.test. Reload to see this page without them.");
     expect(trackersDone(1, "news.test")).toBe("Cut 1 site on news.test. Reload to see this page without it.");
+  });
+  it("words the same press on every site, and in a private tab says it holds there until the Browser closes", () => {
+    const t = { sites: ["doubleclick.net", "hotjar.com"], purposes: ["ads", "recording"] as const };
+    expect(TRACKERS_EVERYWHERE).toBe("Cut everywhere");
+    expect(trackersEverywhereTitle({ ...t, purposes: [...t.purposes] }, false)).toBe("Pages of every site load nothing more from doubleclick.net and hotjar.com, except pages the same company runs.");
+    expect(trackersEverywhereTitle({ sites: ["hotjar.com"], purposes: ["recording"] }, true)).toBe("Pages in private tabs load nothing more from hotjar.com, until the Browser closes, except pages the same company runs.");
+    expect(trackersDoneEverywhere(2, false)).toBe("Cut 2 sites on every site. Reload to see this page without them.");
+    expect(trackersDoneEverywhere(1, true)).toBe("Cut 1 site on every site in private tabs. Reload to see this page without it.");
+    expect(trackersNote("news.test")).toBe("From Mini's own list, on news.test or on every site. Files, fonts, video, payments and chat stay.");
   });
 });
