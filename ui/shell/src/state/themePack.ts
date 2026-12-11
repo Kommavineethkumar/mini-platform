@@ -97,6 +97,12 @@ export const PACK_OWN_MAX = 24;
 export const PACK_TEXT_MIN = 4.5;
 export const PACK_MARK_MIN = 3;
 
+/** The washes the kit lays over a fill on hover and press (--hover, --sel, --press in ui/kit/src/tokens.css): their alpha, over white in dark and black in light. */
+export const KIT_WASHES: Record<PackMode, { rgb: Rgb; hover: number; sel: number; press: number }> = {
+  light: { rgb: [0, 0, 0], hover: 0.035, sel: 0.06, press: 0.065 },
+  dark: { rgb: [1, 1, 1], hover: 0.045, sel: 0.085, press: 0.075 },
+};
+
 const REQUIRED = ["ground", "raised", "ink", "muted", "faint"] as const;
 const OPTIONAL = ["raised2", "desk", "side", "wash", "field", "accent", "on-accent", "hair", "find", "on-find"] as const;
 const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
@@ -238,6 +244,30 @@ function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors:
   };
   pair("row-sel-ink-c", "row.selected.ink", "row-sel-c", tokens.ground as string, "ground", "row.selected.fill", PACK_TEXT_MIN);
   pair("chip-glyph-c", "chip.rest.glyph", "chip-c", tokens.raised as string, "raised", "chip.rest.fill", PACK_MARK_MIN);
+  // C5: the kit lays its own washes over a fill while it is hovered or pressed, so the texts and marks drawn on it must hold on
+  // the composite too, not only at rest. A pack cannot set these washes (they are not tokens a pack can name), so they are the kit's
+  // own: --sel, --press and --hover in ui/kit/src/tokens.css, white in dark and black in light. Chip: hover is --sel, press is --press
+  // over --sel (parts/chip.css); the selected tab: hover is --hover over its fill (shell styles.css). Faint is not drawn on either.
+  const wash = KIT_WASHES[mode];
+  const over = (base: string, layers: readonly number[]): string => layers.reduce((under, a) => hex(blendOver(wash.rgb, a, rgbOf(under))), base);
+  const washed: readonly { component: string; state: string; fillVar: string; glyphVar: string | null; states: readonly (readonly [string, readonly number[]])[] }[] = [
+    { component: "chip", state: "rest", fillVar: "chip-c", glyphVar: "chip-glyph-c", states: [["hovered", [wash.sel]], ["pressed", [wash.sel, wash.press]]] },
+    { component: "tab", state: "selected", fillVar: "tab-sel-c", glyphVar: null, states: [["hovered", [wash.hover]]] },
+  ];
+  for (const w of washed) {
+    const given = slotAt(look, w.component, w.state, "fill");
+    if (given === undefined) continue;
+    const accentFill = onAccent(given);
+    for (const l of accentFill ? extremes : [own]) {
+      if (!l || !hasOwn(l.c, w.fillVar)) continue;
+      for (const [state, layers] of w.states) {
+        const bg = over(l.c[w.fillVar] as string, layers);
+        const bgName = `${w.component}.${w.state}.fill while ${state}`;
+        for (const g of ["ink", "ink2", "muted"] as const) need(tokens[g] as string, g, bg, bgName, PACK_TEXT_MIN);
+        if (w.glyphVar !== null && hasOwn(l.c, w.glyphVar)) need(l.c[w.glyphVar] as string, "chip.rest.glyph", bg, bgName, PACK_MARK_MIN);
+      }
+    }
+  }
   // C3: the field keeps an edge: a solid, unblurred ring of 1px or more, 3:1 on every surface.
   for (const state of ["rest", "hover"]) {
     const ev = slotAt(look, "field", state, "elevation");

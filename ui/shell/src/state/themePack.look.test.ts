@@ -1,12 +1,14 @@
 // Theme format 2 in the shell (spec 1 and 5.1): the file is read, checked and kept; every refusal has the text the spec gives.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { addUserPack, extendPack, packFile, packLook, parseThemePack, reloadThemePacksForTests, type ThemePack } from "./themePack";
+import { KIT_WASHES, addUserPack, extendPack, packFile, packLook, parseThemePack, reloadThemePacksForTests, type ThemePack } from "./themePack";
 
 type Comps = Record<string, Record<string, Record<string, unknown>>>;
-const SOURCE = {"scales": {"radii": {"pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34}, "shadows": {"lift": [{"y": 1, "blur": 3, "color": "$x-shade@12"}], "chip": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 2, "color": "$x-shade@8"}], "cardsh": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 1, "color": "$x-shade@6"}], "glow": [{"spread": 1, "color": "$faint"}, {"y": 8, "blur": 40, "color": "$accent@16"}], "glow-hov": [{"spread": 1, "color": "$muted"}, {"y": 8, "blur": 40, "color": "$accent@22"}], "foot": [{"y": -2, "inset": true, "color": "$accent@28"}]}}, "components": {"tab": {"rest": {"shape": "pill"}, "selected": {"fill": "$x-pick"}}, "seg": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "seg-thumb": {"rest": {"fill": "$x-lift", "radius": "$pill", "elevation": "$lift"}}, "row": {"rest": {"radius": "$row"}, "hover": {"fill": "$x-soft"}, "selected": {"fill": "$x-pick", "ink": "$ink", "tile-fill": "$x-lift", "badge-fill": "$x-lift"}}, "tile": {"rest": {"fill": "$x-fill", "radius": "$tile", "elevation": "none"}}, "tile-accent": {"rest": {"fill": "$accent@8", "elevation": "$foot"}}, "badge": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "chip": {"rest": {"fill": "$x-lift", "radius": "$pill", "elevation": "$chip", "glyph": "$x-glyph"}}, "button": {"rest": {"fill": "$x-fill", "radius": "$btn", "elevation": "none"}, "hover": {"elevation": "$lift"}}, "check": {"rest": {"shape": "circle", "edge": "dashed"}}, "field": {"rest": {"radius": "$field", "elevation": "$glow", "placeholder": "accent"}, "hover": {"elevation": "$glow-hov"}}, "card": {"rest": {"radius": "$card", "elevation": "$cardsh"}}, "group": {"rest": {"fill": "$x-fill", "radius": "$group", "elevation": "none"}}, "label": {"rest": {"weight": 500, "case": "plain"}}}} as { scales: Record<string, Record<string, unknown>>; components: Comps };
+const SOURCE = {"scales": {"radii": {"pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34}, "shadows": {"lift": [{"y": 1, "blur": 3, "color": "$x-shade@12"}], "chip": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 2, "color": "$x-shade@8"}], "cardsh": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 1, "color": "$x-shade@6"}], "glow": [{"spread": 1, "color": "$faint"}, {"y": 8, "blur": 40, "color": "$accent@16"}], "glow-hov": [{"spread": 1, "color": "$muted"}, {"y": 8, "blur": 40, "color": "$accent@22"}], "foot": [{"y": -2, "inset": true, "color": "$accent@28"}]}}, "components": {"tab": {"rest": {"shape": "pill"}, "selected": {"fill": "$x-pick"}}, "seg": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "seg-thumb": {"rest": {"fill": "$x-lift", "radius": "$pill", "elevation": "$lift"}}, "row": {"rest": {"radius": "$row"}, "hover": {"fill": "$x-soft"}, "selected": {"fill": "$x-pick", "ink": "$ink", "tile-fill": "$x-lift", "badge-fill": "$x-lift"}}, "tile": {"rest": {"fill": "$x-fill", "radius": "$tile", "elevation": "none"}}, "tile-accent": {"rest": {"fill": "$accent@8", "elevation": "$foot"}}, "badge": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "chip": {"rest": {"fill": "$x-chip", "radius": "$pill", "elevation": "$chip", "glyph": "$x-glyph"}}, "button": {"rest": {"fill": "$x-fill", "radius": "$btn", "elevation": "none"}, "hover": {"elevation": "$lift"}}, "check": {"rest": {"shape": "circle", "edge": "dashed"}}, "field": {"rest": {"radius": "$field", "elevation": "$glow", "placeholder": "accent"}, "hover": {"elevation": "$glow-hov"}}, "card": {"rest": {"radius": "$card", "elevation": "$cardsh"}}, "group": {"rest": {"fill": "$x-fill", "radius": "$group", "elevation": "none"}}, "label": {"rest": {"weight": 500, "case": "plain"}}}} as { scales: Record<string, Record<string, unknown>>; components: Comps };
 const MODES = {
-  light: { ground: "#ffffff", raised: "#ffffff", ink: "#111111", muted: "#606060", faint: "#6c6c6c", accent: "#2f6bd0", "on-accent": "#ffffff", desk: "#f4f4f4", side: "#f9f9f9", wash: "#f4f4f4", raised2: "#f4f4f4", field: "#ffffff", hair: "#0000000f", "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-glyph": "#d6393f", "x-shade": "#111111" },
-  dark: { ground: "#141414", raised: "#141414", ink: "#f2f2f2", muted: "#a8a8a8", faint: "#999999", accent: "#7ba5ee", "on-accent": "#0b1220", wash: "#1f1f1f", field: "#141414", hair: "#ffffff1a", "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-glyph": "#ff7a7f", "x-shade": "#000000" },
+  light: { ground: "#ffffff", raised: "#ffffff", ink: "#111111", muted: "#606060", faint: "#6c6c6c", accent: "#2f6bd0", "on-accent": "#ffffff", desk: "#f4f4f4", side: "#f9f9f9", wash: "#f4f4f4", raised2: "#f4f4f4", field: "#ffffff", hair: "#0000000f", "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-chip": "#ffffff", "x-glyph": "#d6393f", "x-shade": "#111111" },
+  dark: { ground: "#141414", raised: "#141414", ink: "#f2f2f2", muted: "#a8a8a8", faint: "#999999", accent: "#7ba5ee", "on-accent": "#0b1220", wash: "#1f1f1f", field: "#141414", hair: "#ffffff1a", "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-chip": "#1a1a1a", "x-glyph": "#ff7a7f", "x-shade": "#000000" },
 };
 type Theme = Record<string, unknown> & { tokens: { light: Record<string, string>; dark: Record<string, string> } };
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -146,6 +148,23 @@ describe("theme format 2: contrast rules (spec 1.6)", () => {
     expect(errors(file((t) => { set(t, "chip", "rest", "glyph", "$x-lift"); }))).not.toEqual([]);
     expect(errors(file((t) => { set(t, "chip", "rest", "glyph", "$ink"); }))).toEqual([]);
   });
+  it("C2 on the kit's washes: a chip fill that passes at rest is refused when its hovered or pressed fill fails, naming slot, state and ratio", () => {
+    // dark: x-lift #2e2e2e, with the kit's --sel (white .085) and --press (white .075) over it: #404040 and #4e4e4e.
+    const old = errors(file((t) => { set(t, "chip", "rest", "fill", "$x-lift"); }));
+    expect(old).toContain("dark: muted #a8a8a8 on chip.rest.fill while hovered #404040 is 4.36:1, and it needs 4.5:1");
+    expect(old).toContain("dark: muted #a8a8a8 on chip.rest.fill while pressed #4e4e4e is 3.50:1, and it needs 4.5:1");
+    expect(old.filter((e) => e.includes("chip.rest.fill ") && !e.includes("while"))).toEqual([]);
+    expect(errors(file())).toEqual([]);
+  });
+  it("C2 on the kit's washes: a glyph that holds at rest is refused when it fails on the hovered chip", () => {
+    const bad = errors(file((t) => { set(t, "chip", "rest", "glyph", "$x-fill"); t.tokens.dark["x-fill"] = "#303030"; }));
+    expect(bad.some((e) => e.startsWith("dark: chip.rest.glyph") && e.includes("on chip.rest.fill while pressed") && e.includes("needs 3:1"))).toBe(true);
+  });
+  it("C2 on the kit's washes: the selected tab fill is checked under its hover wash, in light as well", () => {
+    // light: x-pick #eeeeee under black .035 is #e6e6e6; muted #606060 holds 4.5 there, so a darker pick fails on hover only.
+    expect(errors(file((t) => { t.tokens.light["x-pick"] = "#dcdcdc"; })).some((e) => e.startsWith("light: muted #606060 on tab.selected.fill while hovered"))).toBe(true);
+    expect(errors(file((t) => { t.tokens.light["x-pick"] = "#eeeeee"; }))).toEqual([]);
+  });
   it("C3: the field edge must exist, be solid and read at 3:1", () => {
     const sh = (t: Theme, layers: unknown[]) => { (scales(t).shadows as Record<string, unknown>).edge = layers; set(t, "field", "rest", "elevation", "$edge"); };
     expect(errors(file((t) => sh(t, [{ spread: 1, color: "$muted" }])))).toEqual([]);
@@ -213,4 +232,29 @@ describe("theme format 2: extendPack", () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(({} as Record<string, unknown>).rest).toBeUndefined();
   });
+});
+
+describe("the kit's washes the parser checks a fill under (C5)", () => {
+  // The parser holds the washes as constants; this reads them from the kit's tokens so an edit to --sel, --hover or --press there fails here.
+  const css = readFileSync(join(__dirname, "../../../kit/src/tokens.css"), "utf8");
+  const block = (opener: string): string => {
+    const at = css.indexOf(opener);
+    expect(at, `${opener} in tokens.css`).toBeGreaterThanOrEqual(0);
+    return css.slice(at, css.indexOf("\n}", at));
+  };
+  const wash = (b: string, name: string): { rgb: number[]; a: number } => {
+    const m = new RegExp(`--${name}:rgba\\((\\d+),(\\d+),(\\d+),([\\d.]+)\\)`).exec(b);
+    expect(m, `--${name} in tokens.css`).not.toBeNull();
+    return { rgb: [Number(m?.[1]) / 255, Number(m?.[2]) / 255, Number(m?.[3]) / 255], a: Number(m?.[4]) };
+  };
+  for (const [mode, opener] of [["light", ":root, .mini {"], ["dark", ".dark, .mini.dark {"]] as const) {
+    it(`${mode}: --sel, --hover and --press are the washes KIT_WASHES holds`, () => {
+      const b = block(opener);
+      for (const name of ["sel", "hover", "press"] as const) {
+        const w = wash(b, name);
+        expect(w.a, `${mode} --${name} alpha`).toBe(KIT_WASHES[mode][name]);
+        expect(w.rgb, `${mode} --${name} colour`).toEqual(KIT_WASHES[mode].rgb);
+      }
+    });
+  }
 });
