@@ -291,6 +291,37 @@ describe("a thought beside a highlight", () => {
     expect(stored[article.url]?.items[0]?.note).toBe("考えがまとまった");
   });
 
+  it.each(["Cancel button", "Escape"])("keeps the saved thought when a stale save follows %s", async dismissal => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Original thought");
+    await key(root.querySelector("textarea"), "Enter");
+    await press("Edit thought");
+    const box = root.querySelector("textarea");
+    if (!box) throw new Error("Missing thought editor");
+    await typeInto(box, "Discarded thought");
+    const control = (label: string) => {
+      const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      if (!button) throw new Error(`Missing control: ${label}`);
+      return button;
+    };
+    const save = control("Save thought");
+    await act(() => {
+      if (dismissal === "Cancel button") control("Cancel").click();
+      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      save.click();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Original thought");
+    await press("Edit thought");
+    await typeInto(root.querySelector("textarea"), "Kept thought");
+    await act(() => control("Save thought").click());
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Kept thought");
+  });
+
   it("Escape leaves it as it was, and an empty thought clears it", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");

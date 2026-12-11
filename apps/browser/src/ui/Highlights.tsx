@@ -158,11 +158,22 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
+  const retired = useRef(false);
   useEffect(() => {
     composing.current = false;
+    retired.current = !editing;
     if (editing) { setText(note ?? ""); box.current?.focus(); }
   }, [editing]);
-  const submit = () => { if (!composing.current && box.current) onSave(box.current.value); };
+  const submit = () => {
+    if (retired.current || composing.current || !box.current) return;
+    retired.current = true;
+    onSave(box.current.value);
+  };
+  const cancelEdit = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onCancel();
+  };
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
@@ -181,10 +192,10 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
           }
           e.preventDefault();
           if (cancel) e.stopPropagation();
-          if (!e.repeat) { if (cancel) onCancel(); else submit(); }
+          if (!e.repeat) { if (cancel) cancelEdit(); else submit(); }
         }} />
       <div class="hl-note-acts">
-        <Button size="sm" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" onClick={cancelEdit}>Cancel</Button>
         <Button size="sm" kind="primary" onClick={submit}>{save}</Button>
       </div>
     </div>
