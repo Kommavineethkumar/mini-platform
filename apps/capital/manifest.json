@@ -612,8 +612,8 @@
     },
     {
       "id": "capital.promote.teamboard.v1",
-      "title": "Share to Team board",
-      "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+      "title": "Share to Board",
+      "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
       "input": {
         "type": "object",
         "properties": {

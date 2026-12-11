@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.16.0",
-    "sha256": "d40e88dffd8550cf66a816c0f2cd751bcb55b949cc0ce92ac2f2e822a5b966e4",
-    "size": 1199363,
+    "sha256": "8c00691e1f0f576dda69c69418dbcc3e0fc36d3cf872f8e2629fcce2da7d8369",
+    "size": 1199632,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -1180,7 +1180,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64,
-                "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to."
+                "description": "personal, personal_stop: the claim (Board's driver) the run belongs to."
               },
               "taskId": {
                 "type": "string",
@@ -4293,8 +4293,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "e0ed86444f42376ac3c34c9bd07f47ac6f778c88c8107d42ba170a5bc10df450",
-    "size": 499590,
+    "sha256": "2395a7e5b04769ef24c5f03364bf4992861002efa9918c97afee5d05df900bcd",
+    "size": 499733,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6797,8 +6797,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "e15319bafb3174ab0ea2bc987e209447614b79ff84c19378549eed9dd10c7d58",
-    "size": 309193,
+    "sha256": "174f403d28d783dde73711fdc18f7beb754d5ed136f9845fe1d47665f3cc7b49",
+    "size": 309297,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7100,8 +7100,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "687fe63a7522e18b9a7060c2bd63f1eddf02ea15cb2abdb4aae1525e9d089955",
-    "size": 287614,
+    "sha256": "4b71f3acb3b5285c63990a96504550562d0b34e37f4926ca12033b73a258f351",
+    "size": 287733,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7296,8 +7296,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "51c59db87b41889304d201513100a515112725b8e10b02551b40fb9965f0ce84",
-    "size": 129566,
+    "sha256": "06569083988e88bf858d71293eede9e23501547ff9a9fda57f2d7c82cd122c98",
+    "size": 129679,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -7912,8 +7912,8 @@
         },
         {
           "id": "capital.promote.teamboard.v1",
-          "title": "Share to Team board",
-          "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+          "title": "Share to Board",
+          "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
           "input": {
             "type": "object",
             "properties": {
@@ -8020,8 +8020,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "5424fcd58234dec6392fd5fd396450ad356679b298a9e711a13dc4c26ed523a1",
-    "size": 142690,
+    "sha256": "0747eebdf53e833e415553d883400cd097caa2741b8d8291e92e8c9340343076",
+    "size": 142832,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -8396,8 +8396,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "a65618b96a1e52b03816f0bc0d5d5263e9cdd19621c1cc943005f1280f081c88",
-    "size": 144376,
+    "sha256": "756b10b073a7b619d14a815b1dfe7ab5da8c837c8af65772eb5e0cb156f8e6a0",
+    "size": 144492,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -8450,8 +8450,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "14d777412c38e7dd14b0062546b52f0e20a6882996bf1118707301f8bb6553f3",
-    "size": 227986,
+    "sha256": "a1cc9c52669a14b48520753037c74011a2204a84618f64f2116682a845272385",
+    "size": 228115,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8832,8 +8832,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "459c1063138846699780feaaf10dffd37b330a387531fcf8c4aa134737fc4ac4",
-    "size": 434002,
+    "sha256": "591ee51b3dbd369d040e50f980f16b2298dffcbdcb5323a149799980c9c135a1",
+    "size": 434187,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -9287,8 +9287,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "6e18a5a36f7405202eb2c8227fad90c2162287c24b81243ff52ea03a707049b3",
-    "size": 117115,
+    "sha256": "a06f0c91dcf0fa1f0cab3f03a6f206033097e64c616ba44ecf2aec8c37db446a",
+    "size": 117226,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -9380,8 +9380,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "9896d15b9259c4dde13da229829bfa7d481a339a3dc6654c3f611423fca074e8",
-    "size": 155857,
+    "sha256": "43743661969bb9df21bc1e11a88b54725eb8de463a5089f2a355a30f539403b3",
+    "size": 155969,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9949,8 +9949,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "1623ae09db5410230bff8d284fc36d08034c67978b5fe9ffa3c2a630792523a5",
-    "size": 123327,
+    "sha256": "11b1598261fc7388123ff333474c8368884ed478bc2a61c3352630f4bf46f42f",
+    "size": 123419,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -10364,8 +10364,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "f275477a2e35df48c8a29f6b564937987a82f35fafc371f37caa59933f034b83",
-    "size": 136617,
+    "sha256": "f4ed5894d7ac7b75c5bd69550982ce5201de7fa2a0b7efdf082fa99bae0b1723",
+    "size": 136742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10449,8 +10449,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "c398d2474e9d7cad91b27b1f842750c9be6391b574da8b8457bddaeb30d64517",
-    "size": 221834,
+    "sha256": "02c3c687f4b3993d8bb7304dcc564d94eb485141a7dc5c365c3dd72f931ff004",
+    "size": 221964,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10914,8 +10914,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "d58a6cb2a3f24b3157963a9301bd5a03c12553b8099878527899a36177540106",
-    "size": 229355,
+    "sha256": "f174c76a127a1aa3ba18097d37eece056bef2073643205b1345a0405445256b1",
+    "size": 229497,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -11634,7 +11634,7 @@
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent and open Team board"
+          "reason": "Hand action items to the Agent and open Board"
         },
         {
           "id": "storage.kv",
@@ -11687,8 +11687,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "a5acfd027bd60cd34f8ad0ba04aed6758cf67ac59e148513b01ee21ba6287428",
-    "size": 542820,
+    "sha256": "ef0e323bd7a85877aaa70ba64eaf7ff9c393218091a1de82e0cad965ff8fd653",
+    "size": 543069,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12048,8 +12048,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "450fad4120a7f1505dbd545450100a148b4db927055c615df4adbf3b7b7b5b3e",
-    "size": 720749,
+    "sha256": "ef49340587586194f3fce0c50b2b8c04501ec2079a111f4039b4c54aac7d4277",
+    "size": 720840,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -12637,8 +12637,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "81c7c8ce96750c1079479ee50b007944f8eb2bd2e1fa3946094ad226629313a2",
-    "size": 178013,
+    "sha256": "fde47d90282ce3d12dd6ca91ab67563a546d89b4fd01ee08ef90795faae36ee0",
+    "size": 178119,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -12648,7 +12648,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Team board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -13428,8 +13428,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "fbed2b26cf542e0a57acec827b075a5c4a5d591e3aac63fc6ccd0a2e79d6078a",
-    "size": 272703,
+    "sha256": "283ab4cb0eacaa55ef766c0d0b8a60d85a8055f09f448477e77a59366e0d25d9",
+    "size": 272824,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13759,8 +13759,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "dae7ec89cf74c40a4241e29db27dd56e04a546c7b8f412f8015b179af6152e31",
-    "size": 156819,
+    "sha256": "ddaf53c73b38b21ffb37a211bc9a901f11877700cc39c8848f9394710aa9bbda",
+    "size": 156960,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13796,7 +13796,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Team board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+          "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
         },
         {
           "id": "shell.views",
@@ -13909,8 +13909,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "cc061ac7a25071c2d2dc26f4dff20c410b389097467c1c607a79ccb42bbea9f7",
-    "size": 181557,
+    "sha256": "2843ce032a569ee98f26b8916aea3208bab9b6d5880685899ff7ae1a3ce21b38",
+    "size": 181677,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -14280,12 +14280,12 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "7aa2cb43fae60b865d222eb173cf405fc6b89886495b6f9c40a972bc7cb594d9",
-    "size": 255414,
+    "sha256": "7c7bf3aab215e357a6c9587ddf209ed1b59295ddd1a22141b090a9fbfe94eeaa",
+    "size": 268475,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
-      "name": "Team board",
+      "name": "Board",
       "version": "1.1.1",
       "publisher": {
         "id": "mini",
@@ -14301,7 +14301,7 @@
       "views": [
         {
           "id": "main",
-          "title": "Team board",
+          "title": "Board",
           "slots": [
             "full-page",
             "pane"
@@ -14319,6 +14319,15 @@
         {
           "id": "portfolio",
           "title": "Portfolio",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "inbox",
+          "title": "Inbox",
           "slots": [
             "full-page",
             "pane"
@@ -14692,7 +14701,7 @@
         {
           "id": "teamboard.task.delete.v1",
           "title": "Delete a personal board task",
-          "description": "Deletes a task from your personal board (the board Team board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Team board view instead.",
+          "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -15014,6 +15023,10 @@
         {
           "id": "shell.views",
           "reason": "Hand a task card to the Agent to work on"
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Read and send your channels, direct messages and mail in the Inbox"
         }
       ],
       "roles": [
@@ -15026,8 +15039,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "d1003df9dbbe587f92a49704149d425894ea6b8389edc024bcb818980d1156d4",
-    "size": 345798,
+    "sha256": "9898eb14aa384f6077656d1ca43f49c30acbdcda72810ee321e927d4ec43d6ac",
+    "size": 345916,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15939,8 +15952,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "27ce4d8f34f42652402244a35edfcd0cb9a1f60208a3ad8d1d293db2bd2f6bb3",
-    "size": 125694,
+    "sha256": "b45894c0f062d53e356857f72f0b8eb72726863a0c01e3dd3d611e8ef0e49ac9",
+    "size": 125800,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -16052,8 +16065,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "e8f45ee186651ef35a7567ce9bc41c78c03aff70c8d157823cbaa56fca6a2fb0",
-    "size": 167729,
+    "sha256": "fd0db5578e70a7a9f771e27dbb30bbf08de43b16bdb4ac1852b584a4c4514cbc",
+    "size": 167856,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

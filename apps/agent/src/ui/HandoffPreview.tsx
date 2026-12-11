@@ -155,6 +155,7 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   };
   const [uncertainClose, setUncertainClose] = useState<string | null>(null);
   const operating = useRef(false);
+  const submittedReview = useRef<Received>();
   const viewIsCurrent = useRef<() => boolean>(() => false);
   const [attempt, setAttempt] = useState(0);
   useLayoutEffect(() => {
@@ -178,9 +179,10 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
 
   async function change(action: "prepare" | "cancel") {
     const data = state.data, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || mutationError !== null) return;
+    if (!current() || operating.current || !data || data === submittedReview.current || mutationError !== null) return;
     const text = instructionRef.current.trim();
     if (action === "prepare" ? !text || !!data.preparation : data.preparation?.state !== "prepared") return;
+    submittedReview.current = data;
     operating.current = true; setWorking(true);
     try {
       const ref = scopedRef(mini, params);
@@ -261,7 +263,8 @@ function HandoffView({ mini, params }: { mini: HandoffMini; params: PreviewRef |
   async function startText() {
     const picked = choiceRef.current;
     const data = state.data, model = picked ? models?.[Number(picked)] : undefined, current = viewIsCurrent.current;
-    if (!current() || operating.current || !data || !model || mutationError !== null) return;
+    if (!current() || operating.current || !data || !model || data === submittedReview.current || mutationError !== null) return;
+    submittedReview.current = data;
     operating.current = true; setWorking(true); setModelError("");
     try {
       const preparation = await runHandoffText(mini, params, data, model, current);

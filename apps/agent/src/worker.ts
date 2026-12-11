@@ -1417,6 +1417,9 @@ interface BotWorkInput {
   host?: string;
   /** `post`: the report as the owner read it, posted exactly. */
   text?: string;
+  /** `mail` in a personal workspace: the account and organization of Mini's own portal, where its bots' mail is. */
+  account?: string;
+  org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
@@ -1672,9 +1675,12 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     });
     return { dismissed, id };
   }
-  const org = ctx.context?.org;
+  // A personal workspace has no team: its bots' mail is on the portal Mini keeps for itself, which the host names. Only
+  // the host and the Agent get this far (above), and a team workspace's own account is never replaced.
+  const own = op === "mail" && !ctx.context?.account && !ctx.context?.org ? { account: trimmed(input?.account, 200), org: trimmed(input?.org, 200) } : undefined;
+  const org = ctx.context?.org ?? (own?.account ? own.org : undefined);
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
-  const call = workerPortal(ctx);
+  const call = workerPortal(ctx, own?.account);
   const me = (await call("GET", "me"))?.user?.id;
   if (typeof me !== "string" || !me) throw Object.assign(new Error("Not signed in to this team's portal."), { code: "unauthorized" });
   if (op === "mail") return headlessMail(ctx, store, call, org, me);

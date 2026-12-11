@@ -379,7 +379,7 @@ export function App() {
       {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}
         <ul class="checks"><li><span class="num">{ready.done} / {ready.total}</span> tasks complete</li><li><span class="num">{ready.blocked}</span> blocked tasks</li><li><span class="num">{ready.overdue}</span> overdue tasks</li><li><span class="num">{ready.unapproved}</span> unapproved high-risk tasks</li></ul>
-        <p class="muted">High-risk tasks require human approval on the Team board before release.</p>
+        <p class="muted">High-risk tasks require human approval on the Board before release.</p>
         <h2>Sign-offs</h2>
         {signReadError !== null && <div class="actions"><ErrorNote error={signReadError} /><Button disabled={busy || loadingSigns} onClick={() => {
           setSignReadError(null);
@@ -395,15 +395,32 @@ export function App() {
           }));
         }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
-          if (capturingRelease.current) return;
+          if (capturingRelease.current || activeContext.current !== ctx) return;
           capturingRelease.current = true;
-          void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "report", title, [
-          ready.ready ? "Ready for release" : "Not ready",
-          ready.done + " / " + ready.total + " tasks complete",
-          ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
-          ready.unapproved + " unapproved high-risk tasks",
-          ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
-        ].join("\n")); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); }).finally(() => { capturingRelease.current = false; });
+          const scope = contextRevision.current;
+          const isCurrent = () => scope === contextRevision.current;
+          void run(async () => {
+            const title = `Release · ${chosen.title}`;
+            try {
+              await snapshot(client, ctx, "report", title, [
+                ready.ready ? "Ready for release" : "Not ready",
+                ready.done + " / " + ready.total + " tasks complete",
+                ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
+                ready.unapproved + " unapproved high-risk tasks",
+                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
+              ].join("\n"));
+              if (!isCurrent()) return;
+              if (ctx.project) {
+                try {
+                  await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, {
+                    health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false,
+                    body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.`,
+                  });
+                } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); }
+              }
+              if (isCurrent()) setNotice("Release snapshot captured.");
+            } catch (e) { if (isCurrent()) throw e; }
+          }).finally(() => { capturingRelease.current = false; });
         }}>Capture release snapshot</Button>}
       </>}
     </section>}

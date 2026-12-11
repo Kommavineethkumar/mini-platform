@@ -716,7 +716,7 @@
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent and open Team board"
+      "reason": "Hand action items to the Agent and open Board"
     },
     {
       "id": "storage.kv",

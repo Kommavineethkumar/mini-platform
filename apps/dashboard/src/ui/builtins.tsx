@@ -318,7 +318,7 @@ function Summary({ state }: { state: WState }) {
         <div><Stat n={d.tasks?.open ?? "–"} label="open tasks assigned to me" size={28} /></div>
         <div><Stat n={d.tasks?.due ?? "–"} label="overdue or due within 7 days" size={28} /></div>
         <div class="sum-actions">
-          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Team board</Button>
+          <Button size="sm" onClick={() => store.open({ app: "dev.mini.teamboard" })}>Open Board</Button>
           <Button size="sm" onClick={() => store.open({ app: "dev.mini.portal" })}>Open Portal</Button>
         </div>
       </>}

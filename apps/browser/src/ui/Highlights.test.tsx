@@ -121,6 +121,22 @@ describe("with the switch on", () => {
     expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
   });
 
+  it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8);
+    await mouseup(block(1));
+    const blue = byLabel("Highlight blue"), pink = byLabel("Highlight pink");
+    if (!blue || !pink) throw new Error("Missing highlight colour controls");
+    await act(() => { blue.click(); blue.click(); pink.click(); });
+    await settle();
+    const colors = () => (kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items.map(item => item.color);
+    expect(colors()).toEqual(["blue"]);
+    select(2, 0, 4);
+    await mouseup(block(2));
+    await press("Highlight pink");
+    expect(colors()).toEqual(["blue", "pink"]);
+  });
+
   it("comes back when the article is read again", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");

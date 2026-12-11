@@ -33,7 +33,7 @@ describe("built-in recipes", () => {
       for (const s of b.steps) expect(allowed(b.actions, s.action)).toBe(true);
     }
   });
-  it("cover Notes, Browser, Terminal, Editor and the Team board", () => {
+  it("cover Notes, Browser, Terminal, Editor and the Board", () => {
     const apps = new Set(BUILTIN.flatMap((b) => b.apps));
     for (const a of ["dev.mini.notes", "dev.mini.browser", "dev.mini.terminal", "dev.mini.editor", "dev.mini.teamboard"]) expect(apps.has(a)).toBe(true);
   });

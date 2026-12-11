@@ -2337,7 +2337,7 @@ async function botSettingsAppStart() {
   const capital = secret((await w.H.call("POST", "/api/v1/apps/dev.mini.capital/token", {})).json.token);
   const write = async (title) => {
     const { json } = await w.H.call("POST", "/api/v1/actions/invoke", { action: "teamboard.task.create.v1", input: { title, notes: "Plan the next hour.", assignee: w.bots.writer.address }, waitMs: 30000 }, { token: capital, allow: ["*"] });
-    must(json.status === "ok" && json.output?.task?.id, `Capital could not write a task through Team board: ${JSON.stringify(json).slice(0, 300)}`, m);
+    must(json.status === "ok" && json.output?.task?.id, `Capital could not write a task through Board: ${JSON.stringify(json).slice(0, 300)}`, m);
     return json.output.task.id;
   };
   // by default, an app's task waits for the owner
@@ -3289,7 +3289,7 @@ async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {})
       const openBoard = async (h) => {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         await page.goto(h.url);
-        await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Team board", exact: true }).click({ timeout: 15000 });
+        await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Board", exact: true }).click({ timeout: 15000 });
         const f = await until("Team board iframe", () => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${key}/`)), 20000);
         await f.getByRole("button", { name: /Confirm release notes/ }).first().waitFor({ timeout: 15000 });
         return { f, page, label: h.label };

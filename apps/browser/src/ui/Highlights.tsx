@@ -75,7 +75,14 @@ export type BarTarget =
  * note is then written in the margin beside the passage (it is the highlight's thought).
  */
 export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(): void; onNote?(id: string): void }) {
+  const handled = useRef<BarTarget>();
+  const claim = () => {
+    if (handled.current === target) return false;
+    handled.current = target;
+    return true;
+  };
   const note = async () => {
+    if (!claim()) return;
     try {
       if (target.kind === "selection") {
         const id = await highlight(page, target.parts, "yellow");
@@ -86,6 +93,7 @@ export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarg
     onDone();
   };
   const pick = async (color: HighlightColor) => {
+    if (!claim()) return;
     try {
       if (target.kind === "selection") {
         const id = await highlight(page, target.parts, color);
@@ -103,7 +111,7 @@ export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarg
           aria-pressed={target.kind === "mark" ? target.color === c : undefined} onClick={() => void pick(c)} />
       ))}
       {onNote && <IconButton icon="edit" label={target.kind === "selection" ? "Add a margin note" : "Margin note"} size={14} onClick={() => void note()} />}
-      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); onDone(); }} />}
+      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { if (!claim()) return; void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); onDone(); }} />}
     </div>
   );
 }
