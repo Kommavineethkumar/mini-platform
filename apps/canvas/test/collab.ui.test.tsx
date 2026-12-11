@@ -2905,6 +2905,30 @@ describe("Comments on frames", () => {
     expect(notes.entries().map(e => e.value)).toContainEqual(expect.objectContaining({ kind: "reply", text: "The reply stays attached." }));
   });
 
+  it("cannot resolve the previous frame after switching the comments panel", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const first = noteId("t"), second = noteId("t");
+    await notes.update(first, newThread("asha1:1", ASHA, "Review the first frame", 1), { ifSeq: 0 });
+    await notes.update(second, newThread("asha1:2", ASHA, "Review the second frame", 2), { ifSeq: 0 });
+    await mount(teamScope("member"));
+    await tick(40);
+    await click(need(pins().find(pin => pin.dataset.frame === "asha1:1"), "first feedback pin"));
+    await waitFor(() => expect(button("Resolve")).toBeTruthy());
+    const previousResolve = need(button("Resolve"), "first Resolve");
+    await click(need(pins().find(pin => pin.dataset.frame === "asha1:2"), "second feedback pin"));
+    await waitFor(() => expect(shownThreads()[0]?.textContent).toContain("Review the second frame"));
+    const relay = net.room(FEEDBACK_ROOM);
+    const before = relay.log.length;
+    await click(previousResolve);
+    expect(relay.log).toHaveLength(before);
+    expect(notes.get(first)?.value).toMatchObject({ resolved: null });
+    await click(button("Resolve"));
+    expect(relay.log).toHaveLength(before + 1);
+    expect(notes.get(second)?.value).toMatchObject({ resolved: { by: { id: "usr_me" } } });
+  });
+
   it("does not submit a new thread resolution while offline", async () => {
     const asha = await teammate();
     await twoFrames(asha);
