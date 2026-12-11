@@ -284,17 +284,26 @@ export const markClearKey = (ringKey: string): string => `mark:${ringKey}`;
 // style-ok: colours and sizes drawn inside third-party pages, where Mini's tokens do not exist
 export const MARK_CSS = "position:absolute;left:0;top:0;display:flex;gap:1px;align-items:center;padding:2px 3px;border-radius:999px;background:rgba(255,255,255,.94);color:rgba(10,132,255,.95);box-shadow:0 0 0 1px rgba(10,132,255,.45),0 1px 3px rgba(0,0,0,.18);pointer-events:none;line-height:0";
 
+// The same chip for a no: a quiet grey, each glyph struck through (round thirty-one's "not allowed as before", and round fifty's
+// Don't allow). The strike is one more stroke in each glyph's own path, so it draws in the same svg.
+// style-ok: colours drawn inside third-party pages, where Mini's tokens do not exist
+export const MARK_NO_CSS = ";color:rgba(92,96,108,.95);box-shadow:0 0 0 1px rgba(92,96,108,.45),0 1px 3px rgba(0,0,0,.18)";
+export const MARK_STRIKE = "M2.6 13.4L13.4 2.6";
+
 /**
- * The script that leaves the mark on the button the outline of `requestId` is on, after a yes: a small chip with one glyph per
+ * The script that leaves the mark on the button the outline of `requestId` is on, after a yes (or, with `no`, after Don't allow): a small chip with one glyph per
  * permission (`perms`), in a closed shadow root that ignores the pointer and follows the button. It takes the outline down. With
  * `once` (Allow once) it goes when the page navigates, same-document moves included; for a task's yes it stays until the Browser
  * clears it (clearMarkScript) when the task ends, or the page goes. Either way it goes when the button leaves the page. Draws
  * nothing for a frame or when the outline is gone. Answers true when it drew. It answers nothing on the page's behalf.
  */
-export function markScript(requestId: string, perms: readonly string[], opts: { once: boolean }): string {
-  const paths = (perms.length ? perms : ["allowed"]).slice(0, 3).map(markGlyph);
+export function markScript(requestId: string, perms: readonly string[], opts: { once: boolean; no?: boolean }): string {
+  const glyphs = (perms.length ? perms : ["allowed"]).slice(0, 3).map(markGlyph);
+  // Round fifty: the person's own Don't allow draws the same chip grey, each glyph struck through (MARK_NO_CSS, MARK_STRIKE).
+  const paths = opts.no ? glyphs.map((g) => `${g}${MARK_STRIKE}`) : glyphs;
+  const css = opts.no ? MARK_CSS + MARK_NO_CSS : MARK_CSS;
   return `(function(){
-var ID=${lit(requestId)},ATTR=${lit(ASK_ATTR)},MARK=${lit(ASK_MARK_ATTR)},ONCE=${opts.once ? "true" : "false"},PATHS=${lit(paths)};
+var ID=${lit(requestId)},ATTR=${lit(ASK_ATTR)},MARK=${lit(ASK_MARK_ATTR)},ONCE=${opts.once ? "true" : "false"},PATHS=${lit(paths)}${opts.no ? ",NO=true" : ""};
 var o=document.querySelectorAll('['+ATTR+']'),el=null;
 for(var i=0;i<o.length;i++){if(o[i].getAttribute(ATTR)===ID){if(typeof o[i].__miniAskEl==='function')el=o[i].__miniAskEl();o[i].remove();}}
 var prev=document.querySelectorAll('['+MARK+']');for(var j=0;j<prev.length;j++)if(prev[j].getAttribute(MARK)===ID)prev[j].remove();
@@ -302,7 +311,7 @@ if(!el||el.tagName==='IFRAME'||el.tagName==='FRAME')return false;
 var NS='http://www.w3.org/2000/svg';
 var host=document.createElement('div');host.setAttribute(MARK,ID);host.setAttribute('aria-hidden','true');host.style.cssText=${lit(HOST_CSS)};
 var root=host.attachShadow?host.attachShadow({mode:'closed'}):host;
-var chip=document.createElement('div');chip.style.cssText=${lit(MARK_CSS)};
+var chip=document.createElement('div');chip.style.cssText=${lit(css)};${opts.no ? "chip.setAttribute('data-no','');" : ""}
 for(var k=0;k<PATHS.length;k++){var s=document.createElementNS(NS,'svg');s.setAttribute('width','11');s.setAttribute('height','11');s.setAttribute('viewBox','0 0 16 16');s.setAttribute('fill','none');s.setAttribute('stroke','currentColor');s.setAttribute('stroke-width','1.7');s.setAttribute('stroke-linecap','round');s.setAttribute('stroke-linejoin','round');var p=document.createElementNS(NS,'path');p.setAttribute('d',PATHS[k]);s.appendChild(p);chip.appendChild(s);}
 root.appendChild(chip);document.documentElement.appendChild(host);
 var href=location.href,gone=function(){host.remove();};
@@ -435,6 +444,15 @@ export function markPermissions(keys: readonly string[], max = 3): string[] {
 export function markLabel(perms: readonly string[]): string {
   const s = listed([...new Set(perms.map(nameOf))]);
   return `${s.charAt(0).toUpperCase()}${s.slice(1)} allowed for this task. Site information`;
+}
+
+/**
+ * Round fifty: the words of the mark the person's own Don't allow leaves in the address, for screen readers and its tooltip:
+ * "You didn't allow camera and microphone on this site this time. Site information".
+ */
+export function noMarkLabel(perms: readonly string[]): string {
+  const s = listed([...new Set(perms.map(nameOf))]);
+  return `You didn't allow ${s || "a permission"} on this site this time. Site information`;
 }
 
 /** Every permission a request or a task answer's key covers (`camera+microphone` → camera, microphone). */
