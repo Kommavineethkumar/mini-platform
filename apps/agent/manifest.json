@@ -3562,6 +3562,10 @@
       "default": false
     }
   ],
+  "retention": [
+    { "prefix": "runstamp:", "class": "transcripts", "days": 30 },
+    { "prefix": "rh:", "class": "transcripts", "days": 30 }
+  ],
   "roles": [
     "desktop",
     "server"
