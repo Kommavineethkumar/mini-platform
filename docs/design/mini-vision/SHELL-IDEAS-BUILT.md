@@ -3942,3 +3942,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
   "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
   window.
+
+## Flows TAB-25 and TAB-22: the Sites fold, and agent presence in the sidebar (`sidebar.html#flow=TAB-25`, `#flow=TAB-22`; on by default, no Labs entry)
+
+- What was on main: Sites showed a tile grid, the chosen site's tabs under a heading that folded (`site:<host>` in the fold
+  store), and every other site's tabs mixed into "Everything else". An agent row had the zap mark and an agent-coloured
+  spinner; AGT-02 had already made the Agent's run row title the step it is on ("Comparing 212 rows…", else "Working…",
+  "Needs your approval" while it waits). A "What needs you, first" lift existed only behind the Attention lab.
+- Built, TAB-25: every site is its own group, the chosen site first, each with its heading, count ("2 tabs") and chevron.
+  A heading folds and unfolds on click, Enter or Space, Left folds and Right unfolds; it carries `aria-expanded`, and
+  `aria-controls` names its rows while they are shown. The fold is remembered per site in the existing fold store
+  (`site:<host>`, local). Rows with no site stay under "Everything else".
+- Built, TAB-22: (1) a live line. A row whose child is a going or waiting run of the same app (the Agent's chat) draws the
+  run's title under its own title in the agent ink and the run is not drawn a second time; the row keeps the run's spinner,
+  says the step in its accessible name, and its menu offers the run's own actions (Stop run) after its own. A run drawn
+  alone in a flat list (Thread, Inbox, Sites' Everything else) leads with its subtitle (the chat) and puts the step under
+  it; never for a redacted row. (2) The "Needs you" ring: while the run waits on the person (`kind: "run"`, `state.agent`,
+  not `loading`, the rule drift.ts and attention.ts already use) the row takes an agent-wash fill with an inset ring and a
+  ring round its icon that pings, and holds still under reduced motion; its name ends "needs you". (3) It floats: `present` lifts a waiting
+  run and its chat to the top of a flat list and `tree` lifts a node that waits to the top of its list and of its siblings,
+  stable, everything else in its order. Kit tokens only (`--agent`, `--agent-ink`, `--agent-wash`, `--agent-line`,
+  `--dur-loop-slow`).
+- On by default: it reads only what apps already publish, needs nothing from the Rust host, sends nothing and gives the
+  agent nothing new.
+- Code: ui/shell/src/state/agentRow.ts (`isLiveRun`, `isWaitingRun`, `liveRunOf`, `runAlone`, `liveLineOf`, `waitsOnYou`,
+  `floatWaiting`, `floatWaitingEntries`), state/sidebarModel.ts (`present`, `tree`), frame/sidebar/rows.tsx (`EntryRow`,
+  `EntryMenu`, `MenuAt.run`), frame/sidebar/Sites.tsx (`SiteGroup`, `siteFoldKey`), sidebar.css.
+- Tests: ui/shell/src/state/agentRow.test.ts (10: going and waiting, the live line from a child run and for a run alone,
+  what is left alone, the float in flat lists, lineage lists and the Browser layout's Chats and runs),
+  frame/sidebar/agentRow.ui.test.ts (6: the line once, other children kept, the ring, the run's actions in the menu, a run
+  alone, ordinary, interrupted and redacted rows), frame/sidebar/inbox-sites.ui.test.ts (3 new: every site its own group,
+  arrow keys, the fold kept across draws); state/sidebarModel.test.ts's fixture run is now marked `loading` (it is a going
+  run, not a waiting one).
+- Left: the 2 px progress hairline. No published field carries progress: the host's sidebar store drops unknown `state`
+  fields (crates/mini-host/src/sidebar.rs), and the only progress the Agent knows is tool steps against the step cap
+  (`island` progress), which is a limit, not progress. It needs a contract field the host keeps, then the Agent's row and a
+  hairline in `EntryRow`. Also not built: the stack pulse (Thread's live pile card already says "agent working"), a
+  "Needs you · N" section heading, and the float does not hold still under the pointer as the Attention lab's lift does.
+  Not looked at in a running Mini window.
