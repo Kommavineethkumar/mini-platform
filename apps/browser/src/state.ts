@@ -1,7 +1,7 @@
 // App state: signals backed by storage.kv, shared between the Browser's views (main, sidebar) through kv polling.
 import { computed, signal } from "@preact/signals";
-import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark } from "./core/bookmarks";
-import { recordVisit, updateTitle } from "./core/history";
+import { addBookmark, addFolder, emptyBookmarks, removeBookmark, removeFolder, moveBookmark, renameBookmark, renameFolder } from "./core/bookmarks";
+import { recordVisit, restoreEntries, updateTitle } from "./core/history";
 import { fromHost, mergeHistory, toHostBody, type HostHistoryRow } from "./core/hostHistory";
 import { saveBatcher } from "./core/saveBatch";
 import { TAB_WRITE_ATTEMPTS, tabWriter } from "./core/tabStore";
@@ -316,6 +316,49 @@ export function clearHistory(pred?: (h: HistoryEntry) => boolean) {
   });
 }
 
+export interface RangeClear {
+  /** The host confirmed the deletion. */
+  ok: boolean;
+  /** The entries taken from the Browser's own list (what Undo can put back). */
+  removed: HistoryEntry[];
+  /** Rows the host deleted from its sealed history (null: it did not say). Those cannot come back. */
+  host: number | null;
+}
+
+/**
+ * BRW-18: delete every visit at or after `since` (the last hour, today), from the Browser's own list and, through Delete
+ * Browsing Data with `since`, from the host's history and the Browser's list in every workspace. Visits still waiting to be
+ * saved or mirrored in that range go too.
+ */
+export function clearHistorySince(since: number): Promise<RangeClear> {
+  const keep = (v: PendingVisit) => v.at < since;
+  unsavedVisits = unsavedVisits.filter(keep);
+  pendingVisits = pendingVisits.filter(keep);
+  return enqueue(async () => {
+    const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+    const removed = cur.filter((h) => h.visitedAt >= since);
+    const next = removed.length ? cur.filter((h) => h.visitedAt < since) : cur;
+    if (removed.length) await mini.kv.set(KV.history, next);
+    history.value = next;
+    try {
+      const r = await mini.request<{ host?: unknown }>("POST", "/api/v1/data/clear-browsing", { since });
+      hostHistoryRead++;
+      hostHistory.value = hostHistory.value.filter((h) => h.visitedAt < since);
+      return { ok: true, removed, host: typeof r?.host === "number" ? r.host : null };
+    } catch { return { ok: false, removed, host: null }; }
+  });
+}
+
+/** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
+export function restoreHistory(back: HistoryEntry[]): Promise<void> {
+  return enqueue(async () => {
+    const cur = (await mini.kv.get<HistoryEntry[]>(KV.history)) ?? [];
+    const next = restoreEntries(cur, back);
+    await mini.kv.set(KV.history, next);
+    history.value = next;
+  });
+}
+
 // ---------------------------------------------------------------- bookmarks
 
 export async function loadBookmarks() {
@@ -336,7 +379,7 @@ export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
     throw new Error("Bookmarks kept changing while saving.");
   });
 }
-export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark };
+export const bm = { add: addBookmark, remove: removeBookmark, addFolder, removeFolder, move: moveBookmark, rename: renameBookmark, renameFolder };
 
 // ---------------------------------------------------------------- boot
 

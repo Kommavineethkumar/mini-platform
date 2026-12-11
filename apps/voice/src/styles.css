@@ -175,7 +175,24 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .rec-note.err { color: var(--danger-ink); }
 .voice .rec-note.warn { color: var(--warn-ink); }
 
-@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } }
+.voice .history .a { font-size: var(--fs-sm); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.voice .hist-status { margin: 0; font-size: var(--fs-sm); min-height: 1lh; }
+
+/* Status card (VOI-06): status, provider and shortcut, each with a link to the setting. */
+.voice .vstatus { padding: var(--sp-25) var(--sp-3); }
+.voice .vkv { margin: 0; display: grid; gap: var(--sp-15); }
+.voice .vkv > div { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.voice .vkv dt { flex: 0 0 72px; font-size: var(--fs-sm); color: var(--muted); }
+.voice .vkv dd { flex: 1 1 160px; min-width: 0; margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.voice .vkv-v { min-width: 0; overflow-wrap: anywhere; }
+
+/* Closing countdown (VOI-02): the number, Keep listening and a bar that drains; no bar when motion is reduced. */
+.voice .closing .title { font-variant-numeric: tabular-nums; }
+.voice .closing-bar { height: 4px; border-radius: var(--r-pill); background: var(--hair); overflow: hidden; margin-top: var(--sp-2); }
+.voice .closing-bar > i { display: block; height: 100%; background: var(--accent); transform-origin: left center; transition: transform var(--dur-slow) linear; }
+:root[data-motion="reduced"] .voice .closing-bar { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .voice .orb, .voice .orb.on, .voice .history li { transition: none; } .voice .closing-bar { display: none; } }
 @media (forced-colors: active) {
   .voice .vcard, .voice .orb, .voice .note, .voice .history li { border: 1px solid CanvasText; box-shadow: none; }
   .voice .vcard.live .state-line::before { background: Highlight; }

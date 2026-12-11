@@ -16,7 +16,8 @@
 // panel's list too. Removed paragraphs are not on the page, so they are never marked. Marks kept from an earlier look
 // (src/lookAgainMarks.ts `startKeptMarks`) come back quietly: the controls say "3 marked", none is current, and Next or
 // Previous goes to the first or last change not seen yet. On a page whose only changes are removals they say "2 not seen" instead,
-// since nothing is drawn there.
+// since nothing is drawn there; on a page with both, removed paragraphs not seen yet are counted beside the marks ("3 marked,
+// 1 removed").
 //
 // Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
@@ -48,7 +49,7 @@ import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import { NEW_LINE, NO_CURRENT_LINE, beforeOf, beforeSaid, beforeText } from "../core/lookAgainBefore";
 import { sawRewrote, showBefore, toggleBefore } from "../lookAgainBefore";
-import { REMOVED_KEY, gapStepLine, hasStops, keptGapsLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
+import { REMOVED_KEY, gapStepLine, hasStops, keptCountLabel, keptGapsLine, keptMixedLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
 import {
   acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
@@ -166,9 +167,11 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
   const cur = marks.quiet || gap ? undefined : marks.passages[marks.index];
   const removed = gap ? note.entries[gap.entry] : undefined;
   const before = showBefore.value && cur ? beforeSaid(beforeOf(note.entries, cur.entry, note.replaces)) : "";
-  // Kept from an earlier look on a page whose only changes are removals: nothing is drawn, so the controls count what is not seen.
-  const quietGaps = marks.quiet && !marks.passages.length ? unseenGapsOf(note, marks.gaps) : 0;
-  const quietLine = quietGaps ? keptGapsLine(quietGaps) : keptLine(marks.passages.length);
+  // Kept from an earlier look: the marks drawn again, plus the removed paragraphs not seen yet (never drawn, so counted here). On a
+  // page whose only changes are removals nothing is drawn and the controls count only what is not seen.
+  const quietGaps = marks.quiet ? unseenGapsOf(note, marks.gaps) : 0;
+  const marked = marks.passages.length;
+  const quietLine = !quietGaps ? keptLine(marked) : marked ? keptMixedLine(marked, quietGaps) : keptGapsLine(quietGaps);
   const said = marks.busy ? "" : marks.quiet ? quietLine
     : removed ? `${gapStepLine(removed.text, at, n)} ${whereLine(gap?.near)}`.trim()
     : cur ? stepLine(cur, at, n) + before : "";
@@ -183,7 +186,7 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
       }}>
       <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
       <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? quietLine : undefined}>
-        {marks.busy && !said ? "Marking…" : marks.quiet ? (quietGaps ? `${quietGaps} not seen` : `${marks.passages.length} marked`) : `${at + 1} of ${n}`}
+        {marks.busy && !said ? "Marking…" : marks.quiet ? keptCountLabel(marked, quietGaps) : `${at + 1} of ${n}`}
       </span>
       <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
       <IconButton icon="history" label="Show what it said before" pressed={showBefore.value}

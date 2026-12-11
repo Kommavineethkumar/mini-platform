@@ -67,6 +67,10 @@ describe("applying site layouts to pages", () => {
     live.revertSite("example.com");
     expect(h.posted).toEqual([{ type: "layoutEdit.siteRevert", site: "example.com" }]);
   });
+  it("Change This Site's Layout asks the shell to start the edit mode (flow BRW-23)", () => {
+    live.editSite();
+    expect(h.posted).toEqual([{ type: "layoutEdit.siteEdit" }]);
+  });
 });
 
 describe("edit sessions", () => {

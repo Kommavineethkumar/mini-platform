@@ -1,7 +1,7 @@
 // Labs, Ask from where it asked, round thirteen: the pulse on a background tab. Which tabs have a permission card waiting for the
 // person, the sentence that names the site, and how it rides on the tab's sidebar entry (state.badge and subtitle, CONTRACT § 3.4).
 import { describe, expect, it } from "vitest";
-import { ASKING_BADGE, askingByTab, askingLine, personAsk } from "./askPulse";
+import { ASKING_BADGE, askingByTab, askingLine, personAsk, stripAsking } from "./askPulse";
 import { tabToEntry } from "./sidebar";
 import type { Prompt } from "./prompts";
 import type { Tab, TabsState } from "./types";
@@ -68,5 +68,18 @@ describe("the tab's sidebar entry", () => {
   it("with nothing waiting the entry is unchanged", () => {
     const t = tab();
     expect(tabToEntry(t, state(t), 0, { now: 2 })).toEqual(tabToEntry(t, state(t), 0, { now: 2, asking: {} }));
+  });
+});
+
+describe("the Browser's own tab strip (round forty-six)", () => {
+  const lines = { t1: "news.example is asking to use your camera" };
+  it("gives a chip the sentence only when its tab is not in front", () => {
+    expect(stripAsking(lines, "t1", false)).toBe("news.example is asking to use your camera");
+    expect(stripAsking(lines, "t1", true)).toBeNull();
+    expect(stripAsking(lines, "t2", false)).toBeNull();
+  });
+  it("never reads a name off the object's prototype", () => {
+    expect(stripAsking(lines, "toString", false)).toBeNull();
+    expect(stripAsking({}, "__proto__", false)).toBeNull();
   });
 });

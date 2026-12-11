@@ -827,6 +827,25 @@ async fn a_chat_channel_allows_once_at_low_risk_and_the_record_says_so() {
     t.host.stop().await.unwrap();
 }
 
+/// The channels bridge's own side-effect-free reads (it asks after a long run every few seconds) are kept out of
+/// Activity. That exemption is for `via = "channel"`, which only the host's bridge passes: a caller that writes it in
+/// the request gets a row like anyone else, whichever token it holds.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn naming_the_channel_in_a_call_does_not_keep_a_read_out_of_activity() {
+    let t = start().await;
+    t.install(&tools_pkg(&t.pkgs), &[]).await;
+    let cli = t.host.cli_token.clone();
+    for (n, token) in [&t.shell, &cli].into_iter().enumerate() {
+        let body = json!({ "action": "tools.list.v1", "input": {}, "via": "channel", "source": "channel" });
+        let (st, r) = t.post("/api/v1/actions/invoke", token, body).await;
+        assert_eq!((st, r["status"].as_str()), (200, Some("ok")), "{r}");
+        let (_, rows) = t.get("/api/v1/activity?limit=200", &t.shell).await;
+        let logged = rows["__body"].as_array().map_or(0, |rows| rows.iter().filter(|row| row["kind"] == "action.invoke" && row["action"] == "tools.list.v1").count());
+        assert_eq!(logged, n + 1, "a read that named the channel was not recorded: {rows}");
+    }
+    t.host.stop().await.unwrap();
+}
+
 // ---------------------------------------------------------------- 13. channels are the owner's; apps may only list and send
 
 const CHANNELS: &str = "/api/v1/channels";

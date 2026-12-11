@@ -61,6 +61,10 @@ export interface WorldSource {
   replayLetGoCheck?: KeptSource["replayLetGoCheck"];
   replayLetGo?: KeptSource["replayLetGo"];
   replayUndoLetGo?: KeptSource["replayUndoLetGo"];
+  /** Undo of the last let-go kept past this view, and letting go of everything before a turn in one press. */
+  replayLetGoHeld?: KeptSource["replayLetGoHeld"];
+  replayLetGoBeforeCheck?: KeptSource["replayLetGoBeforeCheck"];
+  replayLetGoBefore?: KeptSource["replayLetGoBefore"];
 }
 
 export interface ReplayWorldProps {
@@ -324,7 +328,9 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }
         </div>
       )}
       {c.replayKept && c.replayLetGoCheck && c.replayLetGo && c.replayUndoLetGo && (
-        <ReplayKept conv={conv} c={{ replayKept: c.replayKept.bind(c), replayLetGoCheck: c.replayLetGoCheck.bind(c), replayLetGo: c.replayLetGo.bind(c), replayUndoLetGo: c.replayUndoLetGo.bind(c) }} />
+        <ReplayKept conv={conv} c={{ replayKept: c.replayKept.bind(c), replayLetGoCheck: c.replayLetGoCheck.bind(c), replayLetGo: c.replayLetGo.bind(c), replayUndoLetGo: c.replayUndoLetGo.bind(c),
+          ...(c.replayLetGoHeld ? { replayLetGoHeld: c.replayLetGoHeld.bind(c) } : {}),
+          ...(c.replayLetGoBeforeCheck && c.replayLetGoBefore ? { replayLetGoBeforeCheck: c.replayLetGoBeforeCheck.bind(c), replayLetGoBefore: c.replayLetGoBefore.bind(c) } : {}) }} />
       )}
     </section>
   );

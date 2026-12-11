@@ -30,6 +30,12 @@ body { overflow: hidden; background: var(--ground); }
 .br-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .br-chip.private { color: var(--private); }
 .br-chip-g { width: 6px; height: 6px; border-radius: var(--r-round); flex: none; }
+/* Labs, Ask from where it asked: a permission card waits in a tab that is not in front (TabStrip AskMark). The sidebar's calm, slow
+   breath in the info tint; still under reduced motion. */
+.br-chip-ask { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); animation: br-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
+@keyframes br-ask-breathe { 50% { opacity: .45 } }
+:root[data-motion="reduced"] .br-chip-ask { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .br-chip-ask { animation: none; } }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
 .br-chip:hover .x, .br-chip[aria-selected="true"] .x, .br-chip:focus-within .x { opacity: 1; }
@@ -399,6 +405,11 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .imp-file { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 .imp-status { font-size: var(--fs-sm); color: var(--ok-ink); font-variant-numeric: tabular-nums; }
 .imp-status:empty { display: none; }
+/* ONB-18: the import preview's folder tree (ImportPreview.tsx). */
+.imp-line { font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+.imp-tree { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-15); max-height: 46vh; overflow: auto; }
+.imp-count { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; margin-left: var(--sp-1); }
+.imp-choice { flex: 1; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 
 .start-shield { width: 100%; padding: var(--sp-35) var(--sp-4); box-sizing: border-box; border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); }
 .start-shield-head { display: flex; align-items: center; gap: var(--sp-25); margin-bottom: var(--sp-25); }

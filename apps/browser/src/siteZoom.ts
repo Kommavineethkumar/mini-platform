@@ -1,0 +1,91 @@
+// BRW-06: zoom remembered per site, in the Browser's own store (`browser.siteZoom`). A zoom change on an ordinary tab is kept
+// for that site and reaches the site's other ordinary tabs; a tab that arrives on a site opens at its zoom; Reset (⌘0, the
+// zoom chip, the menu's percent) puts the site back to 100% and forgets it. Private and agent tabs neither read nor write it
+// (their zoom stays on the tab, as before). Nothing leaves the device and nothing reaches the agent.
+import { effect, signal } from "@preact/signals";
+import { cleanZoom, parseSiteZooms, tabKeepsSiteZoom, withSiteZoom, zoomForUrl, type SiteZooms } from "./core/siteZoom";
+import { KV, type Tab } from "./core/types";
+import { isWebUrl } from "./core/url";
+import { mini } from "./mini";
+import { setZoom } from "./pages";
+import { siteKey } from "./siteLayout";
+import { tabs } from "./state";
+
+export const siteZooms = signal<SiteZooms>({});
+
+let writes: Promise<unknown> = Promise.resolve();
+/** One read-change-write at a time, against what is stored now (another Browser view may have changed it). */
+function change(fn: (m: SiteZooms) => SiteZooms): Promise<SiteZooms> {
+  const run = writes.then(async () => {
+    let stored: SiteZooms = siteZooms.peek();
+    try { stored = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom)); } catch { /* keep what this view knows */ }
+    const next = fn(stored);
+    siteZooms.value = next;
+    if (next !== stored) { try { await mini.kv.set(KV.siteZoom, next); } catch { /* the zoom still applies; it is just not kept */ } }
+    return next;
+  });
+  writes = run.catch(() => {});
+  return run;
+}
+
+export async function loadSiteZooms() {
+  try { siteZooms.value = parseSiteZooms(await mini.kv.get<unknown>(KV.siteZoom)); } catch { /* none kept */ }
+}
+
+const sameSite = (a: string, b: string) => { const k = siteKey(a); return !!k && k === siteKey(b); };
+
+/**
+ * The person zooms a tab (⌘+ ⌘− ⌘0, the Zoom row, the chip). An ordinary tab on a web page keeps the factor for its site and
+ * the site's other ordinary tabs follow; 100% forgets the site. A private or agent tab changes only itself.
+ */
+export async function zoomTab(tabId: string, factor: number): Promise<void> {
+  const f = cleanZoom(factor);
+  const t = tabs.peek().tabs.find((x) => x.id === tabId);
+  const site = t && tabKeepsSiteZoom(t) && isWebUrl(t.url) && siteKey(t.url) ? t.url : null;
+  // This view knows at once, so the tab watcher never puts the old factor back while the store is written.
+  if (site) siteZooms.value = withSiteZoom(siteZooms.peek(), site, f);
+  await setZoom(tabId, f);
+  if (!site) return;
+  for (const o of tabs.peek().tabs) {
+    if (o.id !== tabId && tabKeepsSiteZoom(o) && sameSite(o.url, site) && (o.zoom ?? 1) !== f) await setZoom(o.id, f);
+  }
+  await change((m) => withSiteZoom(m, site, f));
+}
+
+/** A tab on a page: the site's remembered zoom (100% when none), for ordinary tabs only. */
+export function applySiteZoom(t: Tab, opts: { onlyRemembered?: boolean } = {}): Promise<void> | undefined {
+  if (!tabKeepsSiteZoom(t) || !isWebUrl(t.url)) return;
+  const k = siteKey(t.url);
+  if (!k || (opts.onlyRemembered && !(k in siteZooms.peek()))) return;
+  const want = zoomForUrl(siteZooms.peek(), t.url);
+  if ((t.zoom ?? 1) !== want) return setZoom(t.id, want);
+}
+
+/**
+ * Watch the tabs: one that moves to another site opens at that site's zoom; one seen for the first time (restored, or opened
+ * straight onto a page) takes the site's zoom only when one is remembered, so a tab's own zoom from before is not thrown away.
+ */
+export function startSiteZoom(): () => void {
+  const seen = new Map<string, string | null>();
+  let live = true;
+  let stop = () => {};
+  void loadSiteZooms().then(() => {
+    if (!live) return;
+    stop = effect(() => {
+      const list = tabs.value.tabs;
+      siteZooms.value; // a change from another view reaches the open tabs too
+      const ids = new Set<string>();
+      for (const t of list) {
+        ids.add(t.id);
+        const key = siteKey(t.url);
+        const had = seen.has(t.id);
+        const before = seen.get(t.id);
+        seen.set(t.id, key);
+        if (!key) continue;
+        void applySiteZoom(t, { onlyRemembered: !had || before === key })?.catch(() => {});
+      }
+      for (const id of [...seen.keys()]) if (!ids.has(id)) seen.delete(id);
+    });
+  });
+  return () => { live = false; stop(); };
+}

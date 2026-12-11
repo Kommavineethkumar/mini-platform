@@ -23,6 +23,8 @@ import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
 import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
+import { FourCells } from "./InstallFlow";
+import { installedCells } from "./reviewCells";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
@@ -183,6 +185,11 @@ export function AppSettings(props: {
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
               <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
+              {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
+              <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
+                lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
+                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id),
+              })} />
             </div>
           )}
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}

@@ -81,7 +81,7 @@ Limits and rates are in `LINK_LIMITS` (`sdk/js/src/link.ts`); the broker also ca
 * **Activities** are registered in the shell (one registry, pure code in `@mini/sdk/activities`): at most 3 visible, ordered by priority, running before ended, then the earliest start; the rest sit behind a count. The host only validates and routes (`notify/activity` → the app-scoped event `island.activity`), so a restarted host loses nothing the shell does not also hold, and a restarted shell is refilled by the apps that start again.
 * **The top-bar takeover** (the whole bar, or the full stage) is a capability of the **Island** app, not Voice. Voice is the provider of the *voice activity*; Island decides how to show it. The shell honours `island.mode` from `dev.mini.island` (and, until the migration is done, `dev.mini.voice-island`).
 * **Audio level** flows Voice → shell → Island as a `signal` of one number. See "Level signal" below.
-* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`. Voice stays the only party that touches the microphone and the model.
+* **Input** flows the other way as `link.call`: `start`, `press`, `release`, `orb`, `done`, `mute`, `retry`, `end`, `stopSpeaking`, `say`, `keep` (the closing countdown's Keep listening). Voice stays the only party that touches the microphone and the model.
 
 ### Level signal
 

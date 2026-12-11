@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { labPremended } from "../state/labSignals";
 import { markReady, registerFrame } from "./bridge";
-import { BROWSER_APP, EDITOR_APP, NOTES_APP, PORTAL_APP, PREMENDED_COMMAND, wirePremendedPortal } from "./premendedPortal";
+import { BROWSER_APP, EDITOR_APP, FILES_APP, NOTES_APP, PORTAL_APP, PREMENDED_COMMAND, wirePremendedPortal } from "./premendedPortal";
 
 const HOST = "http://127.0.0.1:7410";
 const regs: { unregister(): void }[] = [];
@@ -78,5 +78,17 @@ describe("the shell tells the Portal", () => {
     expect(notes.calls()).toEqual([{ on: true }, { on: false }]);
     expect(late.calls()).toEqual([{ on: true }, { on: false }]);
     expect(recorder("dev.mini.agent", "a-late").calls()).toEqual([]);
+  });
+
+  it("Files hears the same word, on a change and on a new document, for its failed-save card (STA-17)", () => {
+    const files = recorder(FILES_APP);
+    labPremended.value = true;
+    expect(files.calls()).toEqual([{ on: true }]);
+    const late = recorder(FILES_APP, "f-late");
+    expect(late.calls()).toEqual([{ on: true }]);
+    labPremended.value = false;
+    expect(files.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(late.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(recorder("dev.mini.terminal", "t-late").calls()).toEqual([]);
   });
 });

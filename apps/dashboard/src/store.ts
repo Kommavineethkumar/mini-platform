@@ -617,6 +617,9 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- doing things
+  /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
+  orgWorkspace(): boolean { return this.inOrg(); }
+
   open(t: OpenTarget): void {
     try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
   }

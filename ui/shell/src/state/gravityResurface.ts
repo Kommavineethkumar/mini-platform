@@ -20,8 +20,8 @@ export interface ResurfaceRow {
 }
 
 export interface Resurface {
-  /** The row in front, whose relatives these are. */
-  focus: SbEntry;
+  /** The row in front, whose relatives these are; null when what is in front is not a row (a note open in Notes, gravityFront.ts). */
+  focus: SbEntry | null;
   /** What the row in front is called. */
   about: string;
   rows: ResurfaceRow[];

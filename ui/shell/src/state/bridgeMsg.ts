@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { COLLAB_ROLES, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
@@ -21,6 +21,7 @@ import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -94,6 +95,8 @@ export type AppMessage =
   | PointHoldMessage
   /** Change it by pointing, "Change this…": the named part that holds keyboard focus, answering the shell's `point.focus` (CONTRACT § 5). */
   | PointFocusedMessage
+  /** Gravity (labs): what the note open in a Notes pane links to, ids and web addresses only (state/gravityFrontMsg.ts). */
+  | GravityFrontMessage
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -101,6 +104,8 @@ export type AppMessage =
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
+  | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
@@ -344,6 +349,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointHoldMessage(d);
     case "point.focused": // "Change this…": the named part that holds focus, answering `point.focus`; only picks which panel opens
       return parsePointFocusedMessage(d);
+    case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
+      return parseGravityFront(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it
@@ -366,6 +373,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(url ? { url } : {}),
         ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
         ...(isPrivate ? { private: true } : {}),
+      };
+    }
+    case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names
+      if (typeof d.action !== "string" || !(LASSO_RUN_ACTIONS as readonly string[]).includes(d.action)) return null;
+      if (typeof d.text !== "string") return null;
+      const text = d.text.trim().slice(0, 4000);
+      if (!text) return null;
+      const r = isObj(d.rect) ? d.rect : undefined;
+      const [x, y, w, h] = [num(r?.x), num(r?.y), num(r?.w), num(r?.h)];
+      const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
+      let url: string | undefined;
+      if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      return {
+        type: "lasso.run", action: d.action as LassoRunAction, text,
+        ...(rect ? { rect } : {}), ...(url ? { url } : {}), ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
       };
     }
     case "glass.panels": {
@@ -632,6 +654,8 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
       return { type: "layoutEdit.sitesWanted" };
     case "layoutEdit.siteRevert":
       return isSiteKey(d.site) ? { type: "layoutEdit.siteRevert", site: d.site } : null;
+    case "layoutEdit.siteEdit":
+      return { type: "layoutEdit.siteEdit" };
     case "layoutEdit.page": {
       const msg = parsePageMessage(d.msg);
       return isSiteKey(d.site) && msg ? { type: "layoutEdit.page", site: d.site, msg } : null;

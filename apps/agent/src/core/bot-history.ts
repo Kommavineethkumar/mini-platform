@@ -125,6 +125,69 @@ export function versionChangesLine(changed: readonly string[]): string {
   return changed.length === 1 ? `Changed the ${last}` : `Changed the ${changed.slice(0, -1).join(", ")} and ${last}`;
 }
 
+/** A setting's value as lines a person reads, each one standing alone so a list can say which ones came and went. */
+const MODE_WORDS: Record<string, string> = { ask: "Asks before acting", full: "Full access", read: "Read only" };
+const one = (v: string | undefined): string[] => (v?.trim() ? [v] : []);
+const lookLines = (look: BotIdentity["look"]): string[] => [
+  ...(look?.glyph ? [`Drawn as “${look.glyph}”`] : []),
+  ...(typeof look?.hue === "number" ? [`Colour ${look.hue}°`] : []),
+  ...(look?.seed ? ["A shuffled pattern"] : []),
+];
+function partLines(v: BotVersion): [label: string, lines: string[]][] {
+  const s = v.settings;
+  const i = s.botIdentity;
+  const limit = (n: number | undefined, words: (n: number) => string) => (typeof n === "number" ? [words(n)] : []);
+  return [
+    ["name", one(v.title)],
+    ["tagline", one(i?.tagline)],
+    ["about text", one(i?.about)],
+    ["avatar", lookLines(i?.look)],
+    ["first words", [...(i?.greeting?.trim() ? [`Greets with “${i.greeting}”`] : []), ...(i?.starters ?? []).map((x) => `Suggests “${x}”`)]],
+    ["role", one(s.botRole)],
+    ["instructions", one(s.botInstructions)],
+    ["tone", one(s.botPersona)],
+    ["model", one(s.botModel)],
+    ["access", s.botMode ? [MODE_WORDS[s.botMode] ?? s.botMode] : []],
+    ["skills", [...(s.botSkills ?? [])]],
+    ["fallback model", one(s.botFallbackModel)],
+    ["check-in model", one(s.botTriageModel)],
+    ["thinking", one(s.botThinking)],
+    ["limits", [
+      ...limit(s.botMaxSteps, (n) => `At most ${n} steps a run`),
+      ...limit(s.botTokenBudget, (n) => `At most ${n.toLocaleString("en-US")} tokens a run`),
+      ...limit(s.botMaxRunsPerHour, (n) => `At most ${n} runs an hour`),
+      ...limit(s.botCircuitThreshold, (n) => `Stops after ${n} failures in a row`),
+    ]],
+    ["apps it may use", [...(s.botAllowedActions ?? [])]],
+  ];
+}
+
+/** One changed part of a bot between two versions: the lines it lost and the lines it gained, in a person's words. */
+export interface VersionChange {
+  label: string;
+  removed: string[];
+  added: string[];
+}
+
+/**
+ * What changed between a version and the one before it, part by part, as Removed and Added lines. A part whose lines
+ * are the same but in another order (two skills swapped) has neither, and reads as reordered. Nothing for the oldest.
+ */
+export function versionDiff(older: BotVersion | undefined, newer: BotVersion): VersionChange[] {
+  if (!older) return [];
+  const changed = new Set(versionChanges(older, newer));
+  const was = new Map(partLines(older));
+  return partLines(newer).filter(([label]) => changed.has(label)).map(([label, now]) => {
+    const before = was.get(label) ?? [];
+    return { label, removed: before.filter((x) => !now.includes(x)), added: now.filter((x) => !before.includes(x)) };
+  });
+}
+
+/** Everything a version holds, part by part, for reading it on its own. Parts it had nothing for are left out. */
+export function versionFacts(v: BotVersion): [label: string, lines: string[]][] {
+  return partLines(v).filter(([, lines]) => lines.length > 0);
+}
+
 /** Whether two versions hold the same bot, whenever they were made. */
 export const sameBotVersion = (a: BotVersion, b: BotVersion) => JSON.stringify(parts(a)) === JSON.stringify(parts(b));
 

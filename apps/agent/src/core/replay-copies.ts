@@ -8,6 +8,10 @@
 // first what that costs: a rewind can no longer put back a file the run changed, though it still removes a file the run
 // made. Undo writes every copy back as it was, while the checkpoint is still there. Nothing on disk changes either way,
 // and it is refused while a run is going or while Undo rewind still needs those copies.
+//
+// For a long chat, "Let go of everything before turn N" does the same for every earlier run in one change of the chat
+// (`letGoBeforeScope`, `letGoCopiesBefore`), leaving out runs Undo rewind needs and runs in a set-aside branch, and only
+// when the runs are the ones the person was shown. `undoLetGoAll` puts them all back, or none.
 import { findCheckpointForItem } from "./branch";
 import { replayTurns, snapshotLabel } from "./replay";
 import { byteSize, deleteRefs, snapshotRefs } from "./snapshots";
@@ -193,27 +197,59 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * another checkpoint still names are left in the store. The returned `undo` puts it all back (`undoLetGo`).
  */
 export async function letGoCopies(h: CopyHost, conv: Conversation, checkpointId: string, now: number): Promise<LetGoResult> {
-  const cp = conv.checkpoints?.find((c) => c.id === checkpointId);
-  if (!cp) return { ok: false, reason: "This run's copies are no longer kept." };
-  const held = heldWhy(conv, cp);
-  if (held) return { ok: false, reason: held };
-  const files = structuredClone(cp.files);
-  const m = await measure(h.store, cp);
+  const r = await letGoMany(h, conv, [checkpointId], now);
+  if (!r.ok) return r;
+  const undo = r.undos[0];
+  return undo ? { ok: true, copies: r.copies, bytes: r.bytes, undo } : { ok: false, reason: "This run's copies are no longer kept." };
+}
+
+/**
+ * Let go of several runs' copies in one change of the chat: either every run's copies go or none do. Wording follows the
+ * count, so one run reads as before ("This run's copies…").
+ */
+async function letGoMany(h: CopyHost, conv: Conversation, ids: readonly string[], now: number): Promise<{ ok: true; undos: LetGoUndo[]; copies: number; bytes: number } | { ok: false; reason: string }> {
+  const one = ids.length === 1;
+  const gone = one ? "This run's copies are no longer kept." : "Some of these copies are no longer kept. Look again.";
+  const cps: RunCheckpoint[] = [];
+  for (const id of ids) {
+    const cp = conv.checkpoints?.find((c) => c.id === id);
+    if (!cp) return { ok: false, reason: gone };
+    const held = heldWhy(conv, cp);
+    if (held) return { ok: false, reason: one ? held : `${cap(runOf(turnOf(conv).get(cp.runId)))}: ${held}` };
+    cps.push(cp);
+  }
+  const read = new Map<string, Promise<number>>();
+  const before = cps.map((cp) => ({ id: cp.id, runId: cp.runId, files: structuredClone(cp.files) }));
+  let copies = 0;
+  let bytes = 0;
+  for (const cp of cps) {
+    const m = await measure(h.store, cp, read);
+    copies += m.copies;
+    bytes += m.bytes;
+  }
   // The texts kept out of band, read before anything goes, so Undo can write them back.
-  const texts: [string, string][] = [];
-  for (const ref of new Set(files.flatMap(snapshotRefs))) {
-    const v = await h.store.get<unknown>(ref).catch(() => undefined);
-    if (typeof v === "string") texts.push([ref, v]);
+  const texts = new Map<string, [string, string][]>();
+  for (const b of before) {
+    const t: [string, string][] = [];
+    for (const ref of new Set(b.files.flatMap(snapshotRefs))) {
+      const v = await h.store.get<unknown>(ref).catch(() => undefined);
+      if (typeof v === "string") t.push([ref, v]);
+    }
+    texts.set(b.id, t);
   }
   let why: string | undefined;
   let saved: Conversation;
   try {
     saved = await h.edit((c) => {
-      const cur = c.checkpoints?.find((x) => x.id === checkpointId);
-      if (!cur || !same(cur.files, files)) { why = "This run's copies changed since they were read. Look again."; return false; }
-      const stillHeld = heldWhy(c, cur);
-      if (stillHeld) { why = stillHeld; return false; }
-      cur.files = cur.files.map((f) => (hasCopy(f) ? withoutCopy(f, now) : f));
+      const curs: RunCheckpoint[] = [];
+      for (const b of before) {
+        const cur = c.checkpoints?.find((x) => x.id === b.id);
+        if (!cur || !same(cur.files, b.files)) { why = one ? "This run's copies changed since they were read. Look again." : "Some of these copies changed since they were read. Look again."; return false; }
+        const stillHeld = heldWhy(c, cur);
+        if (stillHeld) { why = one ? stillHeld : `${cap(runOf(turnOf(c).get(cur.runId)))}: ${stillHeld}`; return false; }
+        curs.push(cur);
+      }
+      for (const cur of curs) cur.files = cur.files.map((f) => (hasCopy(f) ? withoutCopy(f, now) : f));
     });
   } catch (e) {
     return { ok: false, reason: e instanceof Error ? e.message : String(e) };
@@ -221,21 +257,34 @@ export async function letGoCopies(h: CopyHost, conv: Conversation, checkpointId:
   if (why) return { ok: false, reason: why };
   // A key another checkpoint of this chat still names stays.
   const named = new Set((saved.checkpoints ?? []).flatMap((c) => c.files.flatMap(snapshotRefs)));
-  await deleteRefs(h.store, texts.map(([ref]) => ref).filter((r) => !named.has(r)));
-  const turn = turnOf(saved).get(cp.runId);
-  return { ok: true, copies: m.copies, bytes: m.bytes, undo: { checkpointId, runId: cp.runId, ...(turn ? { turn } : {}), at: now, files, texts } };
+  await deleteRefs(h.store, [...new Set([...texts.values()].flat().map(([ref]) => ref))].filter((r) => !named.has(r)));
+  const turns = turnOf(saved);
+  const undos = before.map((b): LetGoUndo => {
+    const turn = turns.get(b.runId);
+    return { checkpointId: b.id, runId: b.runId, ...(turn ? { turn } : {}), at: now, files: b.files, texts: texts.get(b.id) ?? [] };
+  });
+  return { ok: true, undos, copies, bytes };
 }
 
 /**
  * Undo a let-go: the texts go back into the store and the run's copies back onto its checkpoint, as they were. Refused
  * when the checkpoint is gone or its copies changed in another way since (then nothing is put back).
  */
-export async function undoLetGo(h: CopyHost, undo: LetGoUndo): Promise<{ ok: true } | { ok: false; reason: string }> {
-  const expected = undo.files.map((f) => (hasCopy(f) ? withoutCopy(f, undo.at) : f));
+export function undoLetGo(h: CopyHost, undo: LetGoUndo): Promise<{ ok: true } | { ok: false; reason: string }> {
+  return undoLetGoAll(h, [undo]);
+}
+
+/**
+ * Undo one let-go or several (a let-go of everything before a turn): every run's copies come back in one change of the
+ * chat, or none do and the texts written back are taken out again.
+ */
+export async function undoLetGoAll(h: CopyHost, undos: readonly LetGoUndo[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const one = undos.length === 1;
   // Only the keys that are gone are written; a key another checkpoint still names was never let go.
   const wrote: string[] = [];
   const drop = () => deleteRefs(h.store, wrote);
-  for (const [ref, text] of undo.texts) {
+  for (const [ref, text] of undos.flatMap((u) => u.texts)) {
+    if (wrote.includes(ref)) continue;
     try {
       if (typeof (await h.store.get<unknown>(ref).catch(() => undefined)) === "string") continue;
       await h.store.set(ref, text);
@@ -248,12 +297,17 @@ export async function undoLetGo(h: CopyHost, undo: LetGoUndo): Promise<{ ok: tru
   let why: string | undefined;
   try {
     await h.edit((c) => {
-      const cur = c.checkpoints?.find((x) => x.id === undo.checkpointId);
-      if (!cur) { why = "This run's checkpoint is no longer kept, so its copies can't come back."; return false; }
       // Storage may have trimmed inline previews since; what the snapshots are about must still match.
       const strip = (fs: FileSnapshot[]) => fs.map(({ beforeContent: _b, afterContent: _a, ...meta }) => meta);
-      if (!same(strip(cur.files), strip(expected))) { why = "This run's copies changed since, so they were not put back."; return false; }
-      cur.files = structuredClone(undo.files);
+      const curs: [RunCheckpoint, LetGoUndo][] = [];
+      for (const undo of undos) {
+        const cur = c.checkpoints?.find((x) => x.id === undo.checkpointId);
+        if (!cur) { why = one ? "This run's checkpoint is no longer kept, so its copies can't come back." : "A run's checkpoint is no longer kept, so these copies can't come back."; return false; }
+        const expected = undo.files.map((f) => (hasCopy(f) ? withoutCopy(f, undo.at) : f));
+        if (!same(strip(cur.files), strip(expected))) { why = one ? "This run's copies changed since, so they were not put back." : "Some of these copies changed since, so none were put back."; return false; }
+        curs.push([cur, undo]);
+      }
+      for (const [cur, undo] of curs) cur.files = structuredClone(undo.files);
     });
   } catch (e) {
     why = e instanceof Error ? e.message : String(e);
@@ -265,6 +319,83 @@ export async function undoLetGo(h: CopyHost, undo: LetGoUndo): Promise<{ ok: tru
   }
   return { ok: true };
 }
+
+/** What letting go of every copy from before a turn would cost, checked first. */
+export interface LetGoBeforeScope {
+  /** The turn (1-based) whose copies and later ones stay. */
+  before: number;
+  /** The runs whose copies would go, oldest first. */
+  runs: LetGoScope[];
+  copies: number;
+  bytes: number;
+  /** Files a rewind to before `before` could no longer put back, each named once. */
+  lost: string[];
+  /** Files those runs made: a rewind still removes them. */
+  made: string[];
+  /** Earlier runs whose copies stay, and why (Undo rewind needs them). */
+  kept: { turn: number; reason: string }[];
+}
+
+/** The runs before turn `before` with copies to let go, and those held. */
+function runsBefore(conv: Conversation, before: number): { cps: RunCheckpoint[]; kept: { turn: number; reason: string }[] } {
+  const turns = turnOf(conv);
+  const cps: RunCheckpoint[] = [];
+  const kept: { turn: number; reason: string }[] = [];
+  for (const cp of checkpointsOf(conv)) {
+    const turn = turns.get(cp.runId);
+    if (!turn || turn >= before || !cp.files.some(hasCopy)) continue;
+    const held = heldWhy(conv, cp);
+    if (held) kept.push({ turn, reason: held });
+    else cps.push(cp);
+  }
+  return { cps, kept };
+}
+
+/**
+ * What letting go of every copy kept from the turns before `before` would cost: the hub's storage trade-off in one press
+ * for a long chat. Runs in a set-aside branch and runs Undo rewind still needs are left out. Reads only.
+ */
+export async function letGoBeforeScope(store: CopyReader, conv: Conversation, before: number): Promise<{ ok: true; scope: LetGoBeforeScope } | { ok: false; reason: string }> {
+  const last = replayTurns(conv).length;
+  if (!Number.isInteger(before) || before < 2 || before > last) return { ok: false, reason: "Pick a turn after the first." };
+  const { cps, kept } = runsBefore(conv, before);
+  if (!cps.length) return { ok: false, reason: kept.length ? `Nothing can be let go from before turn ${before}: Undo rewind still needs those copies.` : `Nothing is kept from before turn ${before}.` };
+  const runs: LetGoScope[] = [];
+  for (const cp of cps) {
+    const r = await letGoScope(store, conv, cp.id);
+    if (r.ok) runs.push(r.scope);
+  }
+  const lost = [...new Set(runs.flatMap((r) => r.lost))];
+  // A file one run made and a later run changed again can't be put back as that later run found it.
+  const made = [...new Set(runs.flatMap((r) => r.made))].filter((l) => !lost.includes(l));
+  return { ok: true, scope: { before, runs, copies: runs.reduce((n, r) => n + r.copies, 0), bytes: runs.reduce((n, r) => n + r.bytes, 0), lost, made, kept } };
+}
+
+/** A let-go done, for its Undo: one run's (`before` absent) or every run's before a turn. */
+export interface LetGoDone {
+  undos: LetGoUndo[];
+  copies: number;
+  bytes: number;
+  before?: number;
+}
+
+/**
+ * Let go of every copy kept from the turns before `before`, on the person's second press, in one change of the chat.
+ * Refused when the runs to let go are not the ones the person was shown (`seen`, checkpoint ids), so a run that finished
+ * or a rewind in between is never let go unseen. Undo (`undoLetGoAll`) puts every one back.
+ */
+export async function letGoCopiesBefore(h: CopyHost, conv: Conversation, before: number, seen: readonly string[], now: number): Promise<{ ok: true; done: LetGoDone } | { ok: false; reason: string }> {
+  const last = replayTurns(conv).length;
+  if (!Number.isInteger(before) || before < 2 || before > last) return { ok: false, reason: "Pick a turn after the first." };
+  const ids = runsBefore(conv, before).cps.map((c) => c.id);
+  if (!ids.length) return { ok: false, reason: `Nothing is kept from before turn ${before}.` };
+  if (!same([...ids].sort(), [...seen].sort())) return { ok: false, reason: "What is kept changed since it was checked. Look again." };
+  const r = await letGoMany(h, conv, ids, now);
+  return r.ok ? { ok: true, done: { undos: r.undos, copies: r.copies, bytes: r.bytes, before } } : r;
+}
+
+const runOf = (turn: number | undefined) => (turn ? `turn ${turn}` : "a set-aside turn");
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** "120 KB", for the person. */
 export function sizeText(bytes: number): string {

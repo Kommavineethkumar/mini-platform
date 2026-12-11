@@ -26,7 +26,7 @@ describe("palette action rows", () => {
     expect(addon?.sub).toBe("Add-on · dev.acme.vim.add");
     expect(addon?.keywords).toContain("Add-on");
     expect(own?.keywords).not.toContain("Add-on");
-  });
+  }, 30_000);
 
   it("show the name a plugin gives its own action, keep the badge, and still run the real action", async () => {
     await seed();

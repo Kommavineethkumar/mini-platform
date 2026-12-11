@@ -1,5 +1,5 @@
 //! Capability calls: declared + granted check, agent rules, routing to providers, built-ins
-//! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`).
+//! (`actions.invoke`, `shell.views`, `activity.read`, `portal.api`, `browser.data`, `skills.write`).
 
 use crate::dispatch::{self, Verdict};
 use crate::state::S;
@@ -10,7 +10,7 @@ use mini_contract::{
 };
 use serde_json::{json, Value};
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data"];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write"];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -38,6 +38,7 @@ fn builtin_side_effect(cap: &str, op: &str) -> SideEffect {
         ("activity.read", _) => SideEffect::None,
         ("shell.views", _) => SideEffect::None,
         ("portal.api", _) => SideEffect::External,
+        ("skills.write", _) => SideEffect::Local,
         // the target action's own class is applied by the dispatcher
         ("actions.invoke", _) => SideEffect::None,
         _ => SideEffect::None,
@@ -180,6 +181,16 @@ pub(crate) async fn call_in(
         return Err(MiniError::forbidden("Only the bound local Agent view can use this progress request."));
     }
 
+    // `skills.write` is only for the first-party Agent's own window. A run is refused here, before the rules and agent
+    // mode below, so the person is never asked to approve a save that is certain to fail. The refusal is logged here
+    // (the dispatcher's own log below runs only for calls that get past this point).
+    if cap == "skills.write" && matches!(op, "check" | "save") {
+        if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx) {
+            state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
+            return Err(e);
+        }
+    }
+
     // Rules and agent mode apply when the agent drives its own app (the agent app's view or
     // worker). When another app's worker implements an action the agent already got through the
     // dispatcher, that action's decision covers its implementation; grants still apply.
@@ -234,6 +245,7 @@ pub(crate) async fn call_in(
         "portal.api" => portal::cap_request(state, call).await,
         "vault" if call.op == "fill" && call.args.get("requestId").is_some() => vault_answer_auth(state, &app, call).await,
         "notify" if call.op == "sessions" => notify_sessions(state, &app, call),
+        "skills.write" => skills_write(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -631,6 +643,36 @@ async fn actions_invoke(state: &S, app: &InstalledApp, call: CapCall) -> MiniRes
             dispatch::end_task(state, &call.actor, task)?;
             Ok(CapOutput::Json(json!({})))
         }
+        // Stain (TRUST-HOST.md Part 2): which of the app's chats its own run belongs to, so the run starts with what the
+        // host kept for that chat's earlier runs (stain_origins.rs `link_chat`). Only the app's own, live run; the app is the
+        // one the host verified from the token and the workspace is the call's own, so no caller can name another app's chat.
+        "stainChat" => {
+            let task = call.args.get("task").and_then(|v| v.as_str()).ok_or_else(|| MiniError::invalid("task is required"))?;
+            let chat = match call.args.get("chat") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(c)) => Some(c.clone()),
+                Some(_) => return Err(MiniError::invalid("chat must be a string or null.").with_detail(json!({ "reason": "bad_chat" }))),
+            };
+            let actor = dispatch::effective_actor(state, call.actor.clone(), Some(task), Some(app))?;
+            let mine = matches!(&actor, Actor::Agent { run_id, app_id } if run_id == task && app_id == &app.id);
+            if !mine {
+                return Err(MiniError::forbidden("Only the app's own agent run can name its chat."));
+            }
+            dispatch::claim_task(state, &actor, task);
+            if state.task_owners.lock().unwrap().get(task).map(String::as_str) != Some(format!("app:{}", app.id).as_str()) {
+                return Err(MiniError::forbidden("That task belongs to another app or agent."));
+            }
+            // A run that ended can still leave its chat (a later run then takes in nothing from it), never join one.
+            if chat.is_some() && state.ended_tasks.lock().unwrap().contains(task) {
+                return Err(MiniError::new(ErrorCode::Conflict, "That run has ended.").with_detail(json!({ "reason": "task_ended" })));
+            }
+            let state = state.clone();
+            let space = call.context.workspace.clone();
+            let out = tokio::task::spawn_blocking(move || crate::stain_origins::link_chat(&state, &actor, &space, chat.as_deref()))
+                .await
+                .map_err(|e| MiniError::internal(e.to_string()))??;
+            Ok(CapOutput::Json(out))
+        }
         // Earned leash (TRUST-HOST.md Part 4): the app's Replay rewound steps of one of its runs. Only that app's own calls
         // are read, and the host takes which line approved each step from its own activity rows.
         "rewound" => {
@@ -912,6 +954,37 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
     };
     let items = state.store.activity_query(&q)?;
     Ok(CapOutput::Json(json!({ "items": items })))
+}
+
+/// `skills.write` (CONTRACT § 3.9): `check` says whether the caller may save; `save` creates one profile skill. `call_in`
+/// has already refused every caller but the first-party Agent's own window ([`crate::skills::check_caller_context`]), so
+/// the Save click is the consent. The dispatcher logs only agentic callers, so the save is logged here.
+async fn skills_write(state: &S, app: &InstalledApp, call: CapCall) -> MiniResult<CapOutput> {
+    if !matches!(call.op.as_str(), "check" | "save") {
+        return Err(MiniError::not_found(format!("skills.write has no operation {}.", call.op)));
+    }
+    let (state, app) = (state.clone(), app.clone());
+    let value = tokio::task::spawn_blocking(move || {
+        let action = format!("cap:skills.write.{}", call.op);
+        let log = |summary: String, result: &str, detail: Value| {
+            state.log(&call.actor, Some(&app.id), "capability.call", Some(&action), summary, result, detail, task_of(&call.actor), Some(&call.context));
+        };
+        if call.op == "check" {
+            return Ok(json!({ "ok": true }));
+        }
+        let name = call.args.get("name").and_then(Value::as_str).unwrap_or_default();
+        let shown = crate::skills::one_line(name, 64);
+        let text = |key: &str| call.args.get(key).and_then(Value::as_str).ok_or_else(|| MiniError::invalid(format!("{key} is required")));
+        let saved = text("description").and_then(|d| text("body").and_then(|b| crate::skills::save(&state, &call.context, name, d, b)));
+        match &saved {
+            Ok(v) => log(format!("Saved the skill {shown}"), "ok", json!({ "id": v["id"], "bytes": v["bytes"] })),
+            Err(e) => log(format!("Could not save the skill {shown}"), "error", json!({ "error": e })),
+        }
+        saved
+    })
+    .await
+    .map_err(|e| MiniError::internal(e.to_string()))??;
+    Ok(CapOutput::Json(value))
 }
 
 /// The login's site as a bare lower-case host (`https://Example.com/login` and `example.com` both give `example.com`).

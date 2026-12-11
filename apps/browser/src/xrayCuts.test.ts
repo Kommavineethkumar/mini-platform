@@ -34,7 +34,7 @@ vi.mock("./webview", () => ({
   },
 }));
 
-const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests } = await import("./xrayCuts");
+const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of h.listeners) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -224,5 +224,39 @@ describe("X-ray cuts", () => {
 
     settings.value = { labsXray: false };
     expect(cutsForPage("w3")).toMatchObject({ everywhere: [], letThrough: [] });
+  });
+  it("cuts several sites on every site in one press, with one save and one call per page, and lifts exactly those the same way", async () => {
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.saved.length = 0; h.savedEverywhere.length = 0; h.savedLet.length = 0; h.refuse.clear();
+    h.storedPaused = []; h.storedEverywhere = []; h.storedLet = {};
+    settings.value = { labsXray: true };
+    startXrayCuts();
+    await settle();
+    h.blocked.length = 0;
+
+    setEverywhereSites("w1", ["ads.test", "doubleclick.net", "hotjar.com"], true);
+    expect(h.savedEverywhere, "one save").toEqual([["ads.test", "doubleclick.net", "hotjar.com"]]);
+    expect(h.saved, "news.test's own list gives up ads.test in the same save").toEqual([{}]);
+    expect(h.blocked, "each page is told once").toEqual([["w1", ["ads.test", "doubleclick.net", "hotjar.com"]], ["w2", ["ads.test", "doubleclick.net", "hotjar.com"]], ["w3", ["ads.test", "doubleclick.net", "hotjar.com"]]]);
+
+    h.blocked.length = 0;
+    setEverywhereSites("w1", ["doubleclick.net", "hotjar.com"], false);
+    expect(h.savedEverywhere.at(-1), "Undo lifts only those").toEqual(["ads.test"]);
+    expect(h.blocked).toEqual([["w1", ["ads.test"]], ["w2", ["ads.test"]], ["w3", ["ads.test"]]]);
+
+    h.blocked.length = 0;
+    const saves = h.savedEverywhere.length;
+    setEverywhereSites("w2", ["criteo.com", "taboola.com"], true);
+    expect(h.savedEverywhere.length, "from a private tab it is never saved").toBe(saves);
+    expect(cutsForPage("w2").everywhere).toEqual(["ads.test", "criteo.com", "taboola.com"]);
+    expect(cutsForPage("w3").everywhere, "and holds in private tabs only").toEqual(["ads.test"]);
+    expect(h.blocked).toEqual([["w2", ["ads.test", "criteo.com", "taboola.com"]]]);
+    setEverywhereSites("w2", ["criteo.com", "taboola.com", "ads.test"], false);
+    expect(cutsForPage("w2").everywhere, "a private tab lifts its own, never a saved one").toEqual(["ads.test"]);
+
+    h.blocked.length = 0;
+    setEverywhereSites("w1", [], true);
+    expect(h.blocked, "nothing to cut, nothing sent").toEqual([]);
+    settings.value = { labsXray: false };
   });
 });

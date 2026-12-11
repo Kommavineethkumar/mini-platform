@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.15.0",
-    "sha256": "763b8032007a8ab99609910c16ae2076c8cbb965f154e74f918e4ae85495379b",
-    "size": 1143801,
+    "version": "1.16.0",
+    "sha256": "fd492d66ac2b1b9fc279062b9793f54c2e35296f02c5ed7c7e6b25ce741f6f93",
+    "size": 1173005,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.15.0",
+      "version": "1.16.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -726,6 +726,37 @@
                 "minimum": 0,
                 "maximum": 8,
                 "description": "How many bot-to-bot handoffs led to this run."
+              },
+              "attachments": {
+                "type": "array",
+                "maxItems": 6,
+                "description": "Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "A label for the model (its last path segment, 60 characters). Never read as a path."
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "string",
+                      "description": "The file's bytes as plain base64 (no data: prefix)."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "mimeType",
+                    "data"
+                  ]
+                }
+              },
+              "runId": {
+                "type": "string",
+                "pattern": "^run_[a-z0-9]{12,60}$",
+                "description": "The id this run gets, so the caller can follow it with agent.run.get.v1 before it ends. Only the owner's own caller may pass one. Refused with conflict when a run has it already."
               }
             },
             "required": [
@@ -754,6 +785,37 @@
               },
               "steps": {
                 "type": "integer"
+              },
+              "files": {
+                "type": "array",
+                "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "description": "Guessed from the name."
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes the writing action reported, when it did."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "The run made it; false when it replaced a file that was there."
+                    }
+                  }
+                }
+              },
+              "filesOmitted": {
+                "type": "integer",
+                "description": "How many more files it wrote than files lists."
               }
             }
           },
@@ -2573,7 +2635,7 @@
         {
           "id": "agent.run.get.v1",
           "title": "Get one agent run",
-          "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+          "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
           "input": {
             "type": "object",
             "properties": {
@@ -2651,6 +2713,37 @@
                     "type": "boolean"
                   }
                 }
+              },
+              "files": {
+                "type": "array",
+                "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Only once the run has finished; absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "description": "Guessed from the name."
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes the writing action reported, when it did."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "The run made it; false when it replaced a file that was there."
+                    }
+                  }
+                }
+              },
+              "filesOmitted": {
+                "type": "integer",
+                "description": "How many more files it wrote than files lists."
               }
             }
           },
@@ -3658,6 +3751,10 @@
           "reason": "Keep conversations, runs and recipes."
         },
         {
+          "id": "skills.write",
+          "reason": "Save a task you repeat as a skill, after you review it."
+        },
+        {
           "id": "storage.docs",
           "reason": "Search a local index of your own chats in this workspace"
         },
@@ -3960,6 +4057,13 @@
           "default": true
         },
         {
+          "key": "suggestSkills",
+          "type": "boolean",
+          "title": "Suggest skills for repeated tasks",
+          "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
+          "default": true
+        },
+        {
           "key": "memoryPersonWide",
           "type": "boolean",
           "title": "Preferences follow me",
@@ -4169,8 +4273,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "dd9e5924aa301eebe08bccce1fb570d2a02f29ee961e3b8fdd9840d94ec8faf3",
-    "size": 476697,
+    "sha256": "c9ba9555de3e3934ef6e9377d9c8030a7fb6d0d23a02c8ded577e93ada9f9091",
+    "size": 483323,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6654,8 +6758,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "5c5f672429cf9536538b61878422db1112cf381628d7996a671854665ee797b5",
-    "size": 305723,
+    "sha256": "c741515341d26d6ef510932d2fdac38ee347f4d227d864c4d9116d3b6c4f5cf5",
+    "size": 305845,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -8307,8 +8411,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "796fbb39aea311b76b928e459e0f376d0932f5f19b585910f1c6da0c6cc52842",
-    "size": 226752,
+    "sha256": "180a012769ad87d9ccf3a92716a3218948b1ced161ebb93487118251f1be4407",
+    "size": 226847,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -9237,8 +9341,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "7f2d55a1e9ca72732c40f39b43cd21a8d91fa7cc4661adf561a8c1bfde33f1cd",
-    "size": 151459,
+    "sha256": "db133b2ddac1eee05082038d953710342986726a8a11fc305eec80a51c6589ec",
+    "size": 155565,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -10221,8 +10325,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "0f4211b560ef91598620008a0aeceee09967813de20250fe3793b64afc5f220f",
-    "size": 136113,
+    "sha256": "f0ecd6fd14a006e28b673f7ddeb5b370c6121f04173be86839fc4d7d7f77fade",
+    "size": 136355,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10771,8 +10875,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "340b299b18d1c87b23539a9c7d756f3ba38f497006151a261e74a187dbde8ac5",
-    "size": 227566,
+    "sha256": "a3bdb7eaeda69f17344339b43789165edaff513427cdcbe15fc47744d185b0a3",
+    "size": 228305,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -11539,8 +11643,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "77176df6372808ac33833be8f8b8d4ed17d42aca9ca5c09323e5a685e16053c3",
-    "size": 536301,
+    "sha256": "541036ea5c73b103d817b5906a9a245897fa7326bd59d39dd0475f8fd1ec5b1e",
+    "size": 536266,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -14838,8 +14942,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "4d488164cbb4e05115cb362b5f9632600835c0f1fb671ae8bf72b7f9a794ce76",
-    "size": 343632,
+    "sha256": "414b7ad2000ce156dd63cd8219b3e09870f3f3764d913f37af6fe84965d2d960",
+    "size": 345181,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15848,8 +15952,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "cd8388940d204883e68283d77043e3ced5851ca4a53d0b8119e2abe4cd61da52",
-    "size": 163805,
+    "sha256": "1f3f2e23200c2eb2b269de7b521af32f272ee53913ea6814f86ca83a046b3f36",
+    "size": 165409,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

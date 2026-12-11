@@ -1,0 +1,314 @@
+// @vitest-environment happy-dom
+// AGT-22 Checkpoint and rewind, in the Agent (ui/Checkpoints.tsx): the picker lists the chat's turns with the files each
+// changed; "Rewind to here" on a turn marks the later ones "Later" and shows what goes back before anything changes;
+// confirming sets the later turns aside and puts back only the files their runs wrote (a file changed since is left
+// alone), and "Undo rewind" writes them again. "Add a checkpoint" names the point the chat is at, and the picker lists
+// it. All of it is on with the Replay lab off, and it never invokes anything but the files' own read and write.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
+import { Chat } from "../src/ui/Chat";
+import { paletteCommands } from "../src/ui/CommandPalette";
+import { Controller } from "../src/ui/controller";
+
+const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
+
+function stub(settings: Record<string, unknown>) {
+  const files = new Map<string, string>();
+  const data = new Map<string, unknown>();
+  const invoked: string[] = [];
+  const toasts: string[] = [];
+  const invoke = async (action: string, input: { path: string; content?: string }) => {
+    invoked.push(action);
+    if (action === "editor.read.v1") return files.has(input.path) ? { status: "ok", output: { content: files.get(input.path) } } : { status: "denied", error: { code: "not_found", message: "no such file" } };
+    if (action === "editor.write.v1") { files.set(input.path, input.content ?? ""); return { status: "ok", output: {} }; }
+    return { status: "ok", output: {} };
+  };
+  const mini = {
+    context: { workspace: "test" }, settings,
+    on: () => () => undefined,
+    kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
+    model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
+    cap: async (cap: string, op: string, arg: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown }; action: string; input: { path: string } }) => {
+      if (cap === "storage.kv" && op === "compareExchange") {
+        const expected = arg.expected.present ? arg.expected.value : undefined;
+        if (JSON.stringify(data.get(arg.key)) !== JSON.stringify(expected)) return { swapped: false };
+        if (arg.replacement.present) data.set(arg.key, structuredClone(arg.replacement.value)); else data.delete(arg.key);
+        return { swapped: true };
+      }
+      if (cap === "actions.invoke" && op === "invoke") return invoke(arg.action, arg.input);
+      return { actions: ACTIONS };
+    },
+    capStream: async function* () { yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
+    actions: { list: async () => ACTIONS },
+    activity: { list: async () => [] },
+    ui: { setTitle() {}, island() {}, toast(t: string) { toasts.push(t); }, openView() {} },
+    invoke,
+  };
+  return { mini, files, invoked, toasts };
+}
+
+const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
+
+let root: HTMLElement;
+const controllers: Controller[] = [];
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  for (const c of controllers.splice(0)) c.dispose();
+});
+
+const user = (id: string, text: string): ConvItem => ({ kind: "user", id, text, at: 1 });
+const runItem = (id: string, runId: string): ConvItem => ({ kind: "run", id, runId, at: 1 });
+const tool = (id: string, action: string, o: Partial<Step> = {}): Step => ({ id, kind: "tool", action, title: `Step ${id}`, status: "ok", startedAt: 1000, endedAt: 1500, ...o });
+const run = (id: string, steps: Step[] = []): Run => ({
+  id, conversationId: "conv_1", title: `Run ${id}`, prompt: id, status: "done", startedAt: 1, endedAt: 2, mode: "ask", research: false, maxSteps: 25,
+  steps, segments: [{ type: "text", text: `Reply of ${id}.` }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui",
+});
+const history: ModelMessage[] = [
+  { role: "user", content: "Check the invoices" }, { role: "assistant", content: [{ type: "text", text: "Checked." }] },
+  { role: "user", content: "Fix q3.csv" }, { role: "assistant", content: [{ type: "text", text: "Fixed." }] },
+  { role: "user", content: "Update the budgets" }, { role: "assistant", content: [{ type: "text", text: "Updated." }] },
+];
+const snap = (path: string, before: string, after: string, at: number): FileSnapshot => ({ action: "editor.write.v1", app: "dev.mini.editor", path, existed: true, beforeContent: before, afterContent: after, at });
+// Turn 1 asked; turn 2 edited q3.csv and sent a mail; turn 3 edited budgets.md.
+const runs = () => [
+  run("r1"),
+  run("r2", [tool("w", "editor.write.v1", { risk: "write_local", input: { path: "q3.csv" } }), tool("s", "mail.send.v1", { title: "Send mail to Dana", risk: "send_publish" })]),
+  run("r3", [tool("w", "editor.write.v1", { risk: "write_local", input: { path: "budgets.md" } })]),
+];
+const chat = (o: Partial<Conversation> = {}): Conversation => ({
+  id: "conv_1", title: "Q3", createdAt: 1, updatedAt: 5,
+  items: [user("m1", "Check the invoices"), runItem("i1", "r1"), user("m2", "Fix q3.csv"), runItem("i2", "r2"), user("m3", "Update the budgets"), runItem("i3", "r3")],
+  history, lastRunId: "r3", lastStatus: "done",
+  checkpoints: [
+    { id: "cp_2", runId: "r2", label: "Before “Fix q3.csv”", itemCount: 3, historyLength: 2, createdAt: 2, files: [snap("q3.csv", "q1", "q2", 10)] },
+    { id: "cp_3", runId: "r3", label: "Before “Update the budgets”", itemCount: 5, historyLength: 4, createdAt: 3, files: [snap("budgets.md", "b1", "b2", 20)] },
+  ],
+  ...o,
+});
+
+async function setup(opts: { settings?: Record<string, unknown>; conv?: Conversation } = {}) {
+  const s = stub(opts.settings ?? {});
+  s.files.set("q3.csv", "q2");
+  s.files.set("budgets.md", "b2");
+  const c = new Controller(s.mini as never, init);
+  controllers.push(c);
+  await c.load();
+  for (const r of runs()) await c.store.saveRun(r);
+  await c.store.saveConversation(opts.conv ?? chat(), { raw: true });
+  c.set({ convs: await c.store.listConversations() });
+  await act(async () => { await c.open("conv_1"); });
+  await act(() => render(<Chat c={c} />, root));
+  return { c, ...s };
+}
+
+const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
+const must = <T,>(x: T | null | undefined, what: string): T => { if (x == null) throw new Error(`missing: ${what}`); return x; };
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const picker = () => root.querySelector<HTMLElement>('[aria-label="Checkpoints and rewind"]');
+const turns = () => [...(picker()?.querySelectorAll<HTMLElement>(".ag-cp-turn") ?? [])];
+const within = (el: Element | null | undefined, text: string) => [...(el?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+const ids = (c: Controller) => (c.state.conv?.items ?? []).map((i) => i.id);
+const openPicker = async () => {
+  await click(root.querySelector('button[aria-label="Checkpoints: rewind to a turn, or add a checkpoint"]'));
+  expect(picker()).toBeTruthy();
+};
+
+describe("checkpoints: the turn picker", () => {
+  it("is on with the Replay lab off: the header opens it, listing each turn with the files it changed", async () => {
+    const { c } = await setup();
+    expect(c.replayEnabled()).toBe(false);
+    // Replay's own per-message button stays a lab thing.
+    expect([...root.querySelectorAll("button")].some((b) => b.getAttribute("aria-label")?.startsWith("Rewind to here"))).toBe(false);
+    await openPicker();
+    expect(turns().map((t) => [must(t.querySelector(".ag-cp-n"), "n").textContent, must(t.querySelector(".ag-cp-files"), "files").textContent])).toEqual([
+      ["Turn 1", "No file changes kept"],
+      ["Turn 2", "Changed q3.csv"],
+      ["Turn 3", "Changed budgets.md"],
+    ]);
+    expect(within(turns()[0], "Rewind to here")).toBeTruthy();
+    expect(within(turns()[1], "Rewind to here")).toBeTruthy();
+    // The newest turn is where the chat is: nothing to rewind there.
+    expect(within(turns()[2], "Rewind to here")).toBeUndefined();
+    expect(turns()[2]?.textContent).toContain("Now");
+    // Escape closes it without changing anything.
+    await act(async () => { must(picker(), "picker").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(picker()).toBeNull();
+  });
+
+  it("Rewind to here shows the later turns as Later and what goes back; confirming restores the files and sets the turns aside; Undo rewind puts both back", async () => {
+    const { c, files, invoked } = await setup();
+    await openPicker();
+    await click(within(turns()[0], "Rewind to here"));
+    expect(turns().map((t) => t.hasAttribute("data-later"))).toEqual([false, true, true]);
+    expect(within(turns()[1], "Rewind to here")).toBeUndefined();
+    expect(turns()[1]?.textContent).toContain("Later");
+    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
+    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
+    expect(panel.getAttribute("aria-label")).toBe("Rewind to turn 1");
+    expect([...panel.querySelectorAll('[aria-label="Files this takes back"] li')].map((li) => li.textContent)).toEqual(["Restorebudgets.md", "Restoreq3.csv"]);
+    expect(panel.textContent).toContain("2 later turns are set aside");
+    expect(must(panel.querySelector('[role="note"]'), "outside").textContent).toBe("Can't be taken back: Send mail to Dana.");
+    // Looking changed nothing, and only read the files.
+    expect(files.get("q3.csv")).toBe("q2");
+    expect(files.get("budgets.md")).toBe("b2");
+    expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+    expect(new Set(invoked)).toEqual(new Set(["editor.read.v1"]));
+
+    await click(within(panel, "Rewind and restore 2 files"));
+    await settleUntil(() => files.get("q3.csv") === "q1" && !!picker()?.querySelector(".ag-cp-undo"));
+    expect(files.get("q3.csv")).toBe("q1");
+    expect(files.get("budgets.md")).toBe("b1");
+    expect(ids(c)).toEqual(["m1", "i1"]);
+    expect(c.state.conv?.replayUndo).toMatchObject({ itemId: "m2", via: "picker", changed: ["budgets.md", "q3.csv"] });
+    const stored = must(await c.store.getConversation("conv_1"), "stored");
+    expect(stored.branches?.find((b) => b.id !== stored.activeBranchId)?.items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewound; put back 2 files.");
+    expect(picker()?.querySelector(".ag-replay")).toBeNull();
+    expect(turns()).toHaveLength(1);
+    // Undo is offered in the picker and in the toast, with the lab off.
+    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Undo rewind");
+    expect(new Set(invoked)).toEqual(new Set(["editor.read.v1", "editor.write.v1"]));
+
+    await click(within(picker(), "Undo rewind"));
+    await settleUntil(() => files.get("q3.csv") === "q2" && files.get("budgets.md") === "b2");
+    expect(files.get("q3.csv")).toBe("q2");
+    expect(files.get("budgets.md")).toBe("b2");
+    expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+    expect(c.state.conv?.replayUndo).toBeUndefined();
+    await settleUntil(() => picker()?.querySelector(".ag-cp-note")?.textContent === "Rewind undone; 2 files written again.");
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewind undone; 2 files written again.");
+    expect(picker()?.querySelector(".ag-cp-undo")).toBeNull();
+  });
+
+  it("leaves a file changed since alone, says so, and Undo does not write it", async () => {
+    const { c, files } = await setup();
+    files.set("q3.csv", "my own edit");
+    await openPicker();
+    await click(within(turns()[0], "Rewind to here"));
+    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
+    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
+    expect(must([...panel.querySelectorAll("li")].find((li) => li.textContent?.includes("q3.csv")), "q3 row").textContent).toContain("It was changed after the run.");
+    expect(panel.textContent).toContain("1 file is left as it is, so no later work is lost.");
+    await click(within(panel, "Rewind and restore 1 file"));
+    await settleUntil(() => files.get("budgets.md") === "b1" && !!picker()?.querySelector(".ag-cp-note"));
+    expect(files.get("q3.csv")).toBe("my own edit");
+    expect(files.get("budgets.md")).toBe("b1");
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Rewound; put back 1 file. q3.csv was changed since and left as it is.");
+    expect(await c.undoRewind()).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
+    expect(files.get("q3.csv")).toBe("my own edit");
+    expect(files.get("budgets.md")).toBe("b2");
+  });
+
+  it("is locked while a run goes: nothing can be rewound or added", async () => {
+    await setup({ conv: chat({ lastStatus: "running" }) });
+    await openPicker();
+    const rewinds = turns().map((t) => within(t, "Rewind to here")).filter((b): b is HTMLButtonElement => !!b);
+    expect(rewinds).toHaveLength(2);
+    expect(rewinds.every((b) => b.disabled)).toBe(true);
+    expect(must(within(picker(), "Add a checkpoint"), "add").hasAttribute("disabled")).toBe(true);
+    expect(picker()?.textContent).toContain("Wait for the run to finish first.");
+  });
+
+  it("acts only on files: the controller's rewind ignores steps an app could take back, and works with the lab off", async () => {
+    const { c, files, invoked } = await setup();
+    expect(await c.rewindToMessage("m2")).toEqual({ ok: false, error: "Replay is off." });
+    const r = await c.rewindToTurn("m3", { keep: [], ...({ apps: ["r3:w"] } as object) });
+    expect(r).toMatchObject({ ok: true, files: { changed: ["budgets.md"] } });
+    expect(r.ok && r.apps).toBeFalsy();
+    expect(files.get("budgets.md")).toBe("b1");
+    expect(c.state.conv?.replayUndo?.apps).toBeUndefined();
+    expect(new Set(invoked)).toEqual(new Set(["editor.read.v1", "editor.write.v1"]));
+  });
+});
+
+describe("checkpoints: Undo rewind after a reload", () => {
+  it("keeps the picker's rewind with the chat, so Undo is still offered with the lab off after the Agent reopens", async () => {
+    const first = await setup();
+    expect((await first.c.rewindToTurn("m2")).ok).toBe(true);
+    expect(first.files.get("q3.csv")).toBe("q1");
+    await act(() => render(null, root));
+    const c = new Controller(first.mini as never, init);
+    controllers.push(c);
+    await c.load();
+    await act(async () => { await c.open("conv_1"); });
+    await act(() => render(<Chat c={c} />, root));
+    await settleUntil(() => !!document.querySelector(".mini-toasts .mini-toast"));
+    expect(document.querySelector(".mini-toasts")?.textContent).toContain("Rewound to before “Fix q3.csv”");
+    await openPicker();
+    await click(within(picker(), "Undo rewind"));
+    // Undo writes the files oldest change first: wait for the last one.
+    await settleUntil(() => first.files.get("q3.csv") === "q2" && first.files.get("budgets.md") === "b2");
+    expect(first.files.get("q3.csv")).toBe("q2");
+    expect(first.files.get("budgets.md")).toBe("b2");
+    expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+  });
+});
+
+describe("checkpoints: Add a checkpoint", () => {
+  it("names the point the chat is at now; the picker lists it; adding again there renames it; Forget drops only it", async () => {
+    const { c, files } = await setup();
+    await openPicker();
+    await click(within(picker(), "Add a checkpoint"));
+    const input = must(picker()?.querySelector<HTMLInputElement>('input[aria-label="Checkpoint name"]'), "name box");
+    expect(input.placeholder).toBe("After turn 3");
+    await act(async () => { input.value = "Before cleanup"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(within(picker(), "Add"));
+    await settleUntil(() => !!picker()?.querySelector(".ag-cp-mark"));
+    expect(c.state.conv?.marks).toMatchObject([{ label: "Before cleanup", afterItemId: "i3" }]);
+    expect(must(await c.store.getConversation("conv_1"), "stored").marks).toMatchObject([{ label: "Before cleanup", afterItemId: "i3" }]);
+    const row = must(turns()[2]?.querySelector(".ag-cp-mark"), "mark row");
+    expect(row.textContent).toContain("Checkpoint: Before cleanup");
+    expect(row.textContent).toContain("You're here");
+    expect(must(picker()?.querySelector(".ag-cp-note"), "note").textContent).toBe("Checkpoint “Before cleanup” added. It shows in the list below.");
+
+    expect(await c.addCheckpoint("Tidy point")).toMatchObject({ ok: true, renamed: true, mark: { label: "Tidy point" } });
+    expect(c.state.conv?.marks).toHaveLength(1);
+    await settle();
+    await click(must(picker()?.querySelector('button[aria-label="Forget the checkpoint “Tidy point”"]'), "forget"));
+    await settleUntil(() => !c.state.conv?.marks);
+    expect(c.state.conv?.marks).toBeUndefined();
+    expect(ids(c)).toEqual(["m1", "i1", "m2", "i2", "m3", "i3"]);
+    expect(files.get("q3.csv")).toBe("q2");
+  });
+
+  it("rewinds to a named checkpoint: it keeps its turn and sets the later ones aside", async () => {
+    const { c, files } = await setup({ conv: chat({ marks: [{ id: "k1", label: "q3 fixed", afterItemId: "i2", at: 4 }] }) });
+    await openPicker();
+    const row = must(turns()[1]?.querySelector(".ag-cp-mark"), "mark row");
+    await click(within(row, "Rewind to here"));
+    expect(turns().map((t) => t.hasAttribute("data-later"))).toEqual([false, false, true]);
+    await settleUntil(() => !!picker()?.querySelector('[aria-label="Files this takes back"] li'));
+    const panel = must(picker()?.querySelector<HTMLElement>(".ag-replay"), "preview");
+    expect(panel.getAttribute("aria-label")).toBe("Rewind to q3 fixed");
+    expect(panel.textContent).toContain("Rewind to “q3 fixed”");
+    expect(panel.textContent).toContain("1 later turn is set aside");
+    await click(within(panel, "Rewind and restore 1 file"));
+    await settleUntil(() => files.get("budgets.md") === "b1");
+    expect(files.get("q3.csv")).toBe("q2");
+    expect(ids(c)).toEqual(["m1", "i1", "m2", "i2"]);
+    // The checkpoint is still listed at its point, which is now where the chat is.
+    await settleUntil(() => turns().length === 2);
+    expect(must(turns()[1]?.querySelector(".ag-cp-mark"), "mark").textContent).toContain("You're here");
+  });
+
+  it("is in the palette with Rewind to a turn…, and not while a run goes", async () => {
+    const { c, toasts } = await setup();
+    const cmds = paletteCommands(c, c.state);
+    const open = must(cmds.find((x) => x.id === "chat.checkpoints"), "open command");
+    expect(open.label).toBe("Rewind to a turn…");
+    await act(async () => { await open.run(); });
+    expect(picker()).toBeTruthy();
+    await act(async () => { await must(cmds.find((x) => x.id === "chat.checkpoint.add"), "add command").run(); });
+    // The palette runs a command without waiting for it.
+    await settleUntil(() => !!c.state.conv?.marks && toasts.length > 0);
+    expect(c.state.conv?.marks).toMatchObject([{ label: "After turn 3", afterItemId: "i3" }]);
+    expect(toasts).toContain("Checkpoint “After turn 3” added");
+    const busy = paletteCommands(c, { ...c.state, session: { ...c.state.session, running: true } });
+    expect(busy.some((x) => x.id === "chat.checkpoint.add")).toBe(false);
+  });
+});

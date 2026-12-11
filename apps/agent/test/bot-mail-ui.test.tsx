@@ -197,7 +197,7 @@ describe("mail through mini.messages", () => {
     const row = root.querySelector(".ag-mail-list li")!;
     expect(row.textContent).toContain("Waiting for you");
     expect(root.textContent).toContain("1 waiting for you");
-    const start = [...row.querySelectorAll("button")].find((b) => b.textContent === "Start")!;
+    const start = [...row.querySelectorAll("button")].find((b) => b.textContent === "Start it")!;
     await act(async () => { start.click(); });
     await settle(80);
     expect(JSON.stringify(model[0])).toContain("What did your owner say about the merger?");
@@ -205,6 +205,30 @@ describe("mail through mini.messages", () => {
     expect(caps.filter((x) => x.op === "ask").map((x) => x.arg.prompt)).toEqual([expect.stringContaining("It is going ahead.")]);
     expect(log.replies).toEqual([]);
     expect(root.querySelector(".ag-mail-list li")!.textContent).not.toContain("Waiting for you");
+  });
+
+  it("deletes held mail from the Mail page without starting the bot, never holds it again, and Undo holds it again (AGT-49)", async () => {
+    const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "user:alice", body: "hi", subject: "Hello", mentions: [], hops: 0, at: Date.now() };
+    const { messages } = fakeMessages({ messages: [mail] });
+    const { c, model, data, id } = await setup({ messages });
+    await act(async () => { await c.checkMail(); });
+    await act(() => render(<Mail c={c} />, root));
+    await settle();
+    const held = () => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].find((t) => t.textContent?.startsWith("Held"));
+    expect(held()?.textContent).toContain("1");
+    await act(async () => { held()?.click(); });
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Delete “Hello”"]')?.click(); });
+    await settle(60);
+    expect(held()?.textContent).toContain("0");
+    expect(root.textContent).toContain("Nothing held for you.");
+    await act(async () => { await c.checkMail(); });
+    await settle();
+    expect(model).toEqual([]);
+    expect((data.get(`bot-mail:${id}`) as { state: string; reason?: string }[])[0]).toMatchObject({ state: "skipped", reason: "deleted" });
+    await act(async () => { root.querySelector<HTMLButtonElement>('button[aria-label="Undo deleting “Hello”"]')?.click(); });
+    await settle(60);
+    expect(held()?.textContent).toContain("1");
+    expect(root.querySelector(".ag-mail-list li")?.textContent).toContain("Waiting for you");
   });
 
   it("starts nothing in a personal workspace", async () => {

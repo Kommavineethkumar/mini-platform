@@ -10,13 +10,15 @@
 //   `calls.show {show}`, read from the Dashboard only and only with the lab on. It turns the window's toggle, nothing else.
 // - The Agent's "Open in the bar" sends a line it shows (`calls.open {line}`), and the shell puts it in ⌘K's bar as if pasted,
 //   only while the Agent's frame has the keyboard (callOpen.ts). The palette's confirm step is still the only thing that runs it.
+// - The Terminal hears `labs.copycall {on}` too: with the lab on, a `mini call` line selected in its output offers "Open in
+//   Mini's bar", the same `calls.open {line}` (apps/terminal/src/callOpen.ts).
 // It only shows, copies and opens a line; nothing runs, and nothing the Agent may do changes.
 import { effect } from "@preact/signals";
 import { labCopyCall } from "../state/labSignals";
 import { broadcast, handleCentrally, onFrameReady, post } from "./bridge";
 import { callsToggled } from "./callView";
 import { openCallLine, wireCallOpen } from "./callOpen";
-import { wireCallTerminal } from "./callTerminal";
+import { TERMINAL, wireCallTerminal } from "./callTerminal";
 import { wirePastedDash } from "./pastedDash";
 
 /** The Agent app (the same id as `AGENT_APP` in state/labs.ts, kept here so this module stays small). */
@@ -41,7 +43,7 @@ export function wireCallAgent(): void {
     if (last === undefined && !on) { last = on; return; }
     if (last === on) return;
     last = on;
-    broadcast(message(on), (c) => c.appId === AGENT);
+    broadcast(message(on), (c) => c.appId === AGENT || c.appId === TERMINAL);
   });
   let lastDash: string | undefined;
   effect(() => {
@@ -56,7 +58,7 @@ export function wireCallAgent(): void {
   // A new document (first load or a reload) starts off; it hears only when the lab is on.
   onFrameReady((ctx) => {
     if (!labCopyCall.peek()) return;
-    if (ctx.appId === AGENT) post(ctx, message(true));
+    if (ctx.appId === AGENT || ctx.appId === TERMINAL) post(ctx, message(true));
     else if (ctx.appId === DASHBOARD) post(ctx, dashMessage(true, callsToggled.peek()));
   });
   // The chord or Escape pressed with the keyboard in the Dashboard's frame: the window's toggle follows.

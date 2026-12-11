@@ -37,3 +37,14 @@ export function askingByTab(q: readonly Prompt[], tabs: readonly { id: string; p
   }
   return out;
 }
+
+/**
+ * Round forty-six: the Browser's own tab strip (ui/TabStrip.tsx), shown when Mini's sidebar is not showing the tabs, carries the
+ * same calm mark on a tab whose card waits, so a background tab that asks is seen there too. The sentence for one chip, or null:
+ * never for the tab in front of this view, whose card is already in view. Shown only: a press on the chip only brings the tab
+ * (and its card) to the front, and nothing here answers a request.
+ */
+export function stripAsking(lines: Readonly<Record<string, string>>, tabId: string, inFront: boolean): string | null {
+  if (inFront) return null;
+  return Object.hasOwn(lines, tabId) ? (lines[tabId] ?? null) : null;
+}

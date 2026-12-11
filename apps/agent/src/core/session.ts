@@ -75,6 +75,8 @@ export interface Queued {
   contextReview?: ContextReview;
   /** Exact provider/model for one reviewed goal continuation. Never use a fallback. */
   reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
+  /** The person typed this message in the composer and sent it unchanged (`RunOptions.typed`). Never set on a steering message handed back as a queued one. */
+  typed?: boolean;
   queuedAt?: number;
 }
 
@@ -92,6 +94,8 @@ export interface SendOptions {
   reviewedGoalRoute?: { provider?: string; model: string; readOnly?: boolean };
   /** Asked right before the message joins a run (`Admit`). */
   admit?: Admit;
+  /** The person typed this message in the composer and sent it unchanged: its run may count toward a skill offer. */
+  typed?: boolean;
 }
 
 export interface SessionState {
@@ -219,6 +223,7 @@ export class AgentSession {
       ...(o.targetBotId ? { targetBotId: o.targetBotId } : {}),
       ...(o.contextReview ? { contextReview: o.contextReview } : {}),
       ...(o.reviewedGoalRoute ? { reviewedGoalRoute: o.reviewedGoalRoute } : {}),
+      ...(o.typed ? { typed: true } : {}),
       queuedAt: this.p.now ? this.p.now() : Date.now(),
     };
     // A message for another mode or another bot is a turn of its own: it never steers the running one.
@@ -429,6 +434,8 @@ export class AgentSession {
   private async optionsFor(q: Queued): Promise<RunOptions> {
     const base = this.options();
     let o: RunOptions = q.interactionMode ? { ...base, interactionMode: q.interactionMode } : base;
+    // a message to a bot runs under that bot's role and actions, so it is not the person's own work
+    if (q.typed && !q.targetBotId) o = { ...o, typed: true };
     if (q.targetBotId) {
       const bot = await new AgentStore(this.p.store).getConversation(q.targetBotId).catch(() => undefined);
       if (!bot?.bot) throw Object.assign(new Error("That bot no longer exists."), { code: "not_found", detail: { conversation: q.targetBotId } });

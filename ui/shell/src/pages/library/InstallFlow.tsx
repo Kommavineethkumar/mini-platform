@@ -281,11 +281,12 @@ export function ReviewDialog(props: {
 /**
  * The review's four cells under the map (lab "What it can touch"): What, Where, Cost and Undo, in the approval card's order
  * and look, so an install asks the way every other request does. They follow the tiles as the person switches them off.
+ * An installed app's Library page draws the same cells under its map (installedCells), with its own test id and label.
  */
-function FourCells({ cells }: { cells: ReviewCells }) {
+export function FourCells({ cells, testid = "review-cells", label = "The request, in four cells" }: { cells: ReviewCells; testid?: string; label?: string }) {
   const row: [string, ReviewCells[keyof ReviewCells]][] = [["What", cells.what], ["Where", cells.where], ["Cost", cells.cost], ["Undo", cells.undo]];
   return (
-    <dl class="ac-cells" data-testid="review-cells" aria-label="The request, in four cells"
+    <dl class="ac-cells" data-testid={testid} aria-label={label}
       style={{ paddingTop: "var(--sp-25)", borderTop: "1px solid var(--hair)", fontSize: textPx(12.5) }}>
       {row.map(([term, c]) => (
         <div class="ac-cell" key={term} data-cell={term.toLowerCase()}>

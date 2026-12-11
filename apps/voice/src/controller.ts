@@ -10,6 +10,7 @@ import { face, initial, isOpen, reduce, type Event } from "./core/session";
 import { effectiveLanguage } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
+import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
@@ -67,6 +68,8 @@ export const CLOSE_AFTER_SILENT_MS = 2600;
 export const LEVELS = 96;
 /** An open session that nobody talks to closes after this long (the original Mini's `idleStop`). */
 export const IDLE_STOP_MS = 90_000;
+/** The last stretch of that silence is counted down where the person can see it, with a way to keep listening (VOI-02). */
+export { CLOSING_WARN_MS };
 /** After Mini stops speaking its echo is still in the room: the gate stays raised this long. */
 export const ECHO_TAIL_MS = 1500;
 /** Interim transcripts kept per turn (with their times), to put Talk and point's mark numbers where they were made. */
@@ -100,6 +103,8 @@ export class VoiceController {
   private disposed = false;
   private cancelWait: (() => void) | null = null;
   private cancelIdle: (() => void) | null = null;
+  /** When the open session closes for silence, while it is counting down to it (the last CLOSING_WARN_MS), else null. */
+  closesAt: number | null = null;
   private grantOpened = false;
   private gate = new NoiseGate(true);
   private rawSeen = false;
@@ -322,20 +327,41 @@ export class VoiceController {
     if (st.speaking) this.lastLoud = t;
   }
 
-  /** Re-arm the 90 s idle stop. */
+  /** Re-arm the 90 s idle stop: quiet for 75 s, then a 15 s countdown the person can see and stop (`keep`). */
   private armIdle() {
     this.cancelIdle?.(); this.cancelIdle = null;
+    this.clearClosing();
     if (!this.open || this.disposed) return;
-    this.cancelIdle = this.p.after(IDLE_STOP_MS, () => { this.cancelIdle = null; this.onIdle(); });
+    this.cancelIdle = this.p.after(IDLE_STOP_MS - CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onQuiet(); });
+  }
+  /** Busy or mid-sentence: not idle. */
+  private get busy() {
+    const ph = this.s.phase;
+    return ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech);
+  }
+  private onQuiet() {
+    if (!this.open) return;
+    if (this.busy) { this.armIdle(); return; }
+    this.closesAt = this.p.now() + CLOSING_WARN_MS;
+    this.notifyListeners();
+    this.cancelIdle = this.p.after(CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onIdle(); });
   }
   private onIdle() {
     if (!this.open) return;
-    const ph = this.s.phase;
     // Busy or mid-sentence: not idle, look again later.
-    if (ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech)) { this.armIdle(); return; }
+    if (this.busy) { this.armIdle(); return; }
+    this.closesAt = null;
     this.p.notify("Voice stopped listening after 90 seconds of silence.");
     this.end();
   }
+  private clearClosing() {
+    if (this.closesAt === null) return;
+    this.closesAt = null;
+    this.notifyListeners();
+  }
+
+  /** "Keep listening" on the closing countdown: the session stays open and the silence clock starts again. */
+  keep() { this.touch(); }
 
   /** Stop recording and carry on to transcription (Done, key release, silence, the recording's own limit). */
   async stop() {
@@ -644,6 +670,7 @@ export class VoiceController {
 
   private cancelAll() {
     this.cancelIdle?.(); this.cancelIdle = null;
+    this.closesAt = null;
     this.gate.discard();
     this.rawSeen = false;
     this.session++;

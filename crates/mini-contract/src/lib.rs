@@ -641,6 +641,7 @@ pub const CAPABILITIES: &[&str] = &[
     "channels.read",
     "channels.send",
     "host.desktop",
+    "skills.write",
 ];
 
 /// Capabilities granted without a review prompt. (`shell.views` is not here: an app may always open
