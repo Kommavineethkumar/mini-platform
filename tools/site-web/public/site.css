@@ -117,6 +117,14 @@ h1 .dot { color: var(--dot); }
 /* ---------- the window mock (Mini's Nightshift obsidian tokens) ---------- */
 .hero-shot { margin-top: 64px; margin-bottom: 0; }
 .hero-shot figcaption { margin-top: 18px; text-align: center; font-size: 13px; color: var(--silver); }
+.hero-clip { margin-top: 40px; margin-bottom: 0; }
+.hero-clip figcaption { margin-top: 18px; text-align: center; font-size: 13px; color: var(--silver); }
+.hero-clip-frame {
+  aspect-ratio: 1600 / 1000; overflow: hidden; clip-path: inset(0 round 16px);
+  background: #050505 url("/vendor/demo/hero.jpg") center / cover no-repeat;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.12), 0 40px 100px -30px rgba(0,0,0,.9);
+}
+.hero-clip video { display: block; width: 100%; height: auto; }
 .win {
   --desk: #050505; --side: #111112; --ground: #0c0c0e; --raised: #18181b; --raised2: #1d1d21; --pill: #1a1a1e; --pop: #1c1c20;
   --w-ink: #f5f5f7; --w-ink2: #e4e4ea; --muted: #b0b0bc; --faint: #868693;
@@ -497,6 +505,7 @@ h1 .dot { color: var(--dot); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .btn, .mega summary::after, .mega-panel, .pulse, .w-toast, .feat, .app-card, .app-card::before { animation: none; transition: none; }
+  .hero-clip video { display: none; }
 }
 @media (forced-colors: active) {
   .btn, .app-card, .panel, .tile, .plat { border: 1px solid CanvasText; }
