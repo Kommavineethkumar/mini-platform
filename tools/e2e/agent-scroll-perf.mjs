@@ -101,7 +101,7 @@ try {
   assert.equal(blur.solid.composer, "none", "solid variant: the composer must not blur");
   const report = { gpu, headed: HEADED, turns: TURNS, repeats: REPEATS, scrolledPx: runs.glass[0].scrolled, blur, glass: summarise(runs.glass), solid: summarise(runs.solid) };
   console.log(JSON.stringify(report, null, 2));
-  if (OUT) writeFileSync(OUT, JSON.stringify(report, null, 2) + "\n");
+  if (OUT) writeFileSync(OUT, `${JSON.stringify(report, null, 2)}\n`);
 } finally {
   try { await browser?.close(); } finally { await host.close(); }
 }
