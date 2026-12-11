@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { USER_PACKS_LS, USER_PACKS_V2_LS, addUserPack, dropUserPack, packById, reloadThemePacksForTests, userPacks } from "./themePack";
+import { USER_PACKS_LS, USER_PACKS_MAX, USER_PACKS_V2_LS, addUserPack, dropUserPack, packById, reloadThemePacksForTests, userPacks } from "./themePack";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mistFile = (): { kind: string; theme: Record<string, unknown> } => JSON.parse(readFileSync(join(here, "../themes/mist/theme.json"), "utf8"));
@@ -88,6 +88,24 @@ describe("where a person's own packs are stored", () => {
     expect(addUserPack(copy(nightFile(), "later")).ok).toBe(true);
     expect(ids(USER_PACKS_V2_LS)).toEqual(["early"]);
     expect(ids(USER_PACKS_LS)).toEqual(["kept", "later"]);
+  });
+
+  it("keeps the format 2 packs when an older shell has filled its own key to the cap, and still refuses an add", () => {
+    addUserPack(copy(mistFile(), "mist-own"));
+    addUserPack(copy(mistFile(), "mist-two"));
+    // The older shell counts only its own key, so it can fill it while the format 2 key already holds two.
+    mem.set(USER_PACKS_LS, JSON.stringify(Array.from({ length: USER_PACKS_MAX }, (_, i) => copy(nightFile(), `night-${i}`))));
+    reloadThemePacksForTests();
+    expect(userPacks.value).toHaveLength(USER_PACKS_MAX + 2);
+    expect(packById("mist-own")?.format).toBe(2);
+    expect(packById("mist-two")?.format).toBe(2);
+    // A save (here a drop) writes both keys from what was read: nothing read may be missing from it.
+    expect(dropUserPack("night-0")).toBe(true);
+    expect(ids(USER_PACKS_V2_LS)).toEqual(["mist-own", "mist-two"]);
+    expect(ids(USER_PACKS_LS)).toHaveLength(USER_PACKS_MAX - 1);
+    // Over the cap, the list cannot grow.
+    expect(addUserPack(copy(nightFile(), "one-more")).ok).toBe(false);
+    expect(packById("one-more")).toBeNull();
   });
 
   it("takes the format 2 key's copy when an id is in both, and ignores a format 1 file placed in the format 2 key", () => {

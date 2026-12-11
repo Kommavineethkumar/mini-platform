@@ -703,12 +703,15 @@ function readUserPackKey(key: string, only2: boolean): ThemePack[] {
     return out;
   } catch { return []; }
 }
-/** Both keys. A format 2 pack still in `USER_PACKS_LS` (written before they had a key of their own) is read, and moves at the next save; the same id in both keys is the one in `USER_PACKS_V2_LS`. */
+/**
+ * Both keys. A format 2 pack still in `USER_PACKS_LS` (written before they had a key of their own) is read, and moves at the next save; the same id in both keys is the one in `USER_PACKS_V2_LS`.
+ * Each key is capped on its own and the two together are not: an older shell can fill its key while the format 2 key already holds packs, and cutting the joined list would drop those from the next save. `addUserPack` still refuses an add at the cap, so a longer list cannot grow.
+ */
 function readUserPacks(): ThemePack[] {
   const byId = new Map<string, ThemePack>();
   for (const p of readUserPackKey(USER_PACKS_LS, false)) byId.set(p.id, p);
   for (const p of readUserPackKey(USER_PACKS_V2_LS, true)) byId.set(p.id, p);
-  return [...byId.values()].slice(0, USER_PACKS_MAX);
+  return [...byId.values()];
 }
 /** The packs a person has added on this device. */
 export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
