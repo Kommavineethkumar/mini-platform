@@ -4114,6 +4114,6 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   apps/agent/test/bot-history-studio.test.tsx (open a version, restore from it, Undo on the restored row, no Undo after
   another change, waits for a run, the new success text), apps/agent/test/memory-sheet.test.tsx (the Tidying select,
   its write and the History line, a failed write; the held row, its source, Save behind the confirm, No thanks).
-- Left: the chat card "1 memory is waiting for your yes" that AGT-27's mock opens with is not built (the run's reply
-  already says it held something). Versions are named by their time, not numbered as in the mock. Not looked at in a
+- Left: the chat card "1 memory is waiting for your yes" that AGT-27's mock opens with is not built (whether the run's reply mentions it
+  is not checked here). Versions are named by their time, not numbered as in the mock. Not looked at in a
   running Mini window. BUILD.md's three rows still say Partial.

@@ -1576,5 +1576,5 @@ button.todo-strip:hover { background: var(--hover); }
 .bs-version-card.added { background: var(--ok-wash); color: var(--ok-ink); }
 .bs-version-facts { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
 .bs-version-facts dt { font-size: var(--fs-meta); color: var(--muted); }
-.bs-version-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-version-open .bs-version-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bs-version-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

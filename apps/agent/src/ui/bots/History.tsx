@@ -54,7 +54,7 @@ function Changes({ v, older }: { v: BotVersion; older: BotVersion | undefined })
 /** One version on its own, read-only: what changed, then everything it holds. */
 function OpenVersion({ v, older, label, actions }: { v: BotVersion; older: BotVersion | undefined; label: string; actions: ComponentChildren }) {
   return (
-    <div class="bs-version-open" role="region" aria-label={label}>
+    <section class="bs-version-open" aria-label={label}>
       <div class="bs-version-label">What changed</div>
       <Changes v={v} older={older} />
       <div class="bs-version-label">What this version holds</div>
@@ -67,7 +67,7 @@ function OpenVersion({ v, older, label, actions }: { v: BotVersion; older: BotVe
         ))}
       </dl>
       <div class="bs-version-acts">{actions}</div>
-    </div>
+    </section>
   );
 }
 
