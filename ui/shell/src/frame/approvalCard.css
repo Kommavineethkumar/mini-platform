@@ -54,6 +54,8 @@
    addresses, and a swap made on the send in the body colour, so it reads as what the send now does. */
 .ac-stain-values > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
 .ac-stain-values > li.ac-swapped { color: var(--ink); }
+/* The list holds the focus only for the moment a swap redraws its row; it is never a stop on Tab, so it draws no ring. */
+.ac-stain-values:focus { outline: none; }
 .ac-swap-choice, .ac-swap-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .ac-swap-list { margin: 0; padding: 0; list-style: none; }
 /* "See what Stain kept" (Labs Stain): a quiet look under the marked lines, set in from the card's edge as they are. */
