@@ -86,6 +86,29 @@
       "sideEffect": "local",
       "handler": "worker",
       "preview": { "kind": "text", "template": "Types “{data}” into a terminal session" }
+    },
+    {
+      "id": "terminal.run.v1",
+      "title": "Run a command in a terminal session",
+      "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends. Refuses a session that already runs a command.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "sessionId": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Which shell session to run in (an id from terminal.sessions.v1)." },
+          "command": { "type": "string", "minLength": 1, "maxLength": 16384, "description": "One line to run, for example \"npm test\". No newlines." },
+          "waitSeconds": { "type": "integer", "minimum": 1, "maximum": 55, "description": "How long to wait for it to finish. Default 30." }
+        },
+        "required": ["sessionId", "command"],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
+        "required": ["ok", "sessionId", "finished", "exitCode", "output", "truncated"]
+      },
+      "sideEffect": "external",
+      "handler": "worker",
+      "timeoutMs": 60000
     }
   ],
   "topbar": {
