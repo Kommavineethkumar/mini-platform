@@ -96,6 +96,8 @@ export const PACK_OWN_MAX = 24;
 /** Text a person reads (4.5:1) and marks they only need to find (3:1), as the kit's own contrast tests ask. */
 export const PACK_TEXT_MIN = 4.5;
 export const PACK_MARK_MIN = 3;
+/** A themed field's edge against the surface around it: a hairline that can be seen, not a mark (the kit's own card hairline draws at about 1.14:1). */
+export const PACK_EDGE_MIN = 1.1;
 
 /** The washes the kit lays over a fill on hover and press (--hover, --sel, --press in ui/kit/src/tokens.css): their alpha, over white in dark and black in light. */
 export const KIT_WASHES: Record<PackMode, { rgb: Rgb; hover: number; sel: number; press: number }> = {
@@ -268,20 +270,27 @@ function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors:
       }
     }
   }
-  // C3: the field keeps an edge: a solid, unblurred ring of 1px or more, 3:1 on every surface.
+  // C3: the field keeps an edge: an unblurred ring of 1px or more that, drawn on each surface, stands apart from it by a
+  // hairline's weight (PACK_EDGE_MIN). It may be see-through, like the hairline on a card. The 3:1 ring is the kit's own,
+  // and it returns under Increase contrast, where every look variable is reset (`lookCss`).
+  const usesAccent = (l: { color: string }) => /^\$(?:on-)?accent(?:@\d+)?$/.test(l.color);
+  /** A layer's colour as it is written out: the token's value, with the layer's own `@` transparency when it has one. */
+  const drawn = (l: { color: string }): string | null => {
+    const m = LOOK_LIMITS.tokenRef.exec(l.color);
+    if (m === null || m[1] === undefined || !hasOwn(tokens, m[1])) return null;
+    const value = tokens[m[1]] as string;
+    return m[2] === undefined ? value : alphaHex(value, Number(m[2]) / 100);
+  };
   for (const state of ["rest", "hover"]) {
     const ev = slotAt(look, "field", state, "elevation");
     if (ev === undefined) continue;
     const at = `components.field.${state}.elevation`;
     const layers = typeof ev === "string" && ev.startsWith("$") && look.scales?.shadows && hasOwn(look.scales.shadows, ev.slice(1)) ? look.scales.shadows[ev.slice(1)] ?? [] : [];
     const rings = layers.filter((l) => l.inset !== true && (l.blur ?? 0) === 0 && (l.spread ?? 0) >= 1);
-    const colour = (l: { color: string }) => LOOK_LIMITS.tokenRef.exec(l.color);
-    const solid = (l: { color: string }) => { const m = colour(l); return m !== null && m[2] === undefined && m[1] !== undefined && hasOwn(tokens, m[1]) && (tokens[m[1]] as string).length === 7; };
-    const plain = rings.filter((l) => solid(l) && !/^\$(?:on-)?accent$/.test(l.color));
-    const ring = plain[0];
-    if (!ring) { errors.push(rings.some((l) => /^\$(?:on-)?accent$/.test(l.color)) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more, a colour with no transparency`); continue; }
-    const hex = tokens[(colour(ring) as RegExpExecArray)[1] as string] as string;
-    for (const s of SURFACES) need(hex, `the edge of ${at}`, tokens[s] as string, s, PACK_MARK_MIN);
+    const ring = rings.find((l) => !usesAccent(l) && drawn(l) !== null);
+    if (!ring) { errors.push(rings.some(usesAccent) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more`); continue; }
+    const edge = drawn(ring) as string;
+    for (const s of SURFACES) { const bg = tokens[s] as string; need(hex(drawnOn(edge, rgbOf(bg))), `the edge of ${at}`, bg, s, PACK_EDGE_MIN); }
   }
 }
 
