@@ -59,6 +59,7 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
     hookSettings: async () => mini.settings?.hooks,
     fileAgentSettings: async () => mini.settings?.agents,
     fileCommandSettings: async () => mini.settings?.commands,
+    runHealthSetting: async () => mini.settings?.runHealth,
     runHookCommand: async (input, scope) => mini.cap("host.process", "run", { ...input, context: scope }),
     bgStart: (input, scope) => mini.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => mini.cap("host.process", "status", { taskId }),

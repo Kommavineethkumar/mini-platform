@@ -497,13 +497,23 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       // a hook never changes how the run ended
     }
     // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
-    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. The person's off switch (`runHealthSetting`) is read inside the same limit. No signal: a stopped run is stamped too.
     if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
       const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
       try {
         // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
         const clock = () => (p.now ? p.now() : Date.now());
-        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
+        if (budget > 0) {
+          await boundedHook(
+            async () => {
+              // Asked here, inside the time limit: a slow or failing settings read costs at most the budget and is skipped (never stamped).
+              if ((await p.runHealthSetting?.()) === false) return;
+              return stampRun(new AgentStore(p.store), p.store, result.run, { now: clock });
+            },
+            undefined,
+            budget,
+          );
+        }
       } catch {
         // run health never changes how the run ended
       }

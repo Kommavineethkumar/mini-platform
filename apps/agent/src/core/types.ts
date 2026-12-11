@@ -1304,6 +1304,8 @@ export interface AgentPlatform {
   hookSettings?: () => Promise<unknown>;
   fileAgentSettings?: () => Promise<unknown>;
   fileCommandSettings?: () => Promise<unknown>;
+  /** The run-health setting as stored (`true`/`false`/unset). Only an explicit `false` means off. Run health asks at each settle. */
+  runHealthSetting?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
 }
 
