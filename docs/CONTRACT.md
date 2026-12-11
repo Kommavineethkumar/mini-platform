@@ -1580,7 +1580,7 @@ A person customises the spacing, size, border, weight, order and visibility of r
 
 The shell validates every `layoutEdit.*` message from a frame (`parseAppMessage`): region ids with `isRegionId`, patches clamped by `sanitizeOverride`, measurements finite and bounded, keys from the list above. The frame's edits are filed under the sending app's id, never one the frame names. Limits: 400 regions per app, 200 apps or sites, a store of at most 1.5 MB (the settings route accepts 2 MiB).
 
-Native pages (the Browser app's websites, `sites[origin]`) are not iframes; the Browser relays through its existing `host.webview` `eval` path, with extra messages `layoutEdit.sites`, `layoutEdit.sitesWanted`, `layoutEdit.siteRevert` and `layoutEdit.page` between the shell and the first-party Browser app only. The route, the site key rule and the threat model are in [design/layout-editor/PHASE3.md](design/layout-editor/PHASE3.md).
+Native pages (the Browser app's websites, `sites[origin]`) are not iframes; the Browser relays through its existing `host.webview` `eval` path, with extra messages `layoutEdit.sites`, `layoutEdit.sitesWanted`, `layoutEdit.siteRevert`, `layoutEdit.siteEdit` (added 2026-12-11, additive: Page actions › "Change This Site's Layout…" asks the shell to start the editor in Pane scope on the sending Browser pane; older shells ignore it) and `layoutEdit.page` between the shell and the first-party Browser app only. The route, the site key rule and the threat model are in [design/layout-editor/PHASE3.md](design/layout-editor/PHASE3.md).
 
 Safety: the way back (⌘⇧E, the palette command "Revert layout to original", the toolbar) is never inside an editable region and ignores overrides; a stored override that would hide a region holding it is ignored.
 

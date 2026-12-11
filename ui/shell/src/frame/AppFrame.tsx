@@ -38,7 +38,8 @@ import { startFrameTimer, type FrameTimer } from "../state/frameTiming";
 import { frameIdentities, frameIdentity } from "../state/frameLru";
 import { sameContext } from "../state/contextSwitch";
 import { showAppMenu } from "../state/appMenu";
-import { clearLassoSelection, setLassoSelection, toShellRect } from "../state/lasso";
+import { clearLassoSelection, runLassoOn, setLassoSelection, toShellRect } from "../state/lasso";
+import { BROWSER_APP } from "../state/layoutEditSites";
 import type { FrameHandoff, HandoffInit } from "../state/popHandoff";
 import { announce, announceFromFrame, forgetFrameAnnouncer } from "../state/announce";
 import { readSettings } from "./settingsPush";
@@ -511,6 +512,15 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const r = ref.current?.getBoundingClientRect();
           if (hid) break;
           showAppMenu({ items: msg.items, x: (r?.left ?? 0) + (msg.x ?? 24), y: (r?.top ?? 0) + (msg.y ?? 24), answer: (selected) => { if (msg.id) post(reg.ctx, { type: "commandResult", re: msg.id, output: { selected } }); } });
+          break;
+        }
+        case "lasso.run": { // flow BRW-21: the Browser's right-click menu ran a Lasso shortcut; only the first-party Browser, only while it shows
+          const el = ref.current;
+          if (a.id !== BROWSER_APP || hid || !el) break;
+          void runLassoOn({
+            app: a.id, appName: a.manifest.name, kind: "text", text: msg.text, url: msg.url, title: msg.title, item: it.id,
+            rect: toShellRect(el.getBoundingClientRect(), { w: el.offsetWidth, h: el.offsetHeight }, msg.rect),
+          }, msg.action);
           break;
         }
         case "selection": { // Lasso: only the visible, focused frame's selection counts (a hidden tab or a side pane must not raise the panel)

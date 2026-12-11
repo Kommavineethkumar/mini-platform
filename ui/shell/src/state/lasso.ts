@@ -2,11 +2,11 @@
 // `lasso`), the selection an app reported, and running a shortcut on it. The pure model is lassoActions.ts; the panel that draws
 // all this is frame/Lasso.tsx. Every side effect goes through `LassoDeps`, so the run logic is tested without a shell.
 import { signal } from "@preact/signals";
-import type { InvokeRequest, InvokeResponse } from "@mini/types";
+import type { InvokeRequest, InvokeResponse, LassoRunAction } from "@mini/types";
 import { api, explain } from "../api/client";
 import { sendIntent } from "../frame/IntentChooser";
 import {
-  actionInputFor, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
+  actionInputFor, BUILTIN_ACTIONS, DEFAULT_PREFS, freeTextPrompt, LASSO_KEY, parsePrefs, promptFor, serializePrefs, urlFor,
   type LassoAction, type LassoContext, type LassoPrefs,
 } from "./lassoActions";
 import { openUrl } from "./openUrl";
@@ -250,4 +250,29 @@ export async function runLasso(what: LassoAction | { typed: string }, d: LassoDe
   } catch (e) {
     show({ status: "error", label, error: explain(e) });
   }
+}
+
+// ---------------------------------------------------------------- from another menu (flow BRW-21)
+
+/**
+ * The card's shortcut `id` as a press on its row would run it: the person's own version when they kept one (an edited prompt), else the
+ * built-in. With the card turned off in Settings there is no panel to answer in, so a prompt's answer goes to the Agent instead.
+ */
+export function lassoActionFor(prefs: LassoPrefs, id: LassoRunAction): LassoAction | null {
+  const a = prefs.actions.find((x) => x.id === id && x.run.kind === "prompt") ?? BUILTIN_ACTIONS.find((x) => x.id === id) ?? null;
+  if (!a) return null;
+  return !prefs.enabled && a.run.kind === "prompt" ? { ...a, run: { ...a.run, answer: "agent" } } : a;
+}
+
+/**
+ * The Browser's right-click menu ran Summarize, Translate or Explain on its selection: the card opens on that text at once (where the
+ * menu was) and runs the same shortcut through `runLasso`, so the answer, the errors and the Agent hand-off are the card's own. A run
+ * already in flight is left alone.
+ */
+export async function runLassoOn(sel: LassoSelection, id: LassoRunAction, d: LassoDeps = realDeps): Promise<void> {
+  if (lassoRun.peek().status === "running" || sel.kind !== "text" || !sel.text.trim()) return;
+  const action = lassoActionFor(lassoPrefs.peek(), id);
+  if (!action) return;
+  openLassoWith(sel);
+  await runLasso(action, d);
 }
