@@ -76,7 +76,9 @@ export function Pill({ children, kind = "neutral", dot, icon }: { children?: Com
 
 export function Badge({ children, kind = "neutral" }: { children?: ComponentChildren; kind?: Kind }) {
   const [bg, fg] = KIND[kind];
-  return <span class="num" style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", borderRadius: "var(--r-sm)", background: bg, color: fg, flex: "none" }}>{children}</span>;
+  // Neutral is the class's own look (and the look's to change); the other kinds paint inline.
+  const named = kind !== "neutral";
+  return <span class="num mini-badge" data-kind={named ? kind : undefined} style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", ...(named ? { background: bg, color: fg } : null), flex: "none" }}>{children}</span>;
 }
 
 export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children}</span>;
@@ -96,7 +98,7 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
   return (
     <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", borderRadius: "var(--r-xs)", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center", transition: "background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease)", ...(checked ? { background: "var(--accent)", color: "var(--on-accent)" } : { boxShadow: "inset 0 0 0 1.5px var(--hair3)" }) }}>
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
       </span>
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
@@ -151,7 +153,7 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
         const on = it.value === value;
         return (
           <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(it.value)}
-            style={!box && on ? { background: "var(--raised)", boxShadow: "var(--pill-shadow)" } : undefined}>
+            data-fallback={!box && on ? "" : undefined}>
             {it.label}
           </button>
         );
@@ -347,12 +349,18 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
-export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised)", radius = 8, svg }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string }) {
+export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
+  // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
-    <span style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, boxShadow: "var(--pill-shadow)", display: "inline-flex", alignItems: "center", justifyContent: "center", color }}>
+    <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
       {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
     </span>
   );
+}
+
+/** A quiet grouping surface: a filled, rounded block that holds related rows. Its fill, radius and elevation are the look's to set. */
+export function Group({ children, style }: { children?: ComponentChildren; style?: JSX.CSSProperties }) {
+  return <div class="mini-group" style={style}>{children}</div>;
 }
 
 export function Spinner({ size = 11, color = "var(--agent)" }: { size?: number; color?: string }) {

@@ -16,7 +16,18 @@ const GOLDEN = join(here, "lookGolden.json");
  * `reduce(normalise(css))` renders it (with its media wrapper, and with each hook already replaced by its fallback), so no entry
  * contains `var(--c-`, and a rule has the same entry whether or not it carries its hooks.
  */
-const ADDED_RULES: readonly string[] = [];
+const ADDED_RULES: readonly string[] = [
+  // K1: the checkbox, badge, tile, segmented fallback and group rules that replaced inline styles or are new.
+  ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--hair3);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
+  ".mini-check > .box[data-checked]{background: var(--accent);color: var(--on-accent);box-shadow: none;}",
+  ".mini-badge{border-radius: var(--r-sm);}",
+  ".mini-badge:not([data-kind]){background: var(--fill2);color: var(--muted);}",
+  ".mini-tile{display: inline-flex;align-items: center;justify-content: center;color: var(--ink);background: var(--raised);border-radius: 8px;box-shadow: var(--pill-shadow);}",
+  '.mini-tile[data-tone="accent"]{color: var(--accent-text);background: var(--fill2);box-shadow: none;}',
+  ".mini-seg [data-fallback]{background: var(--raised);box-shadow: var(--pill-shadow);}",
+  ".mini-group{background: var(--fill);border-radius: var(--r-xl);box-shadow: none;}",
+  "@media (forced-colors: active){.mini-group{border: 1px solid ButtonText;}}",
+];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
 function normalise(css: string): string {
