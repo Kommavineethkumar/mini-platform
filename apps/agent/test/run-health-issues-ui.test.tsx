@@ -74,7 +74,8 @@ it("names every action after its Issue, describes it, and says when a snooze end
   const issues = [view({ fp: "a" }), view({ fp: "d", group: "snoozed", snoozedUntil: Date.now() + 86_400_000 })];
   await draw(fake(), state(issues));
   const names = buttons().map((b) => b.getAttribute("aria-label")).filter(Boolean);
-  expect(names).toEqual([`Resolve: ${TITLE}`, `Snooze: ${TITLE}`, `Mute: ${TITLE}`, `Not a problem: ${TITLE}`, `Bring back: ${TITLE}`]);
+  const one = `${TITLE}, in chats (1 of 2)`;
+  expect(names).toEqual([`Resolve: ${one}`, `Snooze: ${one}`, `Mute: ${one}`, `Not a problem: ${one}`, `Bring back: ${TITLE}, in chats (2 of 2)`]);
   expect(new Set(names).size).toBe(names.length);
   const hints = buttons().filter((b) => b.getAttribute("aria-label")).map((b) => root.querySelector(`#${CSS.escape(b.getAttribute("aria-describedby") ?? "none")}`));
   expect(hints.every((h) => h?.classList.contains("sr-only"))).toBe(true);
@@ -124,12 +125,28 @@ it("names a bot by its title, or says a bot when it is gone", async () => {
   expect(root.textContent).toContain("In a bot");
 });
 
+it("gives every button in the tab its own name, even when rows read the same", async () => {
+  const other = view({ fp: "c", signal: "stopped_by_limit", key: "" });
+  await draw(fake(), state([view({ fp: "a", subject: "chats" }), view({ fp: "b", subject: "bot:b1" }), other]));
+  const names = buttons().map((b) => b.getAttribute("aria-label")).filter(Boolean);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names).toContain(`Resolve: ${TITLE}, in chats`);
+  expect(names).toContain(`Resolve: ${TITLE}, in Scout`);
+  expect(names).toContain("Resolve: Runs keep hitting a limit");
+  await draw(fake(), state([view({ fp: "a", subject: "bot:b1" }), view({ fp: "b", subject: "bot:b2" })], {}, { convs: [{ id: "b1", title: "Scout", bot: true }, { id: "b2", title: "Scout", bot: true }] }));
+  const twins = buttons().map((b) => b.getAttribute("aria-label")).filter((n) => n?.startsWith("Resolve"));
+  expect(twins).toEqual([`Resolve: ${TITLE}, in Scout (1 of 2)`, `Resolve: ${TITLE}, in Scout (2 of 2)`]);
+  const all = buttons().map((b) => b.getAttribute("aria-label")).filter(Boolean);
+  expect(new Set(all).size).toBe(all.length);
+});
+
 it("says loading, empty, unread and off in their own words", async () => {
   await draw(fake(), state([], { loading: true }));
   expect(root.textContent).toContain("Loading…");
   await draw(fake(), state([]));
   expect(root.textContent).toContain("No issues. Runs that go wrong again and again will show up here.");
   await draw(fake(), state([], { unread: true }));
+  expect(root.textContent).toContain("Could not read the issue list.");
   expect(root.textContent).not.toContain("No issues");
   expect(root.textContent).not.toContain("Loading…");
   expect(named("Clear run health data")).toBeDefined();

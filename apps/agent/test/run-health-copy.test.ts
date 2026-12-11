@@ -84,6 +84,10 @@ describe("Issue rows", () => {
     expect(issueWhere(view({ subject: "bot:b1" }), (id) => (id === "b1" ? "Scout" : undefined))).toBe("In Scout");
     expect(issueWhere(view({ subject: "bot:b2" }))).toBe("In a bot");
   });
+  it("reads a blank bot name as a bot", () => {
+    expect(issueWhere(view({ subject: "bot:b1" }), () => "")).toBe("In a bot");
+    expect(issueWhere(view({ subject: "bot:b1" }), () => "   ")).toBe("In a bot");
+  });
   it("lists the facts in a fixed order", () => {
     expect(issueFacts(view({ count: 1, recent: { hit: 1, of: 1 } }))).toEqual(["Seen once", "1 of the last 1 runs"]);
     expect(issueFacts(view({ cameBack: true, cleanSince: 2 }))).toEqual(["Seen 2 times", "2 of the last 5 runs", "Came back", "2 clean runs since"]);

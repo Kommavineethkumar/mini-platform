@@ -26,8 +26,13 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
     setNote((n) => ({ ...n, [v.fp]: outcome === "failed" ? "Could not save that." : "" }));
   };
 
+  const titleOf = (v: IssueView) => issueTitle(v, actions);
+  const whereOf = (v: IssueView) => { const w = issueWhere(v, botName); return w.charAt(0).toLowerCase() + w.slice(1); };
+  const names = rowNames(h?.issues ?? [], titleOf, whereOf);
+
   const row = (v: IssueView) => {
-    const title = issueTitle(v, actions);
+    const title = titleOf(v);
+    const name = names.get(v.fp) ?? title;
     const where = [issueWhere(v, botName), issueFacts(v).join(" · "), `last seen ${ago(v.lastSeenAt)}`];
     if (v.group === "snoozed" && v.snoozedUntil) where.push(`Snoozed until ${new Date(v.snoozedUntil).toLocaleDateString()}`);
     return (
@@ -39,7 +44,7 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
             const hintId = `issue-hint-${v.fp}-${k}`;
             return (
               <span key={k}>
-                <Button size="sm" kind="ghost" label={`${CHANGE_LABELS[k]}: ${title}`} describedBy={hintId} busy={busy === v.fp} onClick={() => void change(v, k)}>{CHANGE_LABELS[k]}</Button>
+                <Button size="sm" kind="ghost" label={`${CHANGE_LABELS[k]}: ${name}`} describedBy={hintId} busy={busy === v.fp} onClick={() => void change(v, k)}>{CHANGE_LABELS[k]}</Button>
                 <span id={hintId} class="sr-only">{CHANGE_HINTS[k]}</span>
               </span>
             );
@@ -58,7 +63,8 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
   }
   const body = !h || (h.loading && h.issues.length === 0) ? <p class="muted">Loading…</p>
     : !on ? <p class="muted">{OFF}</p>
-    : h.unread ? null
+    // Nothing is retried without remounting, so a blank pane would leave the person guessing: tell them, in a neutral line.
+    : h.unread ? <p class="muted">Could not read the issue list.</p>
     : h.issues.length === 0 ? <p class="muted">No issues. Runs that go wrong again and again will show up here.</p>
     : GROUP_ORDER.filter((g) => groups[g]).map((g) => {
       const id = `issues-group-${g}`;
@@ -71,6 +77,27 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
     });
 
   return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{body}<ClearFooter c={c} /></div>;
+}
+
+/** Each row's name for its buttons: its title; with where it was seen when another row has the same title; with its place in that run of rows when even those match. */
+function rowNames(views: readonly IssueView[], titleOf: (v: IssueView) => string, whereOf: (v: IssueView) => string): Map<string, string> {
+  const group = (list: readonly IssueView[], keyOf: (v: IssueView) => string): Map<string, IssueView[]> => {
+    const out = new Map<string, IssueView[]>();
+    for (const v of list) out.set(keyOf(v), [...(out.get(keyOf(v)) ?? []), v]);
+    return out;
+  };
+  const names = new Map<string, string>();
+  for (const [title, same] of group(views, titleOf)) {
+    const first = same[0];
+    if (!first) continue;
+    if (same.length === 1) { names.set(first.fp, title); continue; }
+    for (const [where, rows] of group(same, whereOf)) {
+      rows.forEach((v, i) => {
+        names.set(v.fp, rows.length === 1 ? `${title}, ${where}` : `${title}, ${where} (${i + 1} of ${rows.length})`);
+      });
+    }
+  }
+  return names;
 }
 
 /** The two-step Clear: it is there whether run health is on or off, so a person who turned it off can still delete what was recorded. */

@@ -116,7 +116,7 @@ export const issueTitle = (v: IssueView, actions?: ActionList): string => TITLES
 /** Where an Issue was seen: chats, or one bot (by its name when the caller knows it). */
 export function issueWhere(v: IssueView, botName?: (id: string) => string | undefined): string {
   if (!v.subject.startsWith("bot:")) return "In chats";
-  return `In ${botName?.(v.subject.slice(4)) ?? "a bot"}`;
+  return `In ${botName?.(v.subject.slice(4))?.trim() || "a bot"}`;
 }
 
 /** The facts under an Issue row, in a fixed order. */
