@@ -38,7 +38,7 @@ it("shows one update icon when a newer Mini exists and opens Settings › About"
   act(() => render(h(AppUpdateBand, {}), root));
   const b = root.querySelector<HTMLButtonElement>('button[aria-label="Mini 1.5.0 is available. Open About"]');
   expect(b).not.toBeNull();
-  act(() => { b!.click(); });
+  act(() => { b?.click(); });
   expect(openCore).toHaveBeenCalledWith("settings", "", { section: "about" });
   act(() => { appUpdate.value = status(false); });
   expect(root.querySelector("button")).toBeNull();

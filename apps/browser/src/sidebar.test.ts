@@ -189,10 +189,10 @@ describe("answering the sidebar", () => {
   it("Undo of a close (TAB-03) brings that very tab back, in front, once; a private tab offers no Undo", async () => {
     const { mini } = await import("./mini");
     await open("a"); await open("b");
-    await S.dispatch({ type: "createGroup", id: "g_q", name: "Queues", tabId: "a", color: "#123456" } as any);
-    await S.dispatch({ type: "activate", id: "b", now: Date.now() } as any);
+    await S.dispatch({ type: "createGroup", id: "g_q", name: "Queues", tabId: "a", color: "#123456" });
+    await S.dispatch({ type: "activate", id: "b", now: Date.now() });
     expect(await cmd("sidebar.close", { id: "a" })).toEqual({ ok: true, undo: "undoClose" });
-    await S.dispatch({ type: "removeGroup", id: "g_q" } as any); // its group went meanwhile: it is made again
+    await S.dispatch({ type: "removeGroup", id: "g_q" }); // its group went meanwhile: it is made again
     vi.mocked(mini.ui.focus).mockClear();
     const res = await cmd("sidebar.action", { id: "a", action: "undoClose" });
     expect(res).toEqual({ ok: true, ids: ["a"] });

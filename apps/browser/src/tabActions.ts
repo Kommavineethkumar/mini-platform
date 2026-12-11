@@ -138,12 +138,13 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   // Oldest first, so the most recently closed ends up in front.
   for (const entry of [...taken].reverse()) {
     let group: string | null = null;
-    if (entry.group && !entry.pinned) {
-      const g = tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name);
-      const again = made.get(entry.group.id);
+    const eg = entry.group;
+    if (eg && !entry.pinned) {
+      const g = tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name);
+      const again = made.get(eg.id);
       if (g) group = g.id;
       else if (again) group = again;
-      else { group = entry.group.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
+      else { group = eg.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color }); }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
     // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.

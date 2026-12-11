@@ -39,7 +39,7 @@ it("Cmd+W closes the tab with a toast whose Undo brings that tab back in front, 
     const undo = toastButton(root, "Undo");
     expect(undo).toBeTruthy();
 
-    await act(async () => { undo!.click(); await wait(150); });
+    await act(async () => { undo?.click(); await wait(150); });
     expect(tabs.value.activeId).toBe("t_cu_doc");
     expect(tabs.value.tabs.filter((t) => t.id === "t_cu_doc")).toHaveLength(1);
     expect(tabs.value.tabs.find((t) => t.id === "t_cu_doc")).toMatchObject({ url: "https://doc.example/", parentId: "t_cu_parent" });
@@ -67,7 +67,8 @@ it("Undo pressed after the tab came back another way says so on the failure toas
   const fail = vi.fn();
   expect(await closeTabWithUndo("t_cu_twice", { toast: say, toastError: fail })).toBe(true);
   expect(say).toHaveBeenCalledWith("Closed “Twice”.", expect.objectContaining({ label: "Undo" }), CLOSE_UNDO_MS);
-  const run = say.mock.calls[0]![1].run as () => void;
+  const [, opts] = say.mock.calls[0] ?? [];
+  const run = (opts as { run: () => void }).run;
   run(); await wait(150);
   expect(tabs.value.tabs.filter((t) => t.id === "t_cu_twice")).toHaveLength(1);
   run(); await wait(150);

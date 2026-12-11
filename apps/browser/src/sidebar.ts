@@ -192,7 +192,7 @@ export async function dropWakeScheduleIfIdle(): Promise<void> {
 // ---------------------------------------------------------------- commands
 
 /** Run one effect of a planned command. A close the person can undo answers `undo` for the command's result (flow TAB-03). */
-async function perform(e: Effect): Promise<{ undo?: string } | void> {
+async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
   const tab = tabs.value.tabs.find((t) => t.id === e.id);
   switch (e.kind) {
     case "activate": mini.ui.focus(); break;

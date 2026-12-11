@@ -27,7 +27,7 @@ const app = (id: string, name: string, category: string, views: { id: string; ti
 const empty = () => ({ mode: 1, items: [{ id: "n1", appId: NOTES, viewId: "main", slot: "pane" }] }) as ShellLayout;
 let root: HTMLElement;
 const button = () => root.querySelector<HTMLButtonElement>('.topband button[aria-label="Open agent panel"], .topband button[aria-label="Close agent panel"]');
-const press = () => act(() => { button()!.click(); });
+const press = () => act(() => { button()?.click(); });
 const agentItems = () => layout.value.items.filter((i) => i.appId === AGENT);
 
 beforeEach(() => {

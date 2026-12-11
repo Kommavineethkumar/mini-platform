@@ -24,7 +24,7 @@ export function closeQuits(f: CloseFacts): boolean | null {
   if (!f.isMain) return null;
   if (f.otherWindows > 0) return false;
   const b = f.background;
-  if (!b || !b.supported) return null;
+  if (!b?.supported) return null;
   if (b.keepRunning && b.allowed && b.tray?.available === true) return false;
   if (!b.keepRunning || !b.allowed || b.tray?.available === false) return true;
   return null;

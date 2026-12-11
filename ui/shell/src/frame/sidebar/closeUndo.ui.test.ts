@@ -40,7 +40,7 @@ beforeEach(() => {
   state.toasts.length = 0; state.said.length = 0;
   state.answer = { ok: true, undo: "undoClose" }; state.undoAnswer = { ok: true, ids: ["t1"] };
 });
-afterEach(() => { act(() => render(null, root)); document.querySelectorAll(".popover, [role=menu]").forEach((n) => n.remove()); });
+afterEach(() => { act(() => render(null, root)); for (const n of document.querySelectorAll(".popover, [role=menu]")) n.remove(); });
 
 describe("reading the app's answer", () => {
   it("takes only undoClose, so an answer can't name another action for the Undo button", () => {
