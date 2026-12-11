@@ -249,3 +249,21 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** shell (What needs you, first; `labs.attention`, `ui/shell/src/state/attention.ts`).
 - **Needs:** Terminal (`apps/terminal/src/agents.ts` `agentSidebarState`) publishes the same flags, `{agent, unread}`, for a session whose agent asks the person something (`waiting`) and for one whose turn ended while its tab was not looked at (done or failed, `unseen`). The shell cannot tell them apart, so with the Lab on both rank as "needs you"; the second belongs under "unseen". The row needs one more signal, either a new optional `state` flag for "asks the person" (contract § 3.8: `crates/mini-host/src/sidebar.rs`, `sdk/types/sidebar.ts`, the shell's `sidebarModel.ts`, `docs/CONTRACT.md`) or `agent` only while the agent works or asks. Either changes what Terminal publishes today, so it is asked for here and not made on the shell's side.
 - **Status:** proposed, not implemented. Until then the shell counts a session as working only while it is `loading`, as waiting while it is `agent` + `unread` without `loading`, and as idle otherwise.
+
+## run-health-RH1 — record the run-health data boundary as the next D-number
+
+- **From:** agent-app (run health, `docs/superpowers/specs/2026-12-11-run-health-design.md`).
+- **Needs:** Integrator: record the proposed decision text in the spec's section "13. Team view (portal)" in `docs/DECISIONS.md` as the next D-number (written "D-new" in app and portal copy). It sets the run-health data boundary: stamps are counts, enums and ids only, and stay on the device. A device may send closed-vocabulary counts about its own agent runs to the org's own portal only when the org allows it (`agent.teamHealth`) and the person turns it on; that sending is built in stage 8, so nothing reaches the portal before then. The owner was shown the wording on 2026-12-11 and replied "Proceed. Complete all, and push to main."; the integrator confirms the wording with the owner when the decision is given its number.
+- **Status:** open
+
+## run-health-RH2 — Dashboard "Needs you" reads open Issues
+
+- **From:** agent-app (run health).
+- **Needs:** Dashboard: the "Needs you" source (`apps/dashboard/src/core/needs.ts`) reads run status only. Later stages want it to also read open Issues. No change needed for stage 1.
+- **Status:** open
+
+## run-health-RH3 — host routing `task` field for background model calls
+
+- **From:** agent-app (run health).
+- **Needs:** Host routing: a `task` field for background model calls (`ROUTING_TASKS` / `CompleteRequest`) so the cheap judged-signal model can be chosen. Needed from stage 5; not stage 1.
+- **Status:** open

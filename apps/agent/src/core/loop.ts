@@ -42,6 +42,7 @@ import { promptSkills, skillsBlock } from "./skills";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { stampRun } from "./run-health-store";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
 import { BudgetPool, MAX_FANOUT_CONCURRENCY, MAX_REPORT_CHARS, Mutex, Slots, childProgressLine, fenceReport, reportSummary, runChildTurn, touchesBrowser, type ChildRunHost, type SubAgentSpec } from "./subagents";
@@ -268,6 +269,8 @@ const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
 /** The most model attempts one model step makes (retries and a fallback included). */
 const MAX_MODEL_ATTEMPTS = 6;
+/** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
+const STAMP_BUDGET_MS = 2_000;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -489,6 +492,18 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       await boundedHook(() => input.options.hooks?.onSettled?.({ run: result.run, conversation: result.conversation }), input.signal);
     } catch {
       // a hook never changes how the run ended
+    }
+    // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
+    if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
+      const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
+      try {
+        // The platform's clock, the one the run's times were taken on, so the ring's age limit agrees with them.
+        const clock = () => (p.now ? p.now() : Date.now());
+        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run, { now: clock }), undefined, budget);
+      } catch {
+        // run health never changes how the run ended
+      }
     }
   }
   return result;
@@ -2549,7 +2564,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
-      const step: Step = { id: newId("step"), kind: "tool", action: action?.id ?? tu.name, toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
