@@ -30,7 +30,7 @@ vi.mock("@mini/sdk", async (actual) => {
 import worker from "../../agent/src/worker";
 import { ON, call, fakeCtx, say, type CapArgs } from "../../agent/test/liveboardHost";
 import { READ_ACTION, type BoardEdit, type ReadOutput } from "../src/liveboard";
-import type { BoxShape, Connector, Shape, ShapeId } from "../src/model";
+import { isBox, isConnector, type BoxShape, type Connector, type Shape, type ShapeId } from "../src/model";
 import { QUIET_MS } from "../src/useLiveboard";
 import { ASHA, BEN, joinHarness, tick, until, type JoinPerson } from "./liveboardJoin";
 
@@ -56,21 +56,21 @@ const draw = (who: JoinPerson, shapes: [ShapeId, Shape][]) => act(async () => { 
 /** A box's place on the board itself: its own corner plus those of the frames it sits in. */
 function placed(who: JoinPerson, id: ShapeId): { x: number; y: number; w: number; h: number } | undefined {
   const s = who.board.get(id)?.value;
-  if (!s || s.kind === "connector") return undefined;
+  if (!isBox(s)) return undefined;
   let x = s.x, y = s.y, up = s.parent.id;
   while (up !== "root") {
     const p = who.board.get(up)?.value;
-    if (!p || p.kind === "connector") break;
+    if (!isBox(p)) break;
     x += p.x; y += p.y; up = p.parent.id;
   }
   return { x, y, w: s.w, h: s.h };
 }
 const joins = (who: JoinPerson, a: ShapeId, b: ShapeId): Connector[] =>
-  who.board.entries().map((e) => e.value).filter((s): s is Connector => s.kind === "connector" && "shape" in s.from && "shape" in s.to
+  who.board.entries().map((e) => e.value).filter((s): s is Connector => isConnector(s) && "shape" in s.from && "shape" in s.to
     && ((s.from.shape === a && s.to.shape === b) || (s.from.shape === b && s.to.shape === a)));
 /** The shapes (not lines) whose text holds `part`. */
 const withText = (who: JoinPerson, part: string): ShapeId[] =>
-  who.board.entries().filter((e) => e.value.kind !== "connector" && (e.value.text ?? "").includes(part)).map((e) => e.id as ShapeId);
+  who.board.entries().filter((e) => isBox(e.value) && (e.value.text ?? "").includes(part)).map((e) => e.id as ShapeId);
 const edited = (): BoardEdit[] => join.deliveries().flatMap((d) => d.input.edits);
 
 /** The Agent's cursor in the pane as the person sees it: where the element is moved to (screen px) and what it is named. */
@@ -216,7 +216,7 @@ describe("the Agent's verdicts on a person's edits, with both apps real", () => 
 
     // The person's shape is kept as it was drawn, and nothing joins it to the flow any more.
     expect(kept(P)).toEqual(drawn[P]);
-    const toP = asha.board.entries().filter((e) => e.value.kind === "connector" && [e.value.from, e.value.to].some((x) => "shape" in x && x.shape === P));
+    const toP = asha.board.entries().filter((e) => isConnector(e.value) && [e.value.from, e.value.to].some((x) => "shape" in x && x.shape === P));
     expect(toP).toEqual([]);
     expect(joins(asha, stepShape(asha, "a"), P)).toEqual([]);
     expect(joins(asha, P, stepShape(asha, "c"))).toEqual([]);

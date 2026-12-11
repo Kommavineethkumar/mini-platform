@@ -20,7 +20,7 @@ import { nodeSize, type Measure } from "./graph/measure";
 import type { Graph, GraphColor, GraphEdge, GraphNode, NodeShape } from "./graph/types";
 import { graphToBoard } from "./graphBoard";
 import {
-  attached, buildTree, CONNECTOR_STROKE, descendants, edgePos, isBox, isConnector, isShapeId, MAX_TEXT, removeOps,
+  attached, buildTree, CONNECTOR_STROKE, descendants, edgePos, isBox, isConnector, isOpaque, isPlaceholderBox, textOf, isShapeId, MAX_TEXT, removeOps,
   type BoxShape, type Connector, type Doc, type DocOp, type ParentId, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 
@@ -214,8 +214,14 @@ function hash(text: string): number {
   return h >>> 0;
 }
 const endKey = (e: Connector["from"]): string => (attached(e) ? e.shape : "-");
-/** What of a shape a person's edit changes: a box's writing, a connector's two ends and its label. Where it sits is not part of it. */
-export const sumOf = (s: Shape): number => hash(isConnector(s) ? `${endKey(s.from)}>${endKey(s.to)}|${s.text ?? ""}` : s.text ?? "");
+/**
+ * What of a shape a person's edit changes: a box's writing, a connector's two ends and its label. Where it sits is not
+ * part of it. A kind this build does not know has no writing it can vouch for, so only its kind and parent count.
+ */
+export const sumOf = (s: Shape): number => {
+  if (isOpaque(s)) return hash(`${s.kind}|${s.parent.id}|${s.parent.pos}`);
+  return hash(isConnector(s) ? `${endKey(s.from)}>${endKey(s.to)}|${s.text ?? ""}` : s.text ?? "");
+};
 
 const everyWrote = (e: TaskEntry): Wrote[] => [e.frame, ...Object.values(e.steps), ...Object.values(e.lines ?? {}), ...Object.values(e.extra ?? {})];
 /** The ids of everything the live board wrote for a task. */
@@ -264,12 +270,17 @@ const MARK_H = 22;
 
 const overlaps = (a: Rect, b: Rect, gap: number): boolean => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
 
-/** The boxes that stand at the top of the board, each as its own box (a frame stands for what it holds). */
+/**
+ * The boxes that stand at the top of the board, each as its own box (a frame stands for what it holds). A placeholder for
+ * a kind this build does not know takes up its space too, so nothing new lands on it; one with no box has none to give.
+ */
 export function topRects(doc: Doc, tree: Tree, skip: ReadonlySet<ShapeId> = new Set()): Rect[] {
   const out: Rect[] = [];
   for (const id of tree.children.get("root") ?? []) {
     const s = doc.get(id);
-    if (isBox(s) && !skip.has(id)) out.push({ x: s.x, y: s.y, w: s.w, h: s.h });
+    if (skip.has(id)) continue;
+    if (isBox(s)) out.push({ x: s.x, y: s.y, w: s.w, h: s.h });
+    else if (isPlaceholderBox(s)) { const b = s as unknown as Rect; out.push({ x: b.x, y: b.y, w: b.w, h: b.h }); }
   }
   return out;
 }
@@ -754,7 +765,7 @@ export function detect(entry: TaskEntry, ctx: DetectContext): Detected {
         add({ id: `connect-${id}`, ...who(now?.by, now?.at), kind: "connect", shape: id, ...(s.text ? { after: text(s.text) } : {}), ...(near.length ? { near } : {}), ...near.slice(-1).map((step) => ({ step }))[0] });
       } else if (inside.has(id)) {
         const near = nearOf(id);
-        add({ id: `add-${id}`, ...who(now?.by, now?.at), kind: "add", shape: id, after: text(s.text ?? ""), ...(near.length ? { near } : {}) });
+        add({ id: `add-${id}`, ...who(now?.by, now?.at), kind: "add", shape: id, after: text(textOf(s) ?? ""), ...(near.length ? { near } : {}) });
       }
     }
   }

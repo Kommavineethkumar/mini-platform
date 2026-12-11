@@ -12,6 +12,7 @@ import { readRoom } from "../src/collab";
 import { boxesOf, connectorPath, resolves } from "../src/connector";
 import { drawnBounds, exportScene } from "../src/exportScope";
 import { copyOps } from "../src/history";
+import { sumOf, topRects } from "../src/liveboard";
 import { FIXED_MEASURE } from "./fixtures/boards";
 
 const unk = (o: object = {}) => ({ kind: "sparkle", ...o }) as never;
@@ -175,6 +176,26 @@ describe("a connector may end on an unknown element that has a usable box", () =
   it("resolves accepts an end on a placeholder and refuses one on a hidden element", () => {
     expect(resolves(doc, line(P))).toBe(true);
     expect(resolves(doc, line(H))).toBe(false);
+  });
+});
+
+describe("the live board around an unknown element", () => {
+  const R = "r:1" as ShapeId, P = "c:1" as ShapeId, H = "h:1" as ShapeId;
+  const rect = { kind: "rect", x: 0, y: 0, w: 100, h: 50, rot: 0, fill: "neutral", stroke: "neutral", parent: { id: "root", pos: "a" } } as Shape;
+  const placeholder = unk({ x: 400, y: 20, w: 30, h: 40, parent: { id: "root", pos: "b" } }) as Shape;
+  const hidden = unk({ glow: 1, text: 42, parent: { id: "root", pos: "c" } }) as Shape;
+  const doc: Doc = new Map([[R, rect], [P, placeholder], [H, hidden]]);
+
+  it("topRects counts a placeholder as taken space and gives a hidden element no rect", () => {
+    expect(topRects(doc, buildTree(doc))).toEqual([{ x: 0, y: 0, w: 100, h: 50 }, { x: 400, y: 20, w: 30, h: 40 }]);
+    expect(topRects(doc, buildTree(doc), new Set([P]))).toEqual([{ x: 0, y: 0, w: 100, h: 50 }]);
+  });
+
+  it("sumOf an unknown element is a number that follows its kind and parent, not its fields", () => {
+    expect(Number.isInteger(sumOf(hidden))).toBe(true);
+    expect(sumOf(unk({ glow: 2, text: "other", parent: { id: "root", pos: "c" } }) as Shape)).toBe(sumOf(hidden));
+    expect(sumOf(unk({ glow: 1, text: 42, parent: { id: "root", pos: "z" } }) as Shape)).not.toBe(sumOf(hidden));
+    expect(sumOf({ kind: "glitter", glow: 1, text: 42, parent: { id: "root", pos: "c" } } as never)).not.toBe(sumOf(hidden));
   });
 });
 
