@@ -97,7 +97,7 @@
 .sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); padding-bottom: var(--sp-15); }
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
-.sb-pin:active { transform: scale(.97); }
+.sb-pin:active { transform: scale(var(--press-scale)); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 .sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--r-md); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
