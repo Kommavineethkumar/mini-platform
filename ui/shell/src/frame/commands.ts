@@ -27,6 +27,7 @@ import { TAIL_COMMANDS, TAIL_PALETTE_COMMANDS } from "./pointerTailCommands";
 import { CC_COMMANDS, CC_PALETTE_COMMANDS } from "./islandControlsCommands";
 
 import { REHEARSE_COMMANDS, REHEARSE_PALETTE_COMMANDS } from "./rehearseCommands";
+import { TOUR_COMMANDS, TOUR_PALETTE_COMMANDS } from "./tourCommands";
 import { SAYIT_COMMANDS, SAYIT_PALETTE_COMMANDS } from "./sayItCommands";
 import type { InvokeResponse } from "@mini/types";
 import { RECDO_COMMANDS, RECDO_PALETTE_COMMANDS } from "./recdoCommands";
@@ -244,6 +245,8 @@ export const COMMANDS: Record<string, () => void> = {
 
   // Rehearsal: "Getting started" (labs.rehearse; frame/rehearseCommands.ts).
   ...REHEARSE_COMMANDS,
+  // Replay tour: first run's steps again as a read-only tour (flow ONB-15; frame/tourCommands.ts).
+  ...TOUR_COMMANDS,
   // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
   ...SAYIT_COMMANDS,
   // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
@@ -319,6 +322,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...CC_PALETTE_COMMANDS,
 
   ...REHEARSE_PALETTE_COMMANDS,
+  ...TOUR_PALETTE_COMMANDS,
 
   ...GLANCE_PALETTE_COMMANDS,
   ...QUIET_PALETTE_COMMANDS,

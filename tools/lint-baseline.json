@@ -46,7 +46,7 @@
     "lint/correctness/noUnusedFunctionParameters": 21,
     "lint/correctness/noUnusedImports": 47,
     "lint/correctness/noUnusedPrivateClassMembers": 2,
-    "lint/correctness/noUnusedVariables": 36,
+    "lint/correctness/noUnusedVariables": 35,
     "lint/correctness/useYield": 2,
     "lint/performance/noAccumulatingSpread": 3,
     "lint/performance/useDomNodeTextContent": 85,

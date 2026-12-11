@@ -1116,6 +1116,8 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/** True when "Restore default layout" would change nothing: the arrangement is already the default. */
+export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
  * Replace the whole arrangement in one step (a saved layout, an arrangement preset): the views it drops are closed like
  * any closed view (recents, frame keep-alive), and `focus` takes the focus.

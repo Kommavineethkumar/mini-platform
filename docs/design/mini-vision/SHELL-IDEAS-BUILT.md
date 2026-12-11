@@ -3618,6 +3618,147 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
 
+## Flows ONB-15 and SHL-22: Replay the welcome tour, and Restore default layout with a confirm (`start.html#flow=ONB-15`, `shell.html#flow=SHL-22`; on by default, no Labs entry)
+
+- What was there on main: Settings › General › Welcome tour had a "Replay" button that opened first-time setup again (the
+  onboarding page, with its questions); there was no tour of its own. "Restore default layout" and "Undo layout change"
+  were palette commands; Restore acted at once and its toast's Undo was the only way back.
+- Built: (1) Replay tour. The row now reads "A short walk through the sidebar, palette and agent, in first run's steps.
+  Nothing is changed or reinstalled." with a "Replay tour" button, and the palette lists "Replay tour". Both start a tour
+  over the shell as it is: one card per step of a first run on the personal path (welcome, workspace, team, engine, apps,
+  model, taken from `FLOWS.me` so the two cannot drift apart), each saying what that step set and where it lives now, with
+  a ring round the part of the shell it is about when that part is on screen (the command bar's button, the workspace
+  name, the sidebar's apps, the agent's button). "Tour · 2 of 6", Close, Back, Next and Done; Escape or Close ends it at
+  any step. It asks none of first run's questions, has no fields, saves nothing (no setting, no first-run progress, no
+  onboarded flag, no layout change, nothing installed), and ends where it began, with focus back on what had it.
+  First-time setup itself is still in the palette as "Welcome to Mini". (2) In the palette, "Restore default layout" now
+  asks one line first: "Put the panes back to the default? Undo stays in the toast.", with Restore and Back (Escape backs
+  out of the line, as for every confirm step in the bar). Restore runs the same restore as before, toast and Undo
+  included. With the panes already the default there is nothing to ask and it says so as before; a palette in its own
+  window, which cannot see the main window's panes, always asks. "Undo layout change" runs at once, as before. The
+  window menu's command by name is unchanged (it acts at once, the toast's Undo still the way back).
+- On by default: both parts fully work in the shell, need nothing from the Rust host, send nothing off the device and give
+  the agent nothing new (the tour only shows cards; the confirm only adds a question in front of an existing command).
+- Code: ui/shell/src/state/welcomeTour.ts (`TOUR_CARDS`, `TOUR_STEPS`, `moveTour`, `startTour`, `stepTour`),
+  frame/WelcomeTour.tsx + welcomeTour.css (the card and ring, held over native pages), frame/tourCommands.ts (palette
+  "Replay tour", registered in commands.ts), frame/FrameOverlays.tsx (mount), pages/settings/General.tsx (the row);
+  frame/paneCommands.ts (`COMMAND_QUESTIONS`, `commandQuestion`), state/store.ts (`layoutIsDefault`), frame/Palette.tsx
+  (the ask step takes a command's own question and button, with no "Run it?").
+- Tests: state/welcomeTour.test.ts (steps equal first run's, no questions, moves, nothing stored, focus back),
+  frame/welcomeTour.ui.test.ts (the Settings row starts it in place with no navigation and no save, Next/Back through every
+  step, Done, Escape and Close at any step, the ring, the palette command), frame/restoreAsk.ui.test.ts (the line, Restore
+  and the toast's Undo, Back, Escape, Undo layout change at once, nothing to ask at the default; bar lab on and off),
+  frame/paneCommands.ui.test.ts (`commandQuestion`), frame/palette.preview.ui.test.ts (Return now asks, Restore commits),
+  frame/popups.audit.test.ts (the tour's card registered for occlusion).
+- Left: the mock's toast "Starting the tour. Nothing will be reinstalled." is said on the card instead ("Nothing is changed
+  or reinstalled by this tour."). The org and portal paths' extra first-run steps (account, managed, portal) are not
+  toured; the tour follows the personal path. The card sits at the foot of the window rather than beside what it points
+  at. The mock's layout-history list (last 4 changes) and Redo in the toast are not part of this. Not looked at in a
+  running Mini window.
+
+## Flow TAB-31: Keyboard reorder in the sidebar, lifted state and Escape to cancel (`sidebar.html#flow=TAB-31`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): `keyMove` in frame/sidebar/dnd.ts, Alt+↑/↓ on a row's button
+  moves it past its neighbour in the same list (`data-sibs`) and announces "Moved X above Y" or "X is already first/last".
+  Each press is sent to the app at once (`sidebar.move`), so there was no lifted state and no Escape to cancel. Space on a
+  row opened it, as Enter does.
+- Built: Space on a row lifts it (the mock draws no move handle, so the row itself is the handle): the row is ringed in the
+  accent (`.kb-lifted`) and "Picked up X, position 2 of 4. Use the up and down arrows to move it, Space or Enter to drop it,
+  Escape to cancel." is said politely. ↑/↓ (and Home/End; Alt with an arrow does the same while lifted) move a placeholder,
+  the same drop hairline a pointer drag shows, among the rows a drag could also place it among (same app and kind, not
+  redacted), each step said as "X, moved to position 1 of 4" ("back at", "already first/last" at the ends). Space or Enter
+  drops it and only then sends one `sidebar.move`, with the same `{order, groupId?}` a pointer drop there sends
+  ("Dropped X at position 1 of 4, above Y."); dropping where it started sends nothing. Escape puts it back and sends nothing
+  ("Move cancelled. X is back at position 2 of 4."), and the Escape goes no further (Commons, the Tabs lens filter and Kin
+  do not also take it). Tabbing or clicking away from the lifted row, starting a pointer drag, or the row going away cancels
+  the lift. Space's keyup is eaten so the lift never also opens the row; Enter on a row that is not lifted still opens it.
+  Alt+↑/↓ stays the one-step quick move. Focus stays on the moved row: after a keyboard move (lifted or quick) the row takes
+  focus back for a moment if the app's reorder moved its node and focus fell to the page. Pointer drag is unchanged.
+- On by default: a core flow that fully works in the shell, needs nothing from the Rust host (it sends the same
+  `sidebar.move` the existing drag and Alt+arrow moves send), sends nothing off the device and gives the agent nothing.
+- Code: ui/shell/src/frame/sidebar/dnd.ts (keyboard section: `sbKeyLift`, `liftList`, `liftRow`, `liftTo`, `liftDrop`,
+  `liftArgs`, `keyLift`, `keyLiftUp`, `keyLiftBlur`, `cancelKeyLift`, `keepFocusOn`, `restoreRowFocus`; `startDrag` cancels a
+  lift), frame/sidebar/rows.tsx (`EntryRow`: the keys, the hairline from either drag, focus kept, `aria-keyshortcuts` adds
+  Space), sidebar.css (`.sb-item.kb-lifted`), frame/sidebar/Thread.tsx (comment only: the Tabs lens already leaves keys that
+  come taken).
+- Tests: frame/sidebar/dnd.ui.test.ts ("keyboard lift (TAB-31)": the list a row is lifted among, the placeholder and its
+  ends, the args a drop sends; on rendered rows: Space, arrows, the hairline, one move on Space, the words said, Enter drops
+  without opening, Home/End and Alt+arrows while lifted, Escape sends nothing and stops there, dropping in place, blur and
+  pointer drag cancel, a row alone, focus given back after the app's reorder); frame/sidebar/thread.ui.test.ts (a lifted row
+  in the Tabs lens keeps the arrows and Escape from the lens's own keys).
+- Left: the placeholder is the hairline, not a gap the rows open up for it (the rows only move once the app republishes after
+  the drop). A row is lifted within its own list only: not into a folder or another app's list (the pointer drag and its
+  folder drop still do that). Lanes' chips (Rooms) keep their own keys. Not looked at in a running Mini window or with a real
+  screen reader; BUILD.md's TAB-31 row still says Partial.
+
+## Flow AGT-04: Steer or queue during a run, asked at the moment (`agent.html#flow=AGT-04`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): steering and queueing both worked, through the `how` the
+  composer passes to `send` (session.ts queues a message for the next turn or hands it to the running turn). The Agent
+  setting `followUp` (queue, the default, or steer) chose one without asking, Alt+Enter did the other, and the chips under
+  the box ("Queued:" / "Steers next:") could flip, edit, reorder or remove a waiting message.
+- Built: a message sent while a run is going (Enter or the send button) now puts a choice inline at the composer, above the
+  box: the message quoted on one line, then "Steer now" ("The agent stops its current reply and takes this in at once.")
+  and "Queue for next" ("This run carries on as it is; your message is sent when it is done."), each help line under its
+  button, and a footer naming Esc, Alt+Enter and the setting. It is a `fieldset` with a legend; the keyboard starts on
+  Steer now, the arrow keys and Home/End move between the two, Enter or Space picks, a held (repeating) Enter never picks,
+  and Escape (on the choice or back in the box) takes the choice down with the words still in the box and the caret at
+  their end. An edit to the words, or the run ending, also takes it down; nothing is sent until a button is pressed.
+  Alt+Enter steers without asking (from the box or from the choice). `/` commands that only change something here
+  (`/model`, `/pin`, `/export`, `/goal` …, and `/schedule`) are never held behind the question; a message, a template, a
+  skill and `/plan …` with words are. The chips after the choice are unchanged. The setting gains `ask` (Ask each time),
+  now the default, beside `queue` (always queue) and `steer` (always steer); a saved Queue or Steer keeps working as
+  before, with Alt+Enter flipping it. The run's own default (`AgentSettings.followUp`, used by sends that come with no
+  answer, such as a starter chip) stays `queue` while the setting asks. Manifest 1.14.0 -> 1.15.0.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host (the setting is a manifest enum the
+  shell already renders), sends nothing new off the device, and gives the agent nothing new (both answers are the
+  existing steer and queue paths).
+- Code: apps/agent/src/ui/steerAskModel.ts (`sendWhileRunning`, `needsHow`, `runningWords`, `STEER_ASK_OPTIONS`),
+  ui/SteerAsk.tsx (the choice), ui/Composer.tsx (`sendText`'s `chosen`, `pickHow`, `backToBox`), core/settings.ts
+  (`FollowUpChoice`, `followUpChoice`), ui/controller.ts (`followUpDefault` returns the setting), ui/Panel.tsx and
+  ui/shadesModel.ts (running placeholders), ui/agent.css (`.ag-steer-ask`), manifest.json (`followUp`). Tests:
+  apps/agent/test/steer-ask.test.tsx (the setting, the model, and the choice in the composer: both answers, keyboard,
+  Escape, Alt+Enter, the send button, a run ending, commands, Always queue / Always steer), test/ui-wave2.test.tsx (with
+  the real controller: Queue for next lands as a "Queued:" chip, Steer now reaches the run as a steer; the /skill
+  follow-up test now answers the choice).
+- Left: the Settings row shows the enum's raw values (ask, queue, steer) because the shell's generated settings field has
+  no option labels; the description spells them out as Ask each time, always queue and always steer. The choice offers no
+  "always do this" shortcut on the spot. Not looked at in a running Mini window.
+
+## Flow AGT-18: What this run received, sizes and the summary card (`agent.html#flow=AGT-18`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right): the context review above the composer (Prompt 35) with each
+  item's kind, why it is included, revision, scope and size in bytes, Remove / Put back (struck through and dimmed),
+  "Review again" for a stale draft, the launch gate, and the Inspector's "What this run received" record. No token sizes
+  and no summary card.
+- Built: (1) Every reviewed item carries `tokens`, measured with the Agent's own `estimateTokens` (core/compact.ts, the
+  estimate the context meter uses) on what the run actually sends: the text after secrets are redacted, an attachment's text
+  cut where `userContent` cuts it (40,000 characters, 60,000 for a skill), and a picture counted as a picture rather than by
+  its base64 length. The review shows it on each row ("about 9.1k tokens") and in the header total over the kept items
+  ("4 of 5 items · about 10.8k tokens"), always with "about" and a tooltip saying it is an estimate. Removing an item adds
+  "Removed items are not sent. Saved memory, notes and files are unchanged." The launch gate copies each item's size onto the
+  run's record, so the Inspector's "What this run received" shows "Sent (6) · about 11k tokens" and a size on each line.
+  (2) The summary card the mock draws before the run starts: "This run will receive 6 items · about 12.4k tokens", a line of
+  what kinds they are and how many were removed ("2 attachments · 1 memory note · 1 removed, not sent"), and "Review
+  below", which scrolls to the review and puts focus on it. A stale draft adds "Changed since review: review again before it
+  runs". It is the last thing in the thread of an open chat; a new chat has no thread yet (the hero hides it), so there it
+  sits just above the review in the composer. It is built only from the open review state and reads, fetches and sends
+  nothing; a review that could not be built (no message yet) shows no card.
+- On by default: it fully works inside the Agent, needs nothing from the Rust host, sends nothing new off the device, and
+  gives the agent nothing new (sizes are worked out locally from what the review already loaded; the card only reads it).
+- Code: apps/agent/src/core/context-review.ts (`ContextItem.tokens`, `attachmentSize`, sizes on `ConsumedContext.sent`),
+  ui/contextSummary.ts (`reviewRows`, `runSummary`, `summaryHeadline`, `summaryDetail`, `kTok`, `tokenText`,
+  `sentTokens`), ui/RunSummaryCard.tsx (`RunSummaryCard`, `goToReview`), ui/ContextReviewPanel.tsx, ui/Chat.tsx,
+  ui/Composer.tsx. Tests: apps/agent/test/context-summary.test.tsx (estimates on real items, redaction, pictures, the cut,
+  sizes on the record, the summary words, the panel, the card and Review below, and the card in a whole Chat with a real
+  controller, in a new chat and in a thread, with nothing sent).
+- Left: sizes are estimates (3.5 characters a token, a fixed size per picture), not the provider's tokenizer, so they can
+  differ from the bill; the mock's own kind words ("File", "Note", "Mail draft") are not used, the review's existing kinds
+  are. A review saved before this change has no sizes until "Review again"; the card then shows the count without a total.
+  The message itself and the system prompt are not counted (the mock counts items only). The mock's last screen, "Running
+  with 6 items…" in the thread once launched, is not added: the run's own live step shows instead. Not looked at in a
+  running Mini window.
+
 ## What needs you, first (sidebar attention order; core Labs `attention`, off by default)
 
 - Switch: Settings › Labs › What needs you, first (`labs.attention`, signal `labAttention` in state/labSignals.ts), off by

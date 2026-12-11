@@ -8,6 +8,12 @@ import { readMemoryConfig, type MemoryConfig } from "./memory/config";
 import { INTERACTION_MODES, THINKING_LEVELS, type InteractionMode, type Mode, type Thinking } from "./types";
 
 export const MODES: Mode[] = ["ask", "full", "read"];
+/**
+ * What a message sent while a run is going does (flow AGT-04): `ask` puts the choice "Steer now" / "Queue for next" at
+ * the composer each time; `queue` and `steer` do that one without asking (Alt+Enter does the other).
+ */
+export type FollowUpChoice = "ask" | "queue" | "steer";
+export const FOLLOW_UP_CHOICES: readonly FollowUpChoice[] = ["ask", "queue", "steer"];
 /** Tokens (input + output over all model calls) one run may use before it asks. */
 export const DEFAULT_TOKEN_BUDGET = 1_000_000;
 
@@ -25,8 +31,13 @@ export interface AgentSettings {
   autoCompact: boolean;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
-  /** What a message sent while the agent works does by default: wait its turn, or stop the reply and steer. */
+  /**
+   * What a message sent while the agent works does when nothing chose for it (a run's own default): wait its turn, or
+   * stop the reply and steer. With the setting on Ask each time this is `queue`; the composer asks and passes the answer.
+   */
   followUp: "queue" | "steer";
+  /** The setting itself: ask each time (the default), or always queue, or always steer. */
+  followUpChoice: FollowUpChoice;
   /** Memory options (D16-D19): the defaults not yet confirmed by the owner are settings (see `memory/config.ts`). */
   memoryConfig: MemoryConfig;
   /** What the composer starts in: act, plan first, or review. */
@@ -85,6 +96,8 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     autoCompact: s.autoCompact !== false,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
+    // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.
+    followUpChoice: s.followUp === "steer" || s.followUp === "queue" ? s.followUp : "ask",
     memoryConfig: readMemoryConfig(s),
     interactionMode: INTERACTION_MODES.includes(s.defaultInteractionMode as InteractionMode) ? (s.defaultInteractionMode as InteractionMode) : "act",
     fallbackModel: typeof s.fallbackModel === "string" ? s.fallbackModel.trim() : "",

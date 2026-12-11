@@ -2,6 +2,7 @@
 // The palette commands for arranging panes: listed, announced, undoable, focus kept on the moved pane.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PALETTE_COMMANDS, runCommand } from "./commands";
+import { commandQuestion } from "./paneCommands";
 import { CORE, type ShellLayout } from "../state/layout";
 import { emptyHistory } from "../state/layoutHistory";
 import { focusedId, layout, layoutHistory, toasts, winW } from "../state/store";
@@ -64,5 +65,14 @@ describe("pane commands", () => {
     runCommand("layout.restoreDefault");
     await tick();
     expect(politeText.value).toMatch(/already the default/i);
+  });
+
+  it("asks its one line in the palette only when a restore would change something (SHL-22)", () => {
+    expect(commandQuestion("layout.restoreDefault")).toEqual({ line: "Put the panes back to the default? Undo stays in the toast.", button: "Restore" });
+    runCommand("layout.restoreDefault");
+    expect(commandQuestion("layout.restoreDefault")).toBeNull(); // already the default: nothing to ask
+    expect(commandQuestion("layout.restoreDefault", { always: true })).not.toBeNull(); // a palette in its own window cannot tell
+    expect(commandQuestion("layout.undo")).toBeNull(); // Undo layout change runs at once, as before
+    expect(commandQuestion(undefined)).toBeNull();
   });
 });

@@ -1,0 +1,27 @@
+/* Replay tour (flow ONB-15, frame/WelcomeTour.tsx): one card at the foot of the window, and a ring round what it is about. */
+.welcome-tour {
+  position: fixed; left: 50%; right: auto; top: auto; bottom: var(--sp-6); transform: translateX(-50%); margin: 0; border: none; /* a non-modal <dialog open>: off its own centring and frame */
+  z-index: 62; /* style-ok: like a first-run hint, above the palette (61) and panes, below menus (70) and toasts (80) */
+  width: min(380px, calc(100vw - var(--sp-8))); display: flex; flex-direction: column; gap: var(--sp-15);
+  padding: var(--sp-3) var(--sp-35); border-radius: var(--r-xl);
+  background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-body); line-height: 1.4;
+  animation: welcome-tour-in var(--dur-enter) var(--ease); -webkit-app-region: no-drag;
+}
+.welcome-tour-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.welcome-tour-eye { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-medium); }
+.welcome-tour-title { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.welcome-tour-line { margin: 0; }
+.welcome-tour-fine { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.welcome-tour-foot { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-1); }
+.welcome-tour-sp { flex: 1; }
+.welcome-tour-ring {
+  position: fixed; pointer-events: none; border-radius: var(--r-md);
+  z-index: 62; /* style-ok: drawn with the tour card, above panes and the palette, below menus and toasts */
+  box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent); /* style-ok: the focus-like ring round the part the card is about, in the accent */
+  transition: left var(--dur-layout) var(--ease), top var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease), height var(--dur-layout) var(--ease);
+}
+@keyframes welcome-tour-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
+/* Reduced motion: a plain fade (the in-app setting, or the system's unless the person picked full motion). */
+:root[data-motion="reduced"] .welcome-tour { animation-name: welcome-tour-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .welcome-tour { animation-name: welcome-tour-fade; } }
+@keyframes welcome-tour-fade { from { opacity: 0; } to { opacity: 1; } }
