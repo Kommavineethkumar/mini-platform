@@ -167,10 +167,20 @@ async function deliver(kv: KvStore, notify: AlertDeps["notify"], candidates: Ale
   return "sent";
 }
 
+async function forgetBots(kv: KvStore, items: readonly Observed[]): Promise<void> {
+  for (const o of items) {
+    const key = alertBotKey(o.bot.id);
+    if ((await kv.get<unknown>(key)) !== undefined) await kv.delete?.(key);
+  }
+}
+
 /** Looks at bots (after a run, or in the sweep). Records each open circuit as an Issue and closes the Issue of a circuit that closed (run health on), and, only with failure alerts on, sends at most one coalesced notice. A locked store does nothing. Never throws. */
 export async function observeBots(deps: AlertDeps, items: readonly Observed[]): Promise<AlertOutcome> {
   try {
     const on = await deps.enabled();
+    // While a switch is off a bot's alert state is dropped, so turning it on again is a first look (a silent baseline): what happened while it was off is not news.
+    // A bot with no state (every default install) costs a read and no write.
+    if (!on.health || !on.alerts) await forgetBots(deps.kv, items);
     if (!on.health) return "off";
     // A locked or unreadable store computes nothing and sends nothing: nothing below runs unless the records can be read.
     const health = await readHealthChecked(deps.kv);

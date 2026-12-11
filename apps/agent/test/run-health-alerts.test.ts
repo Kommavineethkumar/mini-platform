@@ -215,7 +215,7 @@ describe("alertText", () => {
     expect(alertText([c("run_failed", " My \n\t bot  ")])).toBe("A run of My bot failed.");
   });
   it("is always text the host accepts: never half a character, never a control character, at most 80 characters as the host counts them", () => {
-    const hostOk = (t: string) => Array.from(t).length <= 80 && !/\p{Cc}/u.test(t) && t.isWellFormed();
+    const hostOk = (t: string) => Array.from(t).length <= 80 && !/\p{Cc}/u.test(t) && !/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(t);
     // A clip that lands inside an emoji must not leave a lone surrogate (it is not valid JSON text, and the host rejects the whole activity).
     for (const lead of [37, 38, 39, 40, 41]) {
       const text = alertText([c("circuit_opened", `${"a".repeat(lead)}${"😀".repeat(10)}`)]);

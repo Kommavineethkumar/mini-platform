@@ -52,6 +52,29 @@ describe("the alert observer", () => {
     expect(book.issues.map((i) => i.fp)).toEqual(["bot:b1|circuit_opened|"]);
   });
 
+  it("1b: turning alerts off and on again is a first look again: what happened while they were off is not news", async () => {
+    const r = rig();
+    const on = { alerts: true };
+    const deps = () => r.deps({ enabled: async () => ({ health: true, alerts: on.alerts }) });
+    await observeBot(deps(), bot("b1"));
+    expect(alertKeys(r.kv)).toEqual([alertBotKey("b1")]);
+    on.alerts = false;
+    r.state.now = T0 + 10;
+    r.state.dead = [dead("d1")];
+    expect(await observeBot(deps(), bot("b1", open(T0 + 5)))).toBe("off");
+    // A look while the switch is off keeps nothing of the bot's alert state; the Issue is still recorded.
+    expect(alertKeys(r.kv)).toEqual([]);
+    expect((await readIssues(r.kv)).issues.map((i) => i.fp)).toEqual(["bot:b1|circuit_opened|"]);
+    on.alerts = true;
+    r.state.now = T0 + 20;
+    expect(await observeBot(deps(), bot("b1", open(T0 + 5)))).toBe("none");
+    expect(r.notices).toEqual([]);
+    // Then it is news again from the baseline on: a new opening alerts.
+    r.state.now = T0 + 30;
+    expect(await observeBot(deps(), bot("b1", open(T0 + 25)))).toBe("sent");
+    expect(r.notices).toEqual(["Scout stopped itself after repeated failures."]);
+  });
+
   it("2: with run health off nothing is recorded, no Issue and no alert state", async () => {
     const r = rig({ health: false });
     expect(await observeBot(r.deps(), bot("b1", open(500)), failed("r1", "trigger:t1"))).toBe("off");
