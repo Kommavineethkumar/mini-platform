@@ -43,6 +43,7 @@ describe("drop tokens", () => {
     ["../../shell/src/sidebar.css", /\[data-drop="into"\][^{]*\{[^}]*var\(--a-drop\)[^}]*var\(--a-drop-edge\)/],
     ["../../../apps/schedule/src/styles.css", /\.river-pool\.over \{[^}]*var\(--a-drop\)[^}]*var\(--a-drop-edge\)/],
     ["../../../apps/schedule/src/styles.css", /\.river-channel\.dragging[^{]*\{[^}]*var\(--a-drop-rest\)/],
+    ["../../../apps/terminal/src/styles.css", /\.term \.drop-cue \{[^}]*var\(--a-drop-edge\)[^}]*var\(--a-drop\)/],
     ["../../../apps/reader/src/styles.css", /\.drop \{[^}]*var\(--a-drop-edge\)[^}]*var\(--a-drop\)/],
   ])("%s draws its drop state from the tokens", (file, pattern) => {
     expect(read(file)).toMatch(pattern);
