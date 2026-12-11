@@ -152,6 +152,22 @@ describe("linked pages that changed", () => {
     expect(onOpen).toHaveBeenLastCalledWith(FERN, "plain");
   });
 
+  it("does not navigate from an obsolete linked-page row after dismissal", async () => {
+    await history();
+    await front();
+    await show();
+    await click(must(chip()));
+    const old = must(rows()[0]);
+    await act(() => {
+      old.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      old.click();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    await click(must(chip()));
+    await click(must(rows()[0]));
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith(STORY, "change");
+  });
+
   it("Escape closes the list and hands focus back to the chip", async () => {
     await history();
     await front();

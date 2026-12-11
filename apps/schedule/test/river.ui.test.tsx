@@ -445,6 +445,29 @@ describe("due dates as flags", () => {
     expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
+  it("shows a late River plan receipt only on the day it belongs to", async () => {
+    await openRiver();
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    mineUpdate.mockImplementationOnce(async (id, value) => {
+      await waiting;
+      mock.mine.push({ id, value, seq: 7 });
+      return { id, value, seq: 7 };
+    });
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    try {
+      await act(() => flag("Ship the docs").click());
+      await act(() => need(buttonStarting("Plan here"), "Plan here").click());
+      expect(mineUpdate).toHaveBeenCalledTimes(1);
+      await act(() => nav("Next day").click());
+      await act(async () => { finish(); await waiting; });
+      expect(buttonStarting("Undo")).toBeUndefined();
+      expect(mock.mine).toHaveLength(1);
+      await act(() => nav("Previous day").click());
+      expect(buttonStarting("Undo")).toBeDefined();
+    } finally { finish(); }
+  });
+
   it("stands on the bank across the pane too", async () => {
     await openRiver();
     const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
@@ -480,6 +503,22 @@ describe("the River on its own", () => {
     Object.defineProperty(drop, "clientY", { value: (3 * 60 + 40) * 1.2 });
     await act(() => { pool.dispatchEvent(drop); });
     expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(task, { from: 11 * 60 + 30, to: 12 * 60 + 30 });
+  });
+
+  it("does not plan the previous River task after selecting another one", async () => {
+    const second = { ...task, id: "board:t2", title: "Review launch notes" };
+    const p = props({ tasks: [task, second] });
+    await act(() => render(<River {...p} />, root));
+    await act(() => need(buttonStarting("Write the release notes"), "first task").click());
+    const oldPlan = need(buttonStarting("Plan here"), "previous Plan here");
+    await act(() => {
+      need(buttonStarting("Review launch notes"), "second task").click();
+      oldPlan.click();
+    });
+    expect(p.onPlan).not.toHaveBeenCalled();
+    const current = need(buttonStarting("Plan here"), "current Plan here");
+    await act(() => { current.click(); current.click(); });
+    expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(second, expect.anything());
   });
 
   it("says a planned block is Only me only where there is an Only me room to put it in", async () => {
