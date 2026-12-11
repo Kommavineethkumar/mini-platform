@@ -21,7 +21,7 @@ describe("lasso a region, live (BRW-22)", () => {
     note: vi.fn(), fail: vi.fn(),
   };
   const setTab = (extra: Record<string, unknown> = {}) => { S.tabs.value = { tabs: [{ id: "t1", url: "https://harbourline.example/ferry", title: "Ferry", private: false, lastActive: 1, ...extra } as never], groups: [], activeId: "t1", rev: 0 }; };
-  beforeEach(() => { Object.values(deps).forEach((f) => f.mockClear()); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); R.cancelRegionLasso(); setTab(); });
+  beforeEach(() => { for (const f of Object.values(deps)) f.mockClear(); deps.capture.mockImplementation(async () => page); deps.crop.mockImplementation(async () => cut); R.cancelRegionLasso(); setTab(); });
 
   it("pictures the page first, then cuts out the dragged part and offers it", async () => {
     expect(await R.startRegionLasso("t1", deps)).toBe(true);

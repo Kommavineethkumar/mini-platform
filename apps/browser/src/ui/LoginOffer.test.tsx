@@ -45,7 +45,7 @@ describe("saved-login offer (BRW-31)", () => {
     await settle();
     expect(list).toHaveBeenCalledWith({ site: "northwind.example" });
     expect(document.body.textContent).toContain("sam@harbour.example");
-    await act(async () => { button("Northwind")!.click(); });
+    await act(async () => { button("Northwind")?.click(); });
     await settle();
     expect(fill).toHaveBeenCalledWith({ webviewId: "wv1", itemId: "v1" });
     expect(toast).toHaveBeenCalledWith(expect.stringContaining("the model never sees it"));
@@ -69,7 +69,7 @@ describe("saved-login offer (BRW-31)", () => {
     const onClose = vi.fn();
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root); });
     await settle();
-    await act(async () => { button("Not now")!.click(); });
+    await act(async () => { button("Not now")?.click(); });
     expect(onClose).toHaveBeenCalled();
     expect(dismissLoginOffer).toHaveBeenCalled();
     render(null, root);

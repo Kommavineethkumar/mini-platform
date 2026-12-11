@@ -17,7 +17,7 @@ export function finishedPdf(before: readonly Download[], after: readonly Downloa
   for (const d of after) {
     if (!canOpenInReader(d)) continue;
     const was = before.find((b) => b.id === d.id);
-    if (!was || was.state !== "completed") return d;
+    if (was?.state !== "completed") return d;
   }
   return null;
 }

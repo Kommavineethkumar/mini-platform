@@ -8,7 +8,7 @@ const page = { wvId: "wv1", loading: false };
 function fieldIn(html: string): unknown {
   document.body.innerHTML = html;
   (document.getElementById("f") as HTMLElement | null)?.focus();
-  return (0, eval)(LOGIN_FIELD_SCRIPT);
+  return new Function(`return ${LOGIN_FIELD_SCRIPT}`)();
 }
 
 describe("login offer (BRW-31)", () => {

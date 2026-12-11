@@ -25,7 +25,7 @@ describe("login offer, live (BRW-31)", () => {
   });
 
   it("asks nothing of an agent's tab or while the Browser is not on screen", async () => {
-    tab = { ...tab!, agent: true };
+    tab = tab && { ...tab, agent: true };
     await L.checkLoginField(deps());
     tab = { id: "t1", url: "https://northwind.example/login" }; shown = false;
     await L.checkLoginField(deps());

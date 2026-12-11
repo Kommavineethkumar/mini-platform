@@ -25,13 +25,13 @@ export function RegionLasso() {
 }
 
 function Layer() {
-  const st = regionLasso.value!;
+  const st = regionLasso.value;
   useLayoutEffect(() => occlude("Lasso a region"), []);
   const [from, setFrom] = useState<Point | null>(null);
   const [to, setTo] = useState<Point | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => { root.current?.focus(); }, []);
-  if (st.phase === "starting") return null;
+  if (!st || st.phase === "starting") return null;
   const b = st.bounds;
   const drawn = st.phase === "picked" ? st.rect : from && to ? regionOf(from, to, b) : null;
   const at = (e: PointerEvent): Point => ({ x: e.clientX, y: e.clientY });
@@ -47,7 +47,7 @@ function Layer() {
       {st.phase === "picked" && (
         <div class="region-card" role="dialog" aria-label="Region selected" onPointerDown={(e) => e.stopPropagation()}
           style={{ left: Math.max(8, Math.min(st.rect.x - b.x, b.w - 300)), top: Math.min(st.rect.y - b.y + st.rect.h + 8, b.h - 96) }}>
-          <h4>Region selected <span class="muted">· {st.share} of the page</span></h4>
+          <h4 class="region-title">Region selected <span class="muted">· {st.share} of the page</span></h4>
           <div class="region-acts">
             <Button kind="primary" size="sm" icon="agent" onClick={() => void askAboutRegion()}>Ask about it</Button>
             <Button size="sm" icon="copy" onClick={() => void copyRegion()}>Copy image</Button>

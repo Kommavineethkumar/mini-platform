@@ -28,7 +28,7 @@ describe("PDF links, live (BRW-33)", () => {
     S.settings.value = { ...S.settings.value, pdfLinks: "ask" };
     notePdfLink([started], [row()], { open, note });
     expect(open).not.toHaveBeenCalled();
-    const [text, action] = note.mock.calls[0]!;
+    const [text, action] = note.mock.calls[0] ?? [];
     expect(text).toBe("annual-report-2026.pdf downloaded");
     expect(action?.label).toBe("Open in Reader");
     action?.run();
@@ -39,7 +39,7 @@ describe("PDF links, live (BRW-33)", () => {
     S.settings.value = { ...S.settings.value, pdfLinks: "keep" };
     notePdfLink([started], [row()], { open, note });
     S.settings.value = { ...S.settings.value, pdfLinks: "reader" };
-    S.tabs.value = { ...S.tabs.value, tabs: [{ ...S.tabs.value.tabs[0]!, agent: true }] };
+    S.tabs.value = { ...S.tabs.value, tabs: S.tabs.value.tabs.map((t, i) => (i === 0 ? { ...t, agent: true } : t)) };
     notePdfLink([started], [row()], { open, note });
     notePdfLink([started], [row({ private: true })], { open, note });
     expect(note).not.toHaveBeenCalled();

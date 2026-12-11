@@ -21,7 +21,7 @@ const { RegionLasso } = await import("./RegionLasso");
 const bounds = { x: 0, y: 80, w: 1000, h: 600 };
 const page = { mediaType: "image/png", data: "UEFHRQ==" };
 let root: HTMLDivElement;
-beforeEach(() => { root = document.createElement("div"); document.body.append(root); [finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, occlude].forEach((f) => f.mockClear()); activeTab.value = { id: "t1" }; });
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); for (const f of [finishRegion, askAboutRegion, copyRegion, cancelRegionLasso, dropStaleRegion, occlude]) f.mockClear(); activeTab.value = { id: "t1" }; });
 afterEach(() => { render(null, root); root.remove(); regionLasso.value = null; });
 const show = async () => { await act(async () => { render(h(RegionLasso, {}), root); }); };
 const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1 });
@@ -30,7 +30,7 @@ describe("Lasso a region layer (BRW-22)", () => {
   it("covers the page with its picture, holds the occlusion and turns a drag into a region", async () => {
     regionLasso.value = { phase: "picking", tabId: "t1", url: "https://h.example/", bounds, page };
     await show();
-    const layer = root.querySelector<HTMLElement>(".region-layer")!;
+    const layer = root.querySelector<HTMLElement>(".region-layer") as HTMLElement;
     expect(layer.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,UEFHRQ==");
     expect(layer.textContent).toContain("Drag to lasso · Esc cancels");
     expect(occlude).toHaveBeenCalledWith("Lasso a region");
@@ -44,10 +44,10 @@ describe("Lasso a region layer (BRW-22)", () => {
   it("asks what to do with the region: Ask about it, Copy image or Cancel", async () => {
     regionLasso.value = { phase: "picked", tabId: "t1", url: "https://h.example/", bounds, page, rect: { x: 120, y: 308, w: 620, h: 204 }, share: "62×34%", picture: page };
     await show();
-    const card = root.querySelector<HTMLElement>("[role=dialog]")!;
+    const card = root.querySelector<HTMLElement>("[role=dialog]") as HTMLElement;
     expect(card.textContent).toContain("Region selected");
     expect(card.textContent).toContain("62×34%");
-    const press = async (name: string) => { const b = [...card.querySelectorAll("button")].find((x) => x.textContent?.includes(name))!; await act(async () => { b.click(); }); };
+    const press = async (name: string) => { const b = [...card.querySelectorAll("button")].find((x) => x.textContent?.includes(name)); await act(async () => { b?.click(); }); };
     await press("Ask about it");
     expect(askAboutRegion).toHaveBeenCalled();
     await press("Copy image");

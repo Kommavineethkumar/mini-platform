@@ -134,7 +134,7 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
     await P.sleepTab("a");
     expect(wv.close).toHaveBeenCalledWith("wv1");
-    expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
+    expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
     await S.dispatch({ type: "activate", id: "a", now: Date.now() });
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
   });
@@ -149,7 +149,7 @@ describe("native webview placement", () => {
       await open("b", "https://b.example/");
       await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
       await P.sleepTab("a");
-      expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
+      expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
       await S.dispatch({ type: "activate", id: "a", now: Date.now() });
       await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
       expect(wv.eval).not.toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)");

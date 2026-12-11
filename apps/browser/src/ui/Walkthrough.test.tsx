@@ -1908,7 +1908,7 @@ describe("teammate", () => {
     expect(openTab).toHaveBeenCalledTimes(2);
     expect(openTab).toHaveBeenLastCalledWith("https://docs.example/b", { private: false });
     expect(follower.opened).toHaveBeenCalledExactlyOnceWith(2);
-    const own = await openTab.mock.results.at(-1)!.value;
+    const own = await openTab.mock.results.at(-1)?.value;
     expect(own).not.toBe("w");
     expect(findIn).toHaveBeenCalledExactlyOnceWith(own, "Newest highlight");
   });

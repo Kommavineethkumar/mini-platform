@@ -753,6 +753,6 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .region-rect { position: absolute; border: 2px dashed var(--accent); background: var(--wash); border-radius: var(--r-xs); pointer-events: none; }
 .region-rect.picked { border-style: solid; background: transparent; }
 .region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
-.region-card h4 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
 .region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }
