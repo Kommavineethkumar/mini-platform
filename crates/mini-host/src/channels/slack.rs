@@ -300,9 +300,10 @@ impl Slack {
             return Err(ChannelError::Transient(format!("Slack file download failed (HTTP {})", status.as_u16())));
         }
         // Slack answers a file request it does not accept with status 200 and a page to sign in at.
+        let a_page = || ChannelError::Transient("Slack answered with a web page instead of the file; it may need the files:read scope".into());
         let kind = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|value| value.to_str().ok());
         if !is_page && kind.is_some_and(is_html) {
-            return Err(ChannelError::Transient("Slack answered with a web page instead of the file; it may need the files:read scope".into()));
+            return Err(a_page());
         }
         if response.content_length().is_some_and(|length| length > max_bytes) {
             return Err(too_large(max_bytes));
@@ -313,6 +314,10 @@ impl Slack {
                 return Err(too_large(max_bytes));
             }
             bytes.extend_from_slice(&chunk);
+        }
+        // The same page, whatever type it was served as.
+        if !is_page && opens_as_html(&bytes) {
+            return Err(a_page());
         }
         Ok(bytes)
     }
@@ -654,6 +659,24 @@ fn is_html(mime: &str) -> bool {
     mime.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("text/html")
 }
 
+/// Whether a body opens as a web page does: `<!doctype html` or `<html`, in any case, after nothing but
+/// a byte order mark and white space. The type it was served as is not asked.
+fn opens_as_html(body: &[u8]) -> bool {
+    let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
+    let body = body.trim_ascii_start();
+    let opens_with = |tag: &[u8]| body.len() >= tag.len() && body[..tag.len()].eq_ignore_ascii_case(tag);
+    let ends_a_name = |after: usize| body.get(after).is_none_or(|byte| byte.is_ascii_whitespace() || matches!(byte, b'>' | b'/'));
+    if opens_with(b"<html") {
+        return ends_a_name(5);
+    }
+    const DOCTYPE: &[u8] = b"<!doctype";
+    if !opens_with(DOCTYPE) {
+        return false;
+    }
+    let named = body[DOCTYPE.len()..].trim_ascii_start();
+    named.len() >= 4 && named[..4].eq_ignore_ascii_case(b"html") && named.get(4).is_none_or(|byte| byte.is_ascii_whitespace() || *byte == b'>')
+}
+
 fn too_large(max_bytes: u64) -> ChannelError {
     ChannelError::Transient(format!("the Slack file is larger than {max_bytes} bytes"))
 }
@@ -971,6 +994,8 @@ mod tests {
         Failing,
         /// What Slack answers a request it does not accept: a page to sign in at, and status 200.
         SignIn,
+        /// A page under another name: this body, declared as this type (or as none when it is empty).
+        Disguised(&'static str, &'static [u8]),
         /// A redirect to this address.
         Elsewhere(String),
     }
@@ -1177,6 +1202,8 @@ mod tests {
                     Download::SignIn => {
                         (response.status(200).header("content-type", "text/html; charset=utf-8"), Body::from("<!DOCTYPE html><title>Sign in</title>"))
                     }
+                    Download::Disguised("", page) => (response.status(200), Body::from(page)),
+                    Download::Disguised(kind, page) => (response.status(200).header("content-type", kind), Body::from(page)),
                     Download::Elsewhere(to) => (response.status(302).header("location", to), Body::empty()),
                 };
                 response.body(body).unwrap()
@@ -1987,6 +2014,37 @@ mod tests {
         let mut page = info(Some(&format!("{origin}{DOWNLOAD}")), None, None);
         page["file"]["mimetype"] = json!("text/html");
         fake.reply(INFO, page).answers(Download::SignIn);
+        assert!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap().starts_with(b"<!DOCTYPE html>"));
+    }
+
+    /// The page to sign in at is known by what it is, not only by what the server calls it: a body that
+    /// opens as a web page is not taken for a file that `files.info` does not say is one.
+    #[tokio::test]
+    async fn a_web_page_under_another_type_is_not_the_file() {
+        let fake = Fake::new();
+        let slack = fake.serve().await;
+        let page = ChannelError::Transient("Slack answered with a web page instead of the file; it may need the files:read scope".into());
+        for (kind, body) in [
+            ("image/png", &b"<!DOCTYPE html><title>Sign in</title>"[..]),
+            ("", b"<!doctype HTML>\n<html>"),
+            ("application/octet-stream", b"<html lang=\"en\"><head>"),
+            ("image/png", b"\xef\xbb\xbf\r\n\t <HTML>"),
+            ("text/plain", b"  <!DoCtYpE hTmL PUBLIC \"-//W3C//DTD HTML 4.01//EN\">"),
+        ] {
+            fake.has_file(None).answers(Download::Disguised(kind, body));
+            let error = slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap_err();
+            assert_eq!(error, page, "{kind}");
+        }
+        // What only has such words in it, or is too short to say, is the file.
+        for body in [&b"\x89PNG\r\n\x1a\n<html>"[..], b"<htm", b"<!doctype svg>", b"<htmlish>", b"<svg><html/></svg>", b"", b"   "] {
+            fake.has_file(None).answers(Download::Disguised("image/png", body));
+            assert_eq!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap(), body);
+        }
+        // A file Slack itself says is a web page is one, whatever it is served as.
+        let origin = format!("http://{}", fake.addr.get().unwrap());
+        let mut declared = info(Some(&format!("{origin}{DOWNLOAD}")), None, None);
+        declared["file"]["mimetype"] = json!("text/html");
+        fake.reply(INFO, declared).answers(Download::Disguised("application/octet-stream", b"<!DOCTYPE html><p>mine</p>"));
         assert!(slack.fetch(&token(), &image("F0RDC39U1", None), 1024).await.unwrap().starts_with(b"<!DOCTYPE html>"));
     }
 
