@@ -117,7 +117,7 @@ describe("⌘, over a part", () => {
     const first = PARTS["shell.topband"]!.settings[0]!;
     expect(pointPhase.value).toBe("off");
     expect(route.value).toBe(`settings/${first.section}`);
-    expect(settingsPage()?.params).toMatchObject({ section: first.section, row: first.row });
+    expect(settingsPage()?.params).toMatchObject({ section: first.section, row: first.row, part: "shell.topband", partName: "Top bar" });
   });
 
   it("a press outside the gesture's panel leaves pointing", async () => {

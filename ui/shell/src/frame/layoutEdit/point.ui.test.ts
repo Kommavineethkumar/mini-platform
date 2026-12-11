@@ -219,6 +219,23 @@ describe("pointing mode", () => {
     expect(route.value).toBe(`settings/${first.section}`);
     const page = layout.value.items.find((i) => i.viewId === "settings");
     expect(page?.params).toMatchObject({ section: first.section, row: first.row });
+    // The route names the part, so Settings lists only its rows (pages/settings/partFilter.ts).
+    expect(page?.params).toMatchObject({ part: "shell.topband", partName: "Top bar" });
+    expect(typeof (page?.params as { partAt?: unknown } | undefined)?.partAt).toBe("number");
+  });
+
+  it("Open in Settings names the part in the route too", async () => {
+    await startPointing();
+    pointerAt("pointermove", 100, 300);
+    pointerAt("pointerdown", 100, 300);
+    await settle();
+    const open = must([...shown().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Open in Settings"), "Open in Settings");
+    act(() => { open.click(); });
+    await settle();
+    expect(pointPhase.value).toBe("off");
+    const first = must(PARTS["shell.sidebar.list"]?.settings[0], "first row");
+    const page = layout.value.items.find((i) => i.viewId === "settings");
+    expect(page?.params).toMatchObject({ section: first.section, row: first.row, part: "shell.sidebar.list", partName: "Sidebar list" });
   });
 
   it("a choice changes at once through the same setting, and Undo puts it back", async () => {

@@ -1,0 +1,9 @@
+/* Settings opened from a part (PartFilterList.tsx): the part's name, its rows in the search results' look, and Show all settings. */
+.set-part { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); }
+.set-part-h { display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-2) var(--sp-15); min-width: 0; }
+.set-part-n { font-weight: var(--fw-semibold); font-size: var(--fs-body); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-part-c { font-size: var(--fs-meta); color: var(--muted); }
+.set-part-rows { display: flex; flex-direction: column; gap: 1px; }
+.set-part .set-hit[aria-current="true"] { background: var(--c-row-sel-c, var(--sel)); }
+.set-part .set-hit:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
+.set-part-all { align-self: flex-start; gap: var(--sp-15); margin-top: var(--sp-15); }
