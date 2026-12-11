@@ -18,6 +18,7 @@ import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type R
 import { reviewCells, type ReviewCells } from "./reviewCells";
 import { addedLines, confirmCopy } from "./installSteps";
 import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
+import { elsewhereHeading } from "./incomingWords";
 import "../../frame/approvalCard.css";
 
 export interface InstallTarget {
@@ -248,6 +249,8 @@ export function ReviewDialog(props: {
   previous?: readonly string[];
   /** An update that asks for more: "Keep current" (the caller says what that leaves). Without it, Keep current just closes. */
   onKeep?: () => void;
+  /** Raised outside this window (`mini app install`, flow LIB-06): the heading says so, and what, from where and for whom. */
+  elsewhere?: boolean;
 }) {
   const { review, lines, target } = props;
   const stale = Boolean(props.onCheckUpdates);
@@ -272,14 +275,18 @@ export function ReviewDialog(props: {
   const where = scopeLabel(scope, props.tree);
   const localBuild = Boolean(target.local) && !props.updating && !replaces;
   const title = replaces ? `Replace ${replaces.name}` : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
-  const sub = localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
+  const plainSub = localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
     : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
+  // Flow LIB-06: a review raised outside this window names that in its heading, unless a replace or added access is the headline.
+  const away = props.elsewhere && !replaces && !needsMore && !localBuild
+    ? elsewhereHeading({ name: review.app.name, version: review.app.version, source: review.source, updating: props.updating, where }) : undefined;
+  const sub = away?.sub ?? plainSub;
   const working = lab ? (props.updating ? "Updating..." : "Installing...") : "Working...";
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
     : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
   return (
-    <Dialog title={title} sub={sub} width={600} onClose={props.onClose}
+    <Dialog title={away?.title ?? title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
         {(!lab || props.updating || replaces || fromFile) && <span class="muted" style={{ marginRight: "auto", fontSize: "var(--fs-sm)" }}>Installs for {where}</span>}
         <Button onClick={needsMore ? props.onKeep ?? props.onClose : props.onClose} disabled={props.busy}>{needsMore ? "Keep current" : "Not now"}</Button>

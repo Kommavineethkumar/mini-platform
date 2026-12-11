@@ -127,3 +127,34 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     root.remove();
   }
 });
+
+it("keeps empty, quoted and backslash arguments when renaming a Terminal profile", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const profile = {
+    id: "argv-fixture", name: "Fixture", shell: "fixture-program",
+    args: ["", "plain", '"quoted"', "'literal'", "C:\\Fixture Folder\\", 'two "words"'],
+    cwd: "", env: {}, scheme: "" as const,
+  };
+  const click = (label: string) => {
+    const control = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!control) throw new Error(`Missing profile control: ${label}`);
+    return control.click();
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
+    await act(() => click("Edit"));
+    const name = root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]');
+    if (!name) throw new Error("Missing profile name");
+    await act(() => {
+      name.value = "Renamed fixture";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      click("Keep");
+    });
+    await act(() => click("Save"));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([{ ...profile, name: "Renamed fixture" }]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

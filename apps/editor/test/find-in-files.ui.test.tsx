@@ -40,6 +40,33 @@ it.each(["query", "case"] as const)("disables old Editor Find results immediatel
   expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/new.txt", line: 1, column: 1 });
 });
 
+it.each(["Escape", "scrim"])("retires visible Find in Files results after dismissal by %s", async dismissal => {
+  document.body.append(root);
+  const pick = vi.fn(), close = vi.fn();
+  const run = vi.fn().mockResolvedValue(result("/fixture/current.txt"));
+  const mount = () => act(() => { render(<FindInFiles initial="needle" run={run} onPick={pick} onClose={close} />, root); });
+  await mount();
+  const input = must(root.querySelector("input"));
+  const hit = () => root.querySelector<HTMLElement>('[role="option"]');
+  await vi.waitFor(() => expect(hit()?.textContent).toContain("current.txt"));
+  const obsolete = must(hit());
+  const pressEscape = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  await act(() => {
+    if (dismissal === "Escape") pressEscape();
+    else must(root.querySelector<HTMLElement>(".qo-scrim")).click();
+    obsolete.click();
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    pressEscape();
+  });
+  expect(pick).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledTimes(1);
+  await act(() => render(null, root));
+  await mount();
+  await vi.waitFor(() => expect(hit()?.textContent).toContain("current.txt"));
+  await act(() => must(hit()).click());
+  expect(pick).toHaveBeenCalledExactlyOnceWith({ path: "/fixture/current.txt", line: 1, column: 1 });
+});
+
 it("leaves composition keys alone and opens a result only on fresh Enter", async () => {
   document.body.append(root);
   const pick = vi.fn();

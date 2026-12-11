@@ -4654,7 +4654,7 @@ fn build_overlay_child(builder: WebViewBuilder<'_>, layer: &Layer, id: &str, bou
 fn snapshot(view: &WebView, done: SnapDone) {
     #[cfg(target_os = "macos")]
     {
-        crate::macos::snapshot(&view.webview(), done);
+        crate::macos::snapshot(&view.webview(), crate::macos::SnapFormat::Jpeg, done);
     }
     #[cfg(windows)]
     {
@@ -4912,8 +4912,10 @@ fn capture_view(c: &Child, area: CaptureArea, format: ImageFormat, quality: u8, 
             done(Err(automation::err::unsupported("This engine can capture the viewport as PNG only.")));
             return;
         }
-        snapshot(
-            &c.view,
+        // Not `snapshot`: that one is the shell's JPEG stand-in.
+        crate::macos::snapshot(
+            &c.view.webview(),
+            crate::macos::SnapFormat::Png,
             Box::new(move |png| {
                 done(png.map_err(|e| MiniError::internal(format!("Could not capture the page: {e}"))).and_then(|p| {
                     let (w, h) = automation::png_dimensions_b64(&p).ok_or_else(|| MiniError::internal("The capture is not a PNG."))?;

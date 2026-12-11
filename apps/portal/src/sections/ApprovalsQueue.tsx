@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, ChipGroup, Field, ListRow, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { EmptyState, confirmDialog, run, toast, useBusy } from "../kitx";
+import { EmptyState, Note, confirmDialog, run, toast, useBusy } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 import { KIND_LABEL, QUEUE_KINDS, jointTitle, listingSub, listingTitle, reasonError, type QueueCounts, type QueueKind } from "../approvalsQueue";
 import { sponsorLine, type JointRun } from "../jointRun";
-import { CapabilitiesCard, ScanCard } from "./ListingFacts";
+import { CapabilitiesCard, ChangesCard, ScanCard } from "./ListingFacts";
+import { ownSubmissionNote } from "../listingChanges";
 import type { Device, Listing } from "../types";
 
 export function QueueChips({ counts, kind, onPick }: { counts: QueueCounts; kind: QueueKind; onPick: (k: QueueKind) => void }) {
@@ -53,6 +54,7 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
   const [err, setErr] = useState<string | null>(null);
   const [busy, wrap] = useBusy();
   const title = listingTitle(listing);
+  const own = ownSubmissionNote(listing, s.me?.user.id);
   const decide = (d: "approve" | "sendBack") => {
     const e = reasonError(d, reason);
     setErr(e);
@@ -68,6 +70,8 @@ export function ListingDecision({ listing, onDecided }: { listing: Listing; onDe
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />
       </div>
+      <ChangesCard listing={listing} />
+      {own && <Note icon="user">{own}</Note>}
       <Field label="Reason" value={reason} onInput={(v) => { setReason(v); if (err) setErr(null); }} placeholder="Required when sending back" error={err ?? undefined} />
       <div class="pt-queue-acts">
         <span class="muted pt-queue-hint">They see your reason when you send it back</span>

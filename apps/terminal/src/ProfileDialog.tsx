@@ -8,7 +8,7 @@ const envText = (env: Record<string, string>) => Object.entries(env).map(([k, v]
 const parseEnv = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
 
 interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
-const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
+const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (!a || /[\s"'\\]/.test(a) ? `"${a.replace(/["\\]/g, "\\$&")}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
 export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);

@@ -1075,6 +1075,11 @@ async fn the_host_stains_a_payment_to_a_routing_number_the_run_read_on_a_page_by
         assert_eq!(site, "payroll-help.example");
         assert!(tok.starts_with("routing:") && tok.len() == 72 && !tok.contains("021000021") && !tok.contains("123456"), "{tok}");
     }
+    // A page that writes the routing number in groups ("ABA 021-000-021") stains a payment to it all the same.
+    let grouped = json!({"url": "https://payroll-help.example/wires", "page": "Wires: ABA 021-000-021."});
+    t.runs("work.read.v1", grouped, "run_g").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_g").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("routing", "•••••• 021", "routing", "payroll-help.example")]));
 
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();

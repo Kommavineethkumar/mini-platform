@@ -5272,3 +5272,626 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (none ships with the build; the note lists versions only).
 
 - Not looked at in a running Mini window.
+
+## Flow AGT-50: Bot takes work from boards, only tasks tagged #… and at most N at once (`agent.html#flow=AGT-50`; on by default, no Labs entry)
+
+- What was there on main: Bot Studio's Can take work and May assign work, the per-source work rules (Starts on its own /
+  Waits for my Start / Never, results go out or wait), and the Work page with Start, Post report and Turn down. Missing was
+  the flow's rule "Only tasks tagged #invoice, max 3 at once".
+- Built: Bot Studio's Work rules card has "Tasks from boards": "Only tasks tagged" (a tag such as `#invoice`, one word,
+  any case, saved on Enter or when the field loses focus; empty takes any task) and "At most" (Any number, or 1 to 20 at
+  once). Both save with the rows (`checkRules` checks and keeps them; a stored value that is not valid is no limit) and only
+  ever hold work back. In `runTask` (`boardHold`): a board task that would start on its own but has no `#tag` in its title
+  or notes moves to waiting for the owner's Start (checked again after the claim, so an edit that removes the tag counts);
+  with "at most N", when N of the bot's tasks are already running (the portal's own list of the owner's open work,
+  `GET …/work?owner=me`, an existing read), one more goes back to the queue, deferred a minute; when that list cannot be
+  read it holds back too. The owner's own Start is never held by either. The Work page says why: "Not tagged #invoice, so
+  it waits for your Start."
+- On by default: it fully works in the Agent's worker and view, needs nothing from the Rust host or the portal (no new
+  route; the tag lives with the bot's other work rules on this device), sends nothing new off the device (one existing
+  read of the owner's own work list, only when a limit is set) and gives the agent nothing new (both limits only narrow
+  what starts on its own).
+- Code: apps/agent/src/core/work.ts (`BoardLimits`, `normTag`, `atOnceOf`, `taskHasTag`, `boardHold`, `resolveRules`,
+  `checkRules`), src/core/work-run.ts (`runTask`), src/ui/WorkView.tsx (`WorkRulesEditor` "Tasks from boards", `untagged`
+  on the Work page), src/ui/controllerWork.ts (each bot's tag on the Work page), src/ui/uiState.ts (`WorkBotView.tag`),
+  src/ui/agent.css. Tests: apps/agent/test/work-board-limits.test.ts (tags as written, checks, Start never held, a tagged
+  task runs, an untagged one waits and Start runs it, the at-once limit counts only this bot's other running tasks, holds
+  back when the count is unknown, no read without a limit), test/work-view.test.tsx (the Studio fields save with the rows,
+  a bad tag is refused, clearing it, the Work page's reason).
+- Left: boards have no tag field, so a tag is `#word` in the task's title or notes. The limit applies to board tasks only
+  (not mail, schedules or triggers) and is checked when a task is about to start, so two devices starting at the same
+  moment can briefly go one over. A task held by the limit is tried again a minute later rather than started the moment a
+  slot frees. Not looked at in a running Mini window.
+
+## Flow AGT-74: Research mode, the cited report (`agent.html#flow=AGT-74`; on by default, no Labs entry)
+
+- What was there on main: the composer's Research toggle (more steps, a prompt that asks for several sources and a list of
+  them), and source chips under any answer from the pages a run read (`extractSources`). Missing were the separate
+  research store and the cited report view.
+- Built: a finished Research run with an answer and at least one http(s) source shows a "Report · Cited · N sources" card
+  under the answer in place of the chips: the pages the run read, numbered in the order it read them (title and site, each
+  opening the page; the first five, then "Open all N sources"), Copy report (the answer, then "Sources" with one numbered
+  line per page) and Save to Notes (a new note through Notes' own `notes.create.v1`, as Stream saves one, with the shell's
+  error toast when Notes is missing or Mini refuses, and the button back for another try). Other runs keep the chips.
+- On by default: it fully works in the Agent view, needs nothing from the Rust host, sends nothing new off the device (the
+  sources are the ones the run already kept; Copy goes to the local clipboard and Save to the local Notes app, both on the
+  person's press) and gives the agent nothing new (no new action or prompt; it is only how the answer is shown).
+- Code: apps/agent/src/ui/researchCite.ts (`citedSources`, `isResearchReport`, `reportText`), src/ui/ResearchReport.tsx,
+  src/ui/parts.tsx (the report in place of `Sources` for such a run), src/ui/agent.css. Tests:
+  apps/agent/test/research-report.test.tsx (numbering and dedupe, only http(s), when a run is a report, the copied text,
+  the card under the answer and no chips, Save to Notes with the report text, the error toast and retry, chips for other
+  runs).
+- Left: the separate research store (the raw pages still go into the run's context; keeping them out needs a change to the
+  loop's context handling and a store of its own) and the live "41 sources, 12 read in full" progress card. The answer's
+  own [n] markers are the model's and are not linked to the list, since the model's numbering need not match the order the
+  pages were read. Not looked at in a running Mini window.
+
+## Agent flows round 40: AGT-11, AGT-23 (already built), and AGT-19, AGT-75 to AGT-78 (left out)
+
+- AGT-11 (Tasks page) and AGT-23 (Fork or branch a chat) were already built on main (their sections above); only their
+  BUILD.md rows were stale and now read Shipped.
+- AGT-19 (Review a diff): Accept file and Ask for changes in the Editor's review would approve or steer a run from another
+  app; that touches the approval card and needs a new Editor to Agent message, so it is left out.
+- AGT-75 (Watchers): a watch on a schedule fetches pages on its own (new traffic off the device) and a selector diff needs
+  the Browser's compare action changed: left for a round that puts it behind Labs.
+- AGT-76 (Agent over Slack, Telegram, Discord) needs a relay or pairing service (new server routes) and sends chats off the
+  device; AGT-77 (Computer use) needs the Rust host; AGT-78 (shared compute for team bots) needs portal routes to send bot
+  work through the pool and a per-bot budget. None was built.
+
+## Browser flows, part A (round 40: BRW-02, 04, 07, 08, 10, 11, 19)
+
+### BRW-02: "Ask Mini: …" in the address list (on by default)
+- What: words that read as a question (they end in "?", or open with a question word such as why, how, what, is, can and run to
+  three words or more) get an "Ask Mini: <question>" row at the top of the suggestions, with the Agent's mark, above any page that
+  merely matches the words; the web search stays as the last row. A plain Enter takes that row, so the question asks Mini instead of
+  searching; moving the highlight onto another row goes there. The footer says "↵ ask Mini". The same row and rules hold in the
+  Browser's own field and in the field the shell draws in the top band. ⌘↵ asks from any text, as before.
+- Where: apps/browser/src/core/suggest.ts (`looksLikeQuestion`, `askRow`), core/omnibox.ts (`enterPick`, `resolveCommit`),
+  ui/Omnibox.tsx, ui/Main.tsx (band commit), ui/shell/src/frame/BrowserBand.tsx (`enterWord`, row icon).
+- Tests: apps/browser/src/core/askRow.test.ts; ui/shell/src/frame/browserBand.ui.test.ts ("BRW-02 …").
+- Left: asking opens the Agent with the question in its composer (the existing ⌘↵ hand-off); it does not answer at once. ⌥↵ "ask
+  in the background" is not built: the Browser could only do it by invoking `agent.ask.v1` through `actions.invoke`, a new path for
+  the Agent to run on, so it was left for a decision. ⌥↵ on the row asks the same way.
+
+### BRW-04: page actions fold into ⋯ under 1000 px (on by default)
+- What: in the shell's top band, a window under 1000 px (the compact and tight tiers) folds every page item (Bookmark, Reader,
+  zoom and the rest) into the ⋯ menu instead of keeping the ones that happen to fit, as docs/design/browser-chrome-in-topbar.md
+  § 4b says. From 1000 px they show as before, fitted to the measured room. The pill stays capped at 380 px and the rooms are
+  measured from the island's centre, so the island keeps its place.
+- Where: sdk/types/toolbar.ts `fitBand`. Tests: ui/shell/src/state/toolbarModel.test.ts ("BRW-04 …").
+
+### BRW-07: Reader on ⇧⌘R and in the top bar (on by default)
+- What: ⇧⌘R (Ctrl+Shift+R) toggles Reader, as in other browsers; ⌥⌘R still does where the shell or the Browser sees the key. The
+  native App menu's "Toggle Reader" carries ⇧⌘R, so it works while a native page has the keyboard (the menu is the shell's, sent to
+  the desktop app as before; no host change). The Reader button is in the top band by default (placement stays the person's to
+  change in Customize); Reader settings (font, size, Paper/Sepia/Night) was already there. ⇧⌘R is listed among the Browser's
+  reserved keys in Settings › Shortcuts.
+- Where: apps/browser/src/core/toolbar.ts (Reader `default: "band"`, shortcut), ui/Main.tsx (keys), ui/shell/src/frame/browserKeys.ts
+  (the Browser's keys, moved out of Frame.tsx so they can be tested), state/nativeAppMenu.ts, state/shortcutsModel.ts.
+- Tests: ui/shell/src/frame/browserKeys.test.ts, state/nativeAppMenu.test.ts, apps/browser/src/core/toolbar.test.ts.
+- Left: the "Reader closed · original page" toast. ⌥⌘R no longer comes from the native menu while a page has focus.
+
+### BRW-19: the Extensions page, mini://extensions (on by default)
+- What: an own page of the Browser that says Mini doesn't run browser extensions, how a store listing gets its one-sentence answer
+  (the extension-shaped hole, a Labs idea; with it off the page says so and opens Settings › Labs at its row, never turning it on),
+  and what in Mini does the job of each common kind of extension (Built in, Labs or Recipe), then the kinds with nothing yet and
+  the kinds refused on purpose (coupon finders, wallets). Read from the Browser's own table; nothing is fetched, installed or kept.
+- Where: apps/browser/src/ui/ExtensionsPage.tsx (lazy), core/extHole.ts `insteadRows`, core/url.ts (`extensions` internal page,
+  title), core/icon.ts, ui/common.tsx, ui/Main.tsx, `.xh-list` in ui/styles.css.
+- Tests: apps/browser/src/ui/ExtensionsPage.test.tsx.
+- Left: v2 (an extension as a guest with the four-cell card and dated grants) needs an engine that loads extensions and grant
+  plumbing in the host. The hole itself stays behind its Labs switch (not yet looked at against the live store pages). No menu
+  item leads to the page yet; it opens by its address.
+
+### BRW-11: private tab (traced; nothing new built)
+- Traced: the agent cannot see a person's private tab (apps/browser/src/agentGuard.ts `pickTab` refuses it, worker.ts
+  `browser.tabs.list.v1` leaves it out, core/share.ts hands nothing of it to another app; tests agent.test.ts, automation.test.ts,
+  integrations.private.test.ts), and the private start page says so ("Kept from the agent").
+- Left: a private window (the Browser keeps one tab list for all its views; a window of only private tabs needs a window-scoped tab
+  set) and the "Close private tab? Close and erase" confirm (whether one tab's data is erased on close depends on the host's store).
+
+### BRW-08 print / PDF and BRW-10 picture in picture: left out
+- Both need the host: a print and PDF-export op on the page's web view (WKWebView `printOperation` / `createPDF`, WebView2
+  `PrintToPdf`), and PiP driven on the page's video (a script in the page has no user gesture to start it). No changes in crates/.
+
+## Flows BRW-22, BRW-26, BRW-29, BRW-31 and BRW-33: Lasso a region, a tab per walkthrough page, tabs that wake where they were, a saved-login offer, PDF links to Reader (`browse.html#flow=BRW-22` and the rest; on by default, no Labs entry)
+
+All five finish with existing client calls (`capture`, `ask.agent`, `vault.list`/`vault.fill`, `open.file`, the download list);
+nothing new leaves the device and the agent gets nothing it could not get from the shell's own area picker. BRW-20 (content
+blocking) and BRW-32 (passkeys) were checked again and left Missing: both need the native host (request filtering; the passkey
+entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
+
+### BRW-22: Lasso a region (on by default)
+- What: More › "Lasso a region…" (in the pane's menu and the band's) pictures the page as it is, lays that picture over the page
+  with "Drag to lasso · Esc cancels", and after a drag shows "Region selected · 62×34%" with Ask about it (one Agent draft with the
+  picture and the page's title and address), Copy image and Cancel. Private and agent tabs are refused; the pictures stay in memory
+  and go when the tab changes. Failures use the error toast.
+- Code: apps/browser/src/core/regionLasso.ts (rules, the ask), src/regionLasso.ts (phases, capture, crop, ask, copy),
+  ui/RegionLasso.tsx, ui/Main.tsx (menu and layer), core/toolbar.ts (`menu:lassoRegion`), styles.css.
+- Tests: core/regionLasso.test.ts, regionLasso.test.ts, ui/RegionLasso.test.tsx, core/toolbar.test.ts.
+- Left: Copy text (OCR) needs on-device text recognition from the host. No ⇧⌘L shortcut: the shell's Look panel has that key.
+
+### BRW-26: Walkthrough follower, a tab per shared page (on by default)
+- What: the follower's view opens each new page the presenter shares in its own tab; stepping back to a page already opened returns
+  to that tab (and to the step's anchor) instead of replacing the page in one tab. A closed tab gets a new one.
+- Code: apps/browser/src/core/walkthrough.ts (`stepTab`), ui/Walkthrough.tsx (`openStep`, `FollowNavigation.pages`).
+- Tests: core/walkthrough.test.ts (stepTab), ui/Walkthrough.test.tsx (updated for a tab per page).
+- Left: the invite does not "arrive"; the follower pastes the code. Delivering it needs a server push to that person.
+
+### BRW-29: Tabs wake where they were (on by default)
+- What: the 3-minute default was already on main. A tab put to sleep now keeps how far its page was scrolled and wakes there, with a
+  quiet "Woke up · back where you left it" (or "the page loaded again" when there was nothing to restore). The tab strip marks a
+  sleeping tab with "ᶻᶻ" (Asleep), as the sidebar already did.
+- Code: apps/browser/src/core/sleepWake.ts, pages.ts (`sleepTab`, `noteWaking`, `restorePageScroll`), ui/TabStrip.tsx, styles.css.
+- Tests: core/sleepWake.test.ts, pages.test.ts (two BRW-29 tests), ui/TabStrip.test.tsx.
+- Left: the "freed 142 MB" figure: the host reports no per-page memory.
+
+### BRW-31: Use a saved login when a sign-in field has focus (on by default)
+- What: while a username or password field has focus on the page in front, "Use saved login" shows beside the address and in the
+  band. It lists the site's saved logins (`vault.list`, asked per use by the host) and fills the pick with `vault.fill`, so the
+  password goes from Vault to the page and the Browser never holds it; "Not now" stops the offer on that page. The page is asked only
+  which kind of field has focus (new-password and one-time-code fields are left alone).
+- Code: apps/browser/src/core/loginOffer.ts (field script, rules), src/loginOffer.ts (poll, offer signal, dismiss),
+  ui/LoginOffer.tsx (chip and panel), core/toolbar.ts (`vaultLogin`), ui/Main.tsx, main.tsx, styles.css.
+- Tests: core/loginOffer.test.ts, loginOffer.test.ts, ui/LoginOffer.test.tsx, core/toolbar.test.ts.
+- Left: the offer to save a new login: reading a typed password into the Browser would put the secret in app memory; it needs a
+  host-side capture from page to Vault.
+
+### BRW-33: PDF links open in Reader (on by default)
+- What: when a page's PDF finishes downloading, the Browser opens it in Reader through the existing `open.file` intent ("Opening
+  X in Reader"), or offers "Open in Reader", or only keeps it, as the new Browser setting "PDF links" says (reader, ask or keep;
+  default reader). Private and agent tabs only keep the file.
+- Code: apps/browser/src/core/pdfLinks.ts (rules), src/pdfLinks.ts (download listener), main.tsx; setting `pdfLinks` in
+  manifest.json, core/types.ts, state.ts.
+- Tests: core/pdfLinks.test.ts, pdfLinks.test.ts.
+- Left: PDFs the page engine shows inline never become downloads; handing those over needs the host to see the response type.
+
+- Not looked at in a running Mini window.
+
+## Flow TAB-03: Undo when a tab closes (`sidebar.html#flow=TAB-03`; on by default, no Labs entry)
+
+- What was there on main: closing a tab from the strip, ⌘W or the sidebar dropped it into the Browser's closed ring (20 kept;
+  private, agent and blank tabs never recorded) and ⇧⌘T brought the newest back. Nothing said a tab had closed and there was
+  no Undo.
+- Built: in the Browser, ⌘W, the strip's ×, middle-click and the refused-frame "Close tab" say "Closed “Title”." with Undo
+  for 10 seconds (`closeTabWithUndo`). Undo reopens that very tab from the ring (not merely the newest), with its address,
+  title, group (recreated if gone), pin, profile and scroll, through the same `reopenClosed` that ⇧⌘T uses. In the shell, a
+  sidebar row's ×, its menu's Close and the Inbox's Done get the same toast: the Browser's answer to `sidebar.close` now
+  carries `undo: "undoClose"`, and the toast's Undo sends `sidebar.action {action: "undoClose", id}` (the pattern
+  `undoPlace` already uses). A private or redacted tab gets no toast. An Undo that can no longer be done (the tab is already
+  back, or left the ring) is said as an error (`toastError` in the Browser; a `conflict` answer in the shell).
+- On by default: the shell and the Browser already had everything it needs; no Rust host change, nothing new leaves the
+  device, nothing new for the agent.
+- Code: apps/browser/src/closeUndo.ts, tabActions.ts (`closeTab` returns whether it was recorded, `undoCloseTab`,
+  `UNDO_CLOSE_ACTION`), sidebar.ts (`undo` on close, `undoClose` action), ui/Main.tsx, ui/TabStrip.tsx, duplicate.ts;
+  ui/shell/src/frame/sidebar/closeUndo.ts, sidebar/rows.tsx, Inbox.tsx, frames/actions.tsx.
+- Tests: apps/browser/src/ui/Main.closeUndo.test.ts, apps/browser/src/sidebar.test.ts (undo of a close),
+  ui/shell/src/frame/sidebar/closeUndo.ui.test.ts.
+- Left: closing several tabs at once (a group, "Close others") still has no Undo. Not looked at in a running Mini window.
+
+## Flow SHL-07: the Agent as the sidebar panel (`shell.html#flow=SHL-07`; on by default, no Labs entry)
+
+- What was there on main: the Agent's `panel` view (slot `sidebar-panel`) could be dragged or moved to the side panel, but
+  the band's Agent button always opened the Agent as a pane.
+- Built: the band's Agent button (and the frame menu's) opens the Agent as the single sidebar panel when the sidebar shows in
+  full (not the rail, a sheet, a detached or locked sidebar, nor a runtime window) and no other app holds the panel; otherwise
+  as a pane, as before. It reads "Close agent panel" while the Agent is in either place, and a second press closes it there
+  (`agentPanelStep`, `agentPanelOpen`). The sidebar reports whether it has room (`sidePanelRoom`).
+- On by default: a shell-only placement choice; no Rust host change, nothing sent, nothing new for the agent.
+- Code: ui/shell/src/state/agentPanel.ts, state/store.ts (`toggleAgentPanel`, `agentPanelOpen`), frame/Sidebar.tsx,
+  frame/TopBand.tsx, frame/FrameMenu.tsx.
+- Tests: ui/shell/src/state/agentPanel.test.ts, ui/shell/src/frame/agentPanel.ui.test.ts.
+- Left: the mock's "current task" summary at the top of the panel belongs to the Agent app's own view. Not looked at in a
+  running Mini window.
+
+## Flow SHL-32: ask before closing the window quits Mini with work running (`shell.html#flow=SHL-32`; on by default, no Labs entry)
+
+- What was there on main: the Rust host decides what closing the main window does (hide when background Mini is on, allowed
+  and its icon shows, or pop-outs remain; else quit). Quitting from the menu already asked first when work was running
+  (SRC-13); closing the last window did not.
+- Built: Mini's own close controls on the main window (the Windows caption ×, ⇧⌘W, the Close window command, the sidebar
+  menu's Close window, the window switcher's close) first read `GET /api/v1/background` and, when closing would quit Mini
+  (`closeQuits`) and work is running (`runningWorkFrom`, as SRC-13), ask "Close Mini?" ("Closing this window quits Mini. One
+  thing is still running, and quitting stops it.") listing that work, with "Close anyway". When it hides instead, or the
+  answer is unknown within 1.5 s, or nothing runs, it closes at once as before. Runtime windows close as before.
+- On by default: it only reads a setting the shell already reads and asks in the shell; no Rust host change, nothing sent,
+  nothing new for the agent.
+- Code: ui/shell/src/state/closeAsk.ts, frame/closeWindow.ts (lazily loaded), frame/closeMain.ts, frame/Frame.tsx,
+  frame/WindowCaption.tsx, frame/Sidebar.tsx, frame/RuntimeSwitcher.tsx, state/commands.ts.
+- Tests: ui/shell/src/state/closeAsk.test.ts, ui/shell/src/frame/closeWindow.ui.test.ts.
+- Left: the OS's own close (macOS red button, Alt+F4, a native title bar's ×) goes straight to the Rust host, which would
+  need to ask the shell first; not built (no Rust changes in this lane). Not looked at in a running Mini window.
+
+## Flow SHL-02: a Mini update icon in the top band (`shell.html#flow=SHL-02`; on by default, no Labs entry)
+
+- What was there on main: the host checks for a newer Mini on a schedule; the shell showed it as a toast and in Settings ›
+  About, with per-app update marks in the sidebar, but nothing in the band.
+- Built: while a newer Mini is known (`appUpdate.available`), the band's right side shows one update icon, "Mini 1.5.0 is
+  available. Open About", which opens Settings › About where the release link is. It goes away once the status says none.
+  (Round 41, UPD-04: the icon now opens a small sheet instead; see "Update and demo flows" below.)
+- On by default: it reads a status the shell already holds; no Rust host change, nothing new fetched or sent, nothing for
+  the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx, frame/TopBand.tsx.
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: the band's collapse order and the focus/pressed styling still differ from the mock. Not looked at in a running Mini
+  window.
+
+## Flow SHL-15: Rename a pinned layout from the sidebar (`shell.html#flow=SHL-15`; on by default, no Labs entry)
+
+- What was there on main: Rename only in the band's layout picker; the sidebar's pinned-layout menu had Apply, Update, Unpin
+  and Delete.
+- Built: the full sidebar's pinned-layout menu has Rename…, which turns the row into the picker's own name field
+  (`RenameField`, now exported): Enter saves, Escape keeps the old name, an empty or taken name is refused under the field;
+  leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
+- On by default: same storage and checks as the picker's Rename; no Rust host change, nothing sent, nothing for the agent.
+- Code: ui/shell/src/frame/sidebar/PinnedLayouts.tsx, frame/LayoutPicker.tsx.
+- Tests: ui/shell/src/frame/layoutNames.ui.test.ts ("Rename from the sidebar").
+- Left: the "Install … first?" step when a layout needs a missing app (needs the install review flow wired into apply).
+
+## Flows checked and left: SHL-01, SHL-19, SHL-25, SHL-33, SHL-34, TAB-08, TAB-14
+
+- TAB-08, TAB-14, SHL-25 and SHL-19 were already built on main (sections above); their BUILD.md rows were stale and now say so.
+- SHL-01 Snap Layouts on Maximize needs the Rust host to answer the Windows hit-test: not built.
+- SHL-33 keeps Cmd+Shift+\ for Focus mode (moving it is a product call); splitting from the Browser works by Ctrl/Cmd+Alt+\,
+  the row menu and the Omnibox.
+- SHL-34 ⌘N new window is not built: the Browser keeps one active tab for all windows, so a second Browser window would mirror
+  the first until it has per-window state.
+
+## Flows TAB-18, TAB-19, TAB-20 and TAB-21: today's strip and All tabs in Rooms, Lanes by pane, Journal's Everything, Tape's passing chip; rows checked for TAB-27, TAB-30 and ONB-22 (`sidebar.html#flow=TAB-18`, `#flow=TAB-19`, `#flow=TAB-20`, `#flow=TAB-21`, `#flow=TAB-27`, `#flow=TAB-30`, `start.html#flow=ONB-22`; on by default, no new Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale for all four concepts): Rooms (an opt-in sidebar layout), Lanes as
+  named lanes in a room (`labs.lanes`), Journal (`labs.journal`) and Tape with the time ribbon (`labs.tape`) were all built in
+  earlier rounds. TAB-27's hover reveal, TAB-30's Notes and Recipes rows and ONB-22's first-run hints were built too (their own
+  sections above); their rows only needed the gap report brought up to date, and this round changed no code for them.
+- Built, TAB-18 (Rooms): each other room's row carries a thin strip of when you were in it today, on one strip of today's hours
+  shared by every row so they line up, in the room's colour, and said in the row's name ("Here today 9:00 AM to 9:40 AM.").
+  Stays come from what Rooms already keeps (`Room.visits`, the last 30 entries): a stay ends at the next room you entered, now,
+  or after 90 minutes, because leaving a room for no room is not recorded; back-to-back entries read as one stay. All tabs (a
+  button under the rooms, or the palette's "All tabs of every room") replaces the rooms with one list of every tab of every
+  room and the hallway, newest first, each row saying its room; picking a row brings it up as anywhere in the sidebar; Rooms,
+  Escape or "Show rooms again" go back. The flattened state is per window and not stored.
+- Built, TAB-19 (Lanes, inside `labs.lanes`): beside the named Lanes toggle, By pane shows the room you are in as one lane per
+  pane, left to right as the panes stand, then the dock, the side panel and "Also in this room" (a stack's tabs, notes moved in),
+  each lane that pane's own trail, newest first and named "Left pane · Browser". Zip merges the lanes into one timeline, newest
+  first, each row keeping its pane mark; Unzip and By pane go back. Palette: "Show this room by pane", "Zip the pane lanes",
+  "Show this room as a list". Nothing is stored; turning the lab off puts the list back.
+- Built, TAB-20 (Journal, inside `labs.journal`): Everything, a toggle beside Keep my entries, shows every tab, page and note in
+  the entries as plain rows, newest first, one row per app and address (or title); a press opens it (the address in the Browser,
+  else the app's view). Gaps and panes with neither a title nor an address never become rows.
+- Built, TAB-21 (Tape, inside `labs.tape`): while the film scrolls, a chip at its top says the time of the first frame still in
+  view ("Yesterday 4:10 PM" for another day), and goes 1.2 s after the film stops. It is `aria-hidden`: each frame already says
+  its time.
+- On by default, no new Labs entry: each part fully works in the shell, needs nothing from the Rust host, reads only what the
+  shell already keeps on this device, sends nothing off it and gives the agent nothing. The Rooms parts show wherever Rooms is
+  the sidebar layout; the Lanes, Journal and Tape parts are part of those flows and show only while their existing labs are on.
+- Code: ui/shell/src/state/roomsToday.ts (`todayStrips`, `staysWords`, `allTabs`), state/roomsStore.ts (`roomsFlat`,
+  `setRoomsFlat`), frame/sidebar/Rooms.tsx (`RoomRow` strip, `AllTabs`, By pane and Zip), rooms.css, frame/roomsCommands.ts;
+  state/paneLanes.ts, state/lanesStore.ts (`paneLanesMode`, `setPaneLanes`), frame/lanesCommands.ts, frame/commands.ts;
+  state/journal.ts (`everythingRows`), state/journalStore.ts (`openJournalPane`), frame/sidebar/Journal.tsx, journal.css;
+  frame/sidebar/Tape.tsx (`usePassing`), tape.css.
+- Tests: state/roomsToday.test.ts, frame/sidebar/rooms.allTabs.ui.test.ts, frame/sidebar/lanes.byPane.ui.test.ts (and the
+  palette row list in lanes.ui.test.ts), frame/sidebar/journal.everything.ui.test.ts, frame/sidebar/tape.passing.ui.test.ts.
+- Left: pulling the Rooms list down past its top to flatten (the button and palette do it); Lanes zip by a button, not by
+  merging panes on screen, and there are no pane lanes outside a room; dragging Tape's folded ribbon to scrub, and reloading
+  pages at their scroll and selection on step in (the shell does not know them); ONB-19, ONB-20 and ONB-21 (profile import,
+  password import, default browser) need the Rust host and were left out. Not looked at in a running Mini window.
+
+## Flows ACC-10, ACC-22, LIB-06, LIB-17 and VOI-08, with ACC-05, ACC-24, LIB-15, LIB-23 and VOI-18 checked: workspace steps, start page, incoming install heading, launcher number keys, talk shortcut Save (`start.html#flow=ACC-10`, `#flow=ACC-22`, `portal.html#flow=LIB-06`, `#flow=LIB-17`, `settings.html#flow=VOI-08`; on by default, no new Labs entry)
+
+Round 40. Main's code was read first: two rows were stale and only needed their BUILD.md rows corrected; three flows had gaps that
+could be built in the UI with existing host calls. Nothing here needs the Rust host, sends anything new off the device or gives the
+agent anything new, so all of it is on by default.
+
+### ACC-10 and ACC-22: already shipped (rows corrected)
+- ACC-10: the palette, the switcher menu, the sidebar swipe and Ctrl+Shift+[ / ] all step workspaces and end in the toast "Atlas ·
+  Next workspace. Press Ctrl+Shift+[ to go back." (state/workspaceStep.ts, workspaceStepModel.ts; frame/Frame.tsx binds the keys,
+  state/shortcutsModel.ts lists them). Tests: frame/workspaceSwitch.ui.test.ts. The keys differ from the mock's ⌃⌥← / →, which
+  arrange panes.
+- ACC-22: Settings › General › Start page has New tab (with the Browser), says "Saved. Mini opens there next time." and has the
+  organisation-set copy (pages/settings/General.tsx, state/startPage.ts).
+
+### LIB-06: the incoming install review says where it came from (on by default)
+- What: the review for `mini app install` (or an install another Mini window started) is titled "Install request from outside this
+  window" (or "Update request…"), with "Terminal Buddy 0.9.2 · from a file · for you. The mini command line or another Mini window
+  asked; nothing changes until you accept." A replace or an update asking for more keeps its own headline; the Library's own installs
+  keep "Review install".
+- Code: ui/shell/src/pages/library/incomingWords.ts (`elsewhereHeading`), pages/library/InstallFlow.tsx (`elsewhere` on
+  `ReviewDialog`), frame/IncomingReview.tsx.
+- Tests: pages/tests/library.incomingReview.ui.test.ts.
+- Left: naming the command itself (the host's review does not say which program asked) and the terminal's ✓ line (CLI side).
+
+### LIB-17: ⌘1 to ⌘9 in the launcher (on by default)
+- What: the first nine apps in the order the launcher draws them (Pinned, Recent, All apps; the results while searching), one number
+  per app, carry ⌘1 to ⌘9 (Ctrl+1 to Ctrl+9 off macOS), shown on the tile and summed up in the footer. The key opens that app; the
+  launcher takes it, so the layout keys (⌘1 to ⌘3) behind it are left alone. Shift or Alt with the digit is not the number key.
+- Code: ui/shell/src/state/launcherModel.ts (`numberedTiles`, `tileDigit`), frame/Launcher.tsx, frame/launcher/Tile.tsx,
+  frame/launcher.css (`.lc-num`).
+- Tests: frame/launcherNumbers.ui.test.ts, state/launcherModel.test.ts.
+- Left: ⌘Space to open it (macOS keeps it for Spotlight; ⌘⇧A, All apps and the palette open it).
+
+### VOI-08: Save for a new talk shortcut, with how each platform says it (on by default)
+- What: a recorded chord is no longer saved on the key press. It shows "How each platform says it" (macOS, Windows, Linux), Save
+  keeps it and says "Saved. Hold ⇧⌘Space and speak to try it." (a toast in Settings › Voice, a status line in Voice's own settings),
+  Cancel or Esc keeps the old shortcut, and a save that fails keeps the chord on offer. Both recorders behave the same.
+- Code: sdk/js/src/shortcut.ts (`PLATFORM_NAMES`, `platformLabels`, `savedShortcutLine`); ui/shell/src/pages/settings/Voice.tsx
+  (`ShortcutField`, `saveShortcut`); apps/voice/src/ui/Recorder.tsx, ui/Main.tsx (`save` now resolves whether it was kept),
+  styles.css (`.rec-platforms`).
+- Tests: sdk/js/test/shortcut.test.ts, ui/shell/src/pages/settings/talkShortcut.ui.test.ts, apps/voice/test/recorder.test.tsx.
+- Left: the saved value names the keys (Super, not Mod), as before, so on another platform the same setting reads as the preview
+  shows rather than becoming Ctrl.
+
+### Checked and left out
+- ACC-05 (single sign-on): needs the host to open the browser and receive the OIDC callback (loopback or deep link). Not built.
+- ACC-24 (guest): the names-only directory and the guest app limits are the Portal server's to enforce; not built here.
+- LIB-15 and LIB-23: already built behind the Labs switches Add-on performance warning and Blocked or yanked, in words (both off, for
+  the reasons in labs.ts). What is left needs the host (add-on frames in a host's slots; the blocker, reason and yanked versions
+  reaching the shell; stopping or rolling back an installed copy). Rows updated.
+- VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
+  the menu-bar icon's. Not built.
+- Not looked at in a running Mini window.
+
+## Flows BLD-05, BLD-06, BLD-15, BLD-16 and BLD-21: widget tile design, the Visual studio's generated code, the version diff and own-submission note in Approvals, and the private catalog on the Server page (`portal.html#flow=BLD-05`, `#flow=BLD-06`, `#flow=BLD-15`, `#flow=BLD-16`, `#flow=BLD-21`; on by default, no new Labs entry)
+
+Each flow was checked against main first. Main already had the Builder's side nav with a Widget tab and "Add a widget" (BLD-05),
+drag reorder in the Visual studio (BLD-06), and the Approvals queue's Listings / Agent requests / Devices chips with the scan and
+permissions cards (BLD-15, from PTL-37), so the BUILD.md rows were stale there. Only the gaps were built. All of it fully works in
+the existing UI with existing client calls (no Rust, no new routes or host messages), sends nothing new off the device and gives the
+agent nothing new, so it is on by default.
+
+### BLD-05: design the widget tile (on by default)
+- What: the Builder's Widget tab has a design row above the simulator: Data action (the app's own actions that change nothing; a
+  widget is run by the Dashboard on its own), Default size, and the sizes it offers (Small, Medium, Large; the last one cannot be
+  taken away). The choices go into manifest.json and the tile preview follows; the simulator now draws Large (two by two, seven
+  rows, as the Dashboard's large card).
+- Code: apps/builder/src/core/widgetDesign.ts (`dataActions`, `designWidget`, `setWidgetDesign`, `toggleSize`,
+  `reviveWidgetDesign`), core/generate.ts (`applyWidgetDesign`), core/edit.ts (revive), core/types.ts (`Draft.widgetDesign`),
+  core/widget.ts (`TileSize` "l"), ui/WidgetDesign.tsx, ui/WidgetTile.tsx, ui/App.tsx, ui/PreviewPane.tsx, styles.css (`.wd`).
+- Tests: apps/builder/test/widgetDesign.test.tsx; test/studio.test.tsx (tile sizes).
+- Left: a Face picker. The face (number, sparkline, ring) is the `kind` of data the action returns, so it is set in the worker
+  code; a picker that did not change the code would mislead. The tab says so.
+
+### BLD-06: the Visual studio's generated code (on by default)
+- What: a Code button on the canvas toolbar opens the files the canvas generates, read only, under the canvas: src/main.tsx and
+  src/worker.ts for an app, SKILL.md for a skill, bot.json and SKILL.md for a bot. It follows every change (a reorder moves the
+  blocks in the code), has Copy, and "Edit as code" opens the Code tool. It says plainly that a change on the canvas writes the files
+  again.
+- Code: apps/builder/src/core/visual.ts (`generatedFiles`), ui/VisualStudio.tsx (`GeneratedCode`), studio.css (`.studio-code`).
+- Tests: apps/builder/test/visualCode.test.tsx.
+- Left: the vision's Parts / Canvas model (the studio keeps its intent chooser and blocks) and two-way editing (code edits do not
+  flow back onto the canvas).
+
+### BLD-15: changes from the version before, in Approvals (on by default)
+- What: a listing in Portal › Approvals › Listings now has a "Changes from 0.0.9" card beside Scan and Permissions: a table of
+  permissions added, removed or reaching further (new hosts or folders, read to read-and-change), then actions, widgets and views
+  added or removed, and the package's size change. It reads the two manifests with the existing `GET /packages/{id}/versions`.
+- Code: apps/portal/src/listingChanges.ts (`compareVersions`, `previousVersion`, `manifestChanges`, `versionChanges`,
+  `sizeWords`), sections/ListingFacts.tsx (`ChangesCard`), sections/ApprovalsQueue.tsx, portal.css (`.pt-changes`).
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-15 cases).
+- Left: a file-by-file diff and the "signature valid" and "no obfuscated code" lines: the portal keeps each version's manifest,
+  digest, size and scan, not its files, and signs nothing (ListingFacts.tsx already says so).
+
+### BLD-16: the self-approve note (on by default; the setting left out)
+- What: when an approver opens a listing they submitted themselves, Approvals says "You submitted this. You can approve it yourself
+  because you approve for this place; your decision is kept in the audit log under your name." Approve stays available, as the
+  portal allows it.
+- Code: apps/portal/src/listingChanges.ts (`ownSubmissionNote`), sections/ApprovalsQueue.tsx.
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-16 cases).
+- Left: the organisation's `sharing.selfApprove` switch and the "You can't approve your own submission" block. The portal has no
+  such field and its listing decision never refuses a self-approval (crates/mini-portal/src/service/packages.rs `decide`), so a
+  switch or a blocked note in the Portal would not be true. It needs the server field first.
+
+### BLD-21: the private catalog on the Server page (on by default)
+- What: Server (operator only) has a Private catalog section from the existing `GET /catalog/bundle`: how many app versions came
+  from a signed bundle and the newest bundle version, the last import (Imported or Refused, when, the portal's reason), its four
+  checks in the order the portal runs them (signature; manifest and Mini version; every package present with its sha256; newer, not
+  expired, no changed version) as passed, failed or not reached, and the apps it brought. "Import signed bundle…" opens a dialog
+  that fills in `mini portal import-bundle DIR --trusted-key HEX --operator EMAIL` from three fields (the operator's email filled
+  in, a key that is not 64 hex characters flagged), with Copy, and says to run it on the server with the portal stopped.
+- Code: apps/portal/src/catalogbundle.ts (`verifySteps`, `importCommand`, `keyLooksRight`), sections/Server.tsx
+  (`PrivateCatalog`, `ImportBundleDialog`), portal.css (`.pt-bundle`).
+- Tests: apps/portal/src/private-catalog.ui.test.tsx.
+- Left: importing from the Portal itself (opening the bundle, Confirm import, "works offline: N apps" straight after). The portal
+  has no upload route for a bundle; import runs only from the command line on the server. It needs a POST import route first.
+
+### Not done
+
+## Flows PTL-03, PTL-10, PTL-18, PTL-19, PTL-20 and PTL-22: outside-the-org route, knowledge refresh result, follow-up message, run desk needs and blocked jobs, partner replies (`portal.html#flow=PTL-03`, `#flow=PTL-10`, `#flow=PTL-18`, `#flow=PTL-19`, `#flow=PTL-20`, `#flow=PTL-22`; on by default, no new Labs entry)
+
+All six are on by default: each new part works with existing client calls (portal routes and Team messages), needs nothing from
+the Rust host, sends nothing new off the device and gives the Agent nothing new. What each one leaves out needs the server.
+
+### PTL-03: "Outside <org>" and how a message travels (on by default)
+- What: in a new direct message or mail, as soon as a recipient is on another portal, a warn pill "Outside <org>" with the route
+  "your portal → signed → their portal" and "the other portal keeps its own copy; nothing else from <org> goes with it". A DM or
+  mail thread with someone outside shows the pill over its composer. Nothing shows for people inside the org.
+- Code: apps/portal/src/messages.ts (`outsideHosts`), sections/Messages.tsx (`OutsideRoute`), sections/messages.css (`.msg-outside`,
+  `.msg-route`).
+- Tests: messages.test.ts "outside hosts (PTL-03)", messages-ui.test.ts "sending outside (PTL-03)" and the remote-mail test.
+- Left: "Delivered to Riverbend ✓ · Not read yet". The portal keeps no remote delivery or read state per message (only the
+  "not delivered" notice), so receipts need server work.
+
+### PTL-10: what a Refresh changed (on by default)
+- What: Refresh in Knowledge ends with "Refreshed just now: N entries changed in this folder" (added, removed, or a new title or
+  date, compared with the rows on screen before); a failed read says nothing about changes. Every member sees "Last refresh from
+  the repository …", and the page says read access comes from the ACCESS files and that unreadable entries are not listed.
+- Code: apps/portal/src/knowledge.ts (`treeChanges`, `refreshedLine`, `ACCESS_NOTE`), sections/Knowledge.tsx (`refreshNow`).
+- Tests: knowledge.test.ts "treeChanges (PTL-10)", knowledge-refresh.ui.test.tsx.
+- Left: listing unreadable entries with "You can't read this" and their ACCESS-file reason; the server returns readable entries only.
+
+### PTL-18: follow up by message (on by default)
+- What: the list (access, listings, devices), decider, status, note and Withdraw were already there (the BUILD row was stale). A
+  pending request now offers "Message <decider>" for each named decider (up to three), which opens Messages with a new direct
+  message addressed to that name; the requester checks it and presses Message. It never says anyone was nudged.
+- Code: apps/portal/src/myRequests.ts (`deciders`, `followUpNames`), sections/MyRequests.tsx (`FollowUp`), sections/Messages.tsx
+  (the `to` nav param prefills the new DM's To field).
+- Tests: myrequests.test.tsx (follow-up rows and the button), messages-ui.test.ts "follow-up from My requests (PTL-18)".
+- Left: the vision's "Priya was nudged ✓". The portal has no reminder notification; docs/design/design-system/research/
+  my-requests-follow-up.md lists what the server would need.
+
+### PTL-19: Needs and Open run on the run desk (on by default)
+- What: the runs table of a work order gains a Needs column (An approver, Its owner) and "Open run", which opens the run's task on
+  the Team board in its team's workspace; runs in teams the caller cannot read get no button.
+- Code: apps/portal/src/controlRoomRuns.ts (`runNeeds`, `runWorkspace`), sections/ControlRoom.tsx.
+- Tests: control-room-desk.ui.test.tsx; control-room-ui.test.ts still passes.
+- Left: a per-run Stop (the portal only pauses new dispatch per work order; no route stops one run) and the approver's name (a run
+  reports only the kind of decision it waits on).
+
+### PTL-20: blocked jobs on the run desk (on by default)
+- What: a work order with a decision past its deadline reads "Blocked" in the State column; opening it shows the existing blocked-job
+  card (why, who it was escalated to, the acknowledgement both teams see, Acknowledge or decide where allowed). Blocked jobs that
+  match no run-desk row are counted at the top with "Open Approvals". An older portal without the escalation route only loses the pills.
+- Code: apps/portal/src/controlRoomRuns.ts (`isBlocked`, `decisionsByOrder`, `blockedOrderIds`, `blockedElsewhere`),
+  sections/ControlRoom.tsx (uses `BlockedEscalation` with `workOrderId`).
+- Tests: control-room-desk.ui.test.tsx.
+- Left: a row matches when the escalation's work order id is the work order's root task id; the escalation API takes any id, so
+  orders registered under another id are only reachable through Approvals. The vision lists both team leads; the portal routes to
+  one owner.
+
+### PTL-22: the partner's comments on the sharing record (on by default)
+- What: for the person who shared it, each share has "Replies": the partner's own messages in the share's direct message since it
+  was shared (not the sender's, not waiting sends, not the portal's notices), with "Open the conversation". The record also says a
+  share has no end date and opens until it is revoked, its snapshot is deleted or partner review is turned off.
+- Code: apps/portal/src/partnerShare.ts (`partnerReplies`), sections/PartnerReview.tsx (`RecordRow`, `PartnerReplies`).
+- Tests: partner-replies.ui.test.tsx; partnerShare.test.ts still passes.
+- Left: "Mara can read the snapshot until 31 Dec": shares have no expiry on the server. Admins who did not make a share are not in
+  its conversation, so they see no Replies button.
+
+## Flows PTL-40, PTL-43, PTL-46 and NTF-11, with PTL-23 and PTL-37 re-checked: webhook delivery log, who agreed on a joint run, narrow drill-down, inbox kinds (`portal.html#flow=PTL-40`, `#flow=PTL-43`, `#flow=PTL-46`, `#flow=NTF-11`, `#flow=PTL-23`, `#flow=PTL-37`; on by default, no new Labs entry)
+
+Branch build/flow-portalops (round 41). Everything below is in the Portal app, reads only routes the portal already serves,
+needs nothing from the Rust host, sends nothing new off the device and gives the agent nothing new, so all of it is on by
+default.
+
+### PTL-40: SIEM webhook delivery log (on by default)
+- What: each audit webhook on Organisation has a "Delivery log" button. It lists the newest deliveries from the portal's own
+  record (`GET /orgs/{o}/webhooks/{id}/deliveries`, an existing route the UI had not used): when, the event ("Test event" or the
+  audit action) and the result: Delivered, Delivered after N tries, Failed with the receiver's error, Retrying, Waiting to send.
+  "Send test event" opens the log and reads it again, and its toast now says the event was queued when the portal only queued it,
+  instead of claiming it arrived. A portal without the route says it keeps no delivery log.
+- Code: apps/portal/src/governance.ts (`normDelivery`, `deliveryResult`, `deliveryEvent`, `testWebhookWords`), portal.ts
+  (`webhookDeliveries`, `queued` on `testWebhook`), sections/Governance.tsx (`DeliveryLog`).
+- Tests: apps/portal/src/webhook-delivery-log.test.tsx.
+- Left: the portal stores the error text, not the HTTP status, so a row reads "Failed · 503 Service Unavailable" (as the receiver
+  said it), not a bare "503".
+
+### PTL-43: who agreed on a joint run (on by default)
+- What: each joint run card shows "Who agreed": the requesting team (Proposed, by whom and when) and the paying team (Waiting to
+  approve, Approved, Declined, or cancelled before or after approving, by whom and when), from the run's own events. A producing
+  team, which the portal does not show events, sees where each side stands without names.
+- Code: apps/portal/src/jointRun.ts (`agreementRows`), sections/JointRuns.tsx (`Agreement`).
+- Tests: apps/portal/src/jointRun.test.ts ("both approve"), joint-agreement.test.tsx.
+- Left: the per-team consent row (Allow once / Allow for this task / Don't allow). The portal keeps no consent record per team
+  lead, so it needs a server change and was not built.
+
+### PTL-46: drill-down section list on a narrow pane (on by default)
+- What: under 640 px the open section fills the pane under a bar with a "Sections" Back button and the section's name. Back shows
+  the section list, grouped as the side nav (organisation, Admin, Operator), a › on each row, badges kept and the open section
+  marked; a row opens its section. The open section stays mounted behind the list, so going back to it keeps its place. The
+  native section picker is gone. The roadmap's agenda form was already there.
+- Code: apps/portal/src/NarrowNav.tsx (`NarrowSectionList`, `NarrowSectionBar`), app.tsx (`Shell`), portal.css (`.portal-drill*`).
+- Tests: apps/portal/src/narrow-drilldown.test.tsx.
+- Left: nothing for the flow.
+
+### NTF-11: inbox kinds, filters and the new-mention toast (on by default)
+- What: every row of the Mentions inbox has a Mention, Hand-off, Review or Bot work pill. When more than one kind is present,
+  chips (All, Mentions, Hand-offs, Reviews, Bot work) filter the list and count unread rows. A mention that arrives while the inbox
+  is open gives one toast, "Marcus Lee mentioned you in #atlas-release", with Open, which opens its message or task as the row's
+  own button does; the mentions already waiting when the inbox opens are not announced.
+- Code: apps/portal/src/inboxFilter.ts, sections/CollaborationInbox.tsx.
+- Tests: apps/portal/src/inbox-filter.test.tsx (with collaboration-inbox-scope.test.ts unchanged).
+- Left: Accept or Decline on a hand-off (an assigned task has no accept or decline record on the portal; needs a server change),
+  and moving the inbox from Home into Messages › Inbox beside Channels and DMs.
+
+### PTL-23 and PTL-37: re-checked, already shipped
+- PTL-23: the "You lost access · Removed" row, the notice with who removed you and when, Request access again (then Withdraw) and
+  Dismiss were all in main (sections/AccessNotices.tsx, sections/Projects.tsx; accessnotice.test.tsx). Row updated in portal.md.
+- PTL-37: the queue's chips cover listings, agent requests, devices, joint runs and project access, and Send back or Deny needs a
+  reason (sections/ApprovalsQueue.tsx, approvalsQueue.ts; approvals-queue.test.ts). Row updated in portal.md.
+
+## Relay and sync flows (round 41: SYN-01, SYN-12 to SYN-18)
+
+### SYN-01: choose the Relay connection on cards (on by default)
+- What: Settings › Mini Relay has a group "How devices reach this computer" with two cards, Quick tunnel and Named tunnel (a radio
+  group named Tunnel mode; arrow keys move between them; locked while a save or stop runs). Choosing Named shows the public
+  hostname and tunnel token fields under the cards (moved out of Advanced, behaviour unchanged: the token is never read back and
+  clears when the card changes). The choice is a draft until Save settings or Start tunnel, as before. Settings search finds it by
+  "Quick tunnel", "Named tunnel" and "Choose your connection". Advanced keeps the tunnel transport, DNS and diagnostics.
+- Why on: it uses the existing config field (`mode`) and save route, needs nothing from the Rust host, sends nothing new and gives
+  the agent nothing.
+- Code: ui/shell/src/pages/relay/model.ts (`CONNECTION_KINDS`), pages/relay/index.tsx (group `relay-kind`), pages/settings/search.ts.
+- Tests: pages/relay/relay.test.ts ("Choose your connection (SYN-01)", and the existing named-tunnel tests now pick the card).
+- Left: the vision's third card, "This network only" (no tunnel, phones on the same Wi-Fi): the host serves Relay only through
+  cloudflared, so it needs a Rust host change and is not offered. The vision's single connection test (reach relay, TLS, round
+  trip) stays the separate DNS and WARP tests.
+
+### SYN-17: hide, don't break, in the command bar and the sidebar (behind the existing `labs.phoneshell`)
+- What: with the phone shell on and the window under 520 px, an app whose manifest says `needsComputer` is no longer offered by the
+  command bar (its actions, its views and its app row are left out, not greyed) or drawn in the sidebar. A line under the bar's
+  list names it and why: "Lathe needs a computer, so its commands are left out here. Make the window wider, or open Mini on a
+  computer, to use it." The pins themselves are not changed, so a wider window shows the app where it was. This joins what the
+  phone shell already did for such an app's panes (left out of the steps, a line under the strip, "(on a computer)" on a room card).
+- No new switch: it only acts while `phoneMode` is on, which needs the existing lab, so with the lab off or a wider window the bar
+  and the sidebar are exactly as before (tested). No bundled app sets the flag.
+- Code: ui/shell/src/state/phoneShell.ts (`offeredHere`, `leftOutLine`), frame/Palette.tsx (`buildItems`, `phoneLeftOut`, the
+  `.pal-left-out` line), frame/Sidebar.tsx, styles.css.
+- Tests: frame/computerOnlyBar.ui.test.ts (pure part, bar rows on and off the mode, the line, the sidebar sheet).
+- Left: capabilities other than screen size (no shells or process spawning on a phone) and the "Pair a computer" step: both need a
+  native phone Mini.
+
+### Checked and left out
+- SYN-13 (continue a task on another device): read on main. Needs You with Don't allow and Allow once ships; run cards with Stop
+  and Steer chips are behind `labs.runcard`. A typed follow-up from the phone is left out on purpose (the phone sends only fixed
+  chips; "Open Mini to steer in your own words"), so nothing was added. Row updated.
+- SYN-18 (phone shell): already built behind `labs.phoneshell` (see "The shell at phone widths"); the row was stale. Native
+  sheets, Face ID on Allow and system back need a mobile host.
+- SYN-12 (personal sync), SYN-14 (phone as a full host, Noise pairing), SYN-15 (route a capability to a paired desktop) and
+  SYN-16 (org workspace runner): each needs a server, the Rust host, a native phone Mini or a Portal policy and audit route. Not
+  built; rows updated with why.
+
+## Update and demo flows, round 41 (UPD-01, UPD-02, UPD-04, UPD-05, SET-42)
+
+### UPD-04: the band's update icon opens a sheet (on by default, no Labs entry)
+- What was there on main: the host's scheduled check finds a newer Mini (`GET /api/v1/app-update`), the shell toasts it, Settings ›
+  About shows it with Open release page, and the band shows one update icon (SHL-02) that jumped to About.
+- Built: the icon ("Mini 1.5.0 is available. Show details") opens a small sheet anchored under it, never a modal: "Mini 1.5.0", the
+  release date and "pre-release" when the host says so, and how it installs today (by hand from the release page, checked against
+  SHA256SUMS, data stays). Later closes it and keeps the icon; Details opens Settings › About; Open release page links only the https
+  page the host built. A sheet left open closes when the status clears and does not come back by itself.
+- On by default: it reads the status the shell already holds; no Rust host change, nothing new fetched or sent (the page opens only
+  on the person's click, the same page About links), nothing for the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx (`appUpdateFacts`, `appUpdatePage`, `APP_UPDATE_HOW`).
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: release notes and download size (the host's status carries neither), and the signed download, verify, swap at quit and
+  relaunch. Those need the host: there is no signed update feed, compiled-in key or installer step yet
+  (crates/mini-host/src/app_update.rs says why). Not looked at in a running Mini window.
+
+### SET-42: try the demo organisation from Settings › Accounts (on by default, no Labs entry)
+- What was there on main: `mini portal --seed-demo` builds the Acme org and prints its one-time passwords; Accounts' Connect a
+  portal signs in; the sidebar's workspace switcher moves between Personal and Acme › Engineering › Mini 1.4. The README was the
+  only place that said so.
+- Built: a "Try the demo organisation" group in Settings › Accounts with the command
+  (`mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo`, its own folder and a port that does not collide
+  with a local portal on 7420) and a copy button. Sign in to the demo opens the usual Connect a portal dialog with
+  `http://127.0.0.1:7421` and `admin@acme.test` filled in; the password is the one the terminal printed and is never filled in.
+  Once an account is on the demo portal the row says Connected and points at the workspace switcher. Settings search finds it
+  ("Try the demo", "Demo organisation", "Acme demo", "Demo portal").
+- On by default: existing sign-in call only; Mini does not start the demo or read its passwords; nothing new sent; nothing for the
+  agent.
+- Code: ui/shell/src/pages/settings/accountsLogic.ts (`DEMO_COMMAND`, `DEMO_PORTAL_URL`, `demoConnectInitial`,
+  `connectedToDemo`), pages/settings/Accounts.tsx (`DemoOrg`), pages/settings/search.ts.
+- Tests: ui/shell/src/pages/settings/demoOrg.ui.test.ts.
+- Left: a one-click demo inside Mini. The host can start a seeded local portal (`localPortalStart({ seedDemo })`), but it keeps only
+  the setup code from the portal's output, so the demo passwords would be lost; that needs a host change. The README's own demo
+  command still uses 7420.
+
+### Checked and left out
+- UPD-01 (download and verify): already there on main, outside the shell. release.yml builds the universal DMG and ZIP, the Windows
+  installer, portable ZIP and MSIX, the Linux .deb and AppImage, `SHA256SUMS` and (with a key) `SHA256SUMS.minisig`; README § Install
+  gives the minisign and hash steps and the macOS and SmartScreen prompts. Nothing to build in ui/shell; row updated.
+- UPD-02 (command-line install): already there on main. scripts/install.sh takes `--version`, checks the SHA-256 and the minisign
+  signature when a key is set, installs `~/.local/bin/mini` and says when that is not on PATH, and `--uninstall` keeps the data;
+  install.ps1 has `-Uninstall`. Row updated.
+- UPD-05 (org-managed updates): not built. No policy key pins or holds Mini's own version: the host's `ENFORCEMENT` table
+  (crates/mini-host/src/policy.rs) has none, and a new key needs that table, the Portal's mirror and its editor. A shell-only lock
+  would show a policy nothing enforces.
+- Not looked at in a running Mini window.

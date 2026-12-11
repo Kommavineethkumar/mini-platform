@@ -13,12 +13,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
+import { sidePanelRoom } from "../state/agentPanel";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
+import { offeredHere } from "../state/phoneShell";
+import { needsComputer } from "@mini/types/needsComputer";
 import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
@@ -26,7 +29,7 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { wireGravity } from "../state/gravity";
 import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
@@ -97,7 +100,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuSep />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
-      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeThisWindow(); }}>Close window</MenuItem>
+      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
 }
@@ -203,6 +206,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  // The Agent button opens the Agent here, as the sidebar panel, only while this sidebar is drawn in full beside the stage
+  // (flow SHL-07, state/agentPanel.ts); a rail, a sheet, a detached window or first-run setup leaves it to a pane.
+  const panelRoom = !rail && !sheet && !detached && !locked;
+  useLayoutEffect(() => { sidePanelRoom.value = panelRoom; return () => { sidePanelRoom.value = false; }; }, [panelRoom]);
   useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
@@ -228,7 +235,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
   // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
   const stored = launcher.pinned.value;
-  const apps_ = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  // At phone widths (labs.phoneshell) an app that needs a computer is left out of the sidebar, not greyed (SYN-17). Only what is
+  // drawn changes: the pins themselves are kept, so a wider window shows it where it was.
+  const scopedApps = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
   const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));

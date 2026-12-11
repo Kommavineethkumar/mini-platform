@@ -1,4 +1,4 @@
-// The Messages section's logic (docs/design/collaboration-framework.md, docs/design/company-and-federation.md § 3): what to
+// What a messages screen works out, shared by the Portal's Messages and the Board (docs/design/collaboration-framework.md, docs/design/company-and-federation.md § 3): what to
 // call an address, a conversation's title and preview, the list's filter, @mentions in the composer, recipients typed by
 // hand (remote ones only when the org exchanges mail outside), and paging a thread back. Pure (unit-tested).
 import { addressParts, noticeText, parseAddress, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem } from "@mini/types";
@@ -11,6 +11,20 @@ export interface Person { address: Address; name: string; email?: string }
 export const PAGE = 50;
 
 // ---------------------------------------------------------------- addresses
+
+/**
+ * The other portals a message to these addresses travels to (PTL-03), each once, in the order first named. Empty when
+ * every address is on this portal, so the composer says nothing about leaving.
+ */
+export function outsideHosts(addresses: readonly Address[]): string[] {
+  const out: string[] = [];
+  for (const a of addresses) {
+    const host = addressParts(a)?.host;
+    if (host && !out.includes(host)) out.push(host);
+  }
+  return out;
+}
+
 
 export interface AddressLabel {
   /** A person's or bot's name, or the id when nobody here knows it (an address on another portal). */
@@ -119,7 +133,7 @@ export function segments(body: string): Segment[] {
 export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
   const before = text.slice(0, caret);
   const at = before.lastIndexOf("@");
-  if (at < 0 || (at > 0 && !/\s/.test(before[at - 1]!))) return null;
+  if (at < 0 || (at > 0 && !/\s/.test(before.charAt(at - 1)))) return null;
   const query = before.slice(at + 1);
   return /[\s@{}]/.test(query) || query.length > 40 ? null : { start: at, query };
 }
@@ -133,13 +147,13 @@ export function suggest(people: readonly Person[], query: string, limit = 6): Pe
     .slice(0, limit);
 }
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const escapeRegex = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** The composer shows `@Name` for each person picked from the list; what is sent names them by address. */
 export function encodeMentions(text: string, picked: readonly Person[]): string {
   let out = text;
   for (const p of [...picked].sort((a, b) => b.name.length - a.name.length)) {
-    out = out.replace(new RegExp(`(^|\\s)@${escape(p.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${mentionToken(p.address)}`);
+    out = out.replace(new RegExp(`(^|\\s)@${escapeRegex(p.name)}(?=$|[\\s.,!?;:)])`, "g"), (_, lead: string) => `${lead}${mentionToken(p.address)}`);
   }
   return out;
 }
@@ -166,7 +180,8 @@ export function upsert(list: readonly ChatMessage[], m: ChatMessage): ChatMessag
   const key = rowKey(m);
   const at = list.findIndex((x) => rowKey(x) === key);
   // a late "pending" never hides the stored message that already replaced it
-  if (at >= 0 && !list[at]!.pending && m.pending) return list as ChatMessage[];
+  const held = list[at];
+  if (held && !held.pending && m.pending) return list as ChatMessage[];
   const next = at >= 0 ? list.map((x, i) => (i === at ? m : x)) : [...list, m];
   return next.sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || (!a.pending && !b.pending ? a.seq - b.seq : a.at - b.at));
 }
@@ -208,8 +223,7 @@ export function resolveRecipient(text: string, people: readonly Person[], o: { o
   if (!t) return { error: "Type a name, an email or an address." };
   const a = parseAddress(t);
   if (a) {
-    const p = addressParts(a)!;
-    if (p.host !== null) {
+    if ((addressParts(a)?.host ?? null) !== null) {
       if (!o.remote) return { error: "Channels stay inside the organisation: only mail and direct messages reach another portal." };
       if (!o.outside) return { error: `${o.orgName} does not exchange mail with other organisations, so ${t} cannot be reached. An owner or admin turns it on under Organisation › Mail outside the organisation.` };
     }
@@ -220,7 +234,8 @@ export function resolveRecipient(text: string, people: readonly Person[], o: { o
   const byEmail = people.find((x) => x.email?.toLocaleLowerCase() === low);
   if (byEmail) return { address: byEmail.address, label: byEmail.name };
   const byName = people.filter((x) => x.name.toLocaleLowerCase() === low);
-  if (byName.length === 1) return { address: byName[0]!.address, label: byName[0]!.name };
+  const only = byName[0];
+  if (only && byName.length === 1) return { address: only.address, label: only.name };
   if (byName.length > 1) return { error: `More than one person is called ${t}: pick one from the list.` };
   if (/^(user|bot):/.test(t)) return { error: `${t} is not an address. Write user:<id> or bot:<owner>/<bot>, with @host for another portal.` };
   return { error: `Nobody in ${o.orgName} is called ${t}. For someone on another portal, write user:<id>@host.` };

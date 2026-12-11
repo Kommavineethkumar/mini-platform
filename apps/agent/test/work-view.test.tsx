@@ -464,3 +464,59 @@ it("sends one reviewed report when Post is clicked twice before repaint", async 
   await act(async () => { post.click(); post.click(); });
   expect(workAct.mock.calls).toEqual([["post", "t1", "Reviewed report", { run: "run_1", hash: "x" }]]);
 });
+
+describe("AGT-50 · Bot Studio's limits on board tasks", () => {
+  function editor(conv: Record<string, unknown> = {}) {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const setBotWorkRules = vi.fn(async () => undefined);
+    const c = { setBotWorkRules } as unknown as Controller;
+    act(() => render(<WorkRulesEditor c={c} conv={{ id: "b1", title: "Finance helper", bot: true, ...conv } as never} />, root));
+    return { root, setBotWorkRules };
+  }
+  const typeTag = async (root: HTMLElement, v: string) => {
+    const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
+    await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { input.dispatchEvent(new Event("blur")); });
+  };
+
+  it("saves a tag and an at-once limit with the rows, and keeps them when a row changes", async () => {
+    const { root, setBotWorkRules } = editor();
+    await typeTag(root, "#Invoice");
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice" }), { confirm: false });
+    const max = must(root.querySelector<HTMLSelectElement>("#board-max-b1"));
+    await act(async () => { max.value = "3"; max.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3 }), { confirm: false });
+    const row = must(root.querySelector<HTMLSelectElement>("#rule-b1-colleague-start"));
+    await act(async () => { row.value = "start"; row.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3, rows: expect.objectContaining({ colleague: { start: "start", results: "hold" } }) }), { confirm: false });
+    expect(root.textContent).toContain("Only a task with #invoice in its title or notes starts on its own");
+  });
+
+  it("refuses a tag that is not one word, saves nothing, and clears the tag when emptied", async () => {
+    const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "invoice", maxAtOnce: 2 } });
+    expect(must(root.querySelector<HTMLInputElement>("#board-tag-b1")).value).toBe("#invoice");
+    expect(must(root.querySelector<HTMLSelectElement>("#board-max-b1")).value).toBe("2");
+    await typeTag(root, "two words");
+    expect(setBotWorkRules).not.toHaveBeenCalled();
+    expect(root.querySelector("[role=alert]")?.textContent).toContain("one word");
+    await typeTag(root, "");
+    const saved = (setBotWorkRules.mock.calls.at(-1) as unknown[] | undefined)?.[1] as Record<string, unknown>;
+    expect(saved).not.toHaveProperty("tag");
+    expect(saved.maxAtOnce).toBe(2);
+  });
+
+  it("says on the Work page why an untagged task waits for the owner's Start", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const t = task({ title: "Reconcile Lumen Hosting", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const tagged = task({ id: "t2", title: "Check Brightside Cabs #invoice", work: { state: "waiting_owner", wait: "start", host: null, claimedAt: 1, error: null } });
+    const c = { loadWork: async () => {}, workAct: vi.fn(), scheduledRuns: async () => [], state: { convs: [{ id: "b1", title: "Finance helper", bot: true }] } } as unknown as Controller;
+    const s = { convs: [{ id: "b1", title: "Finance helper", bot: true }], sessions: {}, runs: {}, work: { loading: false, team: true, bots: [{ id: "b1", title: "Finance helper", address: BOT, tag: "invoice", registered: true, tasks: [t, tagged] }] } } as unknown as UiState;
+    act(() => render(<WorkView c={c} s={s} />, root));
+    const items = [...root.querySelectorAll(".ag-mail-list li")].map((li) => li.textContent ?? "");
+    expect(items[0]).toContain("Not tagged #invoice, so it waits for your Start.");
+    expect(items[1]).not.toContain("Not tagged");
+    expect(button(root, "Start")).toBeTruthy();
+  });
+});

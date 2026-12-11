@@ -104,6 +104,34 @@ async function emit(name: string, event: unknown = {}) { await act(async () => {
 const changed = (key: string, workspace = "local:one", appId = "dev.mini.focus") => ({ key, workspace, appId });
 const statusCalls = () => mocks.calls.filter(c => c === "focus.session.status.v1").length;
 
+it("keeps a delayed Focus start from becoming a recipe step in the next workspace", async () => {
+  let finish!: () => void;
+  mocks.starting = new Promise<void>(resolve => { finish = resolve; });
+  await mount();
+  const start = () => need(host.querySelector<HTMLButtonElement>(".setup .cta"), "Focus start");
+  const title = () => need(host.querySelector<HTMLInputElement>(".intention input"), "Focus intention");
+  const clickStart = async (value: string) => {
+    await act(() => {
+      title().value = value;
+      title().dispatchEvent(new Event("input", { bubbles: true }));
+      start().click();
+    });
+  };
+  await clickStart("Old project task");
+  expect(mocks.inputs.filter(x => x.name === "focus.session.start.v1")).toEqual([
+    { name: "focus.session.start.v1", input: { title: "Old project task", minutes: 50, expectedWorkspace: "local:one" } },
+  ]);
+  mocks.context.workspace = "local:two";
+  // The SDK context can move before Focus processes its context event.
+  await act(async () => { finish(); });
+  expect(mocks.did).toEqual([]);
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).not.toContain("Focus block started.");
+  await emit("context");
+  mocks.starting = undefined;
+  await clickStart("Current project task");
+  expect(mocks.did).toEqual([{ action: "focus.session.start.v1", input: { title: "Current project task", minutes: 50 } }]);
+});
+
 it("counts down locally and settles at the deadline without per-second host calls", async () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-01-01T12:00:00Z"));
   mocks.status = { status: "active", remainingSeconds: 10, progress: 0, todayCount: 0, session: { title: "Test", status: "active", durationMin: 1, endsAt: new Date(Date.now() + 10000).toISOString() } };

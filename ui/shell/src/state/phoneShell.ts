@@ -67,6 +67,24 @@ export function awayLine(names: readonly string[]): string {
   return `${andList(uniq)} ${uniq.length === 1 ? "needs" : "need"} a computer (a large screen and a keyboard), so ${one ? "it is" : "they are"} left out here. Make the window wider, or open this room on a computer, to see ${one ? "it" : "them"}.`;
 }
 
+/**
+ * At phone widths the command bar and the sidebar leave out what belongs to an app that needs a computer (SYN-17, the manifest's
+ * `needsComputer`, read by `needs`): nothing is greyed, it is just not offered here. Off the mode, or for a row with no app,
+ * everything is kept, so this changes nothing unless the phone shell is on.
+ */
+export function offeredHere<T>(items: readonly T[], appIdOf: (item: T) => string | null | undefined, needs: (appId: string) => boolean, phone: boolean): T[] {
+  if (!phone) return items as T[];
+  return items.filter((it) => { const id = appIdOf(it); return !id || !needs(id); });
+}
+
+/** The command bar's line at phone widths when it left out the commands of apps that need a computer. Empty when none were. */
+export function leftOutLine(names: readonly string[]): string {
+  const uniq = [...new Set(names.filter((n) => n))];
+  if (!uniq.length) return "";
+  const one = uniq.length === 1;
+  return `${andList(uniq)} ${one ? "needs" : "need"} a computer, so ${one ? "its" : "their"} commands are left out here. Make the window wider, or open Mini on a computer, to use ${one ? "it" : "them"}.`;
+}
+
 /** A room card's name for a pane that is left out here: "Lathe (on a computer)". */
 export const awayName = (name: string): string => `${name} (on a computer)`;
 

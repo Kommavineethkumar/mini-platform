@@ -73,6 +73,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/messages/conversations/{id}/read", post(messages_read))
         .route("/messages/conversations/{id}/members", post(messages_members))
         .route("/messages/mailbox", get(messages_mailbox))
+        .route("/messages/me", get(messages_me))
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install))
         .route("/apps/install/confirm", post(install_confirm))
@@ -715,6 +716,10 @@ fn messages_scope(s: &S, c: &Caller, account: &str, org: &str) -> Result<(), Api
     if ctx.account.as_deref() == Some(account) && ctx.org.as_deref() == Some(org) {
         return Ok(());
     }
+    // A personal workspace has no account of its own: its messages are on the host's personal portal.
+    if ctx.account.is_none() && account == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(());
+    }
     Err(forbidden("This app may use team messages only in the organization it is open in."))
 }
 
@@ -756,6 +761,17 @@ async fn messages_forward(s: &S, c: &Caller, method: Method, id: Option<&str>, t
     };
     let r = portal::call(s, &acct, method.as_str(), &path, body).await?;
     Ok(passthrough(r))
+}
+
+/// `GET /api/v1/messages/me?account=&org=`: the account and organization a messages call from here goes to, and who the
+/// person is there. A personal workspace has no team scope to read this from, so its bots learn their owner here.
+async fn messages_me(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    messages_caller(&s, &c)?;
+    let text = |k: &str| q.get(k).map(String::as_str).filter(|v| !v.is_empty());
+    let (acct, org) = portal::messages_target(&s, text("account"), text("org"))?;
+    messages_scope(&s, &c, &acct.id, &org)?;
+    let personal = acct.id == mini_store::PERSONAL_ACCOUNT_ID;
+    Ok(Json(json!({ "account": acct.id, "org": org, "personal": personal, "self": { "id": acct.user["id"], "name": acct.user["name"] } })))
 }
 
 /// `GET|POST /api/v1/messages/conversations?account=&org=&kind=`

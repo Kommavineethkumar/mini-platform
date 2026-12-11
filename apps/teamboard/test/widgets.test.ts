@@ -17,7 +17,7 @@ const board = (tasks: Task[]): BoardData => ({
   tasks, people: [ME, PRIYA], can: { write: true, delete: false, columns: false },
 });
 
-describe("Team board widgets", () => {
+describe("Board widgets", () => {
   it("declares widgets on its own none actions and the create.task intent", () => {
     expect(checkManifest(manifest)).toEqual([]);
     const se = Object.fromEntries(manifest.actions.map((a) => [a.id, a.sideEffect]));

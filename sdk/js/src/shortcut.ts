@@ -123,3 +123,20 @@ export function nativeAccelerator(s: Shortcut, mac = detectPlatform() === "mac")
   const p = parseAccelerator(s, mac);
   return p ? [p.ctrl && "Control", p.alt && "Alt", p.shift && "Shift", p.meta && "Super", p.code].filter(Boolean).join("+") : null;
 }
+
+/** The three desktop platforms in the order the recorder lists them (flow VOI-08's "How each platform says it"). */
+export const PLATFORM_NAMES: ReadonlyArray<{ platform: Platform; name: string }> = [
+  { platform: "mac", name: "macOS" }, { platform: "windows", name: "Windows" }, { platform: "linux", name: "Linux" },
+];
+
+/**
+ * How one saved shortcut reads on each platform (flow VOI-08): `⇧⌘Space` on macOS, `Shift+Win+Space` on Windows. The saved
+ * value names the keys, so this is what the same setting means on another computer you sign in to. Null when it is not a shortcut.
+ */
+export function platformLabels(s: Shortcut): { platform: Platform; name: string; label: string }[] | null {
+  if (!parseAccelerator(s, false)) return null;
+  return PLATFORM_NAMES.map((p) => ({ ...p, label: shortcutLabel(s, p.platform) }));
+}
+
+/** The line after a new talk shortcut is saved (flow VOI-08): "Saved. Hold ⇧⌘Space and speak to try it." */
+export const savedShortcutLine = (s: Shortcut, platform: Platform = detectPlatform()): string => `Saved. Hold ${shortcutLabel(s, platform)} and speak to try it.`;

@@ -1,11 +1,12 @@
-// The Messages section's pure logic: names of local, remote and bot addresses, titles and previews, the list's filter, @mentions,
+// A messages screen's pure logic (@mini/sdk/conversations): names of local, remote and bot addresses, titles and previews, the list's filter, @mentions,
 // paging back (including a late joiner's floor), and recipients typed by hand.
 import { describe, expect, it } from "vitest";
 import type { Address, ChatMessage, MailItem, Message } from "@mini/types";
 import {
+  outsideHosts,
   addressLabel, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, mentionPeople, mentionQuery, mergeOlder,
   olderPage, oldestSeq, previewText, resolveRecipient, segments, suggest, unreadOf, upsert, whoText, type Names, type Person,
-} from "./messages";
+} from "../src/conversations";
 
 const me = "user:amy" as Address;
 const names: Names = { "user:amy": "Amy", "user:bea": "Bea Lund", "bot:bea/scout": "scout" };
@@ -18,6 +19,13 @@ const people: Person[] = [
   { address: "user:bea" as Address, name: "Bea Lund", email: "bea@acme.test" },
   { address: "user:cal" as Address, name: "Cal", email: "cal@acme.test" },
 ];
+
+describe("outside hosts (PTL-03)", () => {
+  it("names each other portal once, in order, and none for addresses here", () => {
+    expect(outsideHosts(["user:amy", "bot:amy/scout"] as Address[])).toEqual([]);
+    expect(outsideHosts(["user:zed@other.example", "user:amy", "bot:zed/helper@other.example", "user:kim@third.example"] as Address[])).toEqual(["other.example", "third.example"]);
+  });
+});
 
 describe("addresses", () => {
   it("names people, bots and remote addresses, never looking a remote one up here", () => {

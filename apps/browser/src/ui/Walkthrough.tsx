@@ -7,7 +7,7 @@ import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Button, Dialog, Field, Icon } from "@mini/kit";
 import { inspectTeamRoomRecovery, type TeamRoomRecoveryState } from "@mini/sdk";
-import { followPhase, followTarget, landingProblem, stepFrom, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
+import { followPhase, followTarget, landingProblem, stepFrom, stepTab, walkthroughProblem, type FollowState, type WalkthroughMeta, type WalkthroughPerson, type WalkthroughStep } from "../core/walkthrough";
 import { hostOf } from "../core/url";
 import { mini } from "../mini";
 import { evalIn, findIn, navigate, pages, waitLoaded, webviewIdOf } from "../pages";
@@ -98,7 +98,12 @@ function matchesSavedShareVisit(reviewed: SavedShareVisit): boolean {
 }
 
 interface PresenterSession { role: "presenter"; context: string; room: WalkthroughRoom; presenter: Presenter; code: string; title: string }
-interface FollowNavigation { tab: string | null; opening: boolean }
+/**
+ * Flow BRW-26: the tabs this walkthrough opened, by the page they were opened for (address without its #fragment). Each shared page
+ * opens in its own tab; a step back to a page already opened goes to that tab again instead of opening another.
+ */
+interface FollowNavigation { tab: string | null; opening: boolean; pages: Map<string, string> }
+
 interface TeammateSession { role: "teammate"; context: string; invite: WalkthroughInvite; room: WalkthroughRoom; follower: Follower; state: FollowState; stop: () => void; nav: FollowNavigation }
 
 const session = signal<PresenterSession | TeammateSession | null>(null);
@@ -162,7 +167,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
   // Pause, revoke, a newer step or leaving the session supersedes the rest of this navigation.
   const current = () => following(follower) && followTarget(follower.state())?.seq === step.seq;
   try {
-    let tabId = nav.tab && tabs.value.tabs.some((t) => t.id === nav.tab) ? nav.tab : null;
+    let tabId = stepTab(step.url, nav, tabs.value.tabs);
     let since: number | undefined;
     if (tabId) {
       await activate(tabId);
@@ -170,7 +175,9 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
       since = await logEnd(tabId);
       if (!current()) return;
       await navigate(tabId, step.url);
-    } else tabId = nav.tab = await openTab(step.url, { private: identityFor(room.scope).private });
+    } else tabId = await openTab(step.url, { private: identityFor(room.scope).private });
+    nav.tab = tabId;
+    nav.pages.set(withoutHash(step.url), tabId);
     if (!current()) return;
     const loaded = await waitLoaded(tabId, STEP_LOAD_MS);
     if (!current()) return;
@@ -197,7 +204,7 @@ async function openStep(room: WalkthroughRoom, follower: Follower, nav: FollowNa
 }
 
 function startFollowing(room: WalkthroughRoom, follower: Follower, context: string, invite: WalkthroughInvite): TeammateSession {
-  const nav: FollowNavigation = { tab: null, opening: false };
+  const nav: FollowNavigation = { tab: null, opening: false, pages: new Map() };
   const stop = follower.subscribe((state) => {
     const current = session.value;
     if (current?.role !== "teammate" || !following(follower)) return;

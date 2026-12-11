@@ -430,11 +430,22 @@ export function hideKin() {
 // Turning the lab off puts everything back.
 effect(() => { if (!labKin.value) kinShown.value = null; });
 
+// ---------------------------------------------------------------- All tabs (flow TAB-18)
+
+/** Rooms flattened: every tab of every room (and the hallway) in one list, newest first, instead of the rooms. Per window. */
+export const roomsFlat = signal(false);
+/** Show every room's tabs in one list, or the rooms again. Says which, politely. */
+export function setRoomsFlat(on: boolean) {
+  if (roomsFlat.peek() === on) return;
+  roomsFlat.value = on;
+  announce(on ? "All tabs, newest first" : "Showing rooms");
+}
+
 /** Tests only: forget timers and state between cases. */
 export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   armRooms();
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
   applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
-  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; });
+  batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; roomsFlat.value = false; });
 }

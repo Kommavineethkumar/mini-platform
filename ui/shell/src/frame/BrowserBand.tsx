@@ -242,7 +242,10 @@ function ReloadButton({ view }: { view: BandView }) {
   );
 }
 
-const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe" };
+const ROW_ICON: Record<string, string> = { search: "search", history: "history", bookmark: "bookmark", tab: "layers", url: "globe", ask: "agent" };
+
+/** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
+export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
 
 /** The field grows out of the pill: it starts at the pill's left edge and runs right, over the island, up to the page items. */
 function addressGeometry(pill: HTMLElement | null): { left: number; width: number } | null {
@@ -385,7 +388,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && r.kind !== "url" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.sub}</span>}</>}
               meta={r.label} trail={r.note && <Chip class="bb-note" size="sm" icon="eye" title={r.note.title}>{r.note.text}</Chip>} />
           ))}
-          <div class="bb-foot"><span>⇥ complete</span><span>↵ {(moved.current ? rows[sel] : rows.find((r) => r.enter))?.note ? "open at the change" : "go"}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
+          <div class="bb-foot"><span>⇥ complete</span><span>↵ {enterWord(moved.current ? rows[sel] : rows.find((r) => r.enter))}</span><span>⌥↵ open beside</span><span>⌘↵ ask the agent</span></div>
         </div>
       )}
     </div>

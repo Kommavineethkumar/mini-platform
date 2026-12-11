@@ -522,15 +522,16 @@ export function App() {
     if (!target || !current) { setPlanned(null); setInfo("That block is already gone."); return; }
     if (current.seq !== p.seq) { setPlanned(null); setNotice("That block changed after you planned it, so it was left as it is. Open it to delete it."); return; }
     const relevant = () => latestPlan.current === p && roomFor(p.private) === target;
+    const onPlanDay = () => p.day === currentRiverDay.current;
     undoing.current.add(p);
     showUndoState(n => n + 1);
     try {
       await target.remove(p.id, { ifSeq: p.seq });
       if (relevant()) {
         setPlanned(null);
-        setInfo(`Took “${p.title}” back off the river.`);
+        if (onPlanDay()) setInfo(`Took “${p.title}” back off the river.`);
       }
-    } catch (e) { if (relevant()) setNotice(explain(e)); }
+    } catch (e) { if (relevant() && onPlanDay()) setNotice(explain(e)); }
     finally { undoing.current.delete(p); if (relevant()) showUndoState(n => n + 1); }
   };
 

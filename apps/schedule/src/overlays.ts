@@ -8,7 +8,7 @@ export type OverlaySource = (typeof OVERLAY_SOURCES)[number];
 export const OVERLAY_LABEL: Record<OverlaySource, string> = { board: "Tasks due", focus: "Focus sessions", capital: "Capital hours" };
 export const OVERLAY_ICON: Record<OverlaySource, string> = { board: "kanban", focus: "clock", capital: "chart" };
 /** The words for the app an item comes from, as a person says them. */
-export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Team board", focus: "Focus", capital: "Capital" };
+export const OVERLAY_APP: Record<OverlaySource, string> = { board: "Board", focus: "Focus", capital: "Capital" };
 
 export interface OpenTarget { app: string; view: string; params?: Record<string, string> }
 

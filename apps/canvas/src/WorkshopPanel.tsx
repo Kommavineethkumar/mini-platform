@@ -717,7 +717,7 @@ function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me
     if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
-    if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
+    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);

@@ -283,8 +283,7 @@ export function App() {
   const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
   const vs = useCollabRoom<Version, never>(versions.room);
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
-  const nextVersion = useNextVersion((action, input) => mini.call(action, input));
-  const [placing, setPlacing] = useState(false);
+  const nextVersion = useNextVersion((action, input) => mini.call(action, input), room);
   // Pins as places (place.ts): the boards pinned in this workspace, for the toolbar's Pin button.
   const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
@@ -1373,22 +1372,22 @@ export function App() {
   };
 
   const draftNextVersion = (frame: ShapeId) => {
+    if (!room || roomRef.current !== room || room.status === "closed") return;
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
     if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
     nextVersion.start(brief, () => store.current.doc);
   };
   const placeNextVersion = async () => {
     const d = nextVersion.draft;
-    if (d?.status !== "ready" || placing) return;
-    setPlacing(true);
+    if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed") return;
     const { doc, tree } = store.current;
-    const r = await placeVersion({
+    const r = await nextVersion.place(d, () => placeVersion({
       doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
       nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
       versions: versions.room, feedback: feedback.room,
-    });
-    setPlacing(false);
-    if ("frame" in r) { nextVersion.discard(); showFrame(r.frame); }
+    }));
+    if (!r || roomRef.current !== room) return;
+    if ("frame" in r) showFrame(r.frame);
     if (r.problem) setToast(r.problem);
   };
   const nextVersionPanel = (frame: ShapeId) => {
@@ -1406,7 +1405,7 @@ export function App() {
         blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
         compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
         answers={ready ? ready.answers.map((a) => ({ comment: text.get(a.thread) ?? "", done: a.done, note: a.note })) : []}
-        placing={placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
+        placing={nextVersion.placing} onDraft={() => draftNextVersion(frame)} onPlace={() => void placeNextVersion()} onDiscard={nextVersion.discard} onShow={showFrame} />
     );
   };
   const pinnedNow = placeBoard(room) && pinnedKeys.has(room.scope.key);

@@ -190,6 +190,8 @@ pub struct HostState {
     pub protection: Arc<crate::protect::DataProtection>,
     pub profile: PathBuf,
     pub local_portal: crate::local_portal::LocalPortal,
+    /// The always-on portal behind personal workspaces; `None` unless the builder asked for one.
+    pub personal_portal: Option<crate::local_portal::LocalPortal>,
     pub relay: Arc<crate::relay::Relay>,
     /// Chat channels to Mini's agent (channels/): adapters, accounts and pairing.
     pub channels: Arc<crate::channels::Channels>,

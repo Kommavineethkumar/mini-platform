@@ -26,7 +26,7 @@ const HOUR_MS = 60 * 60_000;
 export type MailOffReason = "personal" | "signed_out" | "unavailable" | "not_granted";
 
 export const MAIL_OFF_TEXT: Record<MailOffReason, string> = {
-  personal: "Bots get a mail address only in a team workspace. This is a personal workspace, so nothing here can be mailed or send mail.",
+  personal: "Bots have no mail address here yet. In a personal workspace they get one while Mini's own message service is running; your personal copy of a team workspace has none.",
   signed_out: "Sign in to this team's portal to give bots a mail address.",
   unavailable: "Mail needs a newer Mini: this one cannot reach team messages.",
   not_granted: "The Agent is not allowed to use team messages. Allow \"Team messages\" for the Agent in Settings › Apps to give bots an address.",
@@ -36,11 +36,15 @@ export const MAIL_OFF_TEXT: Record<MailOffReason, string> = {
 export interface MailScope { kind?: string; orgId?: string; self?: { id?: string } }
 
 /**
- * A bot's mail address, `bot:<ownerUserId>/<botId>`: only in a team workspace, where the owner is the signed-in portal
- * user. A personal workspace (or the personal copy of a team one) has no portal identity to send as, so it has none.
+ * A bot's mail address, `bot:<ownerUserId>/<botId>`. In a team workspace the owner is the signed-in portal user. A personal
+ * workspace has no team scope to name one: there the owner is `personalOwner`, the person on the portal Mini keeps for
+ * itself, when that is known. The personal copy of a team workspace has no portal identity to send as, so it has none.
  */
-export function botMailAddress(scope: MailScope | undefined, botId: string): { address: BotAddress } | { reason: MailOffReason } {
-  if (!scope || scope.kind === "personal" || !scope.orgId) return { reason: "personal" };
+export function botMailAddress(scope: MailScope | undefined, botId: string, personalOwner?: string): { address: BotAddress } | { reason: MailOffReason } {
+  if (!scope || scope.kind === "personal" || !scope.orgId) {
+    const own = personalOwner ? botAddress(personalOwner, botId) : null;
+    return own ? { address: own } : { reason: "personal" };
+  }
   const owner = scope.self?.id;
   if (!owner) return { reason: "signed_out" };
   const a = botAddress(owner, botId);

@@ -161,6 +161,12 @@ select.inp { padding-right: var(--sp-2); }
 .dash { padding: var(--pad); border-radius: var(--r-in); background: var(--desk); box-shadow: inset 0 0 0 1px var(--hair); }
 .tile { --cell: 164px; box-sizing: border-box; width: 100%; max-width: var(--cell); min-height: 132px; background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-in); padding: var(--sp-25) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 .tile[data-size="m"] { max-width: calc(var(--cell) * 2 + var(--gap)); }
+.tile[data-size="l"] { max-width: calc(var(--cell) * 2 + var(--gap)); min-height: calc(132px * 2 + var(--gap)); }
+/* BLD-05: the Widget tab's choices above the simulator */
+.wd { display: grid; gap: var(--sp-2); padding: var(--pad); border-bottom: 1px solid var(--hair); }
+.wd-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); }
+.wd-sizes { display: flex; gap: var(--sp-25); border: 0; padding: 0; margin: 0; }
+.wd-sizes label { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }
 .tile-h { display: grid; min-width: 0; font-size: var(--fs-sm); }
 .tile-b { flex: 1; min-width: 0; display: grid; align-content: start; gap: var(--sp-1); }
 .tile-f { border-top: 1px solid var(--hair); padding-top: var(--sp-1); }

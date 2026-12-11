@@ -16,6 +16,8 @@ import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
+import { ResearchReport } from "./ResearchReport";
+import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
@@ -794,7 +796,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         </div>
       )}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
-      {!compact && <Sources sources={run.sources} />}
+      {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
     </>
   );
 }

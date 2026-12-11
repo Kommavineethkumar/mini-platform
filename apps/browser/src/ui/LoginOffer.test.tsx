@@ -1,0 +1,78 @@
+// Flow BRW-31: the saved-login offer beside the address and its list. Nothing is asked of the Vault until the list opens; a pick
+// fills the page through the Vault; Not now stops the offer on this page.
+import { signal } from "@preact/signals";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const list = vi.fn();
+const fill = vi.fn();
+const toast = vi.fn();
+const pages = signal<Record<string, { wvId?: string }>>({ t1: { wvId: "wv1" } });
+const dismissLoginOffer = vi.fn();
+const release = vi.fn();
+vi.mock("../mini", () => ({ mini: { vault: { list, fill }, ui: { toast } } }));
+vi.mock("../pages", () => ({ pages }));
+vi.mock("../loginOffer", () => ({ dismissLoginOffer, holdLoginOffer: () => release }));
+vi.mock("../shell", () => ({ occlude: () => () => {} }));
+
+const { LoginOfferChip, LoginOfferPanel } = await import("./LoginOffer");
+const offer = { tabId: "t1", url: "https://northwind.example/login", host: "northwind.example", field: "username" as const };
+
+let root: HTMLDivElement;
+const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const button = (name: string) => [...document.body.querySelectorAll<HTMLElement>("button,[role=menuitem]")].find((b) => b.textContent?.includes(name));
+beforeEach(() => { root = document.createElement("div"); document.body.append(root); list.mockReset(); fill.mockReset(); toast.mockReset(); dismissLoginOffer.mockReset(); release.mockReset(); });
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("saved-login offer (BRW-31)", () => {
+  it("the chip names the site and opens the list, without asking the Vault", async () => {
+    const onOpen = vi.fn();
+    await act(async () => { render(h(LoginOfferChip, { offer, active: false, onOpen }), root); });
+    const chip = root.querySelector<HTMLElement>(".login-chip");
+    expect(chip?.textContent).toContain("Use saved login");
+    expect(chip?.getAttribute("aria-label") ?? chip?.title).toContain("northwind.example");
+    chip?.click();
+    expect(onOpen).toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it("lists the site's logins and fills the one picked into this page", async () => {
+    list.mockResolvedValue([{ id: "v1", title: "Northwind", username: "sam@harbour.example" }]);
+    fill.mockResolvedValue(undefined);
+    const onClose = vi.fn();
+    await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root); });
+    await settle();
+    expect(list).toHaveBeenCalledWith({ site: "northwind.example" });
+    expect(document.body.textContent).toContain("sam@harbour.example");
+    await act(async () => { button("Northwind")?.click(); });
+    await settle();
+    expect(fill).toHaveBeenCalledWith({ webviewId: "wv1", itemId: "v1" });
+    expect(toast).toHaveBeenCalledWith(expect.stringContaining("the model never sees it"));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("says when there is no saved login, or when the Vault refused", async () => {
+    list.mockResolvedValueOnce([]);
+    await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
+    await settle();
+    expect(document.body.textContent).toContain("No saved login for northwind.example");
+    render(null, root);
+    list.mockRejectedValueOnce(Object.assign(new Error("no"), { code: "capability_not_granted" }));
+    await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose: vi.fn() }), root); });
+    await settle();
+    expect(document.body.querySelector("[role=alert]")?.textContent).toContain("Allow it in Settings");
+  });
+
+  it("Not now closes the list and stops the offer on this page; closing releases the hold", async () => {
+    list.mockResolvedValue([]);
+    const onClose = vi.fn();
+    await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root); });
+    await settle();
+    await act(async () => { button("Not now")?.click(); });
+    expect(onClose).toHaveBeenCalled();
+    expect(dismissLoginOffer).toHaveBeenCalled();
+    render(null, root);
+    expect(release).toHaveBeenCalled();
+  });
+});

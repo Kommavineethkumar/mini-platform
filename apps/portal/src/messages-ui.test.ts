@@ -21,6 +21,7 @@ const world = vi.hoisted(() => ({
   similarNames: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
+  linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
@@ -59,6 +60,7 @@ vi.mock("./host", async (orig) => {
         id,
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
+          if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -107,7 +109,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -493,6 +495,11 @@ describe("new conversations", () => {
     await type(to(), "user:zed@other.example");
     await key(to(), "Enter");
     expect(dialog().querySelector(".msg-chip")?.textContent).toContain("zed@other.example");
+    // PTL-03: it says the mail leaves Acme, and how it travels
+    const route = () => dialog().querySelector('[aria-label="Sending outside"]');
+    expect(route()?.textContent).toContain("Outside Acme");
+    expect([...(route()?.querySelectorAll(".msg-route-stop") ?? [])].map((e) => e.textContent)).toEqual(["Your portal", "other.example"]);
+    expect(route()?.textContent).toContain("signed by your portal");
     // a bare address of another portal's bot is fine too; a typo is not
     await type(to(), "bot:zed/helper@other");
     await key(to(), "Enter");
@@ -506,6 +513,49 @@ describe("new conversations", () => {
     await act(async () => button(/^Send mail$/).click());
     await settle();
     expect(world.calls).toContainEqual(["mail.send", { to: ["user:zed@other.example", "bot:zed/helper@other"], subject: "Partner launch", body: "Dates attached." }]);
+  });
+});
+
+describe("follow-up from My requests (PTL-18)", () => {
+  it("opens a new direct message to the named person, sent only when the person presses Message", async () => {
+    await mount(session({ to: "Bea Lund" }));
+    expect(document.querySelector('[role="dialog"]')?.querySelector<HTMLInputElement>("#msg-new-dm")?.value).toBe("Bea Lund");
+    expect(world.calls.some((c) => c[0] === "create")).toBe(false);
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:bea"] }]);
+  });
+});
+
+describe("sending outside (PTL-03)", () => {
+  const dialog = () => {
+    const d = document.querySelector('[role="dialog"]');
+    if (!d) throw new Error("No dialog open");
+    return d;
+  };
+  const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
+  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)?.click()); };
+  it("marks a thread with someone on another portal, and says nothing for one inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    expect(root.textContent).not.toContain("Outside Acme");
+    await open(/^Mail: Launch notes/);
+    const line = [...root.querySelectorAll('[role="note"]')].find((e) => e.textContent?.includes("Outside Acme"));
+    expect(line?.textContent).toContain("Goes from Your portal to other.example, signed by your portal.");
+  });
+
+  it("names no other portal in a new message to someone inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to");
+    if (!to) throw new Error("No To field");
+    await type(to, "Bea Lund");
+    await key(to, "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Bea Lund");
+    expect(dialog().querySelector('[aria-label="Sending outside"]')).toBeNull();
   });
 });
 
@@ -533,6 +583,24 @@ describe("members and links", () => {
     const hit = root.querySelector(".msg-item[data-highlight]")!;
     expect(hit.getAttribute("data-id")).toBe("c1-m3");
     expect(hit.textContent).toContain("message 3");
+  });
+
+  it("does not show a late linked-message warning after leaving its conversation", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    world.linkHistoryGate = held;
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    await open(/^Direct message: Bea Lund/);
+    expect(items()).toContain("Lunch?");
+    await act(async () => { release(); });
+    await settle();
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(items()).toContain("Lunch?");
+    expect(root.querySelector(".msg-item[data-highlight]")).toBeNull();
+
+    await mount(session({ conversation: "c1", message: "truly-missing" }));
+    expect(document.body.textContent).toContain("That message is no longer in this conversation.");
   });
 
   it("pages back as far as it takes to reach an old message", async () => {

@@ -121,6 +121,47 @@ describe("with the switch on", () => {
     expect(stored["https://example.com/walden"]!.items).toHaveLength(1);
   });
 
+  it("keeps one highlight when colour buttons are clicked before the toolbar closes", async () => {
+    await show({ url: article.url, title: article.title });
+    select(1, 0, 8);
+    await mouseup(block(1));
+    const blue = byLabel("Highlight blue"), pink = byLabel("Highlight pink");
+    if (!blue || !pink) throw new Error("Missing highlight colour controls");
+    await act(() => { blue.click(); blue.click(); pink.click(); });
+    await settle();
+    const colors = () => (kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>)[article.url]?.items.map(item => item.color);
+    expect(colors()).toEqual(["blue"]);
+    select(2, 0, 4);
+    await mouseup(block(2));
+    await press("Highlight pink");
+    expect(colors()).toEqual(["blue", "pink"]);
+  });
+
+  it("keeps the newer selection and its toolbar when an older highlight finishes saving", async () => {
+    await show({ url: article.url, title: article.title });
+    const save = kv.set;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    kv.set = async (key, value) => { await paused; await save(key, value); };
+    try {
+      select(1, 0, 8);
+      await mouseup(block(1));
+      await press("Highlight blue");
+      select(2, 0, 4);
+      await mouseup(block(2));
+      expect(document.getSelection()?.toString()).toBe("Time");
+      expect(byLabel("Highlight pink")).not.toBeNull();
+    } finally {
+      release();
+      await settle();
+    }
+    expect(document.getSelection()?.toString()).toBe("Time");
+    expect(byLabel("Highlight pink")).not.toBeNull();
+    await press("Highlight pink");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>;
+    expect(stored[article.url]?.items.map(item => item.color)).toEqual(["blue", "pink"]);
+  });
+
   it("comes back when the article is read again", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
@@ -289,6 +330,37 @@ describe("a thought beside a highlight", () => {
     expect(card()?.querySelector(".hl-note")?.textContent).toBe("考えがまとまった");
     const stored = kv.m.get(KV.highlights) as Record<string, { items: { note?: string }[] }>;
     expect(stored[article.url]?.items[0]?.note).toBe("考えがまとまった");
+  });
+
+  it.each(["Cancel button", "Escape"])("keeps the saved thought when a stale save follows %s", async dismissal => {
+    await show({ url: article.url, title: article.title });
+    select(0, 0, 6); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    await typeInto(root.querySelector("textarea"), "Original thought");
+    await key(root.querySelector("textarea"), "Enter");
+    await press("Edit thought");
+    const box = root.querySelector("textarea");
+    if (!box) throw new Error("Missing thought editor");
+    await typeInto(box, "Discarded thought");
+    const control = (label: string) => {
+      const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+      if (!button) throw new Error(`Missing control: ${label}`);
+      return button;
+    };
+    const save = control("Save thought");
+    await act(() => {
+      if (dismissal === "Cancel button") control("Cancel").click();
+      else box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      save.click();
+      box.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Original thought");
+    await press("Edit thought");
+    await typeInto(root.querySelector("textarea"), "Kept thought");
+    await act(() => control("Save thought").click());
+    await settle();
+    expect(card()?.querySelector(".hl-note")?.textContent).toBe("Kept thought");
   });
 
   it("Escape leaves it as it was, and an empty thought clears it", async () => {

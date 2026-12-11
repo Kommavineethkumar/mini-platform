@@ -44,6 +44,10 @@
       "types": "./src/activities.ts",
       "default": "./src/activities.ts"
     },
+    "./conversations": {
+      "types": "./src/conversations.ts",
+      "default": "./src/conversations.ts"
+    },
     "./link": {
       "types": "./src/link.ts",
       "default": "./src/link.ts"

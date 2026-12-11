@@ -17,12 +17,13 @@ import { action, done, text, tool } from "./fake";
 const TEAM = { kind: "workspace", key: "w:a/o1/test", account: "a", orgId: "o1", workspaceId: "test", label: { workspace: "Test" }, role: "member", capabilities: {}, self: { id: "u1", name: "Una" } };
 const PERSONAL = { kind: "personal", key: "p:test", workspaceId: "test", label: { workspace: "Test" }, role: "owner", capabilities: {} };
 
-function fakeMessages(o: { messages?: Message[]; deny?: boolean; members?: string[] } = {}) {
+function fakeMessages(o: { messages?: Message[]; deny?: boolean; members?: string[]; me?: { personal: boolean } } = {}) {
   const log = { replies: [] as any[], mail: [] as any[], reads: [] as any[], inbox: [] as string[] };
   let readSeq = 0;
   const msgs = o.messages ?? [];
   const deny = () => { if (o.deny) throw Object.assign(new Error("not granted"), { code: "capability_not_granted" }); };
   const messages = {
+    ...(o.me ? { me: async () => { deny(); return { account: "acct_personal", org: "org_p", personal: o.me?.personal, self: { id: "usr_me", name: "Me" } }; } } : {}),
     mail: {
       inbox: async ({ as }: { as: string }): Promise<MailItem[]> => {
         deny();
@@ -138,7 +139,7 @@ describe("a bot's address in Bot Studio", () => {
     expect((await c.store.getConversation(id))!.botMailAllow).toEqual(["user:alice", "bot:u2/helper"]);
   });
 
-  it("says why there is none in a personal workspace", async () => {
+  it("says why there is none in a personal workspace whose message service is not running", async () => {
     const { messages } = fakeMessages();
     const { c, id } = await setup({ messages, scope: PERSONAL });
     await act(() => { c.openBotStudio(id, "triggers"); });
@@ -146,7 +147,17 @@ describe("a bot's address in Bot Studio", () => {
     await settle();
     const card = root.querySelector('[aria-label="Mail address"]')!;
     expect(card.querySelector("code")).toBeNull();
-    expect(card.textContent).toContain("only in a team workspace");
+    expect(card.textContent).toContain("while Mini's own message service is running");
+  });
+
+  it("shows bot:<person>/<bot> in a personal workspace on Mini's own portal", async () => {
+    const { messages } = fakeMessages({ me: { personal: true } });
+    const { c, id } = await setup({ messages, scope: PERSONAL });
+    await settle();
+    await act(() => { c.openBotStudio(id, "triggers"); });
+    await act(() => render(<Studio c={c} />, root));
+    await settle();
+    expect(root.querySelector('[aria-label="Mail address"] code')?.textContent).toBe(`bot:usr_me/${id}`);
   });
 });
 
@@ -231,13 +242,54 @@ describe("mail through mini.messages", () => {
     expect(root.querySelector(".ag-mail-list li")?.textContent).toContain("Waiting for you");
   });
 
-  it("starts nothing in a personal workspace", async () => {
+  it("starts nothing in a personal workspace whose messages are not on Mini's own portal", async () => {
     const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "user:alice", body: "hi", mentions: [], hops: 0, at: 1 };
-    const { messages, log } = fakeMessages({ messages: [mail] });
-    const { c } = await setup({ messages, scope: PERSONAL });
+    // No answer to who the person is (the message service is not running), and the personal copy of a team workspace.
+    for (const me of [undefined, { personal: false }]) {
+      const { messages, log } = fakeMessages({ messages: [mail], ...(me ? { me } : {}) });
+      const { c, id } = await setup({ messages, scope: PERSONAL });
+      await act(async () => { await c.checkMail(); });
+      expect(log.inbox).toEqual([]);
+      expect(log.reads).toEqual([]);
+      expect(c.mailPort.status(id)).toEqual({ reason: "personal" });
+    }
+  });
+
+  it("gives a bot an address in a personal workspace, owned by the person on Mini's own portal, and starts it for their other bot", async () => {
+    const mail: Message = { id: "m1", conversation: "c1", seq: 1, from: "bot:usr_me/b_helper", body: "Is the build green?", subject: "Build", mentions: [], hops: 1, at: Date.now() };
+    const { messages, log } = fakeMessages({ messages: [mail], me: { personal: true } });
+    const { c, id, model } = await setup({
+      messages, scope: PERSONAL,
+      script: [[tool("t1", "mail_send", { replyTo: "m1", body: "Yes, green." }), done("tool_use")], [text("Answered."), done()]],
+    });
     await act(async () => { await c.checkMail(); });
-    expect(log.inbox).toEqual([]);
-    expect(log.reads).toEqual([]);
+    const addr = `bot:usr_me/${id}`;
+    expect(c.mailPort.status(id)).toEqual({ address: addr });
+    expect(log.inbox).toContain(addr);
+    expect(JSON.stringify(model[0])).toContain("Is the build green?");
+    expect(log.replies).toEqual([{ conversation: "c1", body: "Yes, green.", replyTo: "m1", from: addr }]);
+    expect(log.reads).toEqual([{ conversation: "c1", seq: 1, as: addr }]);
+  });
+
+  it("forgets who the person is when the workspace changes, and reports a refused grant in a personal workspace", async () => {
+    const { messages } = fakeMessages({ me: { personal: true } });
+    let scope: unknown = PERSONAL;
+    const port = createMailPort({ messages, collab: { scope: () => scope } } as never);
+    expect(port.status("b1")).toEqual({ reason: "personal" });
+    await port.ready();
+    expect(port.status("b1")).toEqual({ address: "bot:usr_me/b1" });
+    // A team workspace's owner is the team's, and the personal one is asked again on the way back.
+    scope = TEAM;
+    port.recheck();
+    await port.ready();
+    expect(port.status("b1")).toEqual({ address: "bot:u1/b1" });
+    scope = PERSONAL;
+    port.recheck();
+    expect(port.status("b1")).toEqual({ reason: "personal" });
+
+    const refused = createMailPort({ messages: fakeMessages({ me: { personal: true }, deny: true }).messages, collab: { scope: () => PERSONAL } } as never);
+    await refused.ready();
+    expect(refused.status("b1")).toEqual({ reason: "not_granted" });
   });
 
   it("reports a refused grant instead of an address", async () => {

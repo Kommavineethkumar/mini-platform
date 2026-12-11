@@ -56,7 +56,7 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
     window.addEventListener("focus", onFocus);
     return () => { ++readGeneration.current; window.removeEventListener("focus", onFocus); };
   }, [id, load]);
-  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Team board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
+  useEffect(() => { try { mini.ui?.setTitle?.(data?.portfolio.name ?? "Portfolio", "Board"); } catch { /* not hosted */ } }, [data?.portfolio.name]);
 
   const rows = useMemo(() => (data ? buildRows(data) : []), [data]);
   const timeline = useMemo(() => (data ? buildPortfolioTimeline(data, rows, dayString(new Date())) : null), [data, rows]);

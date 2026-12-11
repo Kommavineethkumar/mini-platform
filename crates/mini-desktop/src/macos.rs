@@ -1414,10 +1414,19 @@ pub fn frame_of(wk: &WKWebView) -> (Bounds, bool) {
     (b, !wk.isHiddenOrHasHiddenAncestor())
 }
 
-/// `takeSnapshotWithConfiguration:completionHandler:` → JPEG (via the bitmap representation) → base64. On the main
-/// thread only the image's `CGImage` is retained (no copy, no encoding; the TIFF bytes when it has none of the right
-/// size); the JPEG encoding and the base64 run on a short-lived thread, and `done` is called back on the main thread.
-pub fn snapshot(wk: &WKWebView, done: SnapDone) {
+/// What a snapshot is for, which decides its encoding and its size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SnapFormat {
+    /// The dimmed stand-in the shell stretches over a page: JPEG, one pixel per point.
+    Jpeg,
+    /// The page as it is on screen, for `capture`: PNG, at the view's own pixels.
+    Png,
+}
+
+/// `takeSnapshotWithConfiguration:completionHandler:` → JPEG or PNG (via the bitmap representation) → base64. On the
+/// main thread only the image's `CGImage` is retained (no copy, no encoding; the TIFF bytes when it has none of the
+/// right size); the encoding and the base64 run on a short-lived thread, and `done` is called back on the main thread.
+pub fn snapshot(wk: &WKWebView, format: SnapFormat, done: SnapDone) {
     use block2::RcBlock;
     let slot = std::cell::RefCell::new(Some(done));
     let handler = RcBlock::new(move |image: *mut NSImage, error: *mut NSError| {
@@ -1425,9 +1434,9 @@ pub fn snapshot(wk: &WKWebView, done: SnapDone) {
         // SAFETY: WebKit passes either a live image or an error for the duration of the call.
         match unsafe { image.as_ref() } {
             Some(img) => match snapshot_cg_image(img) {
-                Some(cg) => encode_elsewhere(SnapSource::Image(cg), done),
+                Some(cg) => encode_elsewhere(SnapSource::Image(cg), format, done),
                 None => match img.TIFFRepresentation() {
-                    Some(tiff) => encode_elsewhere(SnapSource::Tiff(tiff.to_vec()), done),
+                    Some(tiff) => encode_elsewhere(SnapSource::Tiff(tiff.to_vec()), format, done),
                     None => done(Err("the snapshot has no image data".into())),
                 },
             },
@@ -1437,10 +1446,11 @@ pub fn snapshot(wk: &WKWebView, done: SnapDone) {
             }
         }
     });
-    // The snapshot is only a dimmed stand-in that the shell stretches over the view's bounds, so one pixel per point
-    // is plenty. WebKit multiplies `snapshotWidth` (points) by the backing scale, so asking for width / scale gives a
-    // 1× bitmap: on Retina a quarter of the pixels to capture, convert and encode on the main thread.
-    let config = MainThreadMarker::new().map(|mtm| {
+    // A stand-in is only dimmed and stretched over the view's bounds, so one pixel per point is plenty. WebKit
+    // multiplies `snapshotWidth` (points) by the backing scale, so asking for width / scale gives a 1× bitmap: on
+    // Retina a quarter of the pixels to capture, convert and encode on the main thread. A capture keeps WebKit's
+    // default, the view's own pixels.
+    let config = MainThreadMarker::new().filter(|_| format == SnapFormat::Jpeg).map(|mtm| {
         let config = unsafe { WKSnapshotConfiguration::new(mtm) };
         let scale = wk.window().map(|w| w.backingScaleFactor()).filter(|s| s.is_finite() && *s > 1.0);
         let width = wk.bounds().size.width;
@@ -1469,13 +1479,13 @@ enum SnapSource {
 
 /// Encode a snapshot off the main thread; `done` gets the result back on the main thread (the main operation queue,
 /// which the event loop serves).
-fn encode_elsewhere(src: SnapSource, done: SnapDone) {
+fn encode_elsewhere(src: SnapSource, format: SnapFormat, done: SnapDone) {
     let ticket = NEXT_ENCODING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     ENCODING.with(|m| m.borrow_mut().insert(ticket, done));
     let spawned = std::thread::Builder::new().name("mini-snapshot".into()).spawn(move || {
         let data = objc2::rc::autoreleasepool(|_| match &src {
-            SnapSource::Image(cg) => cg_jpeg_base64(cg),
-            SnapSource::Tiff(tiff) => jpeg_base64(tiff),
+            SnapSource::Image(cg) => cg_base64(cg, format),
+            SnapSource::Tiff(tiff) => tiff_base64(tiff, format),
         });
         on_main(move || finish_encoding(ticket, data));
     });
@@ -1506,25 +1516,35 @@ fn on_main(f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// TIFF bytes → JPEG → base64. Uses no main-thread-only AppKit (an image representation made and used on one thread).
-fn jpeg_base64(tiff: &[u8]) -> Result<String, String> {
+/// TIFF bytes → JPEG or PNG → base64. Uses no main-thread-only AppKit (an image representation made and used on one
+/// thread).
+fn tiff_base64(tiff: &[u8], format: SnapFormat) -> Result<String, String> {
     let tiff = objc2_foundation::NSData::with_bytes(tiff);
     let rep = NSBitmapImageRep::imageRepWithData(&tiff).ok_or("could not read the snapshot")?;
-    rep_jpeg_base64(&rep)
+    rep_base64(&rep, format)
 }
 
-/// A bitmap → JPEG at [`crate::occlusion::JPEG_QUALITY`] → base64 (any thread: the representation is made and used
-/// on this one).
-fn rep_jpeg_base64(rep: &NSBitmapImageRep) -> Result<String, String> {
+/// A bitmap → JPEG at [`crate::occlusion::JPEG_QUALITY`], or PNG → base64 (any thread: the representation is made and
+/// used on this one).
+fn rep_base64(rep: &NSBitmapImageRep, format: SnapFormat) -> Result<String, String> {
     use base64::Engine as _;
-    let quality = objc2_foundation::NSNumber::new_f64(crate::occlusion::JPEG_QUALITY);
-    let value: &AnyObject = &quality;
-    // SAFETY: an AppKit constant, valid for the life of the process.
-    let key = unsafe { objc2_app_kit::NSImageCompressionFactor };
-    let props = NSDictionary::from_slices(&[key], &[value]);
-    // SAFETY: the compression factor is an `NSNumber`, the type AppKit documents for that key.
-    let jpeg = unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }.ok_or("could not encode the snapshot")?;
-    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg.to_vec()))
+    let data = match format {
+        SnapFormat::Jpeg => {
+            let quality = objc2_foundation::NSNumber::new_f64(crate::occlusion::JPEG_QUALITY);
+            let value: &AnyObject = &quality;
+            // SAFETY: an AppKit constant, valid for the life of the process.
+            let key = unsafe { objc2_app_kit::NSImageCompressionFactor };
+            let props = NSDictionary::from_slices(&[key], &[value]);
+            // SAFETY: the compression factor is an `NSNumber`, the type AppKit documents for that key.
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::JPEG, &props) }
+        }
+        SnapFormat::Png => {
+            let props = NSDictionary::new();
+            // SAFETY: an empty property dictionary of the right key type.
+            unsafe { rep.representationUsingType_properties(NSBitmapImageFileType::PNG, &props) }
+        }
+    };
+    Ok(base64::engine::general_purpose::STANDARD.encode(data.ok_or("could not encode the snapshot")?.to_vec()))
 }
 
 /// Core Graphics' opaque image (`CGImageRef`), reached through AppKit's messages (no Core Graphics image bindings).
@@ -1582,14 +1602,14 @@ fn snapshot_cg_image(img: &NSImage) -> Option<CgImage> {
     (size == (w, h)).then_some(image)
 }
 
-/// A `CGImage` → JPEG → base64, on the encoding thread.
-fn cg_jpeg_base64(image: &CgImage) -> Result<String, String> {
+/// A `CGImage` → JPEG or PNG → base64, on the encoding thread.
+fn cg_base64(image: &CgImage, format: SnapFormat) -> Result<String, String> {
     use objc2::AnyThread as _;
     // SAFETY: `initWithCGImage:` retains the live image it is given.
     let rep: Option<Retained<NSBitmapImageRep>> = unsafe { msg_send![NSBitmapImageRep::alloc(), initWithCGImage: image.0.as_ptr()] };
     let rep = rep.ok_or("could not read the snapshot")?;
     rep.setSize(image.1);
-    rep_jpeg_base64(&rep)
+    rep_base64(&rep, format)
 }
 
 
@@ -2097,9 +2117,22 @@ mod tests {
     #[test]
     fn a_snapshot_is_encoded_off_the_main_thread() {
         let tiff = tiny_tiff();
-        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| jpeg_base64(&tiff))).join().unwrap().unwrap();
+        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Jpeg))).join().unwrap().unwrap();
         assert_eq!(jpeg_dimensions(&jpeg), Some((1, 1)));
-        assert_eq!(std::thread::spawn(|| jpeg_base64(b"not an image")).join().unwrap(), Err("could not read the snapshot".to_string()));
+        assert_eq!(
+            std::thread::spawn(|| tiff_base64(b"not an image", SnapFormat::Jpeg)).join().unwrap(),
+            Err("could not read the snapshot".to_string())
+        );
+    }
+
+    /// `capture` hands the snapshot to `png_dimensions_b64`, so the snapshot it asks for has to be a PNG.
+    #[test]
+    fn a_capture_snapshot_is_a_png_the_capture_path_can_read() {
+        let (tiff, again) = (tiny_tiff(), tiny_tiff());
+        let png = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Png))).join().unwrap().unwrap();
+        assert_eq!(crate::automation::png_dimensions_b64(&png), Some((1, 1)));
+        let jpeg = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&again, SnapFormat::Jpeg))).join().unwrap().unwrap();
+        assert_eq!(crate::automation::png_dimensions_b64(&jpeg), None);
     }
 
     /// A `w`×`h` 8-bit grey uncompressed TIFF with a gradient (every row and column differ).
@@ -2139,11 +2172,11 @@ mod tests {
         let img = webkit_like_image(w, h);
         // The TIFF path, as before: the JPEG it makes.
         let tiff = img.TIFFRepresentation().unwrap().to_vec();
-        let before = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| jpeg_base64(&tiff))).join().unwrap().unwrap();
+        let before = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| tiff_base64(&tiff, SnapFormat::Jpeg))).join().unwrap().unwrap();
         // The new path: only a retained CGImage crosses to the encoding thread.
         let cg = snapshot_cg_image(&img).expect("a CGImage of the representation's pixel size");
         drop(img);
-        let after = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| cg_jpeg_base64(&cg))).join().unwrap().unwrap();
+        let after = std::thread::spawn(move || objc2::rc::autoreleasepool(|_| cg_base64(&cg, SnapFormat::Jpeg))).join().unwrap().unwrap();
         let px = (u32::from(w), u32::from(h));
         assert_eq!(jpeg_dimensions(&before), Some(px));
         assert_eq!(jpeg_dimensions(&after), Some(px));

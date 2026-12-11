@@ -54,14 +54,21 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
 
   // Steps that ask first (recorded from a press you confirmed): Run asks about them here, every time, before anything runs.
   const asking = askSteps(recipe);
-  const [askOpen, setAskOpen] = useState(false);
-  const run = async (confirmed?: number[]) => {
-    if (running.current) return;
+  const [review, setReview] = useState<symbol | null>(null);
+  const activeReview = useRef<symbol | null>(null);
+  const closeReview = () => { activeReview.current = null; setReview(null); };
+  const run = async (confirmed?: number[], token?: symbol) => {
+    if (running.current || (confirmed ? token !== activeReview.current : activeReview.current !== null)) return;
     setError(null); setResult(null);
     const reviewed = draft.current;
     try { resolveInputs(recipe, reviewed); } catch (e) { setError((e as Error).message); return; }
-    if (asking.length && !confirmed) { setAskOpen(true); return; }
-    setAskOpen(false);
+    if (asking.length && !confirmed) {
+      const token = Symbol();
+      activeReview.current = token;
+      setReview(token);
+      return;
+    }
+    closeReview();
     running.current = true;
     setBusy(true);
     try {
@@ -73,12 +80,12 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
   };
 
   return (
-    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={onClose} label={`Recipe ${recipe.title}`}
+    <Sheet title={recipe.title} sub={recipe.description} width={460} onClose={() => { closeReview(); onClose(); }} label={`Recipe ${recipe.title}`}
       footer={<>
         <Button icon="edit" kind="ghost" onClick={onEdit}>Edit</Button>
         <span style={{ flex: 1 }} />
         <Button icon="clock" onClick={() => onRoutine(draft.current)}>Make it a routine</Button>
-        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || askOpen || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
+        <Button kind="primary" icon="play" onClick={() => void run()} disabled={busy || review !== null || missing.length > 0}>{busy ? "Running…" : "Run"}</Button>
       </>}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <AppTiles recipe={recipe} installed={installed} />
@@ -118,15 +125,15 @@ export function Detail({ recipe, presetInputs, installed, onClose, onEdit, onRou
         <Checkbox checked={background} onChange={(next) => { backgroundChoice.current = next; setBackground(next); }} label="Run the agent part in the background" sub="Without opening the Agent; the answer shows here when it is done." />
       )}
 
-      {askOpen && (
+      {review !== null && (
         <fieldset class="rc-ask">
           <legend class="lbl">{asking.length === 1 ? "This step asks you first" : "These steps ask you first"}</legend>
           <ul>{asking.map((i) => <li key={i}>Step {i + 1}: {recipe.steps[i]?.label ?? recipe.steps[i]?.action}</li>)}</ul>
           <div class="rc-sub">You confirmed {asking.length === 1 ? "it" : "them"} when you did {asking.length === 1 ? "it" : "them"}, so the recipe asks again each run. Run without {asking.length === 1 ? "it" : "them"} and {asking.length === 1 ? "it is" : "they are"} skipped.</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <Button kind="primary" onClick={() => void run(asking)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
-            <Button onClick={() => void run([])}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
-            <Button kind="ghost" onClick={() => setAskOpen(false)}>Cancel</Button>
+            <Button kind="primary" onClick={() => void run(asking, review)}>{asking.length === 1 ? "Run it too" : "Run them too"}</Button>
+            <Button onClick={() => void run([], review)}>{asking.length === 1 ? "Run without it" : "Run without them"}</Button>
+            <Button kind="ghost" onClick={closeReview}>Cancel</Button>
           </div>
         </fieldset>
       )}
