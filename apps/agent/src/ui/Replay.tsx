@@ -12,6 +12,7 @@ import { Button, Checkbox, Icon, IconButton, Pill, Popover, ToastStack } from "@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
+import { pendingTell } from "../core/replay-tell";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
@@ -229,24 +230,37 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   // The last step take-back (Take back this step, Rewind files to here, or through an app), kept with the chat: its
   // Undo outlasts closing the world view and a reload, until a message is sent. Only while the lab is on.
   const step = lab ? c.replayStepUndoReady() : undefined;
+  // What the next message tells the agent about files and steps taken back (core/replay-tell.ts), shown before it goes so
+  // the person knows the agent hears of it. Putting this away only hides it here: the agent is still told.
+  const [hidTell, setHidTell] = useState<string | undefined>(undefined);
+  const tell = lab ? pendingTell(s.conv) : undefined;
+  const hear = tell ? { label: "What the agent hears", run: () => setNote({ id: Date.now(), text: tell }) } : undefined;
+  // With an Undo note up, the line rides on it; otherwise it stands alone, behind the others.
+  const told = tell && hear && (step || u) ? " Your next message also tells the agent what went back, so it checks again." : "";
   const items = [
+    ...(tell && hear && !step && !u && tell !== hidTell ? [{
+      id: "replay-tell", icon: "info", kind: "neutral" as const,
+      text: "Your next message also tells the agent what went back",
+      sub: "So it checks again instead of going on from what it saw before.",
+      actions: [hear],
+    }] : []),
     ...(step ? [{
       id: `replay-step-${step.id}`, icon: "history", kind: "agent" as const,
       text: `${stepUndoHeadline(step)} in turn ${step.turn}`,
-      sub: stepUndoSub(step),
+      sub: `${stepUndoSub(step)}${told}`,
       actions: [{ label: "Undo", kind: "primary" as const, run: async () => {
         const line = await c.replayUndoStepFromNote();
         setNote({ id: Date.now(), text: line });
-      } }],
+      } }, ...(told && hear ? [hear] : [])],
     }] : []),
     ...(u ? [{
       id: `replay-${u.branchId}`, icon: "history", kind: "agent" as const,
       text: u.text ? `Rewound to before “${u.text}”` : "Rewound",
-      sub: `${u.changed?.length ? `Put back ${plural(u.changed.length, "file")}. ` : ""}${rewoundAppsLine(u.apps, u.appsStopped)}Undo stays here until you send a message, also after a reload.`,
+      sub: `${u.changed?.length ? `Put back ${plural(u.changed.length, "file")}. ` : ""}${rewoundAppsLine(u.apps, u.appsStopped)}Undo stays here until you send a message, also after a reload.${told && !step ? told : ""}`,
       actions: [{ label: "Undo rewind", kind: "primary" as const, run: async () => {
         const r = await c.undoRewind();
         setNote({ id: Date.now(), text: undoneLine(r) });
-      } }],
+      } }, ...(told && !step && hear ? [hear] : [])],
     }] : []),
     ...(st?.kind === "gone" ? [{
       id: `replay-gone-${st.u.branchId}`, icon: "history", kind: "neutral" as const,
@@ -257,5 +271,5 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
 }
