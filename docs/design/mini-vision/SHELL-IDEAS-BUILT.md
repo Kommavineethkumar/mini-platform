@@ -4083,3 +4083,40 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the Browser's agent action `browser.bookmarks.import.v1` (Moving day) still imports the whole file; it has no
   folder choice. The preview does not open a folder to list its bookmarks, and two same-named sibling folders are one row
   (the import merges them by name anyway). Not looked at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows ONB-02 and ONB-14: Welcome's path cards, and the Dashboard's Setup checklist (`start.html#flow=ONB-02`, `start.html#flow=ONB-14`; on by default, no Labs entry)
+
+- What was there on main: Welcome had two buttons, Quick start (the default) and Get started; the choice of path was the
+  Team step's radio list after the workspace name. The Dashboard's checklist ("Get your dashboard ready") had four
+  Dashboard steps: ask, widgets, customize and requests, and opened no Settings page.
+- Built, ONB-02: Welcome now shows the three paths as cards in one radio group: For me is the lead card (larger, two rows
+  tall where there is room, "Recommended"), with Join my organisation and Set up a team portal beside it. For me starts
+  chosen and open, so Quick start is still the primary action and Enter still runs it. The arrow keys, Home and End move
+  the choice (roving tabindex, aria-checked follows) without opening; Enter, Space or a click opens the chosen card in
+  place with its short detail and buttons (one card open at a time); Enter on an open card runs its first button. For me
+  holds Quick start and Get started; the other two hold Continue, which starts that path (workspace name, then the Team
+  step with that path already chosen). The Team step, Fifteen seconds and the look picker are unchanged.
+- Built, ONB-14: the checklist ("Finish setting up", "You're set up" when done) has the vision's five steps, each opening
+  its Settings row through the shell's existing `core` settings view: Save your recovery key (Privacy, recovery-key),
+  Connect a model (Models, providers), Choose a browser engine (Browser engine, default-engine), Invite your team
+  (Accounts, connect-portal) and Try the agent (the Ask box, or the Agent's panel, as the old ask step did). Ticks come
+  only from state the Dashboard already reads: the team step from the SDK's workspace context (an account or org), the
+  agent step from `agent.runs.list.v1` runs, agent activity, or an ask made from here. The recovery key, model and engine
+  are shell-only host reads (`need_shell`), so those three never tick on the Dashboard; their detail says which Settings
+  page shows it. Dismiss is unchanged. The gallery still records that it was opened; the old widgets, customize and
+  requests steps are gone from the card (Edit, the gallery and Needs you still do those things).
+- On by default: both work fully in the web UI, need nothing from the Rust host, send nothing new off the device and give
+  the agent nothing new.
+- Code: ui/shell/src/pages/onboarding/logic.ts (`WELCOME_PATHS`, `moveChoice`), pages/onboarding/index.tsx (`Welcome`,
+  `begin(start)`), pages/onboarding/onboarding.css (`.onb-bento`, `.onb-path*`); apps/dashboard/src/core/setup.ts
+  (`setupSteps`, `agentTried`, `SetupStep.known` and `.open`), apps/dashboard/src/ui/Setup.tsx, apps/dashboard/src/store.ts
+  (`orgWorkspace`).
+- Tests: ui/shell/src/pages/tests/onboarding.express.ui.test.ts (the cards and lead, arrows/Home/End without opening,
+  Enter, Space and click open in place, Enter on an open card continues, Join's Continue reaches the Team step with Join
+  chosen, Quick start still the default), pages/tests/flows.test.ts (`WELCOME_PATHS`, `moveChoice`);
+  apps/dashboard/test/tactile.test.tsx (five steps and their pages, ticks from org, runs, activity and asks, the three
+  unreadable steps never tick, each Open, Ask, the gallery flag, Dismiss), tools/e2e/dashboard.e2e.mjs (title).
+- Left: model, engine and recovery key cannot tick from the Dashboard until the host lets an app read them (or the shell
+  sends them over the bridge). Invite your team ticks on being in a team workspace; who was invited is not readable.
+  Finished items show ticked rather than collapsing, and Settings › General has no "bring the checklist back". Not looked
+  at in a running Mini window. BUILD.md's two rows still say Partial.
