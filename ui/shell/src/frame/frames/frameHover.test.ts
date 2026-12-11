@@ -1,6 +1,12 @@
 // A frame's hover, press and selected colour changes land at once, the way a native control's do. Fading them over
 // 140 to 220 ms made every frame feel a beat behind the pointer. The slower, deliberate swaps (a whole-shell
 // background at .3s and up), entrance, spring and layout motion keep their time.
+//
+// Scope: the sweep reads numeric ms/s literals only. A fade written with a kit token (var(--dur-fast), var(--dur-base)) is
+// deliberately out of scope: those are the kit's own quick tier, 70 and 100 ms, well under the 140 to 220 ms that read as
+// lag, and the review correction limits the fix to the literal fades ("the kit already has the tokens ... the problem is
+// the frame stylesheets' own 140-220ms literals"). The "token tiers" test below pins that premise instead, so a token
+// fade cannot grow slow without failing here.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -78,6 +84,14 @@ describe("frame colour transitions", () => {
       return COLOUR.has(prop) && seconds > 0 && seconds < 0.25;
     });
     expect(slow).toEqual([]);
+  });
+
+  it("the quick duration tokens stay under the lag threshold, so token-driven fades stay out of the sweep", () => {
+    const tokens = readFileSync(join(REPO, "ui/kit/src/tokens.css"), "utf8");
+    const ms = (name: string) => Number(new RegExp(`--${name}:\\s*(\\d+)ms`).exec(tokens)?.[1]);
+    expect(ms("dur-fast")).toBeLessThanOrEqual(100);
+    expect(ms("dur-base")).toBeLessThanOrEqual(100);
+    expect(/--t-swap:\s*0ms/.test(tokens)).toBe(true);
   });
 
   it("the sweep flags a quick colour fade and passes --t-swap", () => {
