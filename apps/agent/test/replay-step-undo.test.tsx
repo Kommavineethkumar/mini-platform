@@ -228,7 +228,7 @@ describe("Replay: a step take-back's Undo kept with the chat", () => {
     await c.replayTakeBackStep(must(c.state.conv, "conv"), "r2:w1");
     const conv = must(c.state.conv, "conv");
     const held = await letGoScope(c.store as never, conv, "cp_2");
-    expect(held).toEqual({ ok: false, reason: "Undo of the last take-back still needs these copies." });
+    expect(held).toEqual({ ok: false, reason: "Undo of a take-back under the chat still needs these copies." });
   });
 });
 
