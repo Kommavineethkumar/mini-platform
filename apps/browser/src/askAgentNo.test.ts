@@ -36,6 +36,7 @@ const Reg = await import("./engines/registry");
 const PA = await import("./agentPrompts");
 const W = await import("./askWhere");
 const AE = await import("./askEarly");
+const NM = await import("./askAgentNoMarks");
 
 const page = () => ({
   url: "https://meet.example/room", title: "Room", documentId: "d1", truncated: false,
@@ -72,7 +73,7 @@ async function boot(on: boolean) {
   await call("browser.navigate.v1", { url: "https://meet.example/room" });
   return agentTab();
 }
-afterEach(() => { AE.resetAskEarlyForTests(); });
+afterEach(() => { AE.resetAskEarlyForTests(); NM.resetAgentNoMarksForTests(); });
 
 describe("the agent's no on its own tab, with the switch on", () => {
   beforeEach(async () => { await boot(true); });
@@ -145,5 +146,89 @@ describe("with the switch off", () => {
     expect(W.agentNoes.value).toHaveLength(1);
     S.settings.value = { ...S.settings.value, labsAskWhere: false };
     expect(W.agentNoes.value).toEqual([]);
+  });
+});
+
+// Round forty-three (askAgentNoMarks.ts): the agent's no also leaves the struck chip on the control the agent used, for as long as
+// the no is shown. The fake page script says it drew a chip when asked to draw one.
+describe("the struck chip on the button the agent used", () => {
+  const BOX = { x: 10, y: 10, w: 120, h: 30 };
+  const isChip = (s: string) => s.includes('var ID="before:agent-no:') && s.includes("PATHS=");
+  const chipScripts = () => vi.mocked(wv.eval).mock.calls.map((c) => String(c[1])).filter(isChip);
+  const clears = () => vi.mocked(wv.eval).mock.calls.map((c) => String(c[1])).filter((s) => s.includes("data-mini-ask-mark") && s.includes("before:agent-no:") && !s.includes("PATHS="));
+  const pressed = () => AE.startAskEarly({ run: async () => null, engine: async () => ({ armed: true, kind: "element", box: BOX, name: "Join with camera", vw: 900, vh: 600 }) });
+  async function sayNo(requestId: string, permission: string, origin = "https://meet.example") {
+    H().emit({ event: "permission", requestId, permission, origin });
+    await tick(); await tick();
+    await call("browser.prompt.dismiss.v1", { tabId: agentTab().id, promptId: requestId, runName: "Book the room" });
+    for (let i = 0; i < 4; i++) await tick();
+  }
+
+  beforeEach(async () => {
+    await boot(true);
+    vi.mocked(wv.eval).mockImplementation(async (_id: string, s: string) => (isChip(s) ? { drawn: true } : {}));
+  });
+  afterEach(() => { vi.mocked(wv.eval).mockImplementation(async () => ({})); });
+
+  it("is drawn grey and struck, at the box found as the request arrived, and the engine still gets a plain no", async () => {
+    pressed();
+    await sayNo("r1", "camera");
+    expect(wv.answerPermission).toHaveBeenLastCalledWith("wv1", "r1", false);
+    const [script] = chipScripts();
+    expect(script).toBeDefined();
+    expect(script).toContain("NO=true");
+    expect(script).toContain(`AT=${JSON.stringify(BOX)}`);
+    expect(NM.agentNoMarks()).toEqual([{ id: "before:agent-no:r1", tabId: agentTab().id, origin: "https://meet.example", permission: "camera" }]);
+    // It answers nothing: nothing allowed, nothing remembered.
+    expect(W.taskAnswers.value).toEqual([]);
+    expect(Live.rememberedAnswer("https://meet.example", "camera")).toBeFalsy();
+  });
+
+  it("goes with the no: when the tab's page changes", async () => {
+    pressed();
+    await sayNo("r1", "camera");
+    const id = agentTab().id;
+    expect(NM.agentNoMarks()).toHaveLength(1);
+    W.endFinishedTasks(S.tabs.value.tabs.map((t) => (t.id === id ? { ...t, url: "https://meet.example/other" } : t)));
+    expect(NM.agentNoMarks()).toEqual([]);
+    expect(clears().length).toBeGreaterThan(0);
+  });
+
+  it("goes when the person answers the same request on that tab", async () => {
+    pressed();
+    await sayNo("r1", "camera");
+    W.dropAgentNoes(agentTab().id, "https://meet.example", ["camera"]);
+    expect(NM.agentNoMarks()).toEqual([]);
+  });
+
+  it("goes when the switch goes off", async () => {
+    pressed();
+    await sayNo("r1", "camera");
+    S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    expect(NM.agentNoMarks()).toEqual([]);
+    expect(clears().length).toBeGreaterThan(0);
+  });
+
+  it("is never drawn for an embedded frame or when no control was found", async () => {
+    await sayNo("r1", "geolocation", "https://maps.example");
+    await sayNo("r2", "notifications");
+    expect(W.agentNoesOf(agentTab().id)).toHaveLength(2);
+    expect(chipScripts()).toEqual([]);
+    expect(NM.agentNoMarks()).toEqual([]);
+  });
+
+  it("is not kept when the page script drew nothing", async () => {
+    vi.mocked(wv.eval).mockImplementation(async () => ({ drawn: false }));
+    pressed();
+    await sayNo("r1", "camera");
+    expect(W.agentNoesOf(agentTab().id)).toHaveLength(1);
+    expect(NM.agentNoMarks()).toEqual([]);
+  });
+
+  it("a second no for the same permission replaces the first chip", async () => {
+    pressed();
+    await sayNo("r1", "camera");
+    await sayNo("r2", "camera");
+    expect(NM.agentNoMarks().map((m) => m.id)).toEqual(["before:agent-no:r2"]);
   });
 });
