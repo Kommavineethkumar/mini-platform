@@ -191,12 +191,12 @@ describe("with the switch on", () => {
     await act(async () => { await L.neverKeepSite(tab.id, URL_); });
     const undo = () => root.querySelector<HTMLButtonElement>('button[aria-label="Undo: keep pages from news.example again"]');
     const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Fixture write failed"));
-    await act(async () => { undo()!.click(); });
+    await act(async () => { undo()?.click(); });
     await settle();
     expect(L.neverHosts.value).toEqual(["news.example"]);
     expect(undo()?.disabled).toBe(false);
     expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t undo");
-    await act(async () => { const retry = undo()!; retry.click(); retry.click(); });
+    await act(async () => { const retry = undo() as HTMLButtonElement; retry.click(); retry.click(); });
     await settle();
     expect(write).toHaveBeenCalledTimes(2);
     expect(L.neverHosts.value).toEqual([]);
