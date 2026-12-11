@@ -406,6 +406,9 @@ export function MentionMenu({ s, items, active, onPick }: { s: UiState; items: M
 
 // ---------------------------------------------------------------- interaction mode
 
+/** What a new conversation's message box asks in Act mode (the empty-thread hero): the question a first-time person answers. */
+export const HERO_ACT_PLACEHOLDER = "What should Mini do?";
+
 export const IMODE_INFO: Record<InteractionMode, { label: string; sub: string; icon: string; placeholder: string }> = {
   act: { label: "Act", sub: "Carries out the request", icon: "play", placeholder: "Ask the agent to do something" },
   plan: { label: "Plan", sub: "Investigates read-only and proposes a plan for you to approve", icon: "list", placeholder: "Describe what to plan; nothing changes until you approve" },
@@ -1200,7 +1203,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             value={text}
             disabled={noModels}
             title={shades && running ? words.title : undefined}
-            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : IMODE_INFO[imode].placeholder)}
+            placeholder={noModels ? "Add a model in Settings › Models to start" : mic && dict.listening ? "Listening…" : shades && running ? runningPlaceholder(followUp) : placeholder ?? (running ? words.placeholder : to ? `Message ${to}` : hero && imode === "act" ? HERO_ACT_PLACEHOLDER : IMODE_INFO[imode].placeholder)}
             aria-expanded={menuLen > 0}
             onInput={(e) => {
               const el = e.target as HTMLTextAreaElement;
