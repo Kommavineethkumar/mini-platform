@@ -2052,17 +2052,33 @@ pub(crate) struct LocalParsed {
 /// embedded). A row whose manifest does not parse is skipped; `packageId` and `version` default to the manifest's.
 pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
     const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
-    if CATALOG.is_empty() {
+    parse_catalog_rows(CATALOG)
+}
+
+/// The rows of one catalogue document. Each row stands alone: a row that is not an object with a manifest this version of
+/// Mini understands is left out and logged, and every other row still loads.
+fn parse_catalog_rows(catalog: &[u8]) -> Vec<LocalParsed> {
+    if catalog.is_empty() {
         return Vec::new();
     }
-    let Ok(items) = serde_json::from_slice::<Vec<Value>>(CATALOG) else {
+    let Ok(items) = serde_json::from_slice::<Vec<Value>>(catalog) else {
         tracing::warn!("packages/catalog.json is not valid; local catalog is empty");
         return Vec::new();
     };
     items
         .into_iter()
         .filter_map(|it| {
-            let manifest: Manifest = serde_json::from_value(it.get("manifest")?.clone()).ok()?;
+            let manifest = it
+                .get("manifest")
+                .ok_or_else(|| "it has no manifest".to_string())
+                .and_then(|m| serde_json::from_value::<Manifest>(m.clone()).map_err(|e| e.to_string()));
+            let manifest = match manifest {
+                Ok(m) => m,
+                Err(why) => {
+                    tracing::warn!(package = it.get("packageId").and_then(|v| v.as_str()).unwrap_or("?"), "a catalogue row was skipped: {why}");
+                    return None;
+                }
+            };
             let listing = LocalListing {
                 package_id: it.get("packageId").and_then(|v| v.as_str()).unwrap_or(&manifest.id).to_string(),
                 version: it.get("version").and_then(|v| v.as_str()).unwrap_or(&manifest.version).to_string(),
@@ -2071,6 +2087,40 @@ pub(crate) fn parse_local_catalog() -> Vec<LocalParsed> {
             Some(LocalParsed { listing, manifest, library: it.get("listing").filter(|v| v.is_object()).cloned() })
         })
         .collect()
+}
+
+#[cfg(test)]
+mod catalog_row_tests {
+    use super::*;
+
+    #[test]
+    fn one_bad_row_is_dropped_and_the_others_load() {
+        let good = parse_local_catalog().into_iter().next().expect("the bundled catalogue has rows");
+        let row = |m: Value| json!({ "packageId": "x", "version": "1.0.0", "manifest": m });
+        let doc = json!([
+            row(serde_json::to_value(&good.manifest).unwrap()),
+            row(json!({ "id": 7 })),
+            json!("not an object"),
+            json!({ "packageId": "no-manifest" }),
+            row(serde_json::to_value(&good.manifest).unwrap()),
+        ]);
+        let rows = parse_catalog_rows(&serde_json::to_vec(&doc).unwrap());
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r.manifest.id == good.manifest.id));
+    }
+
+    #[test]
+    fn a_catalogue_that_is_not_a_list_is_empty_and_an_empty_one_has_no_rows() {
+        assert!(parse_catalog_rows(b"{}").is_empty());
+        assert!(parse_catalog_rows(b"").is_empty());
+    }
+
+    #[test]
+    fn every_bundled_row_parses() {
+        const CATALOG: &[u8] = include_bytes!(env!("MINI_LOCAL_CATALOG"));
+        let rows = serde_json::from_slice::<Vec<Value>>(CATALOG).map(|r| r.len()).unwrap_or(0);
+        assert_eq!(parse_local_catalog().len(), rows, "a bundled catalogue row does not parse");
+    }
 }
 
 /// The bundled catalogue's rows, parsed once per process. A copy is three short strings per row.
