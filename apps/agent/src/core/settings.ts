@@ -28,6 +28,7 @@ export interface AgentSettings {
   modelPrices?: unknown;
   memory: boolean;
   rememberTasks: boolean;
+  suggestSkills: boolean;
   autoCompact: boolean;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
@@ -93,6 +94,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     modelPrices: s.modelPrices,
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
+    suggestSkills: s.suggestSkills !== false,
     autoCompact: s.autoCompact !== false,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
