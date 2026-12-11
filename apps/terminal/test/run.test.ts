@@ -12,6 +12,10 @@ describe("parseRun", () => {
     expect(parseRun({ sessionId: "a", command: "ls", waitSeconds: 999 })).toMatchObject({ value: { waitSeconds: RUN_WAIT_MAX } });
     expect(parseRun({ sessionId: "a", command: "ls", waitSeconds: 0 })).toMatchObject({ value: { waitSeconds: 1 } });
   });
+  it("rejects control characters such as Ctrl-C, Ctrl-D, escape and DEL, but allows a tab", () => {
+    for (const c of ["\x03", "\x04", "\x1b[A", "\x15", "\x7f"]) expect(parseRun({ sessionId: "a", command: `ls${c}` }).ok).toBe(false);
+    expect(parseRun({ sessionId: "a", command: "echo a\tb" }).ok).toBe(true);
+  });
   it("rejects multi-line, empty and unknown input", () => {
     for (const bad of [null, {}, { sessionId: "a", command: "" }, { sessionId: "a", command: "a\nb" }, { sessionId: "a", command: "x", extra: 1 }, { sessionId: "", command: "x" }, { sessionId: "a", command: "x", waitSeconds: "5" }]) {
       expect(parseRun(bad).ok).toBe(false);
@@ -46,21 +50,48 @@ function fake(states: object[]) {
 }
 const run = (input: unknown, ctx: WorkerCtx) => (worker["terminal.run.v1"] as (i: unknown, c: WorkerCtx) => Promise<any>)(input, ctx);
 
+const on = { shellIntegration: true };
+
 describe("terminal.run.v1", () => {
   it("types the command, waits for the shell to finish and reports the exit code and output", async () => {
     vi.useFakeTimers();
-    const f = fake([{ commandRunning: false, lastExitCode: 0 }, { commandRunning: true }, { commandRunning: false, lastExitCode: 2 }]);
+    const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 4 }, { ...on, commandRunning: true, commandsEnded: 4 }, { ...on, commandRunning: false, lastExitCode: 2, commandsEnded: 5 }]);
     const p = run({ sessionId: "pty_1", command: "npm test" }, f.ctx);
     await vi.advanceTimersByTimeAsync(1000);
-    expect(await p).toEqual({ ok: true, sessionId: "pty_1", finished: true, exitCode: 2, output: "out\nmore", truncated: false });
+    expect(await p).toEqual({ ok: true, sessionId: "pty_1", finished: true, exitCode: 2, output: "out\nmore", truncated: false, shellIntegration: true });
     expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "npm test\r" });
   });
-  it("gives up at the wait with finished=false and no exit code", async () => {
+  it("sees a command that started and ended between two looks, and does not take the earlier exit code for it", async () => {
     vi.useFakeTimers();
-    const f = fake([{ commandRunning: false }, { commandRunning: true }]);
+    const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 1 }, { ...on, commandRunning: false, lastExitCode: 1, commandsEnded: 2 }]);
+    const p = run({ sessionId: "pty_1", command: "false" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await p).toMatchObject({ finished: true, exitCode: 1 });
+  });
+  it("does not call a command finished because output moved while the shell still says it runs", async () => {
+    vi.useFakeTimers();
+    // The echo of the typed line moves lastOutputAt at once; the shell has not reported an end.
+    const f = fake([{ ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 3, lastOutputAt: 1 }, { ...on, commandRunning: false, lastExitCode: 0, commandsEnded: 3, lastOutputAt: 2 }]);
+    const p = run({ sessionId: "pty_1", command: "npm test", waitSeconds: 4 }, f.ctx);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await p).toMatchObject({ finished: false, exitCode: null, note: expect.stringMatching(/not cancelled and is still running/) });
+  });
+  it("gives up at the wait with finished=false, no exit code and a note that the command was left running", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ ...on, commandRunning: false }, { ...on, commandRunning: true }]);
     const p = run({ sessionId: "pty_1", command: "sleep 99", waitSeconds: 2 }, f.ctx);
     await vi.advanceTimersByTimeAsync(3000);
-    expect(await p).toMatchObject({ finished: false, exitCode: null });
+    expect(await p).toMatchObject({ finished: false, exitCode: null, note: expect.stringContaining("still running") });
+  });
+  it("on a shell with no integration types the command, answers at once and says it cannot tell when it ends", async () => {
+    vi.useFakeTimers();
+    const f = fake([{ commandRunning: false, lastExitCode: null, lastOutputAt: 1 }, { commandRunning: false, lastOutputAt: 2 }]);
+    const p = run({ sessionId: "pty_1", command: "npm test" }, f.ctx);
+    await vi.advanceTimersByTimeAsync(2000);
+    const r = await p;
+    expect(r).toMatchObject({ finished: false, exitCode: null, shellIntegration: false, note: expect.stringContaining("no shell integration") });
+    expect(f.calls.filter((c) => c.method === "list")).toHaveLength(1);
+    expect(f.calls.find((c) => c.method === "write")?.args).toEqual({ id: "pty_1", data: "npm test\r" });
   });
   it("refuses a busy, unknown or ended session without writing", async () => {
     for (const [states, id, re] of [[[{ commandRunning: true }], "pty_1", /already running/], [[{}], "nope", /does not exist/], [[{ status: "exited", exitCode: 0 }], "pty_1", /ended/]] as const) {

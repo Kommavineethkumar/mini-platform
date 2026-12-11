@@ -135,15 +135,16 @@ export function agentPrompt(selection: string, title: string): string {
  * "Explain this error": the selection as an `ask.agent` intent (CONTRACT § 3.8). The output goes as a terminal
  * attachment (context for the model, shown as a chip) and the prompt is prefilled, not sent.
  */
-export function explainIntent(selection: string, title: string, cwd?: string) {
+export function explainIntent(selection: string, title: string, cwd?: string, lastExit?: number | null) {
   // The folder (OSC 7) and the title are set by whatever runs in the terminal: no control characters, and a bounded length.
   const clean = (v: string, max: number) => v.replace(/\p{Cc}+/gu, " ").trim().slice(0, max);
   const folder = cwd ? clean(cwd, 200) : "";
   title = clean(title, 80);
+  const exit = typeof lastExit === "number" && Number.isInteger(lastExit) ? ` The last command exited with code ${lastExit}.` : "";
   return {
     intent: "ask.agent" as const,
     data: {
-      prompt: `Explain this output from my terminal (${title}${folder ? `, in ${folder}` : ""}) and tell me what to do next.`,
+      prompt: `Explain this output from my terminal (${title}${folder ? `, in ${folder}` : ""}) and tell me what to do next.${exit}`,
       attachments: [{ kind: "terminal", title, text: selection.replace(/\n+$/, "").slice(0, 40_000) }],
     },
   };

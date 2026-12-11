@@ -30,8 +30,9 @@ use tokio::sync::{broadcast, mpsc};
 /// session), so this does not make a shell survive quitting. And the terminal
 /// app's view keeps only its own `scrollback` lines (5000 by default, about
 /// 400 KiB at 80 columns), so at the default setting part of a full replay is
-/// dropped by the view. The worst case held is `MAX_RUNNING` sessions of this
-/// size, sent to a client as one snapshot message on attach.
+/// dropped by the view. The most held is `MAX_RUNNING` sessions of this size
+/// (an upper bound from these two constants, not a measurement); a client is
+/// sent it as one snapshot message on attach.
 pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const MAX_FINISHED: usize = 8;
 pub(crate) const MAX_RUNNING: usize = 32;
@@ -68,6 +69,11 @@ pub struct Meta {
     pub bells: u64,
     /// When output last arrived (ms since the epoch).
     pub last_output_at: i64,
+    /// How many commands the shell has reported finished (OSC 133;D). A caller that typed a command compares this with
+    /// the count it saw before, which tells a new finish from the previous command's leftover exit code.
+    pub commands_ended: u64,
+    /// The shell has sent at least one OSC 133 mark, so `command_running` and `commands_ended` can be trusted.
+    pub integrated: bool,
 }
 
 /// Most bytes of an unfinished escape sequence carried over to the next chunk.
@@ -208,6 +214,10 @@ impl Meta {
         self.last_output_at = now;
         self.bells += ev.bells;
         let mut changed = false;
+        if !self.integrated && (ev.prompt || ev.command_start || ev.command_end.is_some()) {
+            self.integrated = true;
+            changed = true;
+        }
         if let Some(t) = &ev.title {
             let next = (!t.is_empty()).then_some(t.as_str());
             if self.title.as_deref() != next {
@@ -226,6 +236,8 @@ impl Meta {
             changed = true;
         }
         if let Some(code) = ev.command_end {
+            self.commands_ended += 1;
+            changed = true;
             if self.command_running || self.last_exit_code != code {
                 self.command_running = false;
                 self.last_exit_code = code;
@@ -375,6 +387,8 @@ impl Session {
             "oscTitle": m.title,
             "lastExitCode": m.last_exit_code,
             "commandRunning": m.command_running,
+            "commandsEnded": m.commands_ended,
+            "shellIntegration": m.integrated,
             // The running command's text (shell integration names it) and the agent it started; null otherwise.
             // Terminal text (D7): handed only to the app that owns the session, as `snapshot` is, and never stored.
             "command": command,
@@ -1476,6 +1490,31 @@ mod meta_tests {
         long.extend(std::iter::repeat(b'x').take(OSC_MAX * 2));
         long.extend(b"\x07\x1b]2;ok\x07");
         assert_eq!(sc.feed(&long).title.as_deref(), Some("ok"));
+    }
+
+    #[test]
+    fn meta_counts_finished_commands_and_notes_shell_integration() {
+        let mut m = Meta::default();
+        assert!(!m.integrated);
+        // Output with no OSC 133 mark says nothing about the shell.
+        m.apply(&OscEvents::default(), 1);
+        assert_eq!((m.integrated, m.commands_ended), (false, 0));
+        m.apply(&OscEvents { command_start: true, ..Default::default() }, 2);
+        m.apply(&OscEvents { command_end: Some(Some(0)), ..Default::default() }, 3);
+        // The same exit code again still counts: a caller can tell a new finish from the last command's leftover.
+        m.apply(&OscEvents { command_end: Some(Some(0)), ..Default::default() }, 4);
+        assert_eq!((m.integrated, m.commands_ended, m.last_exit_code), (true, 2, Some(0)));
+    }
+
+    #[test]
+    fn scrollback_holds_at_most_scrollback_bytes_per_session() {
+        let mut sb = crate::pty_stream::Scrollback::default();
+        let chunk = vec![b'x'; 300 * 1024];
+        for _ in 0..10 {
+            sb.push(&chunk, SCROLLBACK_BYTES);
+        }
+        assert_eq!(sb.len(), SCROLLBACK_BYTES);
+        assert_eq!(sb.total(), 10 * chunk.len() as u64);
     }
 
     #[test]

@@ -554,7 +554,7 @@ export function App() {
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
     const view = sessionsRef.current.find((x) => x.id === id);
-    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd, view?.lastExit)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {

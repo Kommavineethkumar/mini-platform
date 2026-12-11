@@ -90,7 +90,7 @@
     {
       "id": "terminal.run.v1",
       "title": "Run a command in a terminal session",
-      "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends. Refuses a session that already runs a command.",
+      "description": "Types one command into the named shell session, waits up to waitSeconds (default 30, at most 55) for the shell to report it finished, and returns its exit code and the last lines of output. If it is still running when the wait ends, finished is false and exitCode null; read more with terminal.output.v1. Needs shell integration to know when a command ends; without it the command is typed, finished stays false and a note says so. When the wait runs out the command is not cancelled and keeps running in the session. Refuses a session that already runs a command. Control characters other than tab are refused.",
       "input": {
         "type": "object",
         "properties": {
@@ -103,8 +103,8 @@
       },
       "output": {
         "type": "object",
-        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" } },
-        "required": ["ok", "sessionId", "finished", "exitCode", "output", "truncated"]
+        "properties": { "ok": { "type": "boolean" }, "sessionId": { "type": "string" }, "finished": { "type": "boolean" }, "exitCode": { "type": ["integer", "null"] }, "output": { "type": "string" }, "truncated": { "type": "boolean" }, "shellIntegration": { "type": "boolean" }, "note": { "type": "string" } },
+        "required": ["ok", "sessionId", "finished", "exitCode", "output", "truncated", "shellIntegration"]
       },
       "sideEffect": "external",
       "handler": "worker",

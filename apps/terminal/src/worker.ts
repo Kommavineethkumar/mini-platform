@@ -8,7 +8,7 @@ import { sessionsWidget, toView } from "./sessions";
 export type TerminalActions = {
   "terminal.sessions.v1": { input: Record<string, never>; output: { sessions: { id: string; title: string; cwd: string; pid?: number; status: "running" | "ended"; exitCode: number | null; agent?: ReturnType<typeof agentSummary> }[] } };
   "terminal.input.v1": { input: { sessionId: string; data: string; appendNewline?: boolean }; output: { ok: boolean; sessionId: string; bytes: number } };
-  "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean } };
+  "terminal.run.v1": { input: { sessionId: string; command: string; waitSeconds?: number }; output: { ok: boolean; sessionId: string; finished: boolean; exitCode: number | null; output: string; truncated: boolean; shellIntegration: boolean; note?: string } };
   "terminal.widget.sessions.v1": { input: Record<string, never>; output: ReturnType<typeof sessionsWidget> };
 };
 
@@ -55,22 +55,36 @@ export default defineWorker<TerminalActions>({
       if (toView(s).ended) throw new Error(`Session ${sessionId} has ended`);
       return s;
     };
+    const ended = (s: any) => (typeof s?.commandsEnded === "number" ? s.commandsEnded : 0);
+    // The look and the write are two host calls, so a command the person starts between them gets this text typed into it.
+    // That window is a few milliseconds; the host has no atomic "write if idle".
     const before = await look();
     if (before.commandRunning === true) throw new Error(`Session ${sessionId} is already running a command; wait for it or use another session`);
+    const integrated = before.shellIntegration === true;
     ctx.log(`terminal.run session=${sessionId} bytes=${utf8Bytes(command)}`);
     await ctx.cap("host.pty", "write", { id: sessionId, data: `${command}\r` });
+    // Finished means the shell itself said so: it reported one more command end than before the write (a command that
+    // started and ended between two looks still counts), or a running command stopped. Output alone proves nothing: the
+    // echo of the typed line already changes it. Without shell integration the shell never says, so there is nothing to wait for.
     const start = Date.now();
     let sawRunning = false, finished = false, last = before;
-    while (Date.now() - start < waitSeconds * 1000) {
+    while (integrated && Date.now() - start < waitSeconds * 1000) {
       await new Promise((r) => setTimeout(r, 250));
       last = await look();
+      if (ended(last) > ended(before)) { finished = true; break; }
       if (last.commandRunning === true) sawRunning = true;
       else if (sawRunning) { finished = true; break; }
-      // A command quick enough to start and end between two looks: the output moved and nothing runs.
-      else if (Date.now() - start > 1_500 && last.lastOutputAt !== before.lastOutputAt) { finished = true; break; }
     }
+    if (!integrated) await new Promise((r) => setTimeout(r, 1_000));
     const snap = await ctx.cap<any>("host.pty", "snapshot", { id: sessionId, maxBytes: 32_768 });
     const tail = runTail(String(snap?.text ?? ""));
-    return { ok: true, sessionId, finished, exitCode: finished && typeof last.lastExitCode === "number" ? last.lastExitCode : null, output: tail.text, truncated: tail.truncated };
+    // The exit code is the one the shell reported for a command that ended after the write, never the previous command's.
+    const exitCode = finished && ended(last) > ended(before) && typeof last.lastExitCode === "number" ? last.lastExitCode : null;
+    const note = !integrated
+      ? "This session has no shell integration, so Mini cannot tell when the command ends. It was typed and may still be running; read the output again with terminal.output.v1."
+      : !finished
+        ? "The wait ran out. The command was not cancelled and is still running in the session."
+        : undefined;
+    return { ok: true, sessionId, finished, exitCode, output: tail.text, truncated: tail.truncated, shellIntegration: integrated, ...(note ? { note } : {}) };
   },
 });
