@@ -84,7 +84,7 @@ describe("Reader: Pinch to shorten", () => {
     await press("Short");
     expect(calls).toHaveLength(1);
     const second = { ...article, url: "https://example.com/field", title: "A new page",
-      blocks: [{ t: "p" as const, text: ("This new article should stay full until I choose to shorten it. " + long).trim() }, { t: "p" as const, text: long }] };
+      blocks: [{ t: "p" as const, text: `This new article should stay full until I choose to shorten it. ${long}`.trim() }, { t: "p" as const, text: long }] };
     await act(async () => render(h(ReaderView, { article: second, prefs: DEFAULT_READER, zoom: { condenser, private: false } }), root));
     await settle();
     expect(calls).toHaveLength(1);
@@ -119,7 +119,7 @@ describe("Reader: Pinch to shorten", () => {
     await press("Short");
     await press("Shorten");
     expect(calls).toHaveLength(1);
-    const changed = { ...article, blocks: [{ t: "p" as const, text: "A new private revision. " + long }, { t: "p" as const, text: long }] };
+    const changed = { ...article, blocks: [{ t: "p" as const, text: `A new private revision. ${long}` }, { t: "p" as const, text: long }] };
     await act(async () => render(h(ReaderView, { article: changed, prefs: DEFAULT_READER, zoom: { condenser, private: true } }), root));
     await settle();
     expect(calls).toHaveLength(1);

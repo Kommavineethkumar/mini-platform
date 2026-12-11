@@ -305,7 +305,7 @@ describe("zoom", () => {
     await shorten();
     expect(requested).toHaveLength(1);
     const next = { ...article, url: "https://example.com/new", title: "A new article",
-      blocks: [{ t: "p" as const, text: "The next reading. " + first + " " + first + " " + first }] };
+      blocks: [{ t: "p" as const, text: `The next reading. ${first} ${first} ${first}` }] };
     await show({ article: next, prefs, zoom });
     expect(requested).toHaveLength(1);
     expect(block(0).textContent).toBe(next.blocks[0]?.text);
