@@ -9,7 +9,7 @@
 //! `speech.speak`, when routing task `speak` names it, or when the caller names it. An `openai` provider that
 //! declares nothing uses OpenAI's own default model and voice.
 
-use super::{agent_for, route_of, Kind, Provider, MAX_ERROR_BODY};
+use super::{route_of, Kind, Provider, MAX_ERROR_BODY};
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
@@ -238,8 +238,9 @@ fn mime_of(content_type: Option<&str>, asked: Format) -> String {
         .unwrap_or_else(|| asked.mime().to_string())
 }
 
-/// Send the request and return the audio. Blocking: call it from `spawn_blocking`.
-pub fn run(plan: Plan) -> MiniResult<Clip> {
+/// Send the request with `agent` and return the audio. Blocking: call it from `spawn_blocking`, and keep the agent's
+/// `Hangup` where the caller waits, so a caller that leaves closes the connection.
+pub fn run(agent: &ureq::Agent, plan: Plan) -> MiniResult<Clip> {
     let mut b = ureq::http::Request::builder()
         .method("POST")
         .uri(plan.url.as_str())
@@ -251,7 +252,7 @@ pub fn run(plan: Plan) -> MiniResult<Clip> {
     let req = b
         .body(plan.body.to_string().into_bytes())
         .map_err(|e| MiniError::invalid(format!("bad request: {e}")))?;
-    let mut resp = agent_for(&plan.url).run(req).map_err(|e| {
+    let mut resp = agent.run(req).map_err(|e| {
         let code = if matches!(e, ureq::Error::Timeout(_)) { ErrorCode::Timeout } else { ErrorCode::UpstreamError };
         MiniError::new(code, format!("could not reach the speech provider `{}`: {e}", plan.provider_id))
     })?;

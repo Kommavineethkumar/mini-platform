@@ -3,7 +3,9 @@
 import { Icon } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { buildStacks, keyOf, pileSubtitle, tidyPrompt, type Pile, type SbEntry } from "../../state/sidebarModel";
-import { appName, choosePile, chosenPile, entries, now } from "../../state/sidebar";
+import { appName, choosePile, chosenPile, now } from "../../state/sidebar";
+import { liftGroups, liftRows } from "../../state/attention";
+import { attendedEntries, attentionLookup } from "../../state/attentionStore";
 import { appById, openView, toast } from "../../state/store";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
@@ -49,7 +51,10 @@ export function pileDrop(p: Pile) {
 
 export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [showLoose, setShowLoose] = useState(false);
-  const s = buildStacks(entries.value, now.value, chosenPile.value, appName);
+  // What needs you, first (lab): the rows carry the shell's own unread mark, and rows and piles that call for the person lead.
+  // With the lab off the entries are the sidebar's own and every row is idle, so both lifts hand their input back.
+  const att = attentionLookup.value;
+  const s = buildStacks(attendedEntries.value, now.value, chosenPile.value, appName);
   const swapIn = (p: Pile) => {
     setShowLoose(false);
     choosePile(p.id);
@@ -58,8 +63,8 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   };
   const tidy = () => tidyLoose(s.loose, [...(s.active ? [s.active] : []), ...s.piles]);
   const top = showLoose && s.loose.length ? null : s.active;
-  const piles = top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles];
-  const topEntries = top ? top.entries : s.loose;
+  const piles = liftGroups(top ? s.piles : [...(s.active ? [s.active] : []), ...s.piles], (p) => p.entries, att);
+  const topEntries = liftRows(top ? top.entries : s.loose, (e) => e, att);
   return (
     <>
       {(top || s.loose.length > 0) && (

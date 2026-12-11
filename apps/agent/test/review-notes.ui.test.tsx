@@ -1,0 +1,313 @@
+// @vitest-environment happy-dom
+// The review notes list on its own, and the Changes pane sending a queue through a stand-in controller.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChangesPane } from "../src/ui/ChangesPane";
+import type { Controller, UiState } from "../src/ui/controller";
+import type { LineComment } from "../src/ui/changes";
+import { ReviewNotes } from "../src/ui/ReviewNotesList";
+import { addNote, editNote, markSent, reviewNoteQueues, snapshotOf, type ReviewNote } from "../src/ui/reviewNotes";
+
+const comment = (over: Partial<LineComment> = {}): LineComment => ({ repo: "/fixture-repo", path: "src/a.ts", side: "new", line: 2, excerpt: "const a = 1;", patchHash: "h1", text: "Check this", ...over });
+const queue = (...comments: Partial<LineComment>[]): ReviewNote[] =>
+  comments.reduce<ReviewNote[]>((notes, over, i) => addNote(notes, comment(over), "unstaged", 100 + i, `n${i + 1}`), []);
+const sentFirst = (notes: ReviewNote[]) => markSent(notes, snapshotOf(notes.slice(0, 1)), 500);
+
+let root: HTMLElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  reviewNoteQueues.reset();
+});
+
+const buttons = () => [...root.querySelectorAll("button")];
+const byText = (text: string) => buttons().find((b) => b.textContent?.trim() === text);
+const byLabel = (label: string) => root.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
+const type = async (label: string, value: string) => {
+  await act(() => { const t = byLabel(label) as HTMLTextAreaElement; t.value = value; t.dispatchEvent(new Event("input", { bubbles: true })); });
+};
+
+describe("the review notes list", () => {
+  const handlers = () => ({ onEdit: vi.fn(), onRemove: vi.fn(), onSend: vi.fn(), onClearSent: vi.fn(), onClearUnsent: vi.fn() });
+  const show = async (notes: ReviewNote[], over: { sendDisabled?: boolean; running?: boolean } = {}) => {
+    const h = handlers();
+    await act(() => render(<ReviewNotes notes={notes} sendDisabled={!!over.sendDisabled} running={!!over.running} {...h} />, root));
+    return h;
+  };
+
+  it("renders nothing for an empty queue", async () => {
+    await show([]);
+    expect(root.innerHTML).toBe("");
+  });
+
+  it("summarises one file's unsent notes and sends or cancels them all", async () => {
+    const h = await show(queue({}, { line: 5, text: "And this" }));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("2 pending comments");
+    expect(byLabel("Review notes")).toBeTruthy();
+    expect(buttons().some((b) => b.textContent?.includes("for this file"))).toBe(false);
+    expect(byText("Clear sent")).toBeUndefined();
+    await click(byText("Send 2 comments to agent"));
+    expect(h.onSend).toHaveBeenCalledTimes(1);
+    expect(h.onSend.mock.calls[0]).toEqual([]);
+    await click(byText("Cancel comments"));
+    expect(h.onClearUnsent).toHaveBeenCalledTimes(1);
+  });
+
+  it("groups by file in first-appearance order and sends one file's notes", async () => {
+    const h = await show(queue({}, { path: "b.ts" }, { line: 9, text: "Later in a" }));
+    expect([...root.querySelectorAll("bdi")].map((e) => e.textContent)).toEqual(["src/a.ts", "b.ts"]);
+    expect(byLabel("Send 2 comments on src/a.ts to agent")?.textContent).toBe("Send 2 for this file");
+    await click(byLabel("Send 1 comments on b.ts to agent"));
+    expect(h.onSend).toHaveBeenCalledWith("b.ts");
+    expect(byText("Send 3 comments to agent")).toBeTruthy();
+  });
+
+  it("shows a sent note as sent, outside the pending count, and clears sent notes", async () => {
+    const h = await show(sentFirst(queue({}, { path: "b.ts" })));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("1 pending comments · 1 sent");
+    expect(root.querySelectorAll(".ag-note")[0]?.textContent).toContain("Sent");
+    expect(root.querySelectorAll(".ag-note")[1]?.textContent).not.toContain("Sent");
+    // One file has unsent notes, so the whole-queue send is the only one.
+    expect(buttons().some((b) => b.textContent?.includes("for this file"))).toBe(false);
+    await click(byText("Clear sent"));
+    expect(h.onClearSent).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers only clearing when every note is sent", async () => {
+    const notes = queue({});
+    await show(markSent(notes, snapshotOf(notes), 500));
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("1 sent");
+    expect(buttons().some((b) => /^Send /.test(b.textContent ?? ""))).toBe(false);
+    expect(byText("Cancel comments")).toBeUndefined();
+    expect(byText("Clear sent")).toBeTruthy();
+  });
+
+  it("edits one note: Save is off for unchanged or blank text, Cancel changes nothing", async () => {
+    const h = await show(queue({}));
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    expect((byLabel("Edit comment") as HTMLTextAreaElement).value).toBe("Check this");
+    expect((byText("Save") as HTMLButtonElement).disabled).toBe(true);
+    await type("Edit comment", "   ");
+    expect((byText("Save") as HTMLButtonElement).disabled).toBe(true);
+    await type("Edit comment", " Check this ");
+    expect((byText("Save") as HTMLButtonElement).disabled).toBe(true);
+    await type("Edit comment", "  new text ");
+    await click(byText("Save"));
+    expect(h.onEdit).toHaveBeenCalledWith("n1", "new text");
+    expect(byLabel("Edit comment")).toBeNull();
+    await click(byLabel("Edit comment on src/a.ts line 2"));
+    await type("Edit comment", "discarded");
+    await click(byText("Cancel"));
+    expect(h.onEdit).toHaveBeenCalledTimes(1);
+    expect(byLabel("Edit comment")).toBeNull();
+  });
+
+  it("deletes a note, naming an old line as old", async () => {
+    const h = await show(queue({ side: "old", line: 7 }));
+    expect(root.querySelector(".ag-note")?.textContent).toContain("old line 7");
+    await click(byLabel("Delete comment on src/a.ts old line 7"));
+    expect(h.onRemove).toHaveBeenCalledWith("n1");
+  });
+
+  it("turns sending off while busy, saying why during a run, and leaves editing and deleting on", async () => {
+    await show(queue({}, { path: "b.ts" }), { sendDisabled: true, running: true });
+    expect((byText("Send 2 comments to agent") as HTMLButtonElement).disabled).toBe(true);
+    expect((byLabel("Send 1 comments on b.ts to agent") as HTMLButtonElement).disabled).toBe(true);
+    expect(root.textContent).toContain("Wait for the run to finish before sending.");
+    expect((byLabel("Edit comment on b.ts line 2") as HTMLButtonElement).disabled).toBe(false);
+    expect((byLabel("Delete comment on b.ts line 2") as HTMLButtonElement).disabled).toBe(false);
+    expect((byText("Cancel comments") as HTMLButtonElement).disabled).toBe(false);
+    await show(queue({}), { sendDisabled: true });
+    expect(root.textContent).not.toContain("Wait for the run");
+  });
+
+  it("quotes the line in a blockquote and counts a stale unsent note", async () => {
+    await show(queue({ excerpt: "  indented();" }).map((n) => ({ ...n, stale: true })));
+    expect(root.querySelector("blockquote.ag-note-quote")?.textContent).toBe("  indented();");
+    expect(root.querySelector(".ag-note")?.textContent).toContain("Stale");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("1 pending comments · 1 stale");
+  });
+});
+
+describe("sending the queue from the Changes pane", () => {
+  const repo = "/fixture-repo";
+  const key = reviewNoteQueues.key("chat-1", repo);
+  type Pin = { kind: string; label: string; content: string };
+  const settled = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+  function pane(pinned: { content: string }[] = []) {
+    const conv = { id: "chat-1", pinnedContext: pinned.map((p, i) => ({ id: `old${i}`, kind: "text", label: "Old", addedAt: 0, ...p })) };
+    const state = { conv, sessions: {}, runs: {} } as unknown as UiState;
+    const patches: [string, string][] = [];
+    const pinContext = vi.fn(async (item: Pin) => { conv.pinnedContext.push({ id: `new${conv.pinnedContext.length}`, addedAt: 1, ...item }); });
+    const c = {
+      state,
+      gitRepo: () => ({ repo }),
+      gitChanges: async () => ({ status: { repo, branch: "fixture", ahead: 0, behind: 0, files: [] }, diff: { files: [], patch: null } }),
+      gitPatch: async (scope: string, path: string) => { patches.push([scope, path]); return { patchHash: "h1" }; },
+      pinContext,
+    } as unknown as Controller;
+    return { c, state, conv, patches, pinContext };
+  }
+  const open = async (p: ReturnType<typeof pane>) => {
+    await act(async () => render(<ChangesPane c={p.c} s={p.state} />, root));
+    // The first load is over when sending is on.
+    await vi.waitFor(() => expect(buttons().find((b) => /^Send \d+ comments to agent$/.test(b.textContent ?? ""))?.disabled).toBe(false));
+  };
+  const status = () => byLabel("Review notes")?.querySelector('[role="status"]')?.textContent;
+
+  it("reads each noted file's patch once, however many notes it has", async () => {
+    reviewNoteQueues.update(key, () => queue({}, { line: 5 }, { line: 8 }, { path: "b.ts" }));
+    const p = pane();
+    await open(p);
+    await settled();
+    expect(p.patches.sort()).toEqual([["unstaged", "b.ts"], ["unstaged", "src/a.ts"]]);
+    expect(status()).toBe("4 pending comments");
+  });
+
+  it("pins one file's notes under that file's label and leaves the rest pending", async () => {
+    reviewNoteQueues.update(key, () => queue({}, { path: "b.ts", text: "Only b" }));
+    const p = pane();
+    await open(p);
+    await click(byLabel("Send 1 comments on b.ts to agent")); await settled();
+    expect(p.pinContext).toHaveBeenCalledTimes(1);
+    const sent = p.pinContext.mock.calls[0]?.[0];
+    expect(sent).toMatchObject({ kind: "text", label: "Diff review comments · b.ts" });
+    expect(sent?.content).toContain("Only b");
+    expect(sent?.content).not.toContain("Check this");
+    expect(reviewNoteQueues.get(key).map((n) => n.sentAt !== undefined)).toEqual([false, true]);
+    expect(status()).toBe("1 pending comments · 1 sent");
+  });
+
+  it("splits a long queue into numbered pins and marks all of it sent", async () => {
+    reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
+    const p = pane();
+    await open(p);
+    await click(byText("Send 20 comments to agent")); await settled();
+    const labels = p.pinContext.mock.calls.map(([item]) => item.label);
+    expect(labels.length).toBeGreaterThan(1);
+    expect(labels).toEqual(labels.map((_, i) => `Diff review comments (${i + 1} of ${labels.length})`));
+    for (const [item] of p.pinContext.mock.calls) expect(item.content.length).toBeLessThan(4_000);
+    expect(status()).toBe("20 sent");
+  });
+
+  it("sends only what the chat's pinned context has room for and says how many stayed", async () => {
+    reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
+    const p = pane(Array.from({ length: 19 }, () => ({ content: "x" })));
+    await open(p);
+    await click(byText("Send 20 comments to agent")); await settled();
+    expect(p.pinContext).toHaveBeenCalledTimes(1);
+    const sent = reviewNoteQueues.get(key).filter((n) => n.sentAt !== undefined).length;
+    expect(sent).toBeGreaterThan(0);
+    expect(sent).toBeLessThan(20);
+    expect(root.textContent).toContain(`${20 - sent} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+    expect(status()).toBe(`${20 - sent} pending comments · ${sent} sent`);
+    // Nothing fits now: nothing more is pinned and the queue is as it was.
+    await click(byText(`Send ${20 - sent} comments to agent`)); await settled();
+    expect(p.pinContext).toHaveBeenCalledTimes(1);
+    expect(status()).toBe(`${20 - sent} pending comments · ${sent} sent`);
+  });
+
+  it("keeps a note pending when it was edited while its send was in flight", async () => {
+    reviewNoteQueues.update(key, () => queue({}, { line: 5, text: "Second" }));
+    const p = pane();
+    let finish!: () => void;
+    p.pinContext.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await open(p);
+    await click(byText("Send 2 comments to agent"));
+    await act(() => { reviewNoteQueues.update(key, (all) => editNote(all, "n2", "Second, reworded", 900)); });
+    await act(async () => { finish(); await Promise.resolve(); }); await settled();
+    expect(reviewNoteQueues.get(key).map((n) => n.sentAt !== undefined)).toEqual([true, false]);
+    expect(status()).toBe("1 pending comments · 1 sent");
+  });
+
+  it("keeps the notes pending and shows the reason when pinning fails", async () => {
+    reviewNoteQueues.update(key, () => queue({}));
+    const p = pane();
+    p.pinContext.mockRejectedValueOnce(new Error("Wait for the run to finish first."));
+    await open(p);
+    await click(byText("Send 1 comments to agent")); await settled();
+    expect(root.textContent).toContain("Wait for the run to finish first.");
+    expect(status()).toBe("1 pending comments");
+  });
+
+  it("marks the notes sent when the pane closed before the send finished", async () => {
+    reviewNoteQueues.update(key, () => queue({}));
+    const p = pane();
+    let finish!: () => void;
+    p.pinContext.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await open(p);
+    await click(byText("Send 1 comments to agent"));
+    await act(() => render(null, root));
+    await act(async () => { finish(); await Promise.resolve(); }); await settled();
+    expect(reviewNoteQueues.get(key)[0]?.sentAt).toBeTypeOf("number");
+  });
+
+  it("stops pinning when the person opens another chat part-way", async () => {
+    reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `${i} ${"w".repeat(300)}` }))));
+    const p = pane();
+    p.pinContext.mockImplementationOnce(async () => { (p.c.state as { conv: unknown }).conv = { id: "chat-2" }; });
+    await open(p);
+    await click(byText("Send 20 comments to agent")); await settled();
+    expect(p.pinContext).toHaveBeenCalledTimes(1);
+    const all = reviewNoteQueues.get(key);
+    expect(all.some((n) => n.sentAt !== undefined)).toBe(true);
+    expect(all.some((n) => n.sentAt === undefined)).toBe(true);
+  });
+
+  it("does not pin a later chunk whose note was edited or deleted while an earlier chunk was being pinned", async () => {
+    reviewNoteQueues.update(key, () => queue(...Array.from({ length: 20 }, (_, i) => ({ line: i + 1, text: `note${i} ${"w".repeat(300)}` }))));
+    const p = pane();
+    let finish!: () => void;
+    p.pinContext.mockImplementationOnce(async (item: Pin) => { await new Promise<void>((resolve) => { finish = resolve; }); p.conv.pinnedContext.push({ id: "first", addedAt: 1, ...item }); });
+    await open(p);
+    await click(byText("Send 20 comments to agent"));
+    const last = reviewNoteQueues.get(key)[19]?.id ?? "";
+    await act(() => { reviewNoteQueues.update(key, (all) => editNote(all, last, "Reworded", 900)); });
+    await act(async () => { finish(); await Promise.resolve(); }); await settled();
+    const pinned = p.pinContext.mock.calls.map(([pin]) => pin.content).join("\n");
+    expect(p.pinContext.mock.calls.length).toBeGreaterThan(0);
+    expect(pinned).not.toContain("note19 ");
+    expect(pinned).not.toContain("Reworded");
+    const all = reviewNoteQueues.get(key);
+    expect(all[0]?.sentAt).toBeTypeOf("number");
+    expect(all[19]?.sentAt).toBeUndefined();
+    // The next send delivers what waited, once, as it now reads.
+    await vi.waitFor(() => expect(buttons().find((b) => /^Send \d+ comments to agent$/.test(b.textContent ?? ""))?.disabled).toBe(false));
+    await click(buttons().find((b) => /^Send \d+ comments to agent$/.test(b.textContent ?? ""))); await settled();
+    const every = p.pinContext.mock.calls.map(([pin]) => pin.content).join("\n");
+    expect(every.split("Reworded").length - 1).toBe(1);
+    expect(every).not.toContain("note19 ");
+    expect(reviewNoteQueues.get(key).every((n) => n.sentAt !== undefined)).toBe(true);
+  });
+
+  it("refuses a second send of the same queue from a pane reopened while the first is still going", async () => {
+    reviewNoteQueues.update(key, () => queue({}));
+    const p = pane();
+    let finish!: () => void;
+    p.pinContext.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await open(p);
+    await click(byText("Send 1 comments to agent"));
+    await act(() => render(null, root));
+    await open(p);
+    await click(byText("Send 1 comments to agent")); await settled();
+    expect(p.pinContext).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("These comments are already being sent.");
+    await act(async () => { finish(); await Promise.resolve(); }); await settled();
+    expect(reviewNoteQueues.get(key)[0]?.sentAt).toBeTypeOf("number");
+    expect(status()).toBe("1 sent");
+    // The queue is free again for the next send.
+    expect(reviewNoteQueues.beginSend(key)).toBe(true);
+  });
+
+  it("keeps an unsaved chat's notes to its own pane", async () => {
+    const state = { conv: null, sessions: {}, runs: {} } as unknown as UiState;
+    const c = { state, gitRepo: () => ({ repo }), gitChanges: async () => ({ status: { repo, branch: "fixture", ahead: 0, behind: 0, files: [] }, diff: { files: [], patch: null } }) } as unknown as Controller;
+    reviewNoteQueues.update(reviewNoteQueues.key("", repo), () => queue({}));
+    await act(async () => render(<ChangesPane c={c} s={state} />, root));
+    await settled();
+    expect(byLabel("Review notes")).toBeNull();
+  });
+});

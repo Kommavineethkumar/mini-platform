@@ -100,6 +100,7 @@ const USES: Record<string, RegExp> = {
   "host.service": /["']host\.service["']/,
   "host.metrics": /["']host\.metrics["']/,
   "system.read": /["']system\.read["']/,
+  "host.desktop": /["']host\.desktop["']/,
   "collab.messages": /["']collab\.messages["']|\bmini\.messages\b/,
   "channels.read": /["']channels\.read["']|\bmini\.channels\.list\b/,
   "channels.send": /["']channels\.send["']|\bmini\.channels\.send\b/,

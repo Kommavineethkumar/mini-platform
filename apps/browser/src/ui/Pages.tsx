@@ -140,7 +140,7 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
       if (imp.items.length) {
         await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
       }
-      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate, imp.skipped.overCap));
+      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
     } catch {
       setStatus("Couldn't import that file");
     } finally {
@@ -336,6 +336,8 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const [folderProblem, setFolderProblem] = useState("");
   const [deletingFolder, setDeletingFolder] = useState(false);
   const folderWrite = useRef(false);
+  const removalFlights = useRef(new Set<string>());
+  const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
   const b = bookmarks.value;
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
   const items = b.items.filter((x) => folder === "all" || (folder === "none" ? !x.folder : x.folder === folder));
@@ -371,6 +373,15 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
     try { await mutateBookmarks(s => bm.removeFolder(s, id)); }
     catch { setFolderProblem("Couldn’t delete the folder. Check that it’s still there before retrying."); }
     finally { folderWrite.current = false; setDeletingFolder(false); }
+  };
+  const removeBookmark = async (id: string) => {
+    if (removalFlights.current.has(id) || !bookmarks.value.items.some(item => item.id === id)) return;
+    removalFlights.current.add(id);
+    setRemoving(new Set(removalFlights.current));
+    setFolderProblem("");
+    try { await mutateBookmarks(state => bm.remove(state, id)); }
+    catch { setFolderProblem("Couldn’t remove the bookmark. Check that it’s still there before retrying."); }
+    finally { removalFlights.current.delete(id); setRemoving(new Set(removalFlights.current)); }
   };
   const moveToFolder = async (id: string, destination: string | null) => {
     let missing = false;
@@ -415,7 +426,7 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
               )}
-              <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} onClick={() => void mutateBookmarks((s) => bm.remove(s, x.id))} />
+              <IconButton icon="trash" label={`Remove bookmark ${x.title}`} size={13} disabled={removing.has(x.id)} onClick={() => void removeBookmark(x.id)} />
             </div>
           ))}
         </div>

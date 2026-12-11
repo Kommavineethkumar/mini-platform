@@ -814,14 +814,32 @@ pub fn decide_full(state: &HostState, id: &str, decision: Decision, limits: Opti
 /// record shows where it was decided. Absent means the main window. None of them can make a task or lasting yes (spec 5.11,
 /// safety rule 7), and the Dashboard, which shows only a title, cannot allow at medium or high risk: see [`check_surface`].
 /// `channel` is a chat app the person paired (a reply in Telegram, say): a remote, never a key, so it has the Dashboard's rule.
-pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard", "channel"];
+/// `cli` is the command line run by the person (`mini approve`, `mini deny`): see [`CLI_SURFACE`].
+pub const DECIDE_SURFACES: &[&str] = &["menubar", "island", "phone", "lock", "dashboard", "channel", CLI_SURFACE];
+
+/// The command line as a deciding surface. It is never named in a request body: the host sets it for a decision that arrives on
+/// the CLI token with no agent named (`Caller::need_decider`). The CLI token is in `runtime.json`, which any program run by the
+/// person can read, so a yes from here is held to what that token could already do by calling the action as the person: let an
+/// action another actor asked for run once. It cannot allow what the command line is itself asked about (a backup, an export,
+/// private content handed outside Mini: `release.rs`), nor a credential, a capability, an install, an update, an agent's
+/// connection or a question. Those stay in Mini's window, which is the proof that the person was there. It can always say no.
+pub const CLI_SURFACE: &str = "cli";
 
 /// What a decision from `via` (one of [`DECIDE_SURFACES`]) may be: Allow once, Don't allow or an answer, never a yes for a task
 /// or a lasting one, because these surfaces cannot show the four cells whole or are not the Mac's main window (safety rule 7).
 /// The Dashboard shows only the title and the risk, and a chat channel only a line of text, so they may allow only at low risk.
+/// The command line allows less still ([`CLI_SURFACE`]).
 fn check_surface(r: &ApprovalRequest, decision: Decision, via: &str) -> MiniResult<()> {
     if matches!(decision, Decision::AllowTask | Decision::AllowTaskSite | Decision::AllowTaskWhere | Decision::AllowAlways) {
         return Err(trust_refusal("From here this can be allowed once or not at all. A longer yes is made in Mini's main window.", "once_only_here"));
+    }
+    if via == CLI_SURFACE && decision != Decision::Deny {
+        let own = matches!(r.actor, Actor::User | Actor::System);
+        let sealed = r.detail.get("sealed").and_then(Value::as_bool).unwrap_or(false);
+        if r.kind != RequestKind::Action || own || sealed {
+            return Err(MiniError::forbidden("Decide this in Mini. From the command line you can allow once an action another program asked for, or say no.")
+                .with_detail(json!({ "reason": "needs_main_window" })));
+        }
     }
     let risk = crate::card::of(r).map_or(r.risk, |c| c.risk.max(r.risk));
     if matches!(via, "dashboard" | "channel") && decision == Decision::AllowOnce && risk > Risk::Low {
@@ -1051,6 +1069,10 @@ fn place_or_parent(where_: &str, is_site: bool, value: &str) -> Option<String> {
 /// decision, which makes nothing lasting (T7).
 fn check_trust_limits(r: &ApprovalRequest, decision: Decision, limits: Option<&Value>, by: &str) -> MiniResult<Option<Lasting>> {
     let is_mcp_consent = r.kind == RequestKind::Capability && r.capability.as_deref() == Some("mcp");
+    // Pressing or typing in another program (`host.desktop`): a yes covers that one call, whoever is asked and wherever.
+    if crate::desktop_gate::once_only(r) && !matches!(decision, Decision::AllowOnce | Decision::Deny) {
+        return Err(trust_refusal("Pressing or typing in another program can only be allowed once.", "once_only_here"));
+    }
     if is_harness_ask(r) {
         // The harness keeps its own lasting choice (spec step 10): "Allow for this conversation" is the card's task offer,
         // and a lasting choice the card did not offer (high risk, or nothing the agent keeps) is refused. An ask from before
@@ -1220,6 +1242,11 @@ fn allowance_for_opts(
         }
     }
     state.store.request_take_allowance_opts(actor, id, task, input_hash, place, action_scope, once_only)
+}
+
+/// [`has_allowance`] for a call that is asked every time: only an unconsumed `allow_once` for exactly this input covers it.
+pub fn has_once_allowance(state: &HostState, actor: &Actor, id: &str, task: Option<&str>, input_hash: &str) -> MiniResult<bool> {
+    Ok(allowance_for_opts(state, actor, id, task, Some(input_hash), None, None, true)?.is_some())
 }
 
 /// After a waiting call's request was allowed: use it. An `allow_once` approval is consumed
@@ -1637,8 +1664,30 @@ pub async fn invoke_for_intent(state: &S, sender: Actor, req: InvokeRequest) -> 
     invoke_inner(state, sender, req, None, true, None, None).await
 }
 
+/// Answer a keyed call from the receipt of the call that already holds its key (receipts.rs): a `conflict` denial that
+/// names the original invocation, logged like any other denial.
+fn replayed(state: &HostState, actor: &Actor, app: &InstalledApp, def: &ActionDef, answer: (MiniError, String), task: Option<&str>, ctx: Option<&Context>) -> InvokeResponse {
+    let (error, original) = answer;
+    let reason = error.detail.as_ref().map(|d| d["reason"].clone()).unwrap_or(Value::Null);
+    state.log(
+        actor,
+        Some(&app.id),
+        "action.denied",
+        Some(&def.id),
+        format!("Not run again: {}", summarize(app, def, actor)),
+        "denied",
+        json!({ "invocation": original, "replayed": true, "reason": reason }),
+        task,
+        ctx,
+    );
+    InvokeResponse::Denied { error, invocation: original }
+}
+
 async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<String>, via_intent: bool, via: Option<&'static str>, caller: Option<&InstalledApp>) -> MiniResult<InvokeResponse> {
     let actor = effective_actor(state, actor, req.task.as_deref(), caller)?;
+    if let Some(key) = req.idempotency_key.as_deref() {
+        crate::receipts::validate_key(key)?;
+    }
     let ctx = match req.context.as_ref() {
         Some(ctx) if !matches!(actor, Actor::User | Actor::System) => {
             known_context(state, ctx)?.ok_or_else(|| MiniError::forbidden("That action's workspace or project is no longer available."))?
@@ -1839,6 +1888,20 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         approved_by = Some(format!("rule:{id}"));
         trust_use = approved_by.clone();
     }
+    // Idempotent retries (receipts.rs): a keyed call of an action that changes something is answered from its receipt
+    // and goes no further, so a retry takes no allowance and raises no second approval. A denied call leaves no
+    // receipt and is denied again as usual.
+    let receipt = match req.idempotency_key.as_deref() {
+        Some(key) if def.side_effect != SideEffect::None => {
+            Some((crate::receipts::caller(&actor), key, crate::receipts::Receipt::pending(&def.id, input_hash(&req.input), &ctx, &invocation, now_ms())))
+        }
+        _ => None,
+    };
+    if let (Some((caller, key, new)), false) = (&receipt, matches!(verdict, Verdict::Deny(_))) {
+        if let Some(found) = crate::receipts::find(state, caller, key)? {
+            return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx));
+        }
+    }
     match verdict {
         Verdict::Allow => {}
         Verdict::Deny(error) => {
@@ -1978,8 +2041,23 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
         }
     }
 
+    // The receipt is written here and nowhere earlier, so only a call that runs holds its key. Of two calls racing
+    // with one key, one runs and the other is answered from the winner's receipt.
+    let running = match &receipt {
+        Some((caller, key, new)) => match crate::receipts::claim(state, caller, key, new)? {
+            Ok(in_flight) => Some(in_flight),
+            Err(found) => return Ok(replayed(state, &actor, &app, &def, crate::receipts::replay(state, caller, key, found, new), task, log_ctx)),
+        },
+        None => None,
+    };
     let started = now_ms();
     let result = execute(state, &app, &def, req.input.clone(), actor.clone(), ctx.clone(), req.task.clone(), &invocation).await;
+    if let Some((caller, key, pending)) = &receipt {
+        let error_code = result.as_ref().err().and_then(|e| serde_json::to_value(e.code).ok()).and_then(|v| v.as_str().map(String::from));
+        crate::receipts::finish(state, caller, key, pending, if result.is_ok() { "ok" } else { "error" }, error_code.as_deref());
+    }
+    // If this future is dropped while the action runs (the client went away), the receipt stays pending.
+    drop(running);
     let mut detail = json!({
         "invocation": invocation,
         "sideEffect": side_effect_str(def.side_effect),

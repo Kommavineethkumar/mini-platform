@@ -6,7 +6,7 @@ export type { FsByteRange, FsReadRange, FsReadRangeOptions } from "@mini/types";
 
 export interface CapCaller {
   cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
-  capStream<T = any>(capability: string, op: string, args?: unknown): AsyncIterable<T>;
+  capStream<T = any>(capability: string, op: string, args?: unknown, options?: { signal?: AbortSignal }): AsyncIterable<T>;
   request<T = any>(method: string, path: string, body?: unknown): Promise<T>;
   fetch(path: string, init?: RequestInit): Promise<Response>;
 }
@@ -144,8 +144,12 @@ export const makeModel = (c: CapCaller) => ({
    */
   catalog: () => c.cap<ModelEntry[] | { models?: ModelEntry[]; providers?: ModelProviderEntry[]; textOnlyOnce?: boolean }>("model", "models", {})
     .then((r) => (Array.isArray(r) ? { models: r, providers: [], textOnlyOnce: false } : { models: r?.models ?? [], providers: r?.providers ?? [], textOnlyOnce: r?.textOnlyOnce === true })),
-  /** Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. */
-  complete(req: ModelRequest): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }); },
+  /**
+   * Streaming completion. Iterate the chunks; stop iterating to cancel, or abort `signal` to cancel while a chunk is
+   * still awaited (the iteration then rejects with the abort). Either way the request is dropped and the host stops
+   * the provider call. Provider keys never reach the app.
+   */
+  complete(req: ModelRequest, opts: { signal?: AbortSignal } = {}): AsyncIterable<ModelChunk> { return c.capStream<ModelChunk>("model", "complete", { ...req, stream: true }, { signal: opts.signal }); },
   /** Convenience: collect the text of a completion. */
   async completeText(req: ModelRequest): Promise<string> {
     let out = "";

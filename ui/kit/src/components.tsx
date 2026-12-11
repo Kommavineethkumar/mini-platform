@@ -40,13 +40,14 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 /**
  * A push button. `pressed` makes it a toggle (`aria-pressed`); `expanded` / `haspopup` describe a button that opens
  * something; `class` adds classes after the kit's own; `tabIndex` -1 takes it out of the Tab order (a control inside a
- * roving grid's inactive cell, grid.ts).
+ * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
+ * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
-      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
+      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
@@ -242,6 +243,10 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <textarea spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
+        // `mono` is text a program reads (a diagram, JSON, a list of domains), so it is kept as typed: with spell
+        // checking on, the desktop webview on macOS turns `--` into a dash and `"` into curly quotes as the person types.
+        // `fieldSpellcheck` above turns the checking off; these two stop the capitalising and the correcting.
+        autocapitalize={props.mono ? "off" : undefined} autocorrect={props.mono ? "off" : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}

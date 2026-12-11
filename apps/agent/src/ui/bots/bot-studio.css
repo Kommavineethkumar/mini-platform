@@ -50,6 +50,13 @@ ol.bsx-list { counter-reset: none; }
 .bsx-next .lbl { margin: 0; }
 .bsx-next-list { margin: 0; padding-left: 18px; font-size: var(--fs-meta); color: var(--ink2); font-variant-numeric: tabular-nums; }
 .bsx-trigger { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.bsx-check { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.bsx-check-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.bsx-check-line .lbl { margin: 0; white-space: nowrap; }
+.bsx-check-cmd { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: var(--fs-meta); color: var(--ink2); }
+.bsx-check-line .muted { flex: 1; min-width: 0; }
+.bsx-check-edit { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.bsx-check-input { font-family: ui-monospace, "SF Mono", Menlo, monospace; }
 .bsx-scope-search { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
 .bsx-scope-search .inp { flex: 1; min-width: 0; }
 .bsx-scope-family { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }

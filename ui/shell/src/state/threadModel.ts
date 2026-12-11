@@ -81,6 +81,25 @@ export function onScreenApps(layout: ShellLayout): string[] {
   return [...ids];
 }
 
+/**
+ * Keys of the rows on screen: each visible column's, the dock's and the sidebar panel's active row. A row with no
+ * `ownerInstance` counts only when exactly one visible view shows its app (the rule of `paneOf`, with one pane too).
+ */
+export function onScreenKeys(layout: ShellLayout, entries: readonly SbEntry[]): Set<string> {
+  const visible: ViewItem[] = [];
+  for (const it of columnSlots(layout, layout.mode)) if (it) visible.push(it);
+  for (const it of layout.items) if (it.slot === "dock" || it.slot === "sidebar-panel") visible.push(it);
+  const ids = new Set(visible.map((it) => it.id));
+  const views = new Map<string, number>();
+  for (const it of visible) views.set(it.appId, (views.get(it.appId) ?? 0) + 1);
+  const keys = new Set<string>();
+  for (const e of entries) {
+    if (!e.state?.active) continue;
+    if (e.ownerInstance ? ids.has(e.ownerInstance) : views.get(e.appId) === 1) keys.add(keyOf(e));
+  }
+  return keys;
+}
+
 // ---------------------------------------------------------------- shared
 
 type Later = { entry: SbEntry; label: string }[];

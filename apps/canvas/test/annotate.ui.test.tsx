@@ -32,7 +32,7 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import { queueKey, type AgentLaunch } from "../src/annotate";
 import { sentKey } from "../src/agentReplies";
-import { validShape, type Shape } from "../src/model";
+import { validShape, type BoxShape as Shape } from "../src/model";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);

@@ -2,7 +2,7 @@
 // waits in a private numbered queue, or rides along as context in the Agent's chat. The pure rules live here: which key
 // does what, what a shape is called, the words and the hand-off params the Agent gets (apps/agent/src/core/launch.ts),
 // and the queue kept in this person's `storage.kv`, never in the board's shared rooms. The view is AnnotateLayer.tsx.
-import { SHAPE_KINDS, isShapeId, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
+import { KIND_NAME, SHAPE_KINDS, isShapeId, type Rect, type Shape, type ShapeId, type ShapeKind } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsAnnotate`): only an explicit `true` turns it on. */
 export const annotateLab = (settings: unknown): boolean =>
@@ -25,8 +25,10 @@ export function keyAction(e: { key: string; shiftKey?: boolean; metaKey?: boolea
   return e.shiftKey ? null : "now";
 }
 
-const KIND_NAME: Record<ShapeKind, string> = { rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame" };
-const NOUN: Record<ShapeKind, string> = { rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame" };
+const NOUN: Record<ShapeKind, string> = {
+  rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame", diamond: "diamond", pill: "pill", hexagon: "hexagon",
+  cylinder: "cylinder", sticky: "sticky note", connector: "connector",
+};
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
 const clip = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);

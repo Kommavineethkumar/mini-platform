@@ -29,6 +29,11 @@ const P = await import("./Pages");
 const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { emptyBookmarks } = await import("../core/bookmarks");
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 // ---------------------------------------------------------------- fixtures: real exports, trimmed
 
@@ -486,6 +491,33 @@ describe("StartPage", () => {
     } finally { saving.mockRestore(); }
   });
 
+  it("keeps a bookmark visible while removal is pending and preserves it on refusal", async () => {
+    const saved = { folders: [], items: [{ id: "bookmark", url: "https://fixture.test/stay", title: "Fixture bookmark", folder: null, addedAt: 1 }] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    const write = vi.spyOn(mini.kv, "set").mockReturnValueOnce(held);
+    const remove = () => byLabel("Remove bookmark Fixture bookmark") as HTMLButtonElement | null;
+    try {
+      const savedControl = must(remove(), "Remove bookmark");
+      await act(() => { savedControl.click(); savedControl.click(); });
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(remove()?.disabled).toBe(true);
+      expect(S.bookmarks.value).toEqual(saved);
+      await act(async () => { refuse(new Error("Fixture refused the write")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove the bookmark"));
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(remove()?.disabled).toBe(false);
+
+      await act(() => must(remove(), "Remove bookmark").click());
+      await vi.waitFor(() => expect(remove()).toBeNull());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(S.bookmarks.value.items).toEqual([]);
+    } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
@@ -550,6 +582,25 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
   } finally { spy.mockRestore(); }
 });
 
+it("reports bookmarks already saved by another view without rewriting them", async () => {
+  await mount();
+  const url = "https://fixture.test/saved";
+  const saved = { folders: [], items: [{ id: "other-view", url, title: "Already saved", folder: null, addedAt: 1 }] };
+  store.set("browser.bookmarks", saved);
+  expect(S.bookmarks.value.items).toEqual([]);
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="${url}">Import title</A></DL>`], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Those bookmarks are already here"));
+    expect(write.mock.calls.filter(([key]) => key === "browser.bookmarks")).toEqual([]);
+    expect(store.get("browser.bookmarks")).toEqual(saved);
+    expect(S.bookmarks.value).toEqual(saved);
+  } finally { write.mockRestore(); }
+});
+
 it("merges an import with a bookmark saved after the first storage read", async () => {
   useAtomicBookmarks = true;
   const key = "browser.bookmarks";
@@ -566,7 +617,7 @@ it("merges an import with a bookmark saved after the first storage read", async 
   });
   try {
     await mount();
-    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
     Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));

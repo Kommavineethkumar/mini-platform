@@ -41,6 +41,8 @@ export interface ToolbarInput {
   canShare: boolean;
   /** A live walkthrough is already running here, so starting or joining another is not offered. */
   walkthroughOn: boolean;
+  /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
+  designPick?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -105,6 +107,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (!i.standalone) m.push({ id: "menu:walkthrough", label: "Live walkthrough…", icon: "users", disabled: i.walkthroughOn });
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
   if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
+  if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
   if (i.inspectable) {

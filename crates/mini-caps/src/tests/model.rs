@@ -2144,3 +2144,113 @@ mod condense {
         assert_eq!(args["stream"], false);
     }
 }
+
+/// Provider connections are closed when the caller stops waiting, whether or not bytes are arriving.
+mod hangup {
+    use super::*;
+    use base64::Engine;
+    use std::sync::mpsc;
+    use std::time::Instant;
+
+    const PROMPT: Duration = Duration::from_secs(1);
+
+    /// A provider that reads the request, writes `head`, then says nothing more and keeps the connection open.
+    /// The receiver gets one message per connection, when the host closes it.
+    fn stalls_after(head: &'static str) -> (u16, mpsc::Receiver<()>) {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let (closed, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            while let Ok((mut s, _)) = l.accept() {
+                let closed = closed.clone();
+                std::thread::spawn(move || {
+                    read_request(&mut s);
+                    let _ = s.write_all(head.as_bytes());
+                    let _ = s.flush();
+                    // Nothing more is sent. The read returns when the host closes its end; a host that never does is
+                    // let go after a minute so a failing test does not leave the thread behind.
+                    let _ = s.set_read_timeout(Some(Duration::from_secs(60)));
+                    let mut buf = [0u8; 64];
+                    if matches!(s.read(&mut buf), Ok(0) | Err(_)) {
+                        let _ = closed.send(());
+                    }
+                });
+            }
+        });
+        (port, rx)
+    }
+
+    const ONE_CHUNK: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+
+    fn chat_env(port: u16) -> Arc<FakeEnv> {
+        env_with(json!([{"id": "p", "kind": "openai", "baseUrl": format!("http://127.0.0.1:{port}"), "apiKeyItem": "vit_key", "models": ["m-1"]}]))
+    }
+
+    async fn start(env: &Arc<FakeEnv>) -> MiniResult<CapOutput> {
+        call_raw(env, &ModelCap::default(), Some("dev.agent"), "w", "complete", json!({"messages": [{"role": "user", "content": "hi"}]}), json!({})).await
+    }
+
+    fn closed_within(rx: &mpsc::Receiver<()>, what: &str) {
+        let t = Instant::now();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("{what}: the provider connection was still open after 10 s"));
+        assert!(t.elapsed() < PROMPT, "{what}: closing took {:?}", t.elapsed());
+    }
+
+    #[tokio::test]
+    async fn dropping_a_stalled_stream_closes_the_provider_connection() {
+        let (port, closed) = stalls_after(ONE_CHUNK);
+        let CapOutput::Stream(mut s) = start(&chat_env(port)).await.unwrap() else { panic!("expected a stream") };
+        assert_eq!(s.next().await.unwrap(), json!({"type": "text", "text": "hi"}));
+        assert!(tokio::time::timeout(Duration::from_millis(300), s.next()).await.is_err(), "the provider has stalled");
+        drop(s);
+        closed_within(&closed, "cancel during a stall");
+    }
+
+    #[tokio::test]
+    async fn giving_up_before_the_answer_starts_closes_the_provider_connection() {
+        let (port, closed) = stalls_after("");
+        let env = chat_env(port);
+        assert!(tokio::time::timeout(Duration::from_millis(300), start(&env)).await.is_err(), "no answer yet");
+        closed_within(&closed, "cancel before the first byte");
+    }
+
+    #[test]
+    fn a_stalled_stream_does_not_hold_up_shutdown() {
+        let (port, closed) = stalls_after(ONE_CHUNK);
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (got, first) = mpsc::channel();
+        // As the host serves it: a task owns the stream and is still waiting on it when the runtime stops.
+        rt.spawn(async move {
+            let CapOutput::Stream(mut s) = start(&chat_env(port)).await.unwrap() else { panic!("expected a stream") };
+            got.send(s.next().await).unwrap();
+            s.next().await
+        });
+        assert!(first.recv_timeout(Duration::from_secs(10)).unwrap().is_some());
+        // Dropping the runtime waits for blocking work: a read left in the socket would hang here.
+        let t = Instant::now();
+        drop(rt);
+        assert!(t.elapsed() < PROMPT, "shutdown took {:?}", t.elapsed());
+        closed_within(&closed, "shutdown during a stall");
+    }
+
+    #[tokio::test]
+    async fn giving_up_on_speech_closes_the_provider_connection() {
+        let (port, closed) = stalls_after("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 4096\r\n\r\nID3");
+        let env = env_with(json!([{"id": "tts", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1/"), "models": ["llama"], "speech": {"speak": "kokoro", "voice": "af_heart"}}]));
+        let cap = ModelCap::default();
+        let call = call_cap(&env, &cap, Some("dev.mini.voice"), "w", "speak", json!({"text": "Hello there."}), json!({}));
+        assert!(tokio::time::timeout(Duration::from_millis(300), call).await.is_err(), "the audio has stalled");
+        closed_within(&closed, "speak");
+    }
+
+    #[tokio::test]
+    async fn giving_up_on_transcription_closes_the_provider_connection() {
+        let (port, closed) = stalls_after("");
+        let env = env_with(json!([{"id": "oa", "kind": "openai_compatible", "baseUrl": format!("http://127.0.0.1:{port}/v1/"), "apiKeyItem": "vit_key", "models": ["llama", "whisper-large-v3"]}]));
+        let audio = base64::engine::general_purpose::STANDARD.encode(b"RIFF-fake-audio-bytes");
+        let cap = ModelCap::default();
+        let call = call_cap(&env, &cap, Some("dev.mini.voice"), "w", "transcribe", json!({"audio": audio, "mime": "audio/webm;codecs=opus", "language": "en-IN"}), json!({}));
+        assert!(tokio::time::timeout(Duration::from_millis(300), call).await.is_err(), "no transcript yet");
+        closed_within(&closed, "transcribe");
+    }
+}

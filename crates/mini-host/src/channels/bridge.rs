@@ -155,7 +155,7 @@ impl Runner for HostRunner {
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
-                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None };
+                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
             self.follow("start", conversation_id.as_deref(), None);
             let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
             let (conversation, run) = match &response {

@@ -339,12 +339,33 @@ install_linux() {
 
   # Launcher entry. GUI launchers often do not have ~/.local/bin on their PATH, so the entry names the binary in full.
   if [ -f "$tree/share/applications/mini.desktop" ]; then
+    # The two keys are written differently (Desktop Entry Specification, "The Exec key"):
+    #   TryExec is a plain path: no quotes (a quoted one names a file that does not exist, and the launcher then
+    #           treats Mini as not installed: no menu entry, and mini:// links have no handler);
+    #   Exec    is a command line: a path with anything but plain characters goes in double quotes, with " ` $ \
+    #           escaped inside them and a literal % doubled (a single % starts a field code such as %u).
+    # In both, a backslash is doubled once more, because every value in the file is read with \\ meaning \.
     exe_path=$p/bin/mini
-    case $exe_path in *" "*) exe_path="\"$exe_path\"" ;; esac   # a space in the path needs quotes in a .desktop file
-    esc=$(printf '%s' "$exe_path" | sed 's/[&|\\]/\\&/g')
-    sed -e "s|^Exec=mini\\(.*\\)|Exec=$esc\\1|" -e "s|^TryExec=mini\$|TryExec=$esc|" \
-      "$tree/share/applications/mini.desktop" > "$p/share/applications/mini.desktop"
+    try_exec=$(printf '%s' "$exe_path" | sed 's/\\/\\\\/g')
+    case $exe_path in
+      *[!A-Za-z0-9/._+@,:=-]*)
+        exec_arg=$(printf '%s' "$exe_path" |
+          sed -e 's/%/%%/g' -e 's/["`$\\]/\\&/g' -e 's/\\/\\\\/g' -e 's/^/"/' -e 's/$/"/') ;;
+      *) exec_arg=$exe_path ;;
+    esac
+    # awk reads the two values from the environment, so nothing in the path is taken as a pattern or an escape.
+    MINI_DESKTOP_EXEC=$exec_arg MINI_DESKTOP_TRYEXEC=$try_exec awk '
+      /^Exec=mini( |$)/    { print "Exec=" ENVIRON["MINI_DESKTOP_EXEC"] substr($0, 10); next }
+      $0 == "TryExec=mini" { print "TryExec=" ENVIRON["MINI_DESKTOP_TRYEXEC"]; next }
+      { print }
+    ' "$tree/share/applications/mini.desktop" > "$p/share/applications/mini.desktop" ||
+      die "could not write $p/share/applications/mini.desktop"
     chmod 644 "$p/share/applications/mini.desktop"
+    # GLib (GNOME, and `gio open` behind xdg-open) looks for the program under the text as written, %% and all, so
+    # it finds nothing. The entry is still the correct one, and other launchers read it properly.
+    case $exe_path in
+      *%*) warn "$p has a % in it: GNOME-based desktops cannot start Mini from the menu or from a mini:// link there. Install under a folder without one (--prefix DIR) if you need that." ;;
+    esac
   fi
   # Icons and metadata: every file the release carries under share/icons and share/metainfo.
   if [ -d "$tree/share" ]; then

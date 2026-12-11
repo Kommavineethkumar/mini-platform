@@ -40,6 +40,7 @@ pub mod hygiene;
 mod packet_presence;
 mod housekeeping; // request expiry, portal refresh, token purge: event-driven, no polling
 pub mod intents;
+pub mod links; // `mini://` links clicked outside Mini, held for the shell
 pub mod listing;
 pub mod logfile;
 mod logs_api;
@@ -68,6 +69,7 @@ pub mod portal;
 pub mod portal_gateway; // the org model gateway summary cached per org, lent to `ModelCap` through `org_policy`
 pub mod proactive; // AK18: proactive top-bar activities, the trigger engine
 pub mod protect;
+pub mod receipts;
 pub mod release;
 pub mod channels;
 pub mod relay;
@@ -88,6 +90,7 @@ pub mod stain_stats; // Trust: Labs "Stain" health check, counts and vouch speed
 pub mod leash; // Trust: earned leash, proposals on top of the ledger (TRUST-SPEC.md 6.12)
 pub mod trust_model; // Trust: kind, risk and how long a yes lasts
 pub mod sysread; // AK7b: `system.read`
+pub mod desktop_gate; // Labs "Hands on the desk": `host.desktop`, what is decided before the provider is called
 pub mod updates;
 pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
@@ -97,7 +100,7 @@ pub mod widgetrt;
 pub mod widgets;
 mod ws;
 
-pub use backends::{PtyApi, PtyAttachment, PtyFlow, PtyInput, VaultApi};
+pub use backends::{PtyApi, PtyAttachment, PtyAttachmentFrom, PtyFlow, PtyInput, PtyResume, VaultApi};
 #[cfg(feature = "caps")]
 pub use caps_adapters::default_capabilities;
 /// The capabilities crate, for callers that need its types (e.g. `mini_host::caps_crate::pty::PtyManager`).
@@ -379,6 +382,7 @@ impl HostBuilder {
             org_cache: Mutex::new(Default::default()),
             mcp: mcp_client::McpHub::new(&self.profile_dir),
             background: background::Shared::default(),
+            links: links::Inbox::default(),
             widgets: widgetrt::Hub::default(),
             bgwork: bgwork::Hub::default(),
             proactive: proactive::Hub::default(),
@@ -543,6 +547,7 @@ impl Host {
         let (stop_tx, mut stop_rx) = watch::channel(false);
         let app = app
             .merge(background::router(state.clone(), background.clone()))
+            .merge(links::router(state.clone(), background.clone()))
             .merge(delivery::router(state.clone(), delivery.clone()))
             // The events socket (`ws::events`) counts a client's stream as a remote reader of notifications.
             .layer(axum::Extension(delivery.clone()))

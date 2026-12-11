@@ -61,7 +61,7 @@ export type Slot = "full-page" | "pane" | "dock" | "sidebar-panel" | "topbar-isl
 export type SideEffect = "none" | "local" | "external" | "destructive";
 export type Handler = "worker" | "ui";
 
-export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean }
+export interface ViewDef { id: string; title: string; slots: Slot[]; default?: Slot; /** Never discard this view's frame while hidden (CONTRACT § 5, "Frame lifecycle"). */ keepAlive?: boolean; /** A `mini://open` link clicked outside Mini may open this view (CONTRACT § 5, "Links from outside Mini"). Off when absent. */ outsideLinks?: boolean }
 export interface ActionDef {
   id: string; title: string; description?: string;
   input?: unknown; output?: unknown;
@@ -361,6 +361,12 @@ export interface InvokeRequest {
   action: string; input?: unknown; context?: Context; task?: string; waitMs?: number;
   /** The input carries text from these sites that would reach `to` (TRUST-HOST.md Part 2): the call always asks, once only. */
   stain?: TrustStain;
+  /**
+   * Retry identity, 1 to 200 printable characters. The same caller repeating the same key never runs a side-effecting action
+   * twice: the repeat is `denied` with `error.code: "conflict"` and `error.detail.reason` (`already_ran`, `in_progress`,
+   * `outcome_unknown` or `idempotency_key_reused`). A host older than this field ignores it and runs the call.
+   */
+  idempotencyKey?: string;
 }
 /** `from`: 1 to 8 lower-case hosts the stained text came from; `to`: the site it would reach. Also on a request as `detail.stain`. */
 /**
@@ -1044,6 +1050,31 @@ export interface MetricsSnapshot {
   notes: string[];
 }
 export interface MetricsHistory { intervalMs: number; capacity: number; samples: { t: number; cpu: number; rssBytes: number; g: Record<string, [number, number]> }[] }
+
+// ---------------------------------------------------------------- host.desktop
+// Reading a window of another program and pressing a control in it, through the system's accessibility interface.
+// macOS only, off until the person turns on its Labs switch, only for the programs the app declared, asked before each use.
+export interface DesktopStatus { platform: string; accessibility: "granted" | "notGranted"; locked: boolean }
+export interface DesktopApp { name: string; bundleId: string; pid: number }
+export interface DesktopWindow { app: DesktopApp; index: number; title: string; minimized: boolean }
+export interface DesktopSnapshot {
+  /** Names this reading in `describe`, `press` and `setValue`. Good for two minutes, or until it is used to press or type. */
+  id: string;
+  app: DesktopApp;
+  window: { index: number; title: string; width: number; height: number };
+  /** One element per line: tabs for depth, then `<index> <role> "<label>"` and what applies of `value="…"`, `disabled`, `focused`, `[press]`, `[setValue]`. */
+  tree: string;
+  elementCount: number;
+  focusedElement: number | null;
+  /** True when the window had more than the snapshot holds. */
+  truncated: boolean;
+}
+export interface DesktopElement { app: { name: string; bundleId: string }; window: string; role: string; label: string; actions: ("press" | "setValue")[] }
+export interface DesktopActionResult {
+  ok: true; path: "accessibility";
+  /** `setValue` only: whether the element reported the new value when read back. */
+  verified?: boolean;
+}
 
 export type { SidebarEntry, SidebarEntryKind } from "./sidebar";
 import type { ActionPreview } from "./actionPreview";
