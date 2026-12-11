@@ -7,6 +7,7 @@ import { Button, Icon } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { StepTakeBack } from "../core/replay-step";
+import { LEASH_BEFORE } from "../core/replay-leash";
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
 
@@ -148,6 +149,7 @@ export function ReplayTakeBack({ c, conv, step }: { c: TakeBackSource; conv: Con
             ))}
           </ul>
           {going(phase.plan) === 0 && <span>Nothing this step changed can go back on its own.</span>}
+          {going(phase.plan) > 0 && <span class="muted" data-leash-before>{LEASH_BEFORE}</span>}
           <div style={row}>
             {going(phase.plan) > 0 && (
               <Button size="sm" kind="primary" disabled={phase.at === "doing"} onClick={() => void confirm()}>

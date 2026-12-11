@@ -95,7 +95,8 @@ import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, t
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
-import type { ReapplyResult } from "../core/replay";
+import { snapshotLabel, type ReapplyResult } from "../core/replay";
+import { reportRewound, stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { dropStepUndo, forgetStepUndos, liveStepUndo, pushStepUndo, runStepUndo, stepUndoLadder, stepUndoRecord, stepUndoneLine, type StepUndoKind } from "../core/replay-step-undo";
 import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
@@ -5136,7 +5137,25 @@ export class Controller {
       set: (patch) => this.set(patch),
       editConv: (fn) => this.editConv(fn),
       open: (id) => this.open(id),
+      leash: (convId, steps) => this.replayLeash(convId, steps),
     };
+  }
+
+  /**
+   * Replay (labs): tell Trust which steps of a chat went back (core/replay-leash.ts, the host's `actions.invoke/rewound`),
+   * so a lasting yes that let one of them run without asking asks every time again. It only ever narrows what the Agent
+   * may do. When Trust shortened a line, a note under the chat says so until dismissed. Never throws.
+   */
+  private async replayLeash(convId: string, steps: readonly RewoundStep[]): Promise<void> {
+    if (!this.replayEnabled() || !steps.length) return;
+    const r = await reportRewound((body) => this.mini.cap("actions.invoke", "rewound", body), steps);
+    if (!r?.shortened || this.disposed) return;
+    this.set({ replayLeash: { convId, shortened: r.shortened, touched: r.touched, n: (this.state.replayLeash?.n ?? 0) + 1 } });
+  }
+
+  /** Put away the note that a take-back made lasting yeses ask again (Trust keeps the change). */
+  dismissReplayLeash(): void {
+    if (this.state.replayLeash) this.set({ replayLeash: undefined });
   }
 
   /** The Agent app setting `labsReplay` (off by default): "Rewind to here" on the person's messages. */
@@ -5371,6 +5390,7 @@ export class Controller {
     if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
     const open = this.state.conv;
     const result = await takeBackStep(this.platform, open, r.scope);
+    void this.replayLeash(open.id, stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel));
     await this.replayTell(open, { how: "back", where: { kind: "before", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed }));
     return { ok: true, scope: r.scope, result };
@@ -5418,6 +5438,7 @@ export class Controller {
       ? await rewindToStep(this.platform, open, r.scope)
       : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
     const ran = apps.length ? await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) : undefined;
+    void this.replayLeash(open.id, [...stepsOfFiles(open, r.scope.files, result.changed, snapshotLabel), ...stepsOfApps(this.state.runs, ran?.done ?? [])]);
     await this.replayTell(open, { how: "back", where: { kind: "after", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed, steps: toldSteps(ran?.done) });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "to-step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed, ...(ran ? { apps: ran.done } : {}) }));
     return { ok: true, scope: r.scope, result, ...(ran ? { apps: ran } : {}) };
@@ -5475,6 +5496,7 @@ export class Controller {
     if (!r.ok) return r;
     const open = this.state.conv;
     const outcome = await runInverse(this.platform, open, r.scope, r.scope.hint, "take-back");
+    if (outcome.status === "done" && !outcome.unchanged) void this.replayLeash(open.id, stepsOfApps(this.state.runs, [{ scope: r.scope }]));
     if (outcome.status === "done" && !outcome.unchanged) await this.replayTell(open, { how: "back", steps: [{ title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName }] });
     if (outcome.status === "done") await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "inverse", stepId, title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName, from: r.scope.hint.action, again: outcome.again }));
     return { ok: true, scope: r.scope, outcome };

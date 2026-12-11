@@ -6,6 +6,7 @@
 import { Button } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { InverseOutcome, StepInverse, StepInverseScope } from "../core/replay-inverse";
+import { LEASH_BEFORE } from "../core/replay-leash";
 import { appName, type WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import type { UndoHint } from "../core/undo-hint";
@@ -135,6 +136,7 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
           <span>{inverseLine(phase.scope)}</span>
           {phase.scope.destructive && <span>It removes or overwrites something in {phase.scope.appName}, so read the line above first.</span>}
           <span class="muted">{phase.scope.appName} leaves it alone if it changed since this step. If {phase.scope.appName} answers with its own way back, Undo is offered after.</span>
+          <span class="muted" data-leash-before>{LEASH_BEFORE}</span>
           <div style={row}>
             <Button size="sm" kind="primary" disabled={phase.at === "doing"} onClick={() => void confirm()}>
               {phase.at === "doing" ? "Taking back…" : "Take it back"}
