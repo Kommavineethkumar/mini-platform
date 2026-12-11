@@ -9,6 +9,7 @@ import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, rin
 import type { IssueBook } from "./run-health-issues";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
+import { workSteps } from "./work-step";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
 import type { BotPastChat, BotPastChatSummary, BotRunAdmission, BotTriggerOutput, BranchInfo, Conversation, ConversationSummary, ConvItem, DeadLetterEntry, FileRecord, KvStore, ModelMessage, Recipe, Run, RunCheckpoint, RunStatus, RunSummary, StartFreshRefusal, StartFreshResult } from "./types";
 
@@ -674,7 +675,7 @@ export function adoptListFields(held: Conversation, saved: Conversation): void {
 
 /** The fields of a run's index entry that matter to the Tasks view; the index is rewritten only when they change. */
 function indexSignature(r: Run): string {
-  return JSON.stringify([r.status, r.steps.filter((s) => s.kind === "tool").length, r.endedAt ?? 0, !!r.paused, !!r.takenOver, r.title]);
+  return JSON.stringify([r.status, workSteps(r), r.endedAt ?? 0, !!r.paused, !!r.takenOver, r.title]);
 }
 
 export function runSummary(r: Run): RunSummary {
@@ -685,7 +686,7 @@ export function runSummary(r: Run): RunSummary {
     status: r.status,
     startedAt: r.startedAt,
     endedAt: r.endedAt,
-    steps: r.steps.filter((s) => s.kind === "tool").length,
+    steps: workSteps(r),
     tokens: r.tokens,
     origin: r.origin,
     ...(r.paused ? { paused: true } : {}),
