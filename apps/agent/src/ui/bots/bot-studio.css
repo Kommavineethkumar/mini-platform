@@ -9,7 +9,7 @@
 .bsx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
 ol.bsx-list { counter-reset: none; }
 .bsx-fleet-row { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 40px; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
-.bsx-fleet-row:hover { background: var(--hover); }
+.bsx-fleet-row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bsx-fleet-row:focus-visible, .bsx-more:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
 .bsx-fleet-row .bd-text, .bsx-archetype .bd-text, .bsx-case .bd-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .bsx-archetypes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--sp-2); }
