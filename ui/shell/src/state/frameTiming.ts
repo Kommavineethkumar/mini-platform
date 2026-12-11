@@ -1,8 +1,9 @@
 // Where an app frame spends its first seconds. Each frame that opens leaves one `mini:frame-open` measure on the
 // performance timeline (the latest only), and a record in `frameOpens`, which `frameOpenReport()` hands over as JSON
-// (and `window.__miniFrameOpens()` returns when the shell is opened with `?perf=1`). Marks are taken from the shell's own clock: when the frame was asked for, when it was first shown, when its
-// document fired `load`, and when its handshake finished (the app is ready to be used). The first paint inside the app's
-// own document is not visible from here; the native probe measures that (docs/PERFORMANCE-2026-11-17.md).
+// (and `window.__miniFrameOpens()` returns when the shell is opened with `?perf=1`). Marks are taken from the shell's own
+// clock: when the frame was asked for, when it was first shown, when its document fired `load`, and when its handshake
+// finished (the app is ready to be used). The first paint inside the app's own document is not visible from here; the
+// native probe measures that (docs/PERFORMANCE-2026-11-17.md).
 import { signal } from "@preact/signals";
 
 export const FRAME_MEASURE = "mini:frame-open";
