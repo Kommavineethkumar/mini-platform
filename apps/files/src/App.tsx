@@ -684,7 +684,9 @@ export function App() {
     return <main class={`files no-folder${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef}>
       <EmptyPanel fill level={2} announce focusAction icon="folder" title={noFolder.title} body={noFolder.body}
         attrs={{ role: "region", "data-no-folder": noFolder.kind, "data-mini-region": "no-folder", "data-mini-region-label": "No folder" }}
-        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => mini.ui.openView(chooseFolderTarget(workspace)) } : undefined} />
+        action={noFolder.canChoose && workspace ? { label: "Choose folder", icon: "folder", onClick: () => {
+          if (mounted.current && mini.context?.workspace === workspace && noFolderRef.current === noFolder) mini.ui.openView(chooseFolderTarget(workspace));
+        } } : undefined} />
     </main>;
   }
   const rootSwitch = <div class="root-switch"><Icon name="folder" size={14} /><Select popup ariaLabel="Workspace folder" value={bookmarks.includes(path) ? path : ""} onChange={(next) => { void loadFolder(next); }} options={[{ value: "", label: "Active workspace" }, ...bookmarks.map((b) => ({ value: b, label: b || "Workspace root" }))]} /></div>;
