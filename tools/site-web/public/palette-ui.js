@@ -33,6 +33,7 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
   let raw = null;
   try { raw = storage().getItem(STORAGE_KEY); } catch { /* storage blocked */ }
   const saved = parsePalette(raw);
+  let current = saved; // the palette on the page now, whichever way it got there
   if (saved) paint(saved);
   else if (raw !== null) { clear(); remember(null); }
 
@@ -40,6 +41,7 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
   reset.hidden = !saved;
   const show = (palette, message) => {
     apply(() => paint(palette));
+    current = palette;
     remember(palette);
     reset.hidden = false;
     status.textContent = message;
@@ -53,7 +55,8 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
     packs = list.map((pack) => ({ name: pack.name, palette: parsePalette(JSON.stringify(pack.palette)) })).filter((pack) => pack.palette);
     themes.hidden = packs.length === 0;
     // After a reload the cycle carries on from the stored pack instead of starting over at the first.
-    const at = saved ? packs.findIndex((pack) => PALETTE_VARS.every((name) => pack.palette[name] === saved[name])) : -1;
+    // `current` is read now, so a click that landed before the packs did is respected.
+    const at = current ? packs.findIndex((pack) => PALETTE_VARS.every((name) => pack.palette[name] === current[name])) : -1;
     if (at >= 0) next = at + 1;
   }, () => {});
   themes.addEventListener("click", () => {
@@ -63,6 +66,7 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
   });
   reset.addEventListener("click", () => {
     apply(clear);
+    current = null;
     remember(null);
     reset.hidden = true;
     surprise.focus();

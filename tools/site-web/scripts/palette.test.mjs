@@ -4,7 +4,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { STORAGE_KEY, setupSurprise } from "../public/palette-ui.js";
 import { packPalette, readPacks } from "./packs.mjs";
-import { MIN_CONTRAST, PALETTE_VARS, contrast, hslToHex, parsePalette, randomPalette } from "../public/palette.js";
+import vm from "node:vm";
+import { MIN_CONTRAST, PALETTE_VARS, SURFACE_VARS, TEXT_VARS, contrast, hslToHex, parsePalette, randomPalette } from "../public/palette.js";
 
 // A small deterministic generator so failures reproduce.
 const seeded = (start) => {
@@ -132,13 +133,48 @@ test("an unreadable stored palette is cleared from the page and from storage", (
   assert.equal(els["surprise-reset"].hidden, true);
 });
 
-test("the early script reads the same storage key and runs before first paint", () => {
+/** Runs palette-boot.js in a bare context with a stub sessionStorage and document; returns the properties it set. */
+function runBoot(stored, { throws = false } = {}) {
+  const props = new Map();
+  const sessionStorage = { getItem: (key) => { if (throws) throw new Error("blocked"); return key === STORAGE_KEY ? stored : null; } };
+  const document = { documentElement: { style: { setProperty: (k, v) => props.set(k, v) } } };
+  vm.runInNewContext(readFileSync(fileURLToPath(new URL("../public/palette-boot.js", import.meta.url)), "utf8"), { sessionStorage, document });
+  return Object.fromEntries(props);
+}
+
+test("the early script paints a stored palette before the page script runs, and ignores junk", () => {
+  const palette = randomPalette(seeded(5));
+  assert.deepEqual(runBoot(JSON.stringify(palette)), palette);
+  assert.deepEqual(runBoot(null), {});
+  assert.deepEqual(runBoot("not json"), {});
+  assert.deepEqual(runBoot(JSON.stringify({ "--ink": "red", "--bad name": "#000000", "--dot": "#abcdef" })), { "--dot": "#abcdef" });
+  assert.deepEqual(runBoot(JSON.stringify(palette), { throws: true }), {});
+});
+
+test("the early script runs before first paint", () => {
   const dir = (name) => readFileSync(fileURLToPath(new URL(`../public/${name}`, import.meta.url)), "utf8");
   assert.ok(dir("palette-boot.js").includes(`"${STORAGE_KEY}"`));
   const html = dir("index.html");
   const head = html.slice(0, html.indexOf("</head>"));
   assert.match(head, /<script src="\/palette-boot\.js"><\/script>/);
   assert.ok(head.indexOf("/palette-boot.js") > head.indexOf("/site.css"), "boot script must follow the stylesheet link so it blocks the first paint");
+});
+
+test("a stored palette is rejected when any text token is unreadable on any surface", () => {
+  const palette = randomPalette(seeded(7));
+  for (const text of TEXT_VARS) {
+    for (const surface of SURFACE_VARS) {
+      assert.equal(parsePalette(JSON.stringify({ ...palette, [surface]: palette[text] })), null, `${text} on ${surface}`);
+    }
+  }
+});
+
+test("every palette token used as text colour in site.css is one parsePalette checks", () => {
+  const css = readFileSync(fileURLToPath(new URL("../public/site.css", import.meta.url)), "utf8");
+  const asText = new Set([...css.matchAll(/(?<![-\w])color:\s*var\((--[a-z-]+)\)/g)].map((m) => m[1]).filter((name) => PALETTE_VARS.includes(name)));
+  assert.ok(asText.size > 0);
+  // --ink is also text, on the --bright buttons and banner; contrast is symmetric, so the --bright-on---ink check covers it.
+  for (const name of asText) assert.ok(TEXT_VARS.includes(name) || name === "--ink", `${name} is text on the page but its contrast is not checked`);
 });
 
 test("page chrome colours follow the palette tokens instead of fixed greys", () => {
@@ -222,6 +258,31 @@ test("after a reload Mini themes carries on from the stored pack", async () => {
   await flush();
   random.els["surprise-pack"].handlers.click();
   assert.deepEqual(Object.fromEntries(random.props), packs[0].palette);
+});
+
+test("a click on Surprise me before the packs load moves the cycle to the start, not on from the stored pack", async () => {
+  const { packs } = readPacks(themesDir);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const { els, props } = stage(JSON.stringify(packs[1].palette), async () => { await gate; return packs; });
+  els.surprise.handlers.click();
+  release();
+  await flush();
+  els["surprise-pack"].handlers.click();
+  assert.deepEqual(Object.fromEntries(props), packs[0].palette);
+});
+
+test("a pack applied before the packs load is the one the cycle carries on from", async () => {
+  const { packs } = readPacks(themesDir);
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  // Stored pack 1 on load; the list arrives after a Reset, which leaves nothing to resume from.
+  const { els, props } = stage(JSON.stringify(packs[1].palette), async () => { await gate; return packs; });
+  els["surprise-reset"].handlers.click();
+  release();
+  await flush();
+  els["surprise-pack"].handlers.click();
+  assert.deepEqual(Object.fromEntries(props), packs[0].palette);
 });
 
 test("a pack entry that no longer passes the contrast check is not offered", async () => {
