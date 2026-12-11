@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOOR_KEY } from "../src/core/run-health-records";
 import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, readHealthChecked, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
+import { THRESHOLDS } from "../src/core/run-health";
 import type { RunStamp } from "../src/core/run-health";
 import type { Issue } from "../src/core/run-health-issues";
 import type { RingRow } from "../src/core/run-health-rules";
@@ -144,7 +145,8 @@ describe("stampRun", () => {
 
   it("keeps the ring at 1000 rows, dropping the oldest", async () => {
     const { kv, store } = await setup();
-    await kv.set(RING_KEY, { v: 1, rows: Array.from({ length: 1000 }, (_, i) => row(i + 1, { startedAt: i + 1 })) });
+    // 10 subjects of 100 rows: the per-subject cap (100) leaves them all, so only the total cap (1000) trims.
+    await kv.set(RING_KEY, { v: 1, rows: Array.from({ length: 1000 }, (_, i) => row(i + 1, { startedAt: i + 1, subject: `bot:s${i % 10}` })) });
     const r = run("r1", "b1", { startedAt: 5000, endedAt: 6000 });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r)).toBe("stamped");
@@ -648,7 +650,7 @@ describe("ring rows age out", () => {
 
   it("still caps the ring by count", async () => {
     const { kv, store } = await setup();
-    await kv.set(RING_KEY, { v: 1, rows: Array.from({ length: 1000 }, (_, i) => row(i, { startedAt: NOW - 10 * DAY + i })) });
+    await kv.set(RING_KEY, { v: 1, rows: Array.from({ length: 1000 }, (_, i) => row(i, { startedAt: NOW - 10 * DAY + i, subject: `bot:s${i % 10}` })) });
     const r = run("r1", "b1", { startedAt: NOW - 1000, endedAt: NOW - 500 });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r, { now: () => NOW })).toBe("stamped");
@@ -993,5 +995,52 @@ describe("a Clear that lands while a run is being stamped", () => {
     await store.saveRun(run("r1", "b1"));
     await kv.set(runStampKey("r1"), null);
     expect(await clearRunHealth(store, kv, () => 10_000)).toEqual({ removed: 0 });
+  });
+});
+
+describe("stampRun ring cap per subject", () => {
+  const seedChats = async (store: AgentStore) => store.saveConversation(chat("c1"));
+  const rowsOf = (n: number, subject: string, from: number) =>
+    Array.from({ length: n }, (_, i) => row(from + i, { runId: `${subject}-${i}`, subject, startedAt: from + i }));
+
+  it("a busy chat cannot push a bot's rows out of the ring", async () => {
+    const { kv, store } = await setup();
+    await seedChats(store);
+    await kv.set(RING_KEY, { v: 1, rows: [...rowsOf(5, "bot:b1", 1), ...rowsOf(1000, "chats", 100)] });
+    const r = run("new", "c1", { startedAt: 2000, endedAt: 2500 });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r)).toBe("stamped");
+    const rows = (await readRing(kv)).rows;
+    expect(rows.filter((x) => x.subject === "chats")).toHaveLength(THRESHOLDS.ringPerSubject);
+    expect(rows.at(-1)?.runId).toBe("new");
+    expect(rows.filter((x) => x.subject === "bot:b1")).toHaveLength(5);
+  });
+
+  it("caps each subject independently", async () => {
+    const { kv, store } = await setup();
+    await seedChats(store);
+    await kv.set(RING_KEY, { v: 1, rows: [...rowsOf(150, "bot:b1", 1), ...rowsOf(150, "chats", 200)].sort((a, b) => a.startedAt - b.startedAt) });
+    for (const [id, conv, at] of [["nb", "b1", 3000], ["nc", "c1", 3001]] as const) {
+      const r = run(id, conv, { startedAt: at, endedAt: at + 10 });
+      await store.saveRun(r);
+      await stampRun(store, kv, r);
+    }
+    const rows = (await readRing(kv)).rows;
+    expect(rows.filter((x) => x.subject === "bot:b1")).toHaveLength(100);
+    expect(rows.filter((x) => x.subject === "chats")).toHaveLength(100);
+    expect(rows.length).toBeLessThanOrEqual(THRESHOLDS.ringMax);
+  });
+
+  it("still holds the total cap with 11 subjects of 100 rows", async () => {
+    const { kv, store } = await setup();
+    const rows = Array.from({ length: 11 }, (_, s) => rowsOf(100, `bot:s${s}`, 1 + s * 100)).flat();
+    await kv.set(RING_KEY, { v: 1, rows });
+    const r = run("r1", "b1", { startedAt: 5000, endedAt: 5100 });
+    await store.saveRun(r);
+    await stampRun(store, kv, r);
+    const after = (await readRing(kv)).rows;
+    expect(after).toHaveLength(THRESHOLDS.ringMax);
+    expect(after.at(-1)?.runId).toBe("r1");
+    expect(after[0]?.runId).toBe("bot:s1-1");
   });
 });

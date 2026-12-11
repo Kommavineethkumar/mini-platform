@@ -52,7 +52,9 @@ export const THRESHOLDS = {
   baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000,
   // The next three are this plan's choices; tuned on the Phase 5 printout.
   loopRepeats: 3, errorRateMinTools: 5, errorRate: 0.5,
-  issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
+  issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000,
+  // Stage 3: the most rows one subject keeps in the ring, so a busy chat cannot push a bot's rows out.
+  ringPerSubject: 100, issueMax: 200,
   // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
   snoozeDays: 7,
   // Stage 2 timings of the view's own reads (not rule thresholds).

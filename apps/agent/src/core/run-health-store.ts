@@ -39,6 +39,20 @@ export async function readIssues(kv: KvStore): Promise<IssueBook> {
   }
 }
 
+/** `rows` (oldest first) keeping at most `per` newest rows of each subject; order is preserved. */
+function capRingPerSubject(rows: RingRow[], per: number): RingRow[] {
+  const seen = new Map<string, number>();
+  const keep = new Set<RingRow>();
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const r = rows[i];
+    if (!r) continue;
+    const n = (seen.get(r.subject) ?? 0) + 1;
+    seen.set(r.subject, n);
+    if (n <= per) keep.add(r);
+  }
+  return rows.filter((r) => keep.has(r));
+}
+
 /**
  * Stamps one finished run: ring row, Issue book, then the stamp, so a stamp means "fully applied". Stamping a run again
  * replaces its ring row and stamp and leaves the book as it was (an Issue ignores a run id it already lists, and a hit this
@@ -71,7 +85,7 @@ export async function stampRun(
       const rows = all.filter((r) => r.runId !== run.id && r.startedAt >= oldest);
       const earlier = rows.filter((r) => r.subject === facts.subject && r.startedAt < facts.startedAt);
       const built: RunStamp = { ...facts, signals: evaluateRules(facts, earlier), ...(opts.backfilled ? { backfilled: true as const } : {}) };
-      const next = [...rows, ringRowOf(built)].filter((r) => r.startedAt >= oldest).sort((a, b) => a.startedAt - b.startedAt).slice(-THRESHOLDS.ringMax);
+      const next = capRingPerSubject([...rows, ringRowOf(built)].filter((r) => r.startedAt >= oldest).sort((a, b) => a.startedAt - b.startedAt), THRESHOLDS.ringPerSubject).slice(-THRESHOLDS.ringMax);
       stamp = built;
       // Only rows up to this run's own start: an old run is never judged against runs that came after it.
       scope = next.filter((r) => r.subject === facts.subject && r.startedAt <= facts.startedAt);
