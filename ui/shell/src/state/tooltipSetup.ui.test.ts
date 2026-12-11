@@ -1,0 +1,60 @@
+// @vitest-environment happy-dom
+// The shell's tooltip set-up (state/tooltipSetup.ts): kit mode everywhere, native-page obstacles only in the desktop window,
+// read only when a tooltip is about to open.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { IconButton, TOOLTIP_REST_MS, setTooltipMode, setTooltipObstacles } from "@mini/kit";
+import { installTooltips, nativePageRects } from "./tooltipSetup";
+
+const here = dirname(fileURLToPath(import.meta.url));
+afterEach(() => { setTooltipMode("native"); setTooltipObstacles(null); document.body.replaceChildren(); document.getElementById("mini-overlay-root")?.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+const frame = (native: boolean, r: { left: number; top: number; width: number; height: number }) => {
+  const f = document.createElement("iframe");
+  if (native) f.setAttribute("data-native", "");
+  f.getBoundingClientRect = () => ({ ...r, x: r.left, y: r.top, right: r.left + r.width, bottom: r.top + r.height, toJSON() { return this; } }) as DOMRect;
+  document.body.appendChild(f);
+  return f;
+};
+
+describe("the shell's tooltip set-up", () => {
+  it("lists the native pages' rects and nothing else", () => {
+    frame(true, { left: 10, top: 80, width: 600, height: 500 });
+    frame(false, { left: 0, top: 0, width: 5, height: 5 });
+    expect(nativePageRects().map((r) => [r.left, r.top, r.width, r.height])).toEqual([[10, 80, 600, 500]]);
+  });
+
+  it("main.tsx switches to the kit tooltip once, at start-up, and only the desktop window gets obstacles", () => {
+    const src = readFileSync(join(here, "..", "main.tsx"), "utf8");
+    expect(src.match(/installTooltips\(/g)?.length).toBe(1);
+    expect(src).toMatch(/installTooltips\(isDesktop\(\)\)/);
+  });
+
+  it("desktop: a tooltip that would land on a native page becomes the OS title; elsewhere it is the kit's", () => {
+    vi.useFakeTimers();
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(80);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(24);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => ({ left: 100, top: 20, width: 20, height: 20, right: 120, bottom: 40, x: 100, y: 20, toJSON() { return this; } }) as DOMRect);
+    frame(true, { left: 0, top: 44, width: 1000, height: 700 });
+    for (const desktop of [true, false]) {
+      installTooltips(desktop);
+      act(() => { render(h(IconButton, { icon: "plus", label: "Add" }), root); });
+      const b = root.querySelector("button") as HTMLButtonElement;
+      act(() => { b.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); });
+      act(() => { vi.advanceTimersByTime(TOOLTIP_REST_MS); });
+      if (desktop) { expect(document.querySelector(".mini-tooltip")).toBeNull(); expect(b.getAttribute("title")).toBe("Add"); }
+      else { expect(document.querySelector(".mini-tooltip")).not.toBeNull(); expect(b.hasAttribute("title")).toBe(false); }
+      act(() => { b.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })); });
+      act(() => { render(null, root); });
+      act(() => { vi.advanceTimersByTime(1000); });
+    }
+  });
+});

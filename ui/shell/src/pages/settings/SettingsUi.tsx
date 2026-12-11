@@ -56,7 +56,7 @@ export function RowMenu({ label, items }: { label: string; items: { text: string
 export function Choice({ selected, onClick, title, sub, lead, name, disabled }: { selected: boolean; onClick: () => void; title: ComponentChildren; sub?: ComponentChildren; lead?: ComponentChildren; name?: string; disabled?: boolean }) {
   return (
     <button type="button" role="radio" aria-checked={selected} onClick={onClick} data-name={name} disabled={disabled}
-      style={{ opacity: disabled ? 0.6 : undefined, display: "flex", gap: "var(--sp-25)", alignItems: "flex-start", textAlign: "left", padding: "var(--sp-3) var(--sp-35)", border: 0, borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)", width: "100%", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
+      style={{ opacity: disabled ? "var(--op-disabled)" : undefined, display: "flex", gap: "var(--sp-25)", alignItems: "flex-start", textAlign: "left", padding: "var(--sp-3) var(--sp-35)", border: 0, borderRadius: "var(--r-xl)", background: "var(--raised)", boxShadow: selected ? "0 0 0 1.5px var(--sys-accent), var(--card-shadow)" : "var(--card-shadow)", width: "100%", transition: "box-shadow var(--dur-fast) var(--ease)" }}>
       {lead}
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{title}</span>

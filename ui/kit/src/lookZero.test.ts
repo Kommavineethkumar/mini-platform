@@ -20,7 +20,7 @@ const GOLDEN = join(here, "lookGolden.json");
 const ADDED_RULES: readonly string[] = [
   // K1: the checkbox, badge, tile, segmented fallback and group rules that replaced inline styles or are new.
   ".mini-check > .box{border-radius: var(--r-xs);box-shadow: inset 0 0 0 1.5px var(--hair3);transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);}",
-  ".mini-check > .box[data-checked]{background: var(--accent);color: var(--on-accent);box-shadow: none;}",
+  ".mini-check > .box[data-checked]{background-color: var(--accent-fill);color: var(--on-accent);box-shadow: none;}",
   ".mini-badge{border-radius: var(--r-sm);}",
   ".mini-badge:not([data-kind]){background: var(--fill2);color: var(--muted);}",
   ".mini-tile{display: inline-flex;align-items: center;justify-content: center;color: var(--ink);background: var(--raised);border-radius: 8px;box-shadow: var(--pill-shadow);}",

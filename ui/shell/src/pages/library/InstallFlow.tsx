@@ -158,7 +158,7 @@ export function InstallFlow(props: {
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
-            <div style={{ opacity: o.disabled ? 0.55 : 1 }}>
+            <div style={{ opacity: o.disabled ? "var(--op-disabled)" : 1 }}>
               <Radio name="scope" checked={pick === o.value} onChange={() => !o.disabled && setPick(o.value)} label={<b style={{ fontWeight: "var(--fw-semibold)" }}>{o.label}</b>} sub={o.disabled ?? o.hint} />
             </div>
           ))}

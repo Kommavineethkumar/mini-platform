@@ -11,7 +11,7 @@
 .rm-lane-rename { font-size: var(--fs-meta); }
 .rm-lane-head .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); }
 .rm-lane-head .rm-ghost { min-height: var(--hit-sm, 24px); padding: 0 var(--sp-1); }
-.rm-lane-head .rm-ghost:disabled { opacity: .45; }
+.rm-lane-head .rm-ghost:disabled { opacity: var(--op-disabled); }
 .rm-lane-items { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .rm-lane-empty { margin: 0; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); outline: 1px dashed var(--sb-label3); outline-offset: -1px; color: var(--sb-label3); font-size: var(--fs-meta); }
 .rm-lane-add { align-self: flex-start; margin: 0; }

@@ -535,7 +535,7 @@
     "ui/kit/src/widgets.css": {
       "color": 2,
       "fontSize": 27,
-      "radius": 4,
+      "radius": 3,
       "spacing": 20,
       "shadow": 5,
       "zIndex": 2,
@@ -766,7 +766,6 @@
     },
     "ui/shell/src/frame/sidebar/inbox-sites.css": {
       "fontSize": 2,
-      "radius": 1,
       "spacing": 4
     },
     "ui/shell/src/frame/sidebar/thread.css": {

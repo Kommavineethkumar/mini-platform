@@ -25,7 +25,7 @@
 .vi-mic { position: absolute; top: calc((var(--band-h, 48px) - var(--isl-h, 30px) * .75) / 2); right: calc(var(--tb-right-w, 196px) + 16px); height: calc(var(--isl-h, 30px) * .75); min-width: 92px; padding: 0 var(--sp-25); border-radius: var(--r-pill);
   background: var(--danger-wash); transition: transform var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .vi-mic:hover { background: color-mix(in srgb, var(--danger) 18%, transparent); }
-.vi-mic:active { transform: scale(.96); transition-duration: var(--t-press); }
+.vi-mic:active { transform: scale(var(--press-scale)); transition-duration: var(--t-press); }
 @media (prefers-reduced-motion: reduce) { .vi-mic { transition: none; } }
 /* On the stage the indicator sits on the dark night: light text on a lighter red wash. */
 .vi-host[data-mode="stage"] .vi-mic { color: color-mix(in srgb, var(--danger) 55%, #fff); background: color-mix(in srgb, var(--danger) 20%, transparent); }

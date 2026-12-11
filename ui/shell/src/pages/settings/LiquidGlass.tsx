@@ -85,7 +85,7 @@ export function LookSetting() {
   const supported = glassSupported.value;
   return (
     <Setting id="look" title="Look" sub={lookSub()} help="Classic is the Mini you know. Liquid Glass draws the sidebar, top bar and app surfaces as native glass over a wallpaper or your desktop. Mini shows Classic whenever macOS asks for less transparency."
-      control={<fieldset disabled={!supported} style={{ ...FIELDSET, opacity: supported ? 1 : 0.5 }}>
+      control={<fieldset disabled={!supported} style={{ ...FIELDSET, opacity: supported ? 1 : "var(--op-disabled)" }}>
         <Segmented<Look> label="Look" value={supported ? lookPref.value : "classic"} onChange={setLook} items={[{ value: "classic", label: "Classic" }, { value: "liquid", label: "Liquid Glass" }]} />
       </fieldset>} />
   );

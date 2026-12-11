@@ -496,6 +496,38 @@ describe("Checkpoints rewind", () => {
     expect(writeText).toHaveBeenCalledWith("README.md");
     expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy();
   });
+  it("does not copy the previous Files path through a late clipboard fallback", async () => {
+    let fail!: (error: Error) => void;
+    const pending = new Promise<void>((_resolve, reject) => { fail = reject; });
+    const writeText = vi.fn().mockReturnValueOnce(pending).mockResolvedValue(undefined);
+    const fallback = vi.fn(() => true);
+    const original = Object.getOwnPropertyDescriptor(document, "execCommand");
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
+    try {
+      await mount();
+      const old = host.querySelector<HTMLButtonElement>('[aria-label="Copy path"]');
+      if (!old) throw new Error("Missing old path copy");
+      await act(() => old.click());
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("README.md");
+      await act(async () => { sdkMocks.command?.({ name: "view.params", args: { path: "another/current.md" } }); });
+      await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("another/current.md"));
+      await act(async () => { fail(new Error("Fixture clipboard denied")); await pending.catch(() => {}); });
+      expect(fallback).not.toHaveBeenCalled();
+      expect(host.querySelector('[aria-label="Copied path"]')).toBeNull();
+      const current = host.querySelector<HTMLButtonElement>('[aria-label="Copy path"]');
+      if (!current) throw new Error("Missing current path copy");
+      await act(async () => { current.click(); });
+      expect(writeText.mock.calls).toEqual([["README.md"], ["another/current.md"]]);
+      await vi.waitFor(() => expect(host.querySelector('[aria-label="Copied path"]')).toBeTruthy());
+    } finally {
+      fail(new Error("Fixture cleanup"));
+      if (original) Object.defineProperty(document, "execCommand", original); else Reflect.deleteProperty(document, "execCommand");
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
   it("offers Open in Reader for a PDF and hands it over as the standard open.file intent", async () => {
     sdkMocks.toast.mockClear(); sdkMocks.send.mockClear();
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [{ path: "papers/a.pdf", name: "a.pdf", kind: "file", size: 90000, mtime: 1, hidden: false, blocked: false }] });

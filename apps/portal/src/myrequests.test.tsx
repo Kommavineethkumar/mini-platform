@@ -11,7 +11,7 @@ import type { Listing } from "./types";
 import { setAccount } from "./portal";
 
 const DAY = 86_400_000;
-const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
+const state = vi.hoisted(() => ({ mine: [] as any[], recentWithdrawals: [] as any[], devices: [] as any[], listings: [] as any[], posts: [] as string[], postedAccounts: [] as string[], reads: 0, failAccess: false, exactReads: [] as string[], exactReply: "legacy" as "legacy" | "approved" | "withdrawn" | "absent" | "mismatch", loseWithdrawal: false, holdWithdrawal: null as Promise<void> | null }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
   hostStatus: async () => ({ portals: [] }),
@@ -21,7 +21,7 @@ vi.mock("./host", async (orig) => ({
     portal: {
       async request(account: string, method: string, path: string) {
         if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "member", workspaces: [] }] };
-        if (path === "/orgs/acme/workspace-access") { state.reads++; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
+        if (path === "/orgs/acme/workspace-access") { state.reads++; if (state.failAccess) throw { status: 503, message: "Fixture access unavailable" }; return { available: [{ workspaceId: "ws_p", name: "Platform", approvers: ["Priya Nair"] }], mine: state.mine, toDecide: [], recentWithdrawals: state.recentWithdrawals }; }
         if (method === "GET" && path === "/workspaces/ws_p/access-requests/war_1") {
           state.exactReads.push(path);
           if (state.exactReply === "legacy") throw { status: 404, message: "No such endpoint." };
@@ -91,6 +91,7 @@ beforeEach(() => {
   state.posts.length = 0;
   state.postedAccounts.length = 0;
   state.reads = 0;
+  state.failAccess = false;
   state.exactReads.length = 0;
   state.exactReply = "legacy";
   state.loseWithdrawal = false;
@@ -127,6 +128,23 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
 });
 
 describe("All requests", () => {
+  it("does not call unreadable requests empty and retries without sending anything", async () => {
+    state.mine = [];
+    state.devices = [];
+    state.listings = [];
+    state.failAccess = true;
+    act(() => render(h(Harness, {}), root));
+    await findText("Retry request lists");
+    expect(root.textContent).toContain("workspace access requests");
+    expect(root.textContent).not.toContain("Nothing asked yet");
+    const reads = state.reads;
+    state.failAccess = false;
+    press("Retry request lists");
+    await findText("Nothing asked yet");
+    expect(state.reads).toBe(reads + 1);
+    expect(state.posts).toEqual([]);
+  });
+
   it("follows up by opening a message to a named decider, and never says anyone was nudged", async () => {
     navs.length = 0;
     act(() => render(h(Harness, {}), root));

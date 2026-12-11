@@ -20,3 +20,6 @@ html, body { margin: 0; background: var(--ground); color: var(--ink); }
 .gal-anchor { height: 150px; border: 1px dashed var(--hair); border-radius: 8px; }
 /* The overlay root (kit Portal) becomes the containing block of fixed popovers, so they sit in the page, not the viewport. */
 #mini-overlay-root { position: absolute; top: 0; left: 0; width: 0; height: 0; transform: translateZ(0); }
+
+/* The tooltip drawn in place, for the capture (the live one is fixed in the overlay root). */
+.gal-static-tip { position: static; }

@@ -60,7 +60,7 @@
 .bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }
-.bb-btn:disabled { opacity: .35; }
+.bb-btn:disabled { opacity: var(--op-disabled); }
 .bb-btn.chip { width: auto; min-width: var(--icon-hit, 26px); gap: 5px; padding: 0 var(--sp-2); font-size: var(--fs-sm); }
 /* A chip can be short of the 24 px hit target; an invisible strip grows the hit area, the drawn chip stays. */
 .bb-btn.chip { position: relative; }

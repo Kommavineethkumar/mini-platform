@@ -21,7 +21,9 @@
   transition: left var(--dur-layout) var(--ease), top var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease), height var(--dur-layout) var(--ease);
 }
 @keyframes welcome-tour-in { from { opacity: 0; transform: translate(-50%, 6px); } to { opacity: 1; transform: translateX(-50%); } }
-/* Reduced motion: a plain fade (the in-app setting, or the system's unless the person picked full motion). */
+/* Reduced motion: a plain fade (the in-app setting, or the system's unless the person picked full motion), and the ring jumps to the next part. */
 :root[data-motion="reduced"] .welcome-tour { animation-name: welcome-tour-fade; }
+:root[data-motion="reduced"] .welcome-tour-ring { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .welcome-tour { animation-name: welcome-tour-fade; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .welcome-tour-ring { transition: none; } }
 @keyframes welcome-tour-fade { from { opacity: 0; } to { opacity: 1; } }
