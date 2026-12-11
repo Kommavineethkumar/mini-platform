@@ -6,11 +6,14 @@ import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
 import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
-// context and permission rules), and the open bot's health.
+// context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
+// and the open bot's health.
 import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, Run } from "../core/types";
-import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
+import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
+import { DECISION_WORDS, healthOf, rulesThatMatched } from "./inspectorTabs";
+import { ledgerParams, markWords, useTrustMarks } from "./trustMark";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
@@ -483,6 +486,93 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
   );
 }
 
+const DECISION_PILL = { allow: "ok", ask: "neutral", deny: "danger" } as const;
+
+/** AGT-17: the permission rules that decide this run's recorded calls (ui/inspectorTabs.ts), its task yeses and lasting yeses. Read-only. */
+function RulesTab({ c, s, run, conv }: { c: Controller; s: UiState; run?: Run; conv?: Conversation }) {
+  const fail = (e: unknown) => c.set({ error: errText(e) });
+  useEffect(() => { void c.refreshWorkspaceRules().catch(fail); }, [c]);
+  const marks = useTrustMarks(c.mini?.activity, run?.id, run?.steps ?? []);
+  if (!run) return empty("No run yet. The rules that applied to its steps show here.");
+  const r = rulesThatMatched(run.steps, conv?.permissionRules, s.workspaceRules);
+  const lines = new Map<string, { mark: import("./trustMark").TrustMark; n: number }>();
+  for (const m of marks.values()) {
+    const l = lines.get(m.line);
+    if (l) l.n++;
+    else lines.set(m.line, { mark: m, n: 1 });
+  }
+  const nothing = !r.matched.length && !r.recordedDenials.length && !run.grantsUsed.length && !lines.size;
+  return (
+    <>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Rules that applied in this run: the rules this {conv?.bot ? "bot" : "chat"} holds now, checked against the {r.checked} call{r.checked === 1 ? "" : "s"} the run recorded. Nothing is run again.</div>
+      {nothing && empty(r.checked ? "No rule of this chat or workspace decided any of its calls. They followed the mode." : "This run made no calls a rule could apply to.")}
+      {r.matched.length > 0 && (
+        <ul class="ag-rule-list ag-rules-applied" aria-label="Rules that applied" style={{ listStyle: "none", margin: 0, padding: 0 }}>
+          {r.matched.map((m) => (
+            <li key={m.rule.id}>
+              <Pill kind={DECISION_PILL[m.rule.decision]}>{DECISION_WORDS[m.rule.decision]}</Pill>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontSize: "var(--fs-meta)" }}>
+                <code>{m.rule.actionPattern}{m.rule.inputPrefix ? ` (${m.rule.inputPrefix}…)` : ""}{m.rule.host ? ` @ ${m.rule.host}` : ""}</code>
+                <span class="muted"> · {m.steps.length} call{m.steps.length === 1 ? "" : "s"}: {m.actions.join(", ")} · {m.from === "workspace" ? "every chat" : conv?.bot ? "this bot" : "this chat"}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {r.recordedDenials.length > 0 && (
+        <div>
+          {head("Stopped by a rule")}
+          <ul aria-label="Calls a rule stopped" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {r.recordedDenials.map((d) => <li key={d.stepId} style={{ overflowWrap: "anywhere" }}>{d.text}</li>)}
+          </ul>
+        </div>
+      )}
+      {run.grantsUsed.length > 0 && (
+        <div>
+          {head("Allowed for this task")}
+          <div style={{ fontSize: "var(--fs-sm)", overflowWrap: "anywhere" }}>{run.grantsUsed.map((a) => a.replace(/\.v\d+$/, "")).join(", ")}</div>
+        </div>
+      )}
+      {lines.size > 0 && (
+        <div>
+          {head("Your lasting yeses")}
+          <ul aria-label="Trust lines this run used" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {[...lines.values()].map(({ mark, n }) => (
+              <li key={mark.line} style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
+                <span style={{ flex: 1 }}>{markWords(mark)} · {n} call{n === 1 ? "" : "s"}</span>
+                <Button size="sm" kind="ghost" onClick={() => openView(c, { app: "core", view: "settings", params: ledgerParams(mark) })}>Open in Settings</Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+        {r.siteUnknown > 0 && <div>{r.siteUnknown} call{r.siteUnknown === 1 ? " names" : "s name"} no site, so rules for a site were not checked against {r.siteUnknown === 1 ? "it" : "them"}.</div>}
+        <div>A rule changed since the run shows as it is now. Mini's own rules are applied by Mini and are not listed here. Add or remove this chat's rules under Context.</div>
+      </div>
+    </>
+  );
+}
+
+/** AGT-17: the agent's health from what this view already holds (ui/inspectorTabs.ts). Nothing is probed. */
+function HealthTab({ s, run, conv }: { s: UiState; run?: Run; conv?: Conversation }) {
+  const model = conv?.bot && conv.botModel ? conv.botModel : s.model;
+  const fallbackModel = (conv?.bot && conv.botFallbackModel) || s.fallbackModel;
+  const h = healthOf({ model, fallbackModel, models: s.models, providers: s.modelProviders, modelsLoaded: s.modelsLoaded, modelsError: s.modelsError, run, slots: s.slots, queuedHere: conv ? (s.queuedMessages[conv.id]?.length ?? 0) : 0, running: s.session.running });
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+        <b style={{ flex: 1 }}>Agent</b>
+        <Pill kind={h.ok ? "ok" : "danger"}>{h.ok ? "Healthy" : "Needs a look"}</Pill>
+      </div>
+      <dl class="ag-health" aria-label="Health" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+        {h.rows.map((r) => (<><dt class="muted">{r.label}</dt><dd style={{ margin: 0, overflowWrap: "anywhere", color: r.bad ? "var(--danger-ink)" : undefined }}>{r.value}</dd></>))}
+      </dl>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>From what this window already knows; nothing is sent to check.{conv?.bot ? " The bot's own record is under Bot." : ""}</div>
+    </>
+  );
+}
+
 function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const h = conv.botHealth;
   const fail = (e: unknown) => c.set({ error: errText(e) });
@@ -574,7 +664,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   const conv = s.conv;
   const runId = (s.session.conversationId === conv?.id ? s.session.runId : undefined) ?? conv?.lastRunId;
   const run = runId ? s.runs[runId] : undefined;
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   return (
     <>
@@ -593,7 +683,7 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
               {c.mini.git && <div class="ag-changes-sep" aria-hidden="true" />}
               <FilesTab c={c} s={s} run={run} conv={conv} />
             </>
-          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
+          ) : tab === "tree" ? <FilesTree c={c} /> : tab === "timeline" ? <TimelinePane c={c} s={s} /> : tab === "context" ? <ContextTab c={c} s={s} conv={conv} /> : tab === "rules" ? <RulesTab c={c} s={s} run={run} conv={conv} /> : tab === "health" ? <HealthTab s={s} run={run} conv={conv} /> : conv ? <BotTab c={c} s={s} conv={conv} /> : null}
         </div>
       </aside>
     </>
