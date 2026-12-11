@@ -82,7 +82,7 @@ async function galleryUnit(width, height) {
     await page.getByRole('tablist', { name: 'Themes' }).waitFor({ timeout: 15000 });
     await page.waitForFunction(() => document.querySelector('[data-preview-box][data-offset="0"] iframe')?.contentDocument?.getElementById('mini-pack-preview'), undefined, { timeout: 15000 });
     const tabs = await page.evaluate(() => [...document.querySelectorAll('[role=tab]')].map((t) => ({ name: t.textContent, tabindex: t.tabIndex, selected: t.getAttribute('aria-selected') })));
-    // The lab's pack list starts with Mini (no pack), then the ten that ship; the gallery lists the same.
+    // The lab's pack list starts with Mini (no pack), then the ten packs that ship (eleven tabs in all); the gallery lists the same.
     const want = packs.map((p) => p.name);
     const next = packs[1];
     check(`${width}px gallery tabs follow the list`, JSON.stringify(tabs.map((t) => t.name)) === JSON.stringify(want), () => `tabs ${tabs.map((t) => t.name)}, list ${want}`);
@@ -139,7 +139,7 @@ try {
       await openLab(page);
       const scale = scaleFor(width, height);
       const packs = await page.evaluate(() => window.__themes.packs);
-      check(`${width}px the shell ships ten packs`, packs.length === 10, () => `found ${packs.length}`);
+      check(`${width}px the shell ships eleven packs`, packs.length === 11, () => `found ${packs.length}`);
       const before = await storage(page);
       for (const pack of packs) {
         const r = await showPack(page, pack, 'light', scale);

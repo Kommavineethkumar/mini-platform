@@ -4,8 +4,9 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import type { BridgeMessage } from "@mini/types";
+import type { lookMessages } from "../state/appLooks";
 
 /** Every `type` of the union. The `Record` makes the compiler fail when the union gains or loses a member. */
 const KNOWN = {
@@ -77,5 +78,37 @@ describe("BridgeMessage covers the bridge", () => {
 
   it("includes the messages punch-list PL-6 found missing", () => {
     for (const t of ["contextMenu", "slot", "token", "lifecycle", "sidebar", "motion", "occlude", "island.mode", "island.state", "island.act"]) expect(KNOWN).toHaveProperty([t]);
+  });
+});
+
+/**
+ * The `pack` message is the one the shell grows fields on (`look` arrived with theme format 2), and the spread in
+ * `post(ctx, { type: "pack", ...m.pack })` hides an extra field from the compiler. So compare the two types themselves, and the
+ * message the shell really builds against the member's source.
+ */
+describe("the public `pack` member matches the message the shell sends", () => {
+  type PackMsg = Extract<BridgeMessage, { type: "pack" }>;
+  type Sent = ReturnType<typeof lookMessages>["pack"];
+
+  it("types: every field the shell sends is on the member, with a type the member accepts", () => {
+    expectTypeOf<keyof Sent>().toExtend<keyof PackMsg>();
+    expectTypeOf<Sent>().toExtend<Omit<PackMsg, "mini" | "type">>();
+    expectTypeOf<NonNullable<Sent["look"]>>().toEqualTypeOf<NonNullable<PackMsg["look"]>>();
+  });
+
+  it("source: every key of a real message with a look is named by the member", async () => {
+    const { lookMessages: build } = await import("../state/appLooks");
+    const { BUILTIN_PACKS } = await import("../state/themePack");
+    const base = BUILTIN_PACKS[0];
+    if (!base) throw new Error("no built-in theme to build a message from");
+    const pack = { ...base, format: 2 as const, look: { scales: { radii: { btn: 12 } }, components: { button: { rest: { radius: "$btn" } } } } };
+    const sent = build("dev.x.app", "light", {}, "system", "system", pack, false).pack;
+    expect(Object.keys(sent).sort()).toEqual(["frame", "layout", "look", "tokens"]); // a look was really built
+    expect(Object.keys(sent.look ?? {}).sort()).toEqual(["c", "m"]);
+    const member = readFileSync(join(here, "..", "..", "..", "..", "sdk", "types", "index.ts"), "utf8")
+      .split("\n").find((l) => l.includes('type: "pack"'));
+    expect(member).toBeDefined();
+    for (const k of Object.keys(sent)) expect(member).toMatch(new RegExp(`[;{] ${k}\\??:`));
+    expect(member).toContain("look?: { c: Record<string, string>; m: string[] }");
   });
 });

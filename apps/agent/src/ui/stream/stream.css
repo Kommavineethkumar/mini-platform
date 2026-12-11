@@ -7,9 +7,9 @@
 .st-rail { width: 200px; flex: none; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-35) var(--sp-15); border-right: 1px solid var(--hair); background: var(--side); overflow: auto; }
 .st-rail-head { margin: 0 var(--sp-2) var(--sp-1); }
 .st-lists { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.st-list { width: 100%; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: default; transition: background var(--dur-fast) var(--ease); }
-.st-list:hover { background: var(--hover); }
-.st-list[aria-pressed="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.st-list { width: 100%; min-height: var(--row); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.st-list:hover { background: var(--c-row-hov-c, var(--hover)); }
+.st-list[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
 .st-list-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-list-count { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 .st-rail-hint { margin: var(--sp-2) var(--sp-2) 0; color: var(--muted); font-size: var(--fs-sm); }
@@ -40,7 +40,7 @@
 
 /* Link cards: the site and, when known, the title. Nothing is fetched. */
 .st-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.st-card { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur-fast) var(--ease); }
+.st-card { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--card-shadow); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur-fast) var(--ease); }
 .st-card:hover { box-shadow: var(--hover-shadow); }
 .st-card > svg { flex: none; color: var(--muted); }
 .st-card-text { min-width: 0; display: flex; flex-direction: column; }
@@ -101,14 +101,14 @@
 .st-comp-state { color: var(--muted); font-size: var(--fs-meta); }
 .st-comp-state[data-state="Reading"], .st-comp-state[data-state="Thinking"], .st-comp-state[data-state="Writing"] { color: var(--agent-ink); }
 .st-comp-add { align-self: flex-start; margin-left: var(--sp-1); }
-.st-comp-form { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.st-comp-form { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .st-comp-form .lbl { margin: var(--sp-1) 0 0; }
 .st-comp-form .st-rail-hint { margin: var(--sp-1) 0 0; }
 .st-comp-form-row { display: flex; gap: var(--sp-15); margin-top: var(--sp-1); }
 
 /* A companion's reply, hanging under its entry. */
 .st-reply-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.st-reply { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); }
+.st-reply { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .st-reply > :first-child { flex: none; margin-top: var(--sp-05); }
 .st-reply-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .st-reply-head { display: flex; align-items: baseline; gap: var(--sp-2); }
@@ -144,7 +144,7 @@
 .st-link-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
 .st-back { max-width: 720px; margin: 0 auto; padding: 0 var(--sp-6) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-2); box-sizing: border-box; }
 .st-back-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
-.st-back-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--card-shadow); border-left: 2px solid var(--agent-line); }
+.st-back-card { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); border-left: 2px solid var(--agent-line); }
 .st-back-text { margin: 0; color: var(--ink); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .st-back-meta { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .st-back-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); }

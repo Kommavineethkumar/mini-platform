@@ -6,7 +6,7 @@
 export interface LookPayloads {
   accent: { accent: string | null; onAccent?: string };
   contrast: { contrast: "more" | null };
-  pack: { tokens: Record<string, string> | null; layout: { field?: string } | null };
+  pack: { tokens: Record<string, string> | null; layout: { field?: string } | null; look?: { c: Record<string, string>; m: string[] } };
 }
 
 export interface InitBundleInput {
@@ -41,6 +41,7 @@ export function initBundle(i: InitBundleInput): Record<string, unknown> {
     lifecycle: i.lifecycle,
   };
   if (i.appearance) { out.textScale = i.appearance.textScale; out.density = i.appearance.density; out.transparency = i.appearance.transparency; }
+  if (i.look.pack.look && (i.look.pack.look.m.length > 0 || Object.keys(i.look.pack.look.c).length > 0)) out.packLook = i.look.pack.look;
   if (i.look.pack.layout) out.packLayout = i.look.pack.layout;
   if (i.motion === "system" || i.motion === "full" || i.motion === "reduced") out.motion = i.motion;
   if (i.layoutOverrides && Object.keys(i.layoutOverrides).length > 0) out.layoutOverrides = i.layoutOverrides;

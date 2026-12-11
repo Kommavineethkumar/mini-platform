@@ -51,7 +51,7 @@
     "apps/agent/src/ui/agent.css": {
       "color": 35,
       "fontSize": 51,
-      "radius": 11,
+      "radius": 9,
       "spacing": 74,
       "shadow": 28,
       "zIndex": 16,
@@ -67,13 +67,6 @@
     "apps/agent/src/ui/imageCodec.ts": {
       "color": 2
     },
-    "apps/agent/src/ui/look.css": {
-      "color": 16,
-      "radius": 1,
-      "spacing": 1,
-      "shadow": 1,
-      "zIndex": 2
-    },
     "apps/agent/src/ui/markdown.tsx": {
       "spacing": 3
     },
@@ -87,7 +80,6 @@
     },
     "apps/browser-chromium/src/styles.css": {
       "fontSize": 5,
-      "radius": 1,
       "spacing": 2
     },
     "apps/browser/src/core/closed.ts": {
@@ -136,7 +128,7 @@
     "apps/browser/src/ui/styles.css": {
       "color": 12,
       "fontSize": 17,
-      "radius": 15,
+      "radius": 5,
       "spacing": 28,
       "shadow": 11,
       "zIndex": 6,
@@ -158,7 +150,6 @@
     },
     "apps/builder/src/studio.css": {
       "fontSize": 2,
-      "radius": 1,
       "spacing": 4,
       "zIndex": 1
     },
@@ -189,7 +180,7 @@
     "apps/dashboard/src/styles.css": {
       "color": 8,
       "fontSize": 37,
-      "radius": 20,
+      "radius": 9,
       "spacing": 21,
       "shadow": 15,
       "zIndex": 11,
@@ -204,20 +195,19 @@
     },
     "apps/editor/src/styles.css": {
       "fontSize": 18,
-      "radius": 3,
+      "radius": 1,
       "spacing": 17,
       "zIndex": 5
     },
     "apps/files/src/styles.css": {
       "fontSize": 10,
-      "radius": 3,
+      "radius": 1,
       "spacing": 14,
       "shadow": 2,
       "duration": 1
     },
     "apps/focus/src/styles.css": {
       "fontSize": 10,
-      "radius": 1,
       "spacing": 10,
       "shadow": 1,
       "duration": 3
@@ -246,7 +236,7 @@
     },
     "apps/notes/src/styles.css": {
       "fontSize": 14,
-      "radius": 5,
+      "radius": 3,
       "spacing": 13,
       "shadow": 2
     },
@@ -426,7 +416,7 @@
     "apps/reader/src/styles.css": {
       "color": 62,
       "fontSize": 19,
-      "radius": 7,
+      "radius": 4,
       "spacing": 30,
       "shadow": 7,
       "zIndex": 15,
@@ -458,7 +448,7 @@
     },
     "apps/sysmon/src/styles.css": {
       "color": 12,
-      "fontSize": 2,
+      "fontSize": 1,
       "radius": 3,
       "spacing": 10,
       "zIndex": 1
@@ -475,7 +465,7 @@
     "apps/teamboard/src/styles.css": {
       "color": 1,
       "fontSize": 24,
-      "radius": 9,
+      "radius": 4,
       "spacing": 42,
       "shadow": 15,
       "zIndex": 8,
@@ -498,7 +488,6 @@
     },
     "apps/terminal/src/styles.css": {
       "fontSize": 13,
-      "radius": 4,
       "spacing": 8,
       "shadow": 2,
       "zIndex": 3,
@@ -509,7 +498,7 @@
     },
     "apps/vault/src/styles.css": {
       "fontSize": 15,
-      "radius": 6,
+      "radius": 2,
       "spacing": 9,
       "shadow": 2
     },
@@ -525,7 +514,7 @@
       "color": 15,
       "radius": 3,
       "spacing": 7,
-      "shadow": 5
+      "shadow": 4
     },
     "ui/kit/src/doorway.css": {
       "duration": 5
@@ -699,7 +688,7 @@
     },
     "ui/shell/src/frame/launcher.css": {
       "fontSize": 2,
-      "radius": 3,
+      "radius": 1,
       "spacing": 3,
       "zIndex": 3
     },
@@ -936,7 +925,7 @@
     "ui/shell/src/sidebar.css": {
       "color": 7,
       "fontSize": 36,
-      "radius": 15,
+      "radius": 13,
       "spacing": 29,
       "shadow": 10,
       "zIndex": 9,

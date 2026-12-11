@@ -22,8 +22,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- up next */
 .schedule-app .next { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--sp-2); padding: var(--sp-25); border-bottom: 1px solid var(--hair); }
-.schedule-app .card { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--r-md); background: var(--raised); }
-.schedule-app .card.live { border-color: var(--k); box-shadow: var(--card-shadow); }
+.schedule-app .card { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair); border-left: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); }
+.schedule-app .card.live { border-color: var(--k); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .schedule-app .card-open { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
 .schedule-app .card-title, .schedule-app .row-title, .schedule-app .ev-title { display: flex; align-items: center; gap: 5px; min-width: 0; font-weight: var(--fw-semibold); }
 .schedule-app .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -76,7 +76,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .row.past { border-left-color: color-mix(in srgb, var(--k) 40%, transparent); }
 .schedule-app .row.past .row-open { color: var(--ink2); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
-.schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-sm); }
+.schedule-app .row-open { flex: 1; display: flex; align-items: center; gap: var(--sp-3); min-width: 0; padding: 7px var(--sp-2); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
 .schedule-app .row-open:hover { background: var(--row, var(--sel)); }
 .schedule-app .row-time { flex: none; width: 150px; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .schedule-app .row-title { flex: 1; }
@@ -137,8 +137,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-hint, .schedule-app .river-empty { margin: 0 0 var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
 .schedule-app .river-tasks, .schedule-app .river-free { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
 .schedule-app .river-task { display: flex; align-items: stretch; gap: var(--sp-05); }
-.schedule-app .river-task-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px var(--sp-15); padding: var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: grab; }
-.schedule-app .river-task-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--sel); }
+.schedule-app .river-task-pick { flex: 1; min-width: 0; display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 1px var(--sp-15); padding: var(--sp-1) var(--sp-15); border: 1px solid var(--hair); border-radius: var(--c-row-r, var(--r-sm)); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: grab; }
+.schedule-app .river-task-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--c-row-sel-c, var(--sel)); }
 .schedule-app .river-task-pick:disabled { cursor: default; opacity: 0.7; }
 .schedule-app .river-task.overdue .river-due { color: var(--danger-ink, var(--danger)); }
 .schedule-app .river-due { grid-column: 2; color: var(--muted); font-size: var(--fs-micro); }
