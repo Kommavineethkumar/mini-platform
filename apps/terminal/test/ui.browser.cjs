@@ -80,7 +80,7 @@ const assert = require('node:assert/strict');
             return added;
           },
         },
-        sidebar:{set:async()=>{},on:(name,fn)=>(sidebarHandlers[name]=fn,()=>{})}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toast(){}} };
+        sidebar:{set:async()=>{},on:(name,fn)=>(sidebarHandlers[name]=fn,()=>{})}, actions:{list:async()=>[]}, activities:{trigger:async()=>{}}, intents:{send:async()=>({ok:true})}, ui:{setTitle(){},toastError(){},toast(){}} };
     ` }));
     await page.goto(`${process.env.TEST_BASE_URL}/`);
     await page.locator('.pane-term:not(.hidden)').waitFor();
