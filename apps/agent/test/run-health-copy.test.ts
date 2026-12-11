@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import type { BotVersion } from "../src/core/bot-history";
 import { SIGNAL_IDS, STOPPED_BY_LIMIT_REASONS } from "../src/core/run-health";
 import type { IssueView, RunNotice } from "../src/core/run-health-view";
 import {
   CHANGE_HINTS, CHANGE_LABELS, CHANGES_FOR, ERROR_CLASS_WORDS, GROUP_LABELS, LIMIT_WORDS, hitHeadline, issueFacts, issueTitle,
-  issueWhere, issuesTabLabel, noticeText, toolWords,
+  issueWhere, issuesTabLabel, noticeText, toolWords, STRIP_NOTE, costText, rowStampText, stripLine,
 } from "../src/ui/runHealth";
 
 const TOOL = "web.fetch.v1";
@@ -112,5 +113,58 @@ describe("ERROR_CLASS_WORDS", () => {
       transient: "Temporary error", rate_limit: "Rate limited", context_overflow: "Context too long", auth: "Sign-in problem",
       invalid: "Invalid request", no_progress: "No progress", unknown: "Error",
     });
+  });
+});
+
+const VERSIONS = [{ at: 300, n: 3 }, { at: 200, n: 2 }].map((v) => ({ ...v, title: "Bot", settings: {} }) as BotVersion);
+
+describe("costText", () => {
+  it("writes a price, with a tilde when it is an estimate", () => {
+    expect(costText(0.012, false)).toBe("$0.012");
+    expect(costText(0.012, true)).toBe("~$0.012");
+  });
+  it("says less than a thousandth under a thousandth of a dollar, and never with a tilde", () => {
+    expect(costText(0.0009, false)).toBe("<$0.001");
+    expect(costText(0.001, false)).toBe("$0.001");
+    expect(costText(0.0007, false)).toBe("<$0.001");
+    expect(costText(0.0004, true)).toBe("<$0.001");
+  });
+  it("writes zero as $0 and nothing for no price", () => {
+    expect(costText(0, false)).toBe("$0");
+    expect(costText(0, true)).toBe("$0");
+    expect(costText(undefined, false)).toBeUndefined();
+  });
+});
+
+describe("rowStampText", () => {
+  it("names the version and the cost", () => {
+    expect(rowStampText({ botVersionAt: 300, costUsd: 0.012 }, VERSIONS)).toBe("v3 · $0.012");
+    expect(rowStampText({ botVersionAt: 300, costUsd: 0.012, costEstimated: true }, VERSIONS)).toBe("v3 · ~$0.012");
+  });
+  it("says when the version is no longer kept, or the bot was edited during the run", () => {
+    expect(rowStampText({ botVersionAt: 50, costUsd: 0.012 }, VERSIONS)).toBe("older version · $0.012");
+    expect(rowStampText({ botVersionAt: "edited-during-run", costUsd: 0.012 }, VERSIONS)).toBe("edited during the run · $0.012");
+  });
+  it("leaves out what it does not know", () => {
+    expect(rowStampText({ costUsd: 0.012 }, VERSIONS)).toBe("$0.012");
+    expect(rowStampText({ botVersionAt: 300 }, VERSIONS)).toBe("v3");
+    expect(rowStampText({}, VERSIONS)).toBeUndefined();
+    expect(rowStampText(undefined, VERSIONS)).toBeUndefined();
+  });
+});
+
+describe("stripLine", () => {
+  it("reads the way the spec shows it", () => {
+    expect(stripLine({ n: 4, runs: 14, problems: 2, avgUsd: 0.011, estimated: false })).toBe("v4: 14 runs · 2 problems · $0.011 avg");
+  });
+  it("counts one in the singular, zero problems as none, and leaves out a cost it lacks", () => {
+    expect(stripLine({ n: 2, runs: 1, problems: 1, estimated: false })).toBe("v2: 1 run · 1 problem");
+    expect(stripLine({ n: 2, runs: 3, problems: 0, estimated: false })).toBe("v2: 3 runs · no problems");
+  });
+  it("marks an estimated average", () => {
+    expect(stripLine({ n: 4, runs: 14, problems: 2, avgUsd: 0.011, estimated: true })).toBe("v4: 14 runs · 2 problems · ~$0.011 avg");
+  });
+  it("carries the note that it is not a test", () => {
+    expect(STRIP_NOTE).toBe("Not a test, just what happened.");
   });
 });

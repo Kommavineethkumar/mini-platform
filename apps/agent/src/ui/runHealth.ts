@@ -1,8 +1,11 @@
 // The closed words for run health: the Noticed line, its Details and the Issues rows say the same thing the same way.
 // Every sentence is a template keyed by a closed id, so a stamp can only select a sentence, never supply one.
 // Pure: no Preact, no kit, no time.
-import { isTrackedToolId, THRESHOLDS, type SignalId } from "../core/run-health";
+import { numberedVersions, type BotVersion } from "../core/bot-history";
+import { isTrackedToolId, THRESHOLDS, type RunStamp, type SignalId } from "../core/run-health";
 import type { IssueChange } from "../core/run-health-issues";
+import type { VersionStripRow } from "../core/run-health-strip";
+import { EDITED_DURING_RUN } from "../core/run-health-versions";
 import type { IssueGroup, IssueView, NoticeHit, RunNotice } from "../core/run-health-view";
 import type { ActionInfo, ErrorClass } from "../core/types";
 import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "../core/virtual-names";
@@ -151,3 +154,25 @@ export const CHANGES_FOR: Record<IssueGroup, IssueChange["kind"][]> = {
 };
 
 export const issuesTabLabel = (open: number): string => (open > 0 ? `Issues (${open} open)` : "Issues");
+
+export const STRIP_NOTE = "Not a test, just what happened.";
+/** "$0.012", "~$0.012" when the price is an estimate, "<$0.001" under a thousandth of a dollar (never with a tilde: it is already only a bound). */
+export function costText(usd: number | undefined, estimated: boolean | undefined): string | undefined {
+  if (usd === undefined || !Number.isFinite(usd)) return undefined;
+  const text = usd === 0 ? "$0" : usd < 0.001 ? "<$0.001" : `$${usd.toFixed(3)}`;
+  return estimated && usd > 0 && !text.startsWith("<") ? `~${text}` : text;
+}
+/** What a ledger row adds after its own line: the version it ran under and what it cost. */
+export function rowStampText(stamp: Pick<RunStamp, "botVersionAt" | "costUsd" | "costEstimated"> | undefined, versions: readonly BotVersion[]): string | undefined {
+  if (!stamp) return undefined;
+  const at = stamp.botVersionAt;
+  const n = typeof at === "number" ? numberedVersions(versions).find((v) => v.at === at)?.n : undefined;
+  const version = at === undefined ? undefined : at === EDITED_DURING_RUN ? "edited during the run" : n === undefined ? "older version" : `v${n}`;
+  const parts = [version, costText(stamp.costUsd, stamp.costEstimated)].filter((p): p is string => p !== undefined);
+  return parts.length ? parts.join(" · ") : undefined;
+}
+export function stripLine(r: VersionStripRow): string {
+  const avg = costText(r.avgUsd, r.estimated);
+  const problems = r.problems === 0 ? "no problems" : `${r.problems} ${r.problems === 1 ? "problem" : "problems"}`;
+  return [`v${r.n}: ${r.runs} ${r.runs === 1 ? "run" : "runs"}`, problems, ...(avg ? [`${avg} avg`] : [])].join(" · ");
+}
