@@ -171,6 +171,25 @@ async fn save_refuses_existing_name() {
 }
 
 #[tokio::test]
+async fn a_folder_left_empty_by_a_cut_short_save_does_not_take_its_name() {
+    let fx = agent_fx();
+    std::fs::create_dir_all(skills_dir(&fx).join("triage")).unwrap();
+    save(&fx, "triage", "Sorts the inbox", "Body.").await.unwrap();
+    assert_eq!(folders(&fx), ["triage"]);
+    assert!(std::fs::read_to_string(skills_dir(&fx).join("triage/SKILL.md")).unwrap().trim_end().ends_with("Body."));
+}
+
+#[tokio::test]
+async fn a_folder_with_other_files_keeps_its_name() {
+    let fx = agent_fx();
+    std::fs::create_dir_all(skills_dir(&fx).join("triage")).unwrap();
+    std::fs::write(skills_dir(&fx).join("triage/notes.txt"), "Mine.").unwrap();
+    let e = save(&fx, "triage", "Another", "Body.").await.unwrap_err();
+    assert_eq!((e.code, reason(&e)), (ErrorCode::Conflict, Some("name_taken")));
+    assert!(!skills_dir(&fx).join("triage/SKILL.md").exists());
+}
+
+#[tokio::test]
 async fn save_refuses_name_differing_only_by_case() {
     let fx = agent_fx();
     put(&fx, "Triage", "Mine.");
@@ -506,6 +525,17 @@ async fn save_refused_in_org_context() {
     assert!(folders(&fx).is_empty());
 }
 
+#[tokio::test]
+async fn save_refused_from_a_remote_session() {
+    let fx = agent_fx();
+    for op in ["check", "save"] {
+        let args = json!({ "name": "from-afar", "description": "A description", "body": "Body." });
+        let e = caps::call_in(&fx.host.state, window(AGENT), AGENT.into(), Some(here()), "skills.write", op, args, Some("sess_1"), None).await.err().unwrap();
+        assert_eq!((e.code, reason(&e)), (ErrorCode::Forbidden, Some("remote_session")), "{op}");
+    }
+    assert!(folders(&fx).is_empty());
+}
+
 fn personal(org: Option<&str>) -> Context {
     Context { org: org.map(Into::into), workspace: "local:ws_home".into(), ..Default::default() }
 }
@@ -514,7 +544,7 @@ fn personal(org: Option<&str>) -> Context {
 fn the_caller_test_is_the_agents_own_window_in_a_personal_context() {
     let fx = fixture();
     let agent = install(&fx, AGENT, "local", true, None);
-    assert!(check_caller_context(&agent, &window(AGENT), &personal(None)).is_ok());
+    assert!(check_caller_context(&agent, &window(AGENT), &personal(None), false).is_ok());
     for actor in [
         Actor::Agent { run_id: "run_1".into(), app_id: AGENT.into() },
         Actor::External { agent_id: "x".into(), name: "x".into() },
@@ -522,16 +552,18 @@ fn the_caller_test_is_the_agents_own_window_in_a_personal_context() {
         Actor::User,
         Actor::System,
     ] {
-        let e = check_caller_context(&agent, &actor, &personal(None)).unwrap_err();
+        let e = check_caller_context(&agent, &actor, &personal(None), false).unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden, "{actor:?}");
     }
     for source in ["file", "dev", "portal:acct_1"] {
         let other = InstalledApp { source: source.into(), ..agent.clone() };
-        assert_eq!(check_caller_context(&other, &window(AGENT), &personal(None)).unwrap_err().code, ErrorCode::Forbidden, "{source}");
+        assert_eq!(check_caller_context(&other, &window(AGENT), &personal(None), false).unwrap_err().code, ErrorCode::Forbidden, "{source}");
     }
     let renamed = InstalledApp { id: "dev.mini.notes".into(), ..agent.clone() };
-    assert_eq!(check_caller_context(&renamed, &window("dev.mini.notes"), &personal(None)).unwrap_err().code, ErrorCode::Forbidden);
-    let e = check_caller_context(&agent, &window(AGENT), &personal(Some("org_b"))).unwrap_err();
+    assert_eq!(check_caller_context(&renamed, &window("dev.mini.notes"), &personal(None), false).unwrap_err().code, ErrorCode::Forbidden);
+    let e = check_caller_context(&agent, &window(AGENT), &personal(None), true).unwrap_err();
+    assert_eq!((e.code, reason(&e)), (ErrorCode::Forbidden, Some("remote_session")));
+    let e = check_caller_context(&agent, &window(AGENT), &personal(Some("org_b")), false).unwrap_err();
     assert_eq!((e.code, reason(&e)), (ErrorCode::Forbidden, Some("org_context")));
 }
 
