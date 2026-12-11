@@ -1,5 +1,6 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
+import { DEFAULT_SIZE } from "./kinds";
 import type { BoxKind, Rect, ShapeId, ShapeKind } from "./model";
 
 /** `connector` drags a line between shapes; every other kind drags out a box. */
@@ -73,10 +74,7 @@ export interface Ctx {
 export const WRITE_EVERY_MS = 250;
 /** Screen pixels a press may wander and still be a click. */
 const CLICK_SLOP = 3;
-export const DEFAULT_SIZE: Record<BoxKind, { w: number; h: number }> = {
-  rect: { w: 120, h: 90 }, ellipse: { w: 100, h: 100 }, text: { w: 200, h: 40 }, frame: { w: 400, h: 300 },
-  diamond: { w: 120, h: 100 }, pill: { w: 140, h: 56 }, hexagon: { w: 140, h: 100 }, cylinder: { w: 100, h: 120 }, sticky: { w: 160, h: 160 },
-};
+export { DEFAULT_SIZE };
 
 const idle: Mode = { kind: "idle" };
 const none = (mode: Mode) => ({ mode, effects: [] as Effect[] });

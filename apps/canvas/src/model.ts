@@ -4,11 +4,12 @@
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
+import { BOX_KINDS, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
-export type BoxKind = "rect" | "ellipse" | "text" | "frame" | "diamond" | "pill" | "hexagon" | "cylinder" | "sticky";
-export const BOX_KINDS: readonly BoxKind[] = ["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky"];
+export type { BoxKind } from "./kinds";
+export { BOX_KINDS, DEFAULT_FILL, KIND_NAME } from "./kinds";
 export type ShapeKind = BoxKind | "connector";
 export const SHAPE_KINDS: readonly ShapeKind[] = [...BOX_KINDS, "connector"];
 /** Client id plus a counter: made offline, unique without asking the server. */
@@ -90,11 +91,6 @@ export const isBox = (s: Shape | undefined): s is BoxShape => !!s && s.kind !== 
 /** The shape at `id` when it is one with a box (anything but a connector). */
 export const boxOf = (doc: Doc, id: ShapeId): BoxShape | undefined => { const s = doc.get(id); return isBox(s) ? s : undefined; };
 
-/** What each kind is called, wherever the app names one. */
-export const KIND_NAME: Record<ShapeKind, string> = {
-  rect: "Rectangle", ellipse: "Ellipse", text: "Text", frame: "Frame", diamond: "Diamond", pill: "Pill", hexagon: "Hexagon",
-  cylinder: "Cylinder", sticky: "Sticky note", connector: "Connector",
-};
 export const attached = (e: End): e is Extract<End, { shape: ShapeId }> => "shape" in e;
 export type Doc = ReadonlyMap<ShapeId, Shape>;
 
@@ -444,13 +440,6 @@ export function topLevel(tree: Tree, ids: ShapeId[]): ShapeId[] {
 export const sameEnd = (a: End, b: End): boolean =>
   attached(a) ? attached(b) && a.shape === b.shape && a.side === b.side : !attached(b) && a.x === b.x && a.y === b.y;
 
-export const DEFAULT_FILL: Record<BoxKind, { fill: Fill; stroke: Fill }> = {
-  rect: { fill: "accent", stroke: "accent" }, ellipse: { fill: "ok", stroke: "ok" },
-  text: { fill: "none", stroke: "none" }, frame: { fill: "neutral", stroke: "neutral" },
-  diamond: { fill: "progress", stroke: "progress" }, pill: { fill: "accent", stroke: "accent" },
-  hexagon: { fill: "private", stroke: "private" }, cylinder: { fill: "neutral", stroke: "neutral" },
-  sticky: { fill: "progress", stroke: "none" },
-};
 /** A new connector's colour: the neutral stroke is too faint for a line that has no fill behind it. */
 export const CONNECTOR_STROKE: Fill = "accent";
 
