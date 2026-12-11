@@ -102,6 +102,8 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "collab.messages": { local: false, programs: false }, "channels.read": { local: true, programs: false }, "channels.send": { local: false, programs: false },
   // Pressing and typing in another program can do whatever that program can: send data out, or run a command in a terminal.
   "host.desktop": { local: false, programs: true },
+  // A saved skill is a file in the profile, so nothing leaves; the Agent follows it later and the Agent can run programs.
+  "skills.write": { local: true, programs: true },
 };
 const reachOf = (id: string) => (Object.hasOwn(CAPABILITY_REACH, id) ? CAPABILITY_REACH[id as CapId] : undefined);
 /** Whether this request can lead to a program running. Unknown ids are not ruled out by the caller, so this is only asked of known ones. */

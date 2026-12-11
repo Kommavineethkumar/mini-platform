@@ -184,12 +184,13 @@ describe("skill hints in a finished run", () => {
     expect((await stored(p))?.hints).toHaveLength(2);
     // The first hint is dismissed, so it outlives its run; the second is only counting, so it goes with its run.
     const first = (await stored(p))?.hints[0];
-    await p.store.set(K.skillHints, setHintState(await stored(p), first!.id, "dismissed"));
+    if (!first) throw new Error("no hint was stored");
+    await p.store.set(K.skillHints, setHintState(await stored(p), first.id, "dismissed"));
     const store = new AgentStore(p.store);
     await store.deleteConversation(a.conversation.id);
     await store.deleteConversation(b.conversation.id);
     const after = await stored(p);
-    expect(after?.hints.map((h) => h.id)).toEqual([first!.id]);
+    expect(after?.hints.map((h) => h.id)).toEqual([first.id]);
     expect(after?.hints[0].runs).toEqual([]);
   });
 

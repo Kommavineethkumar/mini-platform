@@ -92,7 +92,7 @@ describe("draftRequest", () => {
   });
 
   it("leaves_out_a_prompt_that_looks_like_a_credential", () => {
-    const key = "sk-" + "a1B2c3D4".repeat(5);
+    const key = `sk-${"a1B2c3D4".repeat(5)}`;
     const r = draftRequest([`Log in with my key ${key} and fetch the report`, "Fetch the weekly report"], [], []);
     expect(r.user).not.toContain(key);
     expect(r.user).toContain("Fetch the weekly report");
@@ -110,9 +110,9 @@ describe("parseDraft", () => {
   it("parses_fenced_and_wrapped_json", () => {
     const want = { name: "before-after", description: "Show changes", body: "1. Do a\n2. Do b" };
     expect(parseDraft(json)).toEqual(want);
-    expect(parseDraft("```json\n" + json + "\n```")).toEqual(want);
-    expect(parseDraft("Sure! Here is the skill:\n\n" + json + "\n\nLet me know if you want changes.")).toEqual(want);
-    expect(parseDraft("Here {is} a thought.\n```\n" + json + "\n```\nbye {x}")).toEqual(want);
+    expect(parseDraft(`\`\`\`json\n${json}\n\`\`\``)).toEqual(want);
+    expect(parseDraft(`Sure! Here is the skill:\n\n${json}\n\nLet me know if you want changes.`)).toEqual(want);
+    expect(parseDraft(`Here {is} a thought.\n\`\`\`\n${json}\n\`\`\`\nbye {x}`)).toEqual(want);
   });
   it("rejects_non_json", () => {
     expect(parseDraft("")).toBeUndefined();
@@ -123,7 +123,7 @@ describe("parseDraft", () => {
     expect(parseDraft(JSON.stringify(["a", "b", "c"]))).toBeUndefined();
   });
   it("copes_with_a_huge_body_and_stray_braces", () => {
-    const big = JSON.stringify({ name: "n", description: "d", body: "x".repeat(10_000) + " } {" });
+    const big = JSON.stringify({ name: "n", description: "d", body: `${"x".repeat(10_000)} } {` });
     expect(must(parseDraft(big)).body.length).toBeGreaterThan(10_000);
     expect(parseDraft("{".repeat(5000))).toBeUndefined();
   });
@@ -190,7 +190,7 @@ describe("skillName", () => {
   const awkward = [
     "Before After!", "  ", "", "---", "___", "__init__", "-lead", "trail-", "a  b", "\u0000", "\n", "Café Menü", "日本語", "UPPER_case-Name",
     "a".repeat(100), "x-".repeat(50), "1st thing", "!!!hello!!!", "name/with/slash", "../etc/passwd", "a".repeat(64), "a".repeat(65),
-    "🚀 launch", "tab\tsep", "ß straße", "İstanbul", "a-".repeat(40) + "!", "-".repeat(70),
+    "🚀 launch", "tab\tsep", "ß straße", "İstanbul", `${"a-".repeat(40)}!`, "-".repeat(70),
   ];
   it.each(awkward)("is_always_a_name_the_host_accepts: %j", (input) => {
     expect(hostValidName(skillName(input, []))).toBe(true);
@@ -213,7 +213,7 @@ describe("plainDescription", () => {
     ["a\u2028b\u2029c", true], ["\u3000full width space\u3000", true], ['- "- \': #', false], ["Shows: \"before\" and after\nfor changes", true],
     ["---", false], ["   ", false], ["", false], ['""', false], ["\n\n", false], ["#", false],
     ["Show a before and after of design changes", true], ["Don't repeat yourself", true], ["Summarise: the PRs. Then post # them.", true],
-    ["\ufeffBOM start", true], ["end with colon:", true], ["'" + "y".repeat(298) + "'", true], ["z".repeat(299) + ": tail", true],
+    ["\ufeffBOM start", true], ["end with colon:", true], [`'${"y".repeat(298)}'`, true], [`${"z".repeat(299)}: tail`, true],
   ];
   it.each(awkward)("satisfies the host rule: %j", (input, needsText) => {
     const out = plainDescription(input);
@@ -278,7 +278,7 @@ describe("templateDraft", () => {
     expect(big.body).toBe(`Do this task:\n\n${"x".repeat(PROMPT_CLIP)}`);
   });
   it("never_makes_a_credential_into_the_name_description_or_body", () => {
-    const key = "sk-" + "a1B2c3D4".repeat(5);
+    const key = `sk-${"a1B2c3D4".repeat(5)}`;
     const d = templateDraft([`Log in with my key ${key} and fetch the report`], "Fetch report", []);
     expect(`${d.name} ${d.description} ${d.body}`).not.toContain(key);
     expect(d.body).toContain("Fetch report");
