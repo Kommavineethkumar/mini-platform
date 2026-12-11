@@ -4,7 +4,7 @@
 // and forget one, or all after a confirm (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never
 // shown by its digits: the host keeps only their hash, so it lists them masked. Forgetting changes no card already shown:
 // a card says what was marked when it was raised.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
 import { api } from "../../api/client";
@@ -38,6 +38,23 @@ export function keptSub(e: StainKept, now: number): string {
   return parts.join(" · ");
 }
 
+/**
+ * The row as it is spoken (its Forget's name and the status line after a forget): the value with its site, a card or routing
+ * number by its kind (never its bullets or digits, so two cards of one site differ by place, not by sound), and a site's
+ * overflow by what it stands for.
+ */
+export function keptSpoken(e: StainKept): string {
+  if (e.display === null) return `more ${KIND_NAMES[e.kind].many} from ${e.site}`;
+  if (e.kind === "card") return `a card number from ${e.site}`;
+  if (e.kind === "routing") return `a routing number from ${e.site}`;
+  return `${e.display} from ${e.site}`;
+}
+
+/** What the status line says after one row is forgotten; `left` counts what Stain still keeps, the rows not shown included. */
+export function forgotSaid(e: StainKept, left: number): string {
+  return `Forgot ${keptSpoken(e)}. ${left > 0 ? `Stain still keeps ${left}.` : "Stain keeps nothing now."}`;
+}
+
 /** The entries by site, in the order the host gave them (by site, then the latest seen first). */
 export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]][] {
   const out = new Map<string, StainKept[]>();
@@ -61,18 +78,42 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
   const [said, setSaid] = useState("");
   const list: StainKeptList = load.data ?? { entries: [], more: 0 };
   const now = Date.now();
+  const bySite = keptBySite(list.entries);
+  // Where the keyboard goes after a forget: the `at`-th row's Forget, or the sheet's Close when `at` is below 0. A passive
+  // effect, so it runs after the confirm's own focus restore (to the Forget all a confirmed forget has just disabled).
+  const box = useRef<HTMLDivElement>(null);
+  const [focusReq, setFocusReq] = useState<{ n: number; at: number }>({ n: 0, at: -1 });
+  const askFocus = (at: number) => setFocusReq((x) => ({ n: x.n + 1, at }));
+  useEffect(() => {
+    if (!focusReq.n) return;
+    const el = box.current;
+    const row = focusReq.at >= 0 ? el?.querySelectorAll<HTMLButtonElement>("button.stain-forget")[focusReq.at] : undefined;
+    (row ?? el?.closest(".mini-sheet")?.querySelector<HTMLButtonElement>("button.stain-kept-close"))?.focus();
+  }, [focusReq.n]);
 
-  const forget = async (which: { id: string } | "all", words: string) => {
+  const forget = async (which: StainKept | "all") => {
     if (busy) return;
+    // The row's place in the sheet's own order (by site), taken before the list changes.
+    const at = which === "all" ? -1 : bySite.flatMap(([, rows]) => rows).findIndex((e) => e.id === which.id);
     setBusy(true);
     setError(undefined);
     try {
-      await api.forgetStainKept(which);
-      load.set(which === "all" ? { entries: [], more: 0 } : { ...list, entries: list.entries.filter((e) => e.id !== which.id) });
-      setSaid(words);
+      await api.forgetStainKept(which === "all" ? "all" : { id: which.id });
+      if (which === "all") {
+        load.set({ entries: [], more: 0 });
+        setSaid("Forgot everything Stain kept.");
+        askFocus(-1);
+      } else {
+        const entries = list.entries.filter((e) => e.id !== which.id);
+        load.set({ ...list, entries });
+        setSaid(forgotSaid(which, entries.length + list.more));
+        // The next row's Forget takes this one's place; after the last, the one before; with none left, Close.
+        askFocus(entries.length === 0 ? -1 : Math.min(at, entries.length - 1));
+      }
       setConfirming(false);
     } catch (e) {
       setError(`${which === "all" ? "Nothing was forgotten." : "It was not forgotten."} ${humanError(e)}`);
+      if (which !== "all") askFocus(at);
     } finally {
       setBusy(false);
     }
@@ -84,19 +125,19 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
       <Sheet title="What Stain kept" label="What Stain kept" onClose={onClose} scrim={scrim}
         sub="What the Agent read on web pages in the last day. A request that sends one of these on says which page it came from."
         footer={<>
-          <Button onClick={onClose}>Close</Button>
+          <Button class="stain-kept-close" onClick={onClose}>Close</Button>
           <Button kind="danger" disabled={busy || list.entries.length === 0} onClick={() => setConfirming(true)}>Forget all</Button>
         </>}>
-        <div data-stain-kept style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+        <div ref={box} data-stain-kept style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           {load.loading && !load.data && <div class="muted" role="status">Loading…</div>}
           {load.error && <ErrorNote error={load.error} />}
           {empty && <Empty icon="shield" title="Stain has kept nothing" sub="When the Agent reads a web page, its addresses, amounts and numbers show here for a day." />}
-          {keptBySite(list.entries).map(([site, rows]) => (
+          {bySite.map(([site, rows]) => (
             <section key={site} aria-label={site} data-stain-site={site}>
               <Cap>{site}</Cap>
               {rows.map((e) => (
                 <ListRow key={e.id} title={keptTitle(e)} sub={keptSub(e, now)}
-                  right={<Button size="sm" disabled={busy} label={`Forget ${keptTitle(e)} from ${site}`} onClick={() => void forget({ id: e.id }, `Forgot ${keptTitle(e)}.`)}>Forget</Button>} />
+                  right={<Button size="sm" class="stain-forget" disabled={busy} label={`Forget ${keptSpoken(e)}`} onClick={() => void forget(e)}>Forget</Button>} />
               ))}
             </section>
           ))}
@@ -107,8 +148,8 @@ export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void
       </Sheet>
       {confirming && (
         <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
-          sub="Sends that carry these values are no longer marked as coming from a web page. This can't be undone."
-          onConfirm={() => void forget("all", "Forgot everything Stain kept.")} onClose={() => { setConfirming(false); setError(undefined); }} />
+          sub="Mini's own record forgets them. The Agent still marks values its chats read on a page. This can't be undone."
+          onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
     </>
   );
