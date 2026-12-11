@@ -75,7 +75,7 @@ Not a GPU effect, but not copyable as-is either: the "instant" feel is partly ed
 **Transferable to Mini's webview architecture:**
 - Idle means idle: pause loops when hidden or unfocused; stop caret and animation timers after a quiet period (I17, reduced to its valid half).
 - Paced text reveal and block-level markdown caching (I20).
-- Bounded per-frame work: fold long output, window long lists, `content-visibility` on old turns (I03).
+- Bounded per-frame work: fold long output, window long lists, `content-visibility` on Files rows (I03; not on thread rows, see the I03 entry below).
 - Instant hover and state changes; a small set of motion tokens (I11).
 - Adaptive polling owned by the Rust core with single-flight guards (Mini already has `visibleInterval` and `activeInterval`; C03).
 - Lazy start of backends and "hide, don't destroy" (Mini has this; I05 item 4 is unverified).
@@ -303,7 +303,7 @@ Effort and impact are the **corrected** values (impact 1–5). "Mini targets" ar
 - **I26 — Turn rail (S, 2–3).** Dashes are horizontal, 2 px high, 11/15/20/26 px wide. Needs a pointer hover bridge, data from `conv.items` (not the DOM), a CSS variable for the magnify (not per-dash re-render), a bucket or cap for very long chats, ARIA list equivalent, and hiding when narrow or <2 user turns. The Inspector Timeline tab already jumps to turns (`TimelinePane.tsx`), so this is ambient orientation, not a new capability.
 
 **Perceived speed**
-- **I03 — Windowing (S/M, 2).** Mini already windows the transcript, folds diffs (`DiffView.tsx:127-136`) and pages Changes. Remaining: a hard cap (~400 rows) on expanded diffs, `content-visibility:auto` on old turns, a possible Files folder "show more" or window (confirm a large-folder case first). Defer a kit virtual list until profiling shows a problem (`docs/research/browser-perf-2026-12-05/02-shell-ui.md:81`). The agent UI is Preact. Vibe does not virtualise diffs.
+- **I03 — Windowing (S/M, 2).** Mini already windows the transcript, folds diffs (`DiffView.tsx:127-136`) and pages Changes. Done: `content-visibility:auto` with a remembered intrinsic size on Files list rows (`apps/files/src/styles.css`, `.file-row`). Not applied to thread rows: the transcript is already windowed and a guessed height for unseen rows would drift the spot restore and scroll-to-item offsets (`apps/agent/test/thread-content-visibility.test.ts`). Deferred until a large-folder case or profiling shows a problem: a hard cap (~400 rows) on expanded diffs and a Files "show more" window. The Files rule is covered only by CSS-text tests (`apps/files/test/list-css.test.ts`); jsdom has no layout, so no rendering gain is measured. Defer a kit virtual list until profiling shows a problem (`docs/research/browser-perf-2026-12-05/02-shell-ui.md:81`). The agent UI is Preact. Vibe does not virtualise diffs.
 - **I06 — Latency instrumentation (M for marks, L with a native gate).** Vibe has none, so the "1 frame" figures are not a budget source. Build on the existing native probe and JSON in `docs/performance/2026-11-17/` and `scripts/bench/wk-speedometer.swift`. Add `performance.mark` at the init→ready transition in `AppFrame.tsx:~290-333` and at the open click in `frames.ts`; align iframe clocks with `performance.timeOrigin`. Use relative regression thresholds. Do not set absolute budgets (≤16 ms, ≤150 ms) until a cold-open baseline exists. The native trusted-input gate needs a macOS runner with Screen Recording and Accessibility; keep it manual.
 
 **Agent experience**
