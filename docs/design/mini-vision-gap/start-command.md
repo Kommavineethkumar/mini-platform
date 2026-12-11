@@ -47,7 +47,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
   - The server side exists: `crates/mini-portal/src/service/oidc.rs:12,30,37` (callback URL, `get_sso` and `put_sso`).
   - The admin config also exists: `apps/portal/src/governance.ts:1-30`.
   - There is no "Sign in with organisation" on the desktop: no SSO or OIDC appears in `ui/shell/src` or `crates/mini-host`.
-- **ONB-19 to ONB-22** stay Missing, now confirmed by searches for behaviour:
+- **ONB-19 to ONB-21** stay Missing, now confirmed by searches for behaviour (ONB-22 was built since and is Shipped; see its row):
   - ONB-19: no reader for Chrome, Brave or Safari profiles, and no `places.sqlite`. Bookmark-file import is ONB-18.
   - ONB-20: no password or CSV import.
   - ONB-21: no `LSSetDefaultHandler` or default-browser registration. `crates/mini-desktop/src/win.rs:141` only opens links in the default browser.
@@ -89,10 +89,10 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ONB-16 | Start team portal | One-click local portal | Shipped | read | index.tsx:880-960; logic.ts:200-230 | — |
 | ONB-17 | Remote portal | Portal on a server | Shipped | read | index.tsx:880-960 | — |
 | ONB-18 | Import bookmarks file | HTML bookmarks import | Partial | read | apps/browser/src/ui/Pages.tsx:115-143; core/bookmarkImport.ts | No folder preview before import (only a summary afterwards); offered in the Browser's Pages, not at first run |
-| ONB-19 | Import browser profile | Pick a browser; bookmarks, history and chosen cookies | Missing | read | — | No profile readers, history or cookie import, read-only preview, or first-run offer |
-| ONB-20 | Import passwords | Export → sealed vault box | Missing | read | — | Nothing in apps/vault or crates |
-| ONB-21 | Default browser | "Make Mini your default browser?" | Missing | read | — | No OS registration (see win.rs:141) |
-| ONB-22 | First-run hints | One-line gesture hints | Missing | read | — | No hint component, no seen-state |
+| ONB-19 | Import browser profile | Pick a browser; bookmarks, history and chosen cookies | Missing | read | — | No profile readers, history or cookie import, read-only preview, or first-run offer. Needs the Rust host (profile readers, file access, cookie stores); not buildable in the shell alone (round 40). |
+| ONB-20 | Import passwords | Export → sealed vault box | Missing | read | — | Nothing in apps/vault or crates. Needs the Rust host (password stores, Keychain or DPAPI) and the vault; not buildable in the shell alone (round 40). |
+| ONB-21 | Default browser | "Make Mini your default browser?" | Missing | read | — | No OS registration (see win.rs:141). Needs the Rust host (OS default-browser registration); not buildable in the shell alone (round 40). |
+| ONB-22 | First-run hints | One-line gesture hints | Shipped | read | state/firstHintsModel.ts, state/firstHints.ts, frame/FirstHint.tsx | Read (round 40; built in an earlier round, see SHELL-IDEAS-BUILT.md "Flow ONB-22"). One-line hints for the sidebar, split and search gestures with the key read from Shortcuts, placed off pane bodies, gone on the key, the close button or 8 s, each shown once on this device, Settings › General › Don't show tips. Different: shown once, not up to three times. |
 
 ### ACC: accounts and workspaces (24)
 
