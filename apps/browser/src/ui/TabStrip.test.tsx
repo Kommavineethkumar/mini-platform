@@ -177,3 +177,15 @@ describe("TabStrip asking mark", () => {
     expect(activate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("TabStrip sleeping tabs (BRW-29)", () => {
+  it("marks a sleeping tab as asleep and says how to wake it", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b", { sleeping: true })], groups: [] };
+    await show();
+    const mark = chip("b").querySelector<HTMLElement>("[data-asleep]");
+    expect(mark?.getAttribute("aria-label")).toBe("Asleep");
+    expect(mark?.title).toContain("Click to wake it");
+    expect(chip("b").title).toContain("asleep");
+    expect(chip("a").querySelector("[data-asleep]")).toBeNull();
+  });
+});

@@ -144,6 +144,37 @@ export function groupApps(launchable: ShellApp[], o: { pinned: readonly string[]
   return { pinned, recent, all, results: null };
 }
 
+/** How many tiles get a number key (flow LIB-17: ⌘1 to ⌘9 on macOS, Ctrl+1 to Ctrl+9 elsewhere). */
+export const NUMBERED_TILES = 9;
+export type NumberedGroup = "pinned" | "recent" | "all" | "results";
+export interface NumberedTile { group: NumberedGroup; appId: string; digit: number }
+
+/**
+ * The tiles a number key opens, in the order they are drawn (flow LIB-17, `portal.html#flow=LIB-17`): the search results while
+ * searching, otherwise Pinned, then Recent, then All apps. An app drawn twice (pinned, and again in All apps) gets one number,
+ * on its first tile, so ⌘1 to ⌘9 are nine different apps.
+ */
+export function numberedTiles(g: LauncherGroups, n = NUMBERED_TILES): NumberedTile[] {
+  const order: [NumberedGroup, LauncherApp[]][] = g.results ? [["results", g.results]] : [["pinned", g.pinned], ["recent", g.recent], ["all", g.all]];
+  const out: NumberedTile[] = [];
+  const seen = new Set<string>();
+  for (const [group, rows] of order) {
+    for (const r of rows) {
+      if (out.length >= n) return out;
+      if (seen.has(r.app.id)) continue;
+      seen.add(r.app.id);
+      out.push({ group, appId: r.app.id, digit: out.length + 1 });
+    }
+  }
+  return out;
+}
+
+/** The digit a number key carries (Digit1..Digit9 or Numpad1..Numpad9), or null. By code, so Shift and the layout do not change it. */
+export function tileDigit(code: string): number | null {
+  const m = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+  return m ? Number(m[1]) : null;
+}
+
 /** Keep the newest ids first, once each, at most `RECENT_KEPT`. */
 export function touchRecent(recent: readonly string[], id: string): string[] {
   return [id, ...recent.filter((x) => x !== id)].slice(0, RECENT_KEPT);

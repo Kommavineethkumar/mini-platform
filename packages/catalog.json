@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.16.0",
-    "sha256": "66e1c75a535e325358cc2740f0325a4354efad379e57be7ed50661ec6d2e1aab",
-    "size": 1195929,
+    "sha256": "d40e88dffd8550cf66a816c0f2cd751bcb55b949cc0ce92ac2f2e822a5b966e4",
+    "size": 1199363,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4293,8 +4293,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "b441e5ab019f82d843321f6d8a98b2b385bc1554dc8c58fad65ca616694ba507",
-    "size": 492614,
+    "sha256": "50e47c00cee151d3301d5e16910b07d26018e78d3a50f1571375aa1f18fe09a6",
+    "size": 499585,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6685,6 +6685,18 @@
           "default": true
         },
         {
+          "key": "pdfLinks",
+          "type": "enum",
+          "title": "PDF links",
+          "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+          "options": [
+            "reader",
+            "ask",
+            "keep"
+          ],
+          "default": "reader"
+        },
+        {
           "key": "labsHands",
           "type": "boolean",
           "title": "Labs: Visible hands",
@@ -7088,8 +7100,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "a30b3b13ad1470273f6e4bde53e2b08c690208a35f9bc5f9312a6bb6dcf3e616",
-    "size": 287610,
+    "sha256": "687fe63a7522e18b9a7060c2bd63f1eddf02ea15cb2abdb4aae1525e9d089955",
+    "size": 287614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -9937,8 +9949,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "c8bb957750e4dd45be82b85822ae8169cfb1bff107b0ec4765a1ee3df72656b2",
-    "size": 123305,
+    "sha256": "1623ae09db5410230bff8d284fc36d08034c67978b5fe9ffa3c2a630792523a5",
+    "size": 123327,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -10902,8 +10914,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "1ae9a081bb2cb2f894ff0c4536ca8c768c2a132d19aaf8fe30aa138ce222fd44",
-    "size": 229349,
+    "sha256": "d58a6cb2a3f24b3157963a9301bd5a03c12553b8099878527899a36177540106",
+    "size": 229355,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -11675,8 +11687,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "0ee2779006e6474cb93716791c96242f5c80609e35db44dca0028b815b1f721a",
-    "size": 542788,
+    "sha256": "40f5e0b6d4ea1f24a81fe20a5e53837faa46fffa08bec6a708e36091e04c252f",
+    "size": 542785,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12625,8 +12637,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "ac4116cf441e91d3251db4cd479f75e9cb00ed7ec90e6538f980a78434257ffa",
-    "size": 177941,
+    "sha256": "81c7c8ce96750c1079479ee50b007944f8eb2bd2e1fa3946094ad226629313a2",
+    "size": 178013,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -14268,8 +14280,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "f6cc3e9501d2b6bca8cad7c28c631c97527c17a57a76aeec5f3710343e1f7fc4",
-    "size": 255386,
+    "sha256": "7aa2cb43fae60b865d222eb173cf405fc6b89886495b6f9c40a972bc7cb594d9",
+    "size": 255414,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -16040,8 +16052,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "52d8732d9760353c98e61bbda4aa3c09c8a33b15bfb790829b9d4c33acf4b713",
-    "size": 167199,
+    "sha256": "e8f45ee186651ef35a7567ce9bc41c78c03aff70c8d157823cbaa56fca6a2fb0",
+    "size": 167729,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",

@@ -149,6 +149,48 @@ describe("Delete with Undo (SHL-15)", () => {
   });
 });
 
+describe("Rename from the sidebar (SHL-15)", () => {
+  const sideField = () => must(root.querySelector<HTMLInputElement>(".sb-lays .lp-rename input"));
+  const sideType = (text: string) => act(() => { const el = sideField(); el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+  const sideKey = (k: string) => act(() => { sideField().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const openRename = (name: string) => {
+    click(root.querySelector(`.sb-lays [aria-label="More for ${name}"]`));
+    const menu = must(document.querySelector<HTMLElement>(`[role="menu"][aria-label="Layout ${name}"]`));
+    click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes("Rename")));
+  };
+
+  it("the pinned row's menu has Rename; the row becomes the name field and Enter saves", () => {
+    mount();
+    act(() => { layout.value = { mode: 2, items: [term, notes] }; });
+    act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
+    openRename("Pair");
+    expect(sideField().value).toBe("Pair");
+    sideType("Review bench");
+    sideKey("Enter");
+    expect(savedLayouts.value.map((s) => s.name)).toEqual(["Review bench"]);
+    expect(root.querySelector(".sb-lays .lp-rename")).toBeNull();
+    expect(root.querySelector(".sb-lays .sb-lay .t")?.textContent).toBe("Review bench");
+    act(() => { vi.runAllTimers(); });
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More for Review bench");
+  });
+
+  it("refuses an empty or taken name under the field; Escape keeps the old name", () => {
+    mount();
+    act(() => { layout.value = { mode: 2, items: [term, notes] }; });
+    act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); saveCurrentLayout({ name: "Solo" }); });
+    openRename("Pair");
+    sideType("  ");
+    sideKey("Enter");
+    expect(root.querySelector(".sb-lays .lp-rename-err")?.textContent).toContain("A layout needs a name");
+    sideType("solo");
+    sideKey("Enter");
+    expect(root.querySelector(".sb-lays .lp-rename-err")?.textContent).toContain("Pick a different name");
+    sideKey("Escape");
+    expect(savedLayouts.value.map((s) => s.name).sort()).toEqual(["Pair", "Solo"]);
+    expect(root.querySelector(".sb-lays .lp-rename")).toBeNull();
+  });
+});
+
 describe("Apply with Undo (SHL-15, SHL-19)", () => {
   it("a saved layout applied from the picker can be undone from its toast", () => {
     mount();

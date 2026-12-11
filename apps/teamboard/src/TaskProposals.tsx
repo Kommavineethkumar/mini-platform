@@ -181,7 +181,12 @@ export function TaskProposals({ id, tools, writable, receiptStore, onClose, onAp
     reset(); setError(undefined); setNotice(undefined);
     setPair({ ...currentPair.current, [n]: value });
   };
-  return <Dialog title="Compare task proposals" width={640} onClose={() => { if (!lock.current) onClose(); }}
+  const close = () => {
+    if (!alive.current || lock.current) return;
+    alive.current = false;
+    onClose();
+  };
+  return <Dialog title="Compare task proposals" width={640} onClose={close}
     sub="Pick two proposals from different people, then review exactly what will be saved."
     footer={<>
       <Button disabled={busy || !!pending || openCurrent} onClick={() => void reload()}>Refresh proposals</Button>

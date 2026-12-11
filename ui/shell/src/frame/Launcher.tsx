@@ -2,10 +2,11 @@
 // Reached from the sidebar's "All apps" button, the palette's "Open app…" and ⌘⇧A. The model is state/launcherModel.ts.
 // The Pinned group is an icon grid whose order the person arranges (drag, or Alt+Shift+Arrow); every tile can also be
 // opened somewhere in particular: its arrange bar (the button, or Alt+Return) or a drag to a zone at the window's edge
-// (state/launcherArrange.ts). A click and Return still just open the app.
+// (state/launcherArrange.ts). A click and Return still just open the app. The first nine apps, in the order drawn, carry a
+// number key (flow LIB-17): ⌘1 to ⌘9 on macOS, Ctrl+1 to Ctrl+9 elsewhere, shown on the tile, open that app.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
-import type { LauncherApp } from "../state/launcherModel";
+import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
 import { openCore, winH, winW } from "../state/store";
@@ -50,6 +51,7 @@ function neighbour(from: HTMLElement, key: string, all: HTMLElement[]): HTMLElem
 }
 
 const PINNED_TILES = '.lc-grid[data-group="pinned"] .lc-row';
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export function Launcher() {
   const [q, setQ] = useState("");
@@ -106,6 +108,8 @@ export function Launcher() {
   const arranging = arrangeFor.value;
   const drag = launcherDrag.value;
   useLocalFlip(g.pinned.map((r) => r.app.id), root, { selector: PINNED_TILES });
+  const numbered = numberedTiles(g);
+  const digitOf = (group: LauncherGroupId, id: string) => numbered.find((t) => t.group === group && t.appId === id)?.digit;
 
   const toggleArrange = (r: LauncherApp, group: LauncherGroupId) => {
     if (arrangeFor.peek() === r.app.id && arrGroupRef.current === group) { closeBar(); return; }
@@ -179,6 +183,7 @@ export function Launcher() {
       options: isArranging ? arrangeOptionsFor(r.app) : undefined,
       lift: lifted ? { dx: drag!.x - dragFrom.current.x, dy: drag!.y - dragFrom.current.y } : undefined,
       gap: group === "pinned" && pinGap !== null && !lifted ? (pinGap === index ? "before" : pinGap === count && index === count - 1 ? "after" : undefined) : undefined,
+      digit: digitOf(group, r.app.id),
       onOpen: open, onArrange: arrange, onToggleArrange: toggleArrange, onDragStart: startDrag,
     };
   };
@@ -187,7 +192,16 @@ export function Launcher() {
   const onKey = (e: KeyboardEvent) => {
     const t = tiles();
     const arrow = e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "ArrowLeft" || e.key === "ArrowRight";
-    if (e.key === "Enter" && e.altKey && !e.metaKey && !e.ctrlKey) {
+    const digit = (isMac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && !e.isComposing ? tileDigit(e.code) : null;
+    if (digit !== null) {
+      // ⌘1 to ⌘9 (Ctrl elsewhere): open the app with that number. Taken here, so the layout keys behind the launcher stay put.
+      e.preventDefault(); e.stopPropagation();
+      if (e.repeat) return;
+      const hit = numbered.find((t) => t.digit === digit);
+      const list = !hit ? null : hit.group === "results" ? g.results : g[hit.group];
+      const row = hit && list?.find((r) => r.app.id === hit.appId);
+      if (row) open(row);
+    } else if (e.key === "Enter" && e.altKey && !e.metaKey && !e.ctrlKey) {
       // Alt+Return: the arrange bar of the focused tile (from the field: of the first result).
       const at = e.target === input.current ? (first ? { row: first, group: (g.results ? "results" : g.pinned.length ? "pinned" : g.recent.length ? "recent" : "all") as LauncherGroupId } : null) : rowOf(document.activeElement);
       if (!at) return;
@@ -244,7 +258,7 @@ export function Launcher() {
           )}
         </div>
         <div class="lc-foot">
-          <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span><span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
+          <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
           <span style={{ flex: 1 }} />
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
           <span><Kbd>esc</Kbd> close</span>

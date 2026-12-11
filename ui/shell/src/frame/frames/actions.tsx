@@ -14,14 +14,17 @@ import { stripCapacity } from "../../state/topbarActionsModel";
 import { useMoreActions } from "../MoreActions";
 import { AccountMenu } from "../sidebar/AccountMenu";
 import { sidebarCommand } from "../sidebar/commands";
+import { offerCloseUndo } from "../sidebar/closeUndo";
 import { WINDOW_DRAG_ATTR } from "../windowDrag";
 import { newAction, plusAction, splitMode } from "./model";
 
 export { attention, useAppButton, type AppButtonHandlers } from "../sidebar/appButton";
 
-/** Closes a row (a tab), as the sidebar's close button does. */
-export function closeEntry(e: SbEntry): Promise<unknown> {
-  return sidebarCommand(e, "close");
+/** Closes a row (a tab), as the sidebar's close button does: with Undo when the app kept it (flow TAB-03, sidebar/closeUndo.ts). */
+export async function closeEntry(e: SbEntry): Promise<unknown> {
+  const answer = await sidebarCommand(e, "close");
+  offerCloseUndo(e, answer);
+  return answer;
 }
 
 /** Opens the palette ("Search everything"). From a frame's button it is the slow way: the first time, a hint shows the key. */

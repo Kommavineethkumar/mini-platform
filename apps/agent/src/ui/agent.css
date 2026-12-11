@@ -1355,6 +1355,8 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rules { width: 100%; border-collapse: collapse; }
 .ag-rules th { text-align: left; font-weight: var(--fw-medium); padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; vertical-align: top; }
 .ag-rules td { padding: var(--sp-15) 0; display: flex; gap: var(--sp-15); flex-wrap: wrap; }
+.ag-board-limits { border: 0; padding: 0; margin: var(--sp-2) 0; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ag-board-limits legend { padding: 0; }
 .ag-rules tr + tr { border-top: 1px solid var(--hair); }
 @media (max-width: 560px) {
   .ag-mail { padding: var(--sp-4) var(--sp-35) var(--sp-5); }
@@ -1631,3 +1633,11 @@ button.todo-strip:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .ag-main > .ag-bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
+
+/* AGT-74 · Research mode's cited report under a finished Research run's answer (ResearchReport.tsx). */
+.research-report { border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); margin: var(--sp-2) 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.research-report-head { display: flex; align-items: center; gap: var(--sp-15); }
+.research-report-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.research-report-sources { margin: 0; padding-inline-start: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.research-report-note { margin: 0; font-size: var(--fs-micro); }
