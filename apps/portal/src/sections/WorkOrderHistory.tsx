@@ -97,6 +97,9 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
   const [lrev, setLrev] = useState<number>();
   const [rrev, setRrev] = useState<number>();
   const [submitted, submit] = useState<{ left: RecommendationRef; right: RecommendationRef }>();
+  const changeCount = useRef(0);
+  const reviewedChange = changeCount.current;
+  const invalidate = () => { changeCount.current++; submit(undefined); };
   const a = orders.find(order => order.id === left);
   const b = orders.find(order => order.id === right);
   const choice = (side: "First" | "Second", other: WorkOrderSummary | undefined, value: string, change: (id: string) => void) =>
@@ -110,14 +113,14 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
   return <section aria-label="Compare recommendations">
     <h3>Compare recommendations</h3>
     <p>Choose reports from two different teams. Portal checks that you are the named reviewer for both.</p>
-    {choice("First", b, left, id => { setLeft(id); setLrev(undefined); submit(undefined); })}
+    {choice("First", b, left, id => { setLeft(id); setLrev(undefined); invalidate(); })}
     {a && <RevisionPicker key={`l-${a.id}`} account={account} order={a} label="First revision" value={lrev}
-      change={value => { setLrev(value); submit(undefined); }} />}
-    {choice("Second", a, right, id => { setRight(id); setRrev(undefined); submit(undefined); })}
+      change={value => { setLrev(value); invalidate(); }} />}
+    {choice("Second", a, right, id => { setRight(id); setRrev(undefined); invalidate(); })}
     {b && <RevisionPicker key={`r-${b.id}`} account={account} order={b} label="Second revision" value={rrev}
-      change={value => { setRrev(value); submit(undefined); }} />}
+      change={value => { setRrev(value); invalidate(); }} />}
     <Button size="sm" disabled={!a || !b || !lrev || !rrev} onClick={() => {
-      if (a && b && lrev && rrev) submit({ left: { order: a, revision: lrev }, right: { order: b, revision: rrev } });
+      if (reviewedChange === changeCount.current && a && b && lrev && rrev) submit({ left: { order: a, revision: lrev }, right: { order: b, revision: rrev } });
     }}>Compare selected revisions</Button>
     {submitted && <ComparisonView account={account} {...submitted} />}
   </section>;
