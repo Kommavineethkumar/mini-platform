@@ -1396,10 +1396,14 @@ describe("Canvas chat", () => {
       await click(chatButton());
       await waitFor(() => expect(host.textContent).toContain("could not read the saved draft"));
       expect(composer()?.disabled).toBe(true);
-      expect(button("Retry reading draft")).not.toBeNull();
-      await click(button("Retry reading draft"));
+      const retry = need(button("Retry reading draft"), "saved-draft retry");
+      await click(retry);
       await waitFor(() => expect(composer()?.value).toBe("Private review thoughts"));
       expect(composer()?.disabled).toBe(false);
+      await typeIn("Newer private review thoughts");
+      await click(retry);
+      await tick(20);
+      expect(composer()?.value).toBe("Newer private review thoughts");
       expect(reads).toEqual([`${key}:sending`, key, `${key}:sending`, key]);
       expect(write).not.toHaveBeenCalled();
       expect(device.store.get(key)).toEqual(saved);

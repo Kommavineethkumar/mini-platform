@@ -65,7 +65,12 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
   const [restored, setRestored] = useState(false);
   const savedHint = useId();
   const [loaded, setLoaded] = useState(!draftStorage);
-  const [readFailed, setReadFailed] = useState(false);
+  const [readFailure, showReadFailure] = useState<symbol>();
+  const activeReadFailure = useRef<symbol>();
+  const setReadFailure = (failure?: symbol) => {
+    activeReadFailure.current = failure;
+    showReadFailure(failure);
+  };
   const [readAttempt, setReadAttempt] = useState(0);
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -97,7 +102,7 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
           }
         }
         setLoaded(true);
-      })().catch(() => { if (reading) setReadFailed(true); });
+      })().catch(() => { if (reading) setReadFailure(Symbol()); });
     }
     return () => { reading = false; live.current = false; };
   }, [kv, workspace, key, holdKey, readAttempt]);
@@ -295,9 +300,13 @@ export function ChatPanel({ chat, peers, onClose, draftStorage }: {
       </header>
       <ErrorNote error={chat.error} />
       {problem && <p role="alert" class="chat-note">{problem}</p>}
-      {readFailed && <div class="chat-note">
+      {readFailure && <div class="chat-note">
         <p role="alert">This device could not read the saved draft.</p>
-        <Button type="button" size="sm" onClick={() => { setReadFailed(false); setReadAttempt(n => n + 1); }}>Retry reading draft</Button>
+        <Button type="button" size="sm" onClick={() => {
+          if (closed.current || activeReadFailure.current !== readFailure) return;
+          setReadFailure();
+          setReadAttempt(n => n + 1);
+        }}>Retry reading draft</Button>
       </div>}
       {held && !chat.refusals.some(row => row.clientId === held.attemptId) && <div class="chat-note" style={{ flexDirection: "column", alignItems: "stretch" }}>
         <p>{deliveryConfirmed ? "Portal confirmed delivery. Retry to clear the saved copy on this device without sending again."
