@@ -60,6 +60,23 @@ it("does not clear the download list from a dismissed popover", async () => {
   expect(live.downloads.value).toHaveLength(0);
 });
 
+it("preserves a download that finishes before an older Clear button repaints", async () => {
+  live.noteDownload({ downloadId: "old-finished", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  live.noteDownload({ downloadId: "new", state: "started", suggestedFilename: "new.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const clear = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Clear");
+  const old = clear();
+  if (!old) throw new Error("Missing Clear control");
+  await act(() => {
+    live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, { private: true });
+    old.click(); old.click();
+  });
+  expect(live.downloads.value.map(d => d.downloadId)).toEqual(["new"]);
+  expect(clear()).toBeTruthy();
+  await act(() => clear()?.click());
+  expect(live.downloads.value).toEqual([]);
+});
+
 it("shows byte progress, cancels from the button, and cancels on removal", async () => {
   const cancel = vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
   live.noteDownload({ downloadId: "dl", state: "progress", suggestedFilename: "report.pdf", receivedBytes: 1_200_000, totalBytes: 4_000_000 }, { wvId: "cr" });
