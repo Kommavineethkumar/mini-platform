@@ -10,6 +10,10 @@
 // each frame's parts, in reading order, right after its pane's body among the shell's parts. A frame that answers nothing is
 // stepped over as one part, the pane.
 //
+// The same holds for the one app frame outside a pane (round forty-seven): while the Island app draws the island in the top bar's
+// middle, that part (`shell.topband.centre`) holds the Island's frame as a pane's body holds its app's (`frameItemOf`), so pointing,
+// Tab, ⌘, and "Change this…" reach the Island's pill and Voice button and its own settings.
+//
 // Only read: nothing here changes the app or its settings. point.ts drives it (and registers the `point.part` handler), so this
 // file needs nothing from the pointing state.
 import { signal } from "@preact/signals";
@@ -19,6 +23,7 @@ import { appById } from "../../state/store";
 import { api } from "../../api/client";
 import type { SettingDef } from "@mini/types";
 import type { Rect } from "@mini/types/layoutEdit";
+import { ISLAND_ITEM_ID } from "../voice/hostState";
 
 /** A named part inside an app frame, as reported, with its box in the window (clipped to the frame). */
 export interface FramePart { itemId: string; appId: string; part: PointPart; box: Rect }
@@ -41,6 +46,19 @@ export function frameEl(itemId: string): HTMLIFrameElement | null {
   return typeof document === "undefined" ? null : document.querySelector<HTMLIFrameElement>(`iframe[data-item="${esc(itemId)}"]`);
 }
 
+/**
+ * The frame item a shell part holds, whose own named parts pointing reaches: a pane's body holds its app's frame, and the top bar's
+ * middle (`shell.topband.centre`) holds the Island app's frame while that app draws the island (round forty-seven: "an app outside a
+ * pane"). The Island's frame counts only while the person can see it there: the shell hides it from people and the keyboard
+ * (`aria-hidden`, `inert`) whenever the shell's own island, Voice or the Pointer tail shows instead.
+ */
+export function frameItemOf(el: Element | null): string | undefined {
+  const pane = paneItemOf(el);
+  if (pane || !el || el.getAttribute("data-mini-region") !== "shell.topband.centre") return pane;
+  const iframe = frameEl(ISLAND_ITEM_ID);
+  return iframe && !iframe.closest('[inert], [aria-hidden="true"]') ? ISLAND_ITEM_ID : undefined;
+}
+
 const rectOf = (el: Element): Rect => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
 
 /** A part's rect from the frame's viewport into the window, clipped to the frame. Null when nothing of it is inside. */
@@ -60,11 +78,12 @@ const told = new Set<string>();
 const clear = () => { if (framePart.peek()) framePart.value = null; };
 
 /**
- * The pointer is at (x, y) in the window over `target` (the part under it). Over a pane's body that holds a running app frame, ask
- * that frame what is there; anywhere else forget the app part. Called on every pointer move while pointing.
+ * The pointer is at (x, y) in the window over `target` (the part under it). Over a part that holds a running app frame (a pane's body,
+ * or the island while the Island app draws it), ask that frame what is there; anywhere else forget the app part. Called on every
+ * pointer move while pointing.
  */
 export function probeFrame(target: HTMLElement | null, x: number, y: number): void {
-  const itemId = paneItemOf(target);
+  const itemId = frameItemOf(target);
   const ctx = itemId ? frameById(itemId) : undefined;
   const iframe = itemId ? frameEl(itemId) : null;
   if (!itemId || !ctx?.ready || !iframe) { asked = null; clear(); return; }
@@ -89,9 +108,9 @@ export function takeFramePart(ctx: FrameCtx, msg: PointPartMessage, active: bool
   framePart.value = { itemId: ctx.itemId, appId: ctx.appId, part: msg.part, box };
 }
 
-/** The app part outlined for `target` now, if any (`target` must be the body of the pane the part is in). */
+/** The app part outlined for `target` now, if any (`target` must be the part that holds the frame the part is in). */
 export function framePartFor(target: HTMLElement | null, fp: FramePart | null = framePart.peek()): FramePart | null {
-  return fp && paneItemOf(target) === fp.itemId ? fp : null;
+  return fp && frameItemOf(target) === fp.itemId ? fp : null;
 }
 
 /** A panel opens on `target`: hold its app part (if one is outlined there) for the panel. */
@@ -114,7 +133,7 @@ export const frameListsSeen = signal(0);
  */
 export function askFrameLists(targets: readonly HTMLElement[]): void {
   for (const el of targets) {
-    const itemId = paneItemOf(el);
+    const itemId = frameItemOf(el);
     const ctx = itemId ? frameById(itemId) : undefined;
     if (!itemId || !ctx?.ready || !frameEl(itemId)) continue;
     const prev = lists.get(itemId);
@@ -151,7 +170,7 @@ export function pointStops(targets: readonly HTMLElement[]): PointStop[] {
   const out: PointStop[] = [];
   for (const el of targets) {
     out.push({ el, fp: null });
-    const itemId = paneItemOf(el);
+    const itemId = frameItemOf(el);
     const l = itemId ? lists.get(itemId) : undefined;
     const ctx = itemId ? frameById(itemId) : undefined;
     const iframe = itemId ? frameEl(itemId) : null;
