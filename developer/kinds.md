@@ -153,7 +153,20 @@ A plugin names the app it extends and the point it attaches to, and says what it
 
 `extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). A plugin's permissions are its own: the host's never pass to it.
 
-What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. What does not exist yet: host apps declaring extension points, the shell checking `contributes` against them, and plugin UI slots. A plugin's own `actions` do appear in the command palette today, badged "Add-on" so its titles cannot pass for an app's. A plugin written now is correct for when they arrive; the point ids it names are the host's to define.
+What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. The shell declares one extension point of its own, `palette.commands`, and no host app declares any yet; the shell does not check `contributes` against any other point, and there are no plugin UI slots. A point id a plugin names for another host is correct for when that host defines it.
+
+#### Commands in the palette
+
+A plugin's own `actions` appear in the command palette, badged "Add-on" (the kind comes from Mini's listing, never from the plugin's words) so its titles cannot pass for an app's. To give one of them a better name there, attach to the shell's point and list it:
+
+```json
+"extends": [{ "app": "mini.shell", "point": "palette.commands", "range": "^1.0.0" }],
+"contributes": {
+  "palette.commands": [{ "id": "jot", "title": "Jot in Vim", "description": "Quick jot", "action": "vim.open" }]
+},
+```
+
+A command is only a name for an action the plugin declares itself, so its permissions, its side effect and the confirmation before it runs are the action's own and do not change. The shell keeps an entry only when `extends` attaches to `mini.shell` / `palette.commands`, the `id` is lowercase letters, digits, `.`, `_` or `-` (at most 64), the `title` is one line of at most 60 characters, `action` names an action in the same manifest, and neither the `id` nor the `action` repeats an earlier entry; it keeps at most 12 and drops the rest without repairing them. `description` (at most 160 characters) is searchable. The confirmation dialog still names the action by its own title.
 
 A plugin that has a view in a top-level slot is refused. Split it into an app and a plugin.
 

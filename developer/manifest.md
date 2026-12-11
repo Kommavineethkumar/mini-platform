@@ -495,7 +495,7 @@ The path must stay inside the package (no `..`, no absolute or drive path, no ba
 | --- | --- |
 | `kind` | Optional: `app`, `plugin`, `service`, `pack` or `extension`. The kind is derived from the rest of the manifest; a declared kind that disagrees is an install error. Older hosts ignore it |
 | `extends` | Plugins and packs: `[{app, point, range}]`, at most 16. `app` is the host app id, `point` a dotted lowercase point id, `range` a version range with full versions. With a view in a top-level slot it is an install error: a plugin has no screen of its own |
-| `contributes` | Plugins: what is added to each point, keyed by point id. Carried as raw JSON; not yet checked against the host's point |
+| `contributes` | Plugins: what is added to each point, keyed by point id. Carried as raw JSON; the shell checks `palette.commands` (developer/kinds.md) and no other point yet |
 | `pack` | Packs: `{type, engine \| languagePack \| theme}`; `type` is `engine`, `language`, `theme` or `skills`. Exactly the block the type needs; a skills pack needs `skills`. A pack never has `entry.worker` |
 | `webExtension` | Extensions: an object, for example `{ "root": "extension/" }` (provisional) |
 | `background` | Services: an object; makes the package a service. Not run yet |

@@ -27,4 +27,27 @@ describe("palette action rows", () => {
     expect(addon?.keywords).toContain("Add-on");
     expect(own?.keywords).not.toContain("Add-on");
   });
+
+  it("show the name a plugin gives its own action, keep the badge, and still run the real action", async () => {
+    await seed();
+    const { recordPluginCommands, keepPluginCommands } = await import("../state/contributions");
+    const { buildItems } = await import("./Palette");
+    recordPluginCommands("dev.acme.vim", {
+      extends: [{ app: "mini.shell", point: "palette.commands", range: "^1.0.0" }],
+      actions: [{ id: "dev.acme.vim.add" }],
+      contributes: { "palette.commands": [{ id: "jot", title: "Jot in Vim", description: "Quick jot", action: "dev.acme.vim.add" }] },
+    });
+    try {
+      const a = action("dev.acme.vim.add", "dev.acme.vim");
+      const item = buildItems([a]).find((i) => i.id === "action:dev.acme.vim.add");
+      expect(item?.title).toBe("Jot in Vim");
+      expect(item?.sub).toBe("Add-on · dev.acme.vim.add");
+      expect(item?.keywords).toEqual(expect.arrayContaining(["Quick jot", "Add a note", "Add-on"]));
+      expect(item?.data).toBe(a);
+      // Another plugin's action of the same id is not renamed.
+      expect(buildItems([action("dev.acme.vim.add", "dev.mini.notes")])[0]?.title).toBe("Add a note");
+    } finally {
+      keepPluginCommands(new Set());
+    }
+  });
 });

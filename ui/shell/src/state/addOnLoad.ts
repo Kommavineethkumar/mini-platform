@@ -9,6 +9,7 @@
 // rows leave `extends` out. The pure part (hostLoad, addOnWarning, monitorParams) is tested in addOnLoad.test.ts.
 import { signal } from "@preact/signals";
 import type { ShellApp } from "../api/client";
+import { keepPluginCommands, recordPluginCommands } from "./contributions";
 
 /** Three or more add-on frames open at once in one host app show the warning (D32). */
 export const ADDON_WARN_AT = 3;
@@ -76,8 +77,8 @@ const readVersion = new Map<string, string>();
 const reading = new Map<string, Promise<void>>();
 
 /**
- * Read `extends` of every installed add-on not yet read at its installed version (the slim app rows leave it out), and drop
- * apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out until next time.
+ * Read `extends` (and the palette commands in `contributes`, state/contributions.ts) of every installed add-on not yet read at
+ * its installed version (the slim app rows leave them out), and drop apps that are gone. `load` is the local host's `GET /apps/{id}`. A read that fails leaves that add-on out until next time.
  */
 export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: string) => Promise<{ manifest: unknown }>): Promise<void> {
   const plugins = list.filter((a) => kindOf(a) === "plugin");
@@ -88,6 +89,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
     for (const id of readVersion.keys()) if (!ids.has(id)) readVersion.delete(id);
     addOnHosts.value = kept;
   }
+  keepPluginCommands(ids);
   await Promise.all(plugins.filter((a) => readVersion.get(a.id) !== a.version).map((a) => {
     const key = `${a.id}@${a.version}`;
     let p = reading.get(key);
@@ -95,6 +97,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
       p = load(a.id).then((full) => {
         readVersion.set(a.id, a.version);
         addOnHosts.value = new Map([...addOnHosts.peek(), [a.id, hostsOfManifest(full.manifest)]]);
+        recordPluginCommands(a.id, full.manifest);
       }, () => { /* left out until the next refresh */ }).finally(() => { reading.delete(key); });
       reading.set(key, p);
     }
@@ -105,6 +108,7 @@ export async function refreshAddOnHosts(list: readonly ShellApp[], load: (id: st
 /** Tests only. */
 export function resetAddOnHostsForTest(): void {
   addOnHosts.value = new Map();
+  keepPluginCommands(new Set());
   readVersion.clear();
   reading.clear();
 }
