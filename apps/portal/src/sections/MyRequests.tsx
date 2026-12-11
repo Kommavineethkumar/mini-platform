@@ -30,7 +30,7 @@ function ScopedMyRequests() {
   const agent = useResource(async () => (await api.agentRequests(org)).filter((r) => r.userId === s.me.user.id).sort((a, b) => b.createdAt - a.createdAt), [org]);
   // Each source may fail on its own (an older portal, a signed-out device list) without blanking the rest.
   const asked = useResource(async () => {
-    const [access, devices] = await Promise.all([workspaceAccess(s.account, org).catch(() => undefined), myDevices(s.account).catch(() => [])]);
+    const [access, devices] = await Promise.all([workspaceAccess(s.account, org).catch(() => undefined), myDevices(s.account).catch(() => undefined)]);
     return { access, devices };
   }, [s.account, org], false, ["members"]);
   const nameOf = usePackageNames((subs.data ?? []).filter((l) => !l.name).map((l) => l.packageId));
@@ -39,7 +39,7 @@ function ScopedMyRequests() {
   const everything = (d: NonNullable<typeof asked.data>): MyRequest[] => newestFirst([
     ...fromAccess([...(d.access?.mine ?? []), ...(d.access?.recentWithdrawals ?? [])], (id) => d.access?.available.find((a) => a.workspaceId === id)?.approvers ?? []),
     ...fromListings(subs.data ?? [], (l) => l.name ?? nameOf(l.packageId)),
-    ...fromDevices(d.devices),
+    ...fromDevices(d.devices ?? []),
   ]);
   const reloadAll = async () => { await Promise.all([asked.reload(), subs.reload()]); };
 
@@ -49,8 +49,25 @@ function ScopedMyRequests() {
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
       <MyAiSpend org={org} />
       {tab === "all" ? (
-        <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
-          {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />}
+        <Async res={asked}>
+          {(d) => {
+            const rows = everything(d);
+            const loading = asked.loading || subs.loading;
+            const unavailable = [
+              ...(!d.access ? ["workspace access requests"] : []),
+              ...(!d.devices ? ["device requests"] : []),
+              ...(subs.error ? ["app submissions"] : []),
+            ];
+            return <>
+              {unavailable.length > 0 && <Banner tone="warn">
+                Could not load {unavailable.join(", ")}. <Button size="sm" disabled={loading} onClick={() => void reloadAll()}>Retry request lists</Button>
+              </Banner>}
+              {rows.length > 0 ? <AllRequests rows={rows} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />
+                : loading ? <p role="status">Loading request lists…</p>
+                : unavailable.length === 0 ? <EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />
+                : null}
+            </>;
+          }}
         </Async>
       ) : tab === "submissions" ? (
         <Async res={subs} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="upload" title="No submissions" sub="Apps you publish to a project, workspace or the organisation wait here for an approver." />}>
