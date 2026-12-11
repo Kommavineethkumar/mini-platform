@@ -75,7 +75,7 @@ The manifest describes every action for people and agents:
           },
           "kinFrom": {
             "type": "string",
-            "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+            "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
           }
         },
         "required": [

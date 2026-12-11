@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
 import { labKin, resetLabsForTest } from "../../state/labs";
-import { __resetRoomsForTests } from "../../state/roomsStore";
+import { __resetRoomsForTests, saveAsRoom } from "../../state/roomsStore";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, toasts, winW } from "../../state/store";
@@ -120,5 +120,40 @@ describe("Reopen a closed tab on a pulled thread", () => {
     expect(closedTabId("notes\u001fn1")).toBeNull();
     expect(closedTabId(`${B}\u001fa b`)).toBeNull();
     expect(closedTabId(`${B}\u001ft_0-x`)).toBe("t_0-x");
+  });
+});
+
+describe("a note that cites a tab now closed (Browser \"Save page to Notes\", apps/notes `sourceLinks`)", () => {
+  const N = "dev.mini.notes";
+  // The note keeps citing t0 after the tab closed: Notes cannot see tabs, and ROOMS-SPEC 3.8 keeps a link to a gone entry.
+  const note: SbEntry = { appId: N, id: "n1", kind: "item", title: "Ring buffer notes", lastActiveAt: 9, from: [{ rel: "cites", id: "t0", appId: B }] };
+  const noteRow = () => must(root.querySelector<HTMLElement>(`[data-entry="${N}\u001fn1"]`), "note row");
+
+  it("lists the tab on the note's thread as closed, with Reopen; the mark only counts it", async () => {
+    apps.value = [app(B, "Browser"), app(N, "Notes")];
+    sidebarEntries.value = [...ROWS, note];
+    layout.value = { mode: 2, items: [v("b", B), v("n", N)] };
+    saveAsRoom({ name: "Research" });
+    draw();
+    expect(noteRow().querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("1 related");
+    press(must(noteRow().querySelector(".sb-r"), "note button"), "k");
+    const item = [...root.querySelectorAll<HTMLElement>(".rm-kin-item")].find((b) => b.getAttribute("aria-label")?.startsWith("A closed tab"));
+    expect(item?.getAttribute("aria-label")).toBe("A closed tab, cited by it, closed");
+    expect(reopenBtns().map((b) => b.getAttribute("aria-label"))).toEqual(["Reopen A closed tab"]);
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+
+    // Reopened with the same id, the tab is the note's live relative again and reads "Cited in" it.
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, ids: ["t0"], undo: "kin:reclose:1234" });
+    act(() => must(reopenBtns()[0], "reopen").click());
+    await flush();
+    expect(vi.mocked(sidebarCommand).mock.calls[0]?.slice(1)).toEqual(["action", { action: KIN_REOPEN_ACTION }]);
+    sidebarEntries.value = [tab("t0", { title: "Ring buffers" }), ...ROWS, note];
+    draw();
+    expect(reopenBtns()).toHaveLength(0);
+    expect(root.querySelector(".rm-kin")?.textContent).toContain("Ring buffers");
+    press(must(noteRow().querySelector(".sb-r"), "note button"), "Escape");
+    expect(root.querySelector(".rm-kin")).toBeNull();
+    expect(noteRow().querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cites Ring buffers");
+    expect(rowOf("t0").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cited in Ring buffer notes, 2 related");
   });
 });

@@ -2,6 +2,7 @@ import { mini } from "./mini";
 import { evalIn, pages } from "./pages";
 import { tabs } from "./state";
 import { clipText } from "./core/share";
+import { citedTabOf } from "./core/kinCited";
 import { quietToast } from "./live";
 
 export const readPageSelection = (tabId: string) => evalIn<string>(tabId, 'String(window.getSelection?.() ?? "").trim().slice(0, 4000)');
@@ -46,10 +47,12 @@ export async function sharePageAction(tabId: string, action: PageAction, selecte
       return;
     }
     if (action === "editor") { mini.ui.openView({ app: "dev.mini.editor", view: "main", slot: "pane", params: { draft: { text, title, sourceUrl: tab.url } } }); return; }
-    // Kin: a page saved to Notes names its tab (the id only), so the note cites it and the tab shows "Cited in" the note.
+    // Kin: a page or selection saved to Notes names its tab (the id only), so the note cites it and the tab shows "Cited in" the
+    // note; an agent-driven tab is saved with no link (core/kinCited.ts).
+    const kinFrom = citedTabOf(tab);
     const result = action === "askPage" || action === "askSelection"
       ? await mini.intents.send({ intent: "ask.agent", data: { prompt: action === "askPage" ? `Help me understand ${title}` : `Explain this selection from ${title}`, attachments: [{ kind: "page", title, url: tab.url, text }] } })
-      : await mini.intents.send({ intent: "create.note", data: { title, text: clipText({ title, url: tab.url }, text), kinFrom: tab.id } });
+      : await mini.intents.send({ intent: "create.note", data: { title, text: clipText({ title, url: tab.url }, text), ...(kinFrom ? { kinFrom } : {}) } });
     if (!result.ok && result.status === "error") quietToast(result.error?.message ?? "No app is available for this action.");
   } catch (e) { quietToast((e as Error).message); }
 }

@@ -304,11 +304,17 @@ describe("Kin in Rooms: a page saved to Notes", () => {
     expect(sidebarCommand).not.toHaveBeenCalled();
   });
 
-  it("with the lab off the tab carries no mark", () => {
+  it("with the lab off the tab carries no mark, and neither does the note", () => {
     labKin.value = false;
     apps.value = [app("browser", "Browser"), app("notes", "Notes")];
     sidebarEntries.value = [...THREAD, saved];
+    layout.value = { mode: 2, items: [v("b", "browser"), v("n", "notes")] };
+    focusedId.value = "b";
+    saveAsRoom({ name: "Research" });
     draw();
     expect(rowOf("t1").querySelector(".rm-kin-mark")).toBeNull();
+    expect(rowIn("notes", "n1")).not.toBeNull();
+    expect(rowIn("notes", "n1").querySelector(".rm-kin-mark")).toBeNull();
+    expect(JSON.stringify(roomsState.value)).not.toContain("\"from\"");
   });
 });
