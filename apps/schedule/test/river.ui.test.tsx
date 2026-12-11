@@ -454,7 +454,7 @@ describe("due dates as flags", () => {
       mock.mine.push({ id, value, seq: 7 });
       return { id, value, seq: 7 };
     });
-    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
     try {
       await act(() => flag("Ship the docs").click());
       await act(() => need(buttonStarting("Plan here"), "Plan here").click());
