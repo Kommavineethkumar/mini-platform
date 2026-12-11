@@ -114,9 +114,9 @@ describe("Bot Studio 2.0: Fleet Home", () => {
     expect(fleet).not.toBeNull();
     const stat = (k: string) => fleet.querySelector(`[data-stat="${k}"] dd`)!.textContent;
     expect(stat("Bots")).toBe("2");
-    expect(stat("Circuits open")).toBe("1");
+    expect(stat("Stopped after failures")).toBe("1");
     expect(fleet.querySelector(`[data-bot="${relay}"]`)!.getAttribute("data-circuit")).toBe("open");
-    expect(fleet.querySelector(`[data-bot="${relay}"]`)!.textContent).toContain("Circuit open");
+    expect(fleet.querySelector(`[data-bot="${relay}"]`)!.textContent).toContain("Stopped after repeated failures");
     expect(fleet.querySelectorAll("[data-archetype]")).toHaveLength(BOT_ARCHETYPES.length);
     await act(() => { fleet.querySelector<HTMLButtonElement>(`[data-bot="${id}"]`)!.click(); });
     expect(c.state.studioBotId).toBe(id);

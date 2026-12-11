@@ -11,11 +11,11 @@ const bot = (extra: Partial<Conversation> = {}, deadLetters = 0) =>
 
 describe("fleetTone", () => {
   it("calls a bot with a trigger on, and nothing wrong, healthy", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(true)] }))).toEqual({ tone: "ok", label: "Healthy" });
+    expect(fleetTone(bot({ botTriggers: [trigger(true)] }))).toEqual({ tone: "ok", label: "Ready" });
   });
 
   it("calls a bot whose triggers are all switched off paused, never healthy", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(false)] }))).toEqual({ tone: "warn", label: "Paused" });
+    expect(fleetTone(bot({ botTriggers: [trigger(false)] }))).toEqual({ tone: "warn", label: "Paused: its triggers are off" });
   });
 
   it("says a bot with no trigger runs on demand", () => {
@@ -23,9 +23,9 @@ describe("fleetTone", () => {
   });
 
   it("puts what is wrong ahead of paused", () => {
-    expect(fleetTone(bot({ botTriggers: [trigger(false)], botHealth: { circuitOpen: true, consecutiveFailures: 5 } as Conversation["botHealth"] })).label).toBe("Circuit open");
-    expect(fleetTone(bot({ botTriggers: [trigger(false)] }, 2)).label).toBe("Needs attention");
-    expect(fleetTone(bot({ botTriggers: [trigger(true)], botHealth: { consecutiveFailures: 1 } as Conversation["botHealth"] })).label).toBe("Recovering");
+    expect(fleetTone(bot({ botTriggers: [trigger(false)], botHealth: { circuitOpen: true, consecutiveFailures: 5 } as Conversation["botHealth"] })).label).toBe("Stopped after repeated failures");
+    expect(fleetTone(bot({ botTriggers: [trigger(false)] }, 2)).label).toBe("2 failed runs wait for a retry");
+    expect(fleetTone(bot({ botTriggers: [trigger(true)], botHealth: { consecutiveFailures: 1 } as Conversation["botHealth"] })).label).toBe("Last run failed");
   });
 });
 
@@ -38,7 +38,7 @@ describe("fleetStats", () => {
 
   it("marks paused, open circuits and dead letters only when there are some", () => {
     const tones = (list: ReturnType<typeof bot>[]) => Object.fromEntries(fleetStats(list).map(([k, , t]) => [k, t]));
-    expect(tones([bot({ botTriggers: [trigger(true)] })])).toMatchObject({ Paused: undefined, "Circuits open": undefined, "Dead letters": undefined });
-    expect(tones([bot({ botTriggers: [trigger(false)] }, 1)])).toMatchObject({ Paused: "warn", "Dead letters": "danger" });
+    expect(tones([bot({ botTriggers: [trigger(true)] })])).toMatchObject({ Paused: undefined, "Stopped after failures": undefined, "Failed runs waiting": undefined });
+    expect(tones([bot({ botTriggers: [trigger(false)] }, 1)])).toMatchObject({ Paused: "warn", "Failed runs waiting": "danger" });
   });
 });

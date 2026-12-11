@@ -3,7 +3,7 @@ import { Button, Checkbox, Chip, EmptyPanel, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
-import { scopeLabel } from "../bot";
+import { TILE_WORDS, botHealth, runtimeStanding, scopeLabel } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
@@ -14,16 +14,13 @@ import { LoadFailed } from "./LoadFailed";
 export interface FleetTone { tone: "" | "ok" | "warn" | "danger"; label: string }
 
 /**
- * What is wrong comes first (an open circuit, dead letters, failures it is recovering from); then whether it runs by
- * itself at all: every trigger it has switched off is Paused, no trigger is On demand, and only then Healthy.
+ * The words and colour come from the shared vocabulary in `ui/bot.ts`, so a bot reads the same here as in its chat.
+ * Only On demand is Fleet's own: it says how a bot starts, and never hides trouble.
  */
 export function fleetTone(b: BotRuntimeState): FleetTone {
-  if (b.circuitState === "open") return { tone: "danger", label: "Circuit open" };
-  if (b.deadLetterCount) return { tone: "danger", label: "Needs attention" };
-  if (b.circuitState === "half_open") return { tone: "warn", label: "Recovering" };
-  if (b.paused) return { tone: "warn", label: "Paused" };
-  if (b.triggerCount === 0) return { tone: "", label: "On demand" };
-  return { tone: "ok", label: "Healthy" };
+  const st = runtimeStanding(b);
+  if (st.why === "ready" && b.triggerCount === 0) return { tone: "", label: TILE_WORDS.onDemand };
+  return botHealth(st);
 }
 
 /** The fleet's counts, each with the colour it is shown in when it is not zero. A bot is in one of the first three. */
@@ -35,10 +32,10 @@ export function fleetStats(list: readonly BotRuntimeState[]): [label: string, co
   return [
     ["Bots", list.length],
     ["Running by themselves", count((b) => !b.paused && b.triggerCount > 0)],
-    ["On demand", count((b) => !b.paused && b.triggerCount === 0)],
-    ["Paused", paused, paused ? "warn" : undefined],
-    ["Circuits open", open, open ? "danger" : undefined],
-    ["Dead letters", dead, dead ? "danger" : undefined],
+    [TILE_WORDS.onDemand, count((b) => !b.paused && b.triggerCount === 0)],
+    [TILE_WORDS["triggers-off"], paused, paused ? "warn" : undefined],
+    [TILE_WORDS.circuit, open, open ? "danger" : undefined],
+    [TILE_WORDS.retry, dead, dead ? "danger" : undefined],
   ];
 }
 

@@ -3,6 +3,7 @@
 import { BOT_LIMITS, clampBotBound, clampBotIdentity, isBotPersona, isBotScope, keepTriggerMakers, parseBotHandoffs, parseBotIdentity, parseBotSkills, parseBotTriggers, type BotBound } from "../core/bot-limits";
 import type { BotAvatarState } from "@mini/kit";
 import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, Run, Thinking } from "../core/types";
+import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
 import type { UiState } from "./uiState";
@@ -240,6 +241,38 @@ export function botStateLine(st: BotStanding): string {
   }
   return STANDING_WORDS[st.why];
 }
+
+/** The colour a bot's standing is said in. "" is neutral. */
+export type BotTone = "" | "ok" | "warn" | "danger";
+
+/** Trouble is danger, ready is ok, what has no problem of its own is neutral, and anything that waits, works, or was paused is warn. */
+export const STANDING_TONES: Record<BotStandingWhy, BotTone> = {
+  answer: "warn", approval: "warn", budget: "warn", held: "warn", "needs-you": "warn",
+  thinking: "warn", step: "warn", working: "warn", elsewhere: "warn",
+  circuit: "danger", retry: "danger", failed: "danger",
+  archived: "", "triggers-off": "warn", ready: "ok", new: "",
+};
+
+/** A bot's health as every surface says it: the colour and words of its standing. */
+export function botHealth(st: BotStanding): { tone: BotTone; label: string } {
+  return { tone: STANDING_TONES[st.why], label: botStateLine(st) };
+}
+
+/**
+ * A fleet row's standing, from the bot engine's runtime state: the same order `botStanding` reads a chat in (trouble,
+ * then put away, then paused, then ready). A runtime state has no run in flight, so nothing here waits or works.
+ */
+export function runtimeStanding(b: BotRuntimeState): BotStanding {
+  if (b.circuitState === "open") return { state: "trouble", why: "circuit" };
+  if (b.deadLetterCount > 0) return { state: "trouble", why: "retry", count: b.deadLetterCount };
+  if (b.circuitState === "half_open" || b.lastStatus === "error") return { state: "trouble", why: "failed" };
+  if (!b.enabled) return { state: "paused", why: "archived" };
+  if (b.paused) return { state: "paused", why: "triggers-off" };
+  return { state: "idle", why: "ready" };
+}
+
+/** The fleet's counts, in the words of the standings they count. "On demand" says how a bot starts, not its health. */
+export const TILE_WORDS = { circuit: "Stopped after failures", retry: "Failed runs waiting", "triggers-off": "Paused", onDemand: "On demand" } as const;
 
 /** What a run's starter is named from: the bot's triggers, and the chats this view lists. */
 export interface RunStarterContext {
