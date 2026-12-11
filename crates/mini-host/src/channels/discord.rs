@@ -60,6 +60,8 @@ const DEFAULT_RETRY: Duration = Duration::from_secs(5);
 const MAX_MESSAGE_CHARS: usize = 200;
 /// The longest `content` Discord takes, which a file's caption is.
 const MAX_CAPTION_CHARS: usize = 2000;
+/// The largest file Discord takes from a bot anywhere, a server's boosts aside. A larger one is not sent.
+const MAX_FILE_OUT_BYTES: u64 = 10 * 1024 * 1024;
 /// `DIRECT_MESSAGES`, the only intent asked for. It is not privileged, and Discord sends the text of a
 /// direct message to the bot without the privileged `MESSAGE_CONTENT` intent.
 const INTENTS: u64 = 1 << 12;
@@ -267,10 +269,14 @@ impl ChannelAdapter for Discord {
         true
     }
 
-    /// One message with the file attached and the caption, if any, as its text. Discord refuses a file
-    /// larger than the channel allows with HTTP 413.
+    /// One message with the file attached and the caption, if any, as its text. A file over
+    /// [`MAX_FILE_OUT_BYTES`] is refused here, before anything is sent; Discord refuses one larger than the
+    /// channel allows with HTTP 413.
     fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
         Box::pin(async move {
+            if file.bytes.len() as u64 > MAX_FILE_OUT_BYTES {
+                return Err(too_large(MAX_FILE_OUT_BYTES));
+            }
             let path = ["channels", channel(chat_id)?, "messages"];
             let (boundary, body) = upload_form(&file);
             self.rest.request(token, "file upload", reqwest::Method::POST, &path, Sent::Form { boundary, body }).await.map(drop)
@@ -2327,5 +2333,18 @@ mod tests {
         assert!(matches!(fake.discord.send_file(TOKEN, "50/0", file()).await, Err(ChannelError::Transient(_))));
         assert_eq!(fake.api.calls.lock().unwrap().len(), before, "a chat id that is not one was sent");
         secret_free(&Discord::with_base("http://127.0.0.1:1/api/v10").send_file(TOKEN, "500", file()).await.unwrap_err());
+    }
+
+    #[tokio::test]
+    async fn a_file_too_large_for_discord_is_refused_before_anything_is_sent() {
+        let fake = Fake::start().await;
+        let file = |bytes| FileOut { name: "big.bin", mime: "application/octet-stream", bytes, caption: None };
+        let bytes = vec![0u8; MAX_FILE_OUT_BYTES as usize + 1];
+        let error = fake.discord.send_file(TOKEN, "500", file(&bytes)).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient(format!("the Discord file is larger than {MAX_FILE_OUT_BYTES} bytes")));
+        assert!(fake.api.calls.lock().unwrap().is_empty());
+        // One byte fewer is sent: it is the stand-in, which takes far less, that refuses it or hangs up.
+        let error = fake.discord.send_file(TOKEN, "500", file(&bytes[1..])).await.unwrap_err();
+        assert!(matches!(&error, ChannelError::Transient(why) if why.starts_with("Discord file upload ")), "{error:?}");
     }
 }

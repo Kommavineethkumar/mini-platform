@@ -57,6 +57,10 @@ const NO_ADDRESS_FOR: Duration = Duration::from_secs(120);
 const MAX_DETAIL_CHARS: usize = 200;
 /// The longest caption WhatsApp takes with a file.
 const MAX_CAPTION_CHARS: usize = 1024;
+/// The largest picture WhatsApp takes as an `image`. A larger one is not sent.
+const MAX_IMAGE_OUT_BYTES: u64 = 5 * 1024 * 1024;
+/// The largest file WhatsApp takes as a `document`. A larger one is not sent.
+const MAX_DOCUMENT_OUT_BYTES: u64 = 100 * 1024 * 1024;
 /// The one host the Cloud API gives media addresses on. The access token is sent to no other: not to
 /// another of Meta's hosts, and not to a host under this one.
 const FILE_HOST: &str = "lookaside.fbsbx.com";
@@ -845,8 +849,13 @@ impl ChannelAdapter for WhatsApp {
         Box::pin(async move {
             let creds = Creds::read(token)?;
             let mime = media_type(file.mime);
-            let id = self.upload(&creds, &file, mime).await?;
             let kind = if matches!(mime, "image/jpeg" | "image/png" | "image/webp") { "image" } else { "document" };
+            // Refused here, before the upload: WhatsApp would take the bytes and then refuse the message.
+            let max_bytes = if kind == "image" { MAX_IMAGE_OUT_BYTES } else { MAX_DOCUMENT_OUT_BYTES };
+            if file.bytes.len() as u64 > max_bytes {
+                return Err(too_large(max_bytes));
+            }
+            let id = self.upload(&creds, &file, mime).await?;
             let mut media = json!({ "id": id });
             if kind == "document" {
                 media["filename"] = json!(file_name(file.name));
@@ -2412,6 +2421,25 @@ mod tests {
         assert_eq!(body.matches(&format!("--{boundary}")).count(), 4, "three parts and the end");
         let calls = rig.graph.calls.lock().unwrap();
         assert_eq!(calls[1].body["document"], json!({ "id": MEDIA, "filename": ".._a___X-Evil: 1_____b_.txt" }));
+    }
+
+    #[tokio::test]
+    async fn a_file_too_large_for_whatsapp_is_refused_before_anything_is_uploaded() {
+        let rig = upload_rig().await;
+        let file = |mime, bytes| FileOut { name: "big", mime, bytes, caption: None };
+        let too_large = |max: u64| ChannelError::Transient(format!("the WhatsApp file is larger than {max} bytes"));
+        // Never written to, so it takes no memory to speak of.
+        let bytes = vec![0u8; MAX_DOCUMENT_OUT_BYTES as usize + 1];
+        let picture = &bytes[..MAX_IMAGE_OUT_BYTES as usize + 1];
+        assert_eq!(rig.whatsapp.send_file(&creds(), "16505551234", file("application/pdf", &bytes)).await, Err(too_large(MAX_DOCUMENT_OUT_BYTES)));
+        assert_eq!(rig.whatsapp.send_file(&creds(), "16505551234", file("image/png", picture)).await, Err(too_large(MAX_IMAGE_OUT_BYTES)));
+        assert_eq!(rig.graph.calls(), 0);
+        // One byte fewer is a picture that is sent, and what is too large for a picture is not for a document:
+        // it is the stand-in, which takes far less, that refuses them or hangs up.
+        for (mime, bytes) in [("image/png", &picture[1..]), ("application/pdf", picture)] {
+            let error = rig.whatsapp.send_file(&creds(), "16505551234", file(mime, bytes)).await.unwrap_err();
+            assert!(matches!(&error, ChannelError::Transient(why) if why.starts_with("WhatsApp file upload ")), "{mime}: {error:?}");
+        }
     }
 
     #[tokio::test]

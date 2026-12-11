@@ -66,6 +66,8 @@ const MAX_ERROR_CODE_CHARS: usize = 64;
 const MAX_FILE_ID_CHARS: usize = 64;
 /// The longest text sent along with a file.
 const MAX_CAPTION_CHARS: usize = 1000;
+/// The largest file Slack takes. A larger one is not sent.
+const MAX_FILE_OUT_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// The one host Slack serves a workspace's files from, and takes uploads at. The bot token is sent to no
 /// other, and a file's bytes are sent to no other.
@@ -824,8 +826,13 @@ impl ChannelAdapter for Slack {
     /// Slack's three steps, which need the bot scope `files:write`: ask where to upload, post the bytes
     /// there, then say the upload is complete and which chat it is for. The bytes go only to an address on
     /// [`FILE_HOST`] over `https`. Slack works out the file's type from its name and its bytes.
+    ///
+    /// A file over [`MAX_FILE_OUT_BYTES`] is refused before the first of them.
     fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
         Box::pin(async move {
+            if file.bytes.len() as u64 > MAX_FILE_OUT_BYTES {
+                return Err(too_large(MAX_FILE_OUT_BYTES));
+            }
             let keys = Keys::read(token)?;
             let name = file_name(file.name);
             // This method reads a form and nothing else.
@@ -2418,6 +2425,18 @@ mod tests {
         fake.reply(UPLOAD_URL, json!({ "ok": true, "upload_url": url, "file_id": "F0UPLOAD1" }));
         fake.fail(COMPLETE, "missing_scope");
         assert_eq!(slack.send_file(&token(), "D1", notes(None)).await, Err(needed));
+    }
+
+    #[tokio::test]
+    async fn a_file_too_large_for_slack_is_refused_before_anything_is_asked() {
+        let fake = Fake::new();
+        let slack = uploading(&fake).await;
+        // Never written to, so it takes no memory to speak of.
+        let bytes = vec![0u8; MAX_FILE_OUT_BYTES as usize + 1];
+        let file = FileOut { name: "big.bin", mime: "application/octet-stream", bytes: &bytes, caption: None };
+        let error = slack.send_file(&token(), "D1", file).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient(format!("the Slack file is larger than {MAX_FILE_OUT_BYTES} bytes")));
+        assert!(fake.calls(UPLOAD_URL).is_empty() && fake.uploads.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
