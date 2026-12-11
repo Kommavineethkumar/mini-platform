@@ -8,8 +8,8 @@ import { DEFAULT_SHORTCUT, detectPlatform, judge, platformLabels, recordKey, sav
 
 type Note = { kind: "warn" | "err" | "ok"; text: string };
 
-/** `onChange` may return whether the save was kept; the saved line waits for it and stays away when it was not. */
-export function ShortcutRecorder({ value, onChange }: { value: string; onChange: (accelerator: string) => void | Promise<boolean | void> }) {
+/** `onChange` resolves whether the save was kept; the saved line waits for it and stays away when it was not. */
+export function ShortcutRecorder({ value, onChange }: { value: string; onChange: (accelerator: string) => Promise<boolean> }) {
   const platform = detectPlatform();
   const [rec, setRec] = useState(false);
   /** A chord that was pressed and passed, waiting for Save. */
@@ -42,16 +42,23 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
     setBusy(true);
     try {
       const kept = keys === value ? true : await onChange(keys);
-      if (kept === false) return; // the settings view says why; the chord stays offered
+      if (!kept) return; // the settings view says why; the chord stays offered
       setDraft(null);
       setNote({ kind: "ok", text: savedShortcutLine(keys, platform) });
     } finally { setBusy(false); }
   };
   const cancel = () => { setDraft(null); setNote(null); };
+  // Esc while a new chord waits for Save keeps the old one, as Cancel does.
+  useEffect(() => {
+    if (!draft) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); setDraft(null); setNote(null); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [draft]);
   const reads = draft ? platformLabels(draft) : null;
 
   return (
-    <div class="recorder" onKeyDown={draft ? (e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } } : undefined}>
+    <div class="recorder">
       <div class="rec-row">
         <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>
         {draft ? (
@@ -62,16 +69,16 @@ export function ShortcutRecorder({ value, onChange }: { value: string; onChange:
         ) : (
           <>
             <Button size="sm" onClick={() => { setNote(null); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
-            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(null); onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
+            {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(null); void onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
           </>
         )}
       </div>
       {rec && <div class="rec-hint" role="status" aria-live="polite">Press the keys you want to use, then the key itself. Esc cancels.</div>}
       {reads && (
-        <div class="rec-platforms" role="group" aria-label="How each platform says it">
+        <fieldset class="rec-platforms" aria-label="How each platform says it">
           <div class="rec-hint">How each platform says it. Save keeps these keys; your old shortcut stays until then.</div>
-          <dl>{reads.map((r) => <div key={r.platform}><dt>{r.name}</dt><dd><Kbd>{r.label}</Kbd></dd></div>)}</dl>
-        </div>
+          <dl>{reads.map((r) => <div key={r.platform} class="rec-pf-row"><dt>{r.name}</dt><dd><Kbd>{r.label}</Kbd></dd></div>)}</dl>
+        </fieldset>
       )}
       {note && <div class={`rec-note ${note.kind}`} role={note.kind === "err" ? "alert" : "status"}>{note.text}</div>}
     </div>

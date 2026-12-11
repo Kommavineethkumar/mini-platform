@@ -85,7 +85,7 @@ describe("how a new talk shortcut reads on each platform (flow VOI-08)", () => {
       { platform: "windows", name: "Windows", label: "Shift+Win+Space" },
       { platform: "linux", name: "Linux", label: "Shift+Super+Space" },
     ]);
-    expect(platformLabels("Ctrl+Alt+KeyM")!.map((p) => p.label)).toEqual(["⌃⌥M", "Ctrl+Alt+M", "Ctrl+Alt+M"]);
+    expect(platformLabels("Ctrl+Alt+KeyM")?.map((p) => p.label)).toEqual(["⌃⌥M", "Ctrl+Alt+M", "Ctrl+Alt+M"]);
     expect(platformLabels("nonsense")).toBeNull();
   });
   it("says it was saved and how to try it", async () => {

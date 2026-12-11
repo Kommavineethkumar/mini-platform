@@ -306,7 +306,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
   );
 }
 
-function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => void; err: string | null; focus?: "shortcut" | "provider" | null; onDone: () => void }) {
+function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => Promise<boolean>; err: string | null; focus?: "shortcut" | "provider" | null; onDone: () => void }) {
   // Opened from the status card's Change link: bring that setting into view and put the keyboard on its control.
   useEffect(() => {
     if (!focus) return;

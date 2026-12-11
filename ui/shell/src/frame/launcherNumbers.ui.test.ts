@@ -25,16 +25,16 @@ beforeEach(() => {
 });
 afterEach(() => { window.removeEventListener("keydown", outside); act(() => render(null, root)); root.remove(); launcher.hide(); launcher.replacePinned(null); arrangeFor.value = null; launcherDrag.value = null; apps.value = []; layout.value = { mode: 1, items: [] }; vi.unstubAllGlobals(); });
 const key = (target: Element, o: KeyboardEventInit) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...o })); });
-const input = () => root.querySelector<HTMLInputElement>('input[role="combobox"]')!;
-const hints = () => [...root.querySelectorAll<HTMLElement>(".lc-row")].map((r) => [r.closest<HTMLElement>(".lc-grid")!.dataset.group, r.dataset.app, r.querySelector(".lc-num")?.textContent ?? null]);
+const input = (): HTMLInputElement => { const el = root.querySelector<HTMLInputElement>('input[role="combobox"]'); if (!el) throw new Error("no search field"); return el; };
+const hints = () => [...root.querySelectorAll<HTMLElement>(".lc-row")].map((r) => [r.closest<HTMLElement>(".lc-grid")?.dataset.group, r.dataset.app, r.querySelector(".lc-num")?.textContent ?? null]);
 
 it("numbers Pinned first, then the apps not shown yet, one number per app", () => {
   expect(hints()).toEqual([
     ["pinned", "c", formatShortcut("Mod+1")], ["pinned", "a", formatShortcut("Mod+2")],
     ["all", "a", null], ["all", "b", formatShortcut("Mod+3")], ["all", "d", formatShortcut("Mod+4")], ["all", "c", null],
   ]);
-  expect(root.querySelector('.lc-row[data-app="c"] .lc-open')!.getAttribute("aria-keyshortcuts")).toContain(isMac ? "Meta+1" : "Control+1");
-  expect(root.querySelector(".lc-foot")!.textContent).toContain("open by number");
+  expect(root.querySelector('.lc-row[data-app="c"] .lc-open')?.getAttribute("aria-keyshortcuts")).toContain(isMac ? "Meta+1" : "Control+1");
+  expect(root.querySelector(".lc-foot")?.textContent).toContain("open by number");
 });
 
 it("the number key opens that app from the search field, and the window's own keys never see it", () => {

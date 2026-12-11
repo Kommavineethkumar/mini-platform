@@ -198,8 +198,8 @@ export function Launcher() {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
       const hit = numbered.find((t) => t.digit === digit);
-      const list = hit ? (hit.group === "results" ? g.results : g[hit.group]) : null;
-      const row = list?.find((r) => r.app.id === hit!.appId);
+      const list = !hit ? null : hit.group === "results" ? g.results : g[hit.group];
+      const row = hit && list?.find((r) => r.app.id === hit.appId);
       if (row) open(row);
     } else if (e.key === "Enter" && e.altKey && !e.metaKey && !e.ctrlKey) {
       // Alt+Return: the arrange bar of the focused tile (from the field: of the first result).

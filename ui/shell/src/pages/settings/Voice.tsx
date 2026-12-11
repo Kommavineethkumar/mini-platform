@@ -43,6 +43,13 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
     return () => window.removeEventListener("keydown", down, true);
   }, [rec]);
   const cancel = () => { setDraft(null); setNote(""); };
+  // Esc while a new chord waits for Save keeps the old one, as Cancel does.
+  useEffect(() => {
+    if (!draft) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.isComposing) { e.stopPropagation(); setDraft(null); setNote(""); } };
+    window.addEventListener("keydown", esc, true);
+    return () => window.removeEventListener("keydown", esc, true);
+  }, [draft]);
   const save = async () => {
     if (!draft || busy) return;
     setBusy(true);
@@ -50,8 +57,7 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
   };
   const reads = draft ? platformLabels(draft) : null;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}
-      onKeyDown={draft ? (e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } } : undefined}>
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
       {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
       {draft ? (
         <>
@@ -65,10 +71,10 @@ export function ShortcutField({ value, onSave, onReset }: { value: string; onSav
         </>
       )}
       {reads && (
-        <div role="group" aria-label="How each platform says it" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-1)" }}>
+        <fieldset aria-label="How each platform says it" style={{ flexBasis: "100%", border: 0, margin: 0, padding: 0, minWidth: 0, display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-1)" }}>
           <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>How each platform says it. Save keeps these keys; your old shortcut stays until then.</span>
           {reads.map((r) => <span key={r.platform} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.name}</span><Kbd>{r.label}</Kbd></span>)}
-        </div>
+        </fieldset>
       )}
       {note && <span class="muted" role="status" style={{ flexBasis: "100%", textAlign: "right", fontSize: "var(--fs-sm)" }}>{note}</span>}
     </div>

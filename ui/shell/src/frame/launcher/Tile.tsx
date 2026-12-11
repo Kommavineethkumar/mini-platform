@@ -56,8 +56,8 @@ export function Tile({ row, group, index, arranging, options, lift, gap, digit, 
             {row.badges.length > 2 && <Chip size="sm" class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</Chip>}
             {row.required && <Chip size="sm" tone="warn" class="lc-badge">Required</Chip>}
           </span>
-          {digit && <kbd class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</kbd>}
         </button>
+        {digit && <span class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</span>}
         <UpdateButton appId={app.id} class="lc-upd" />
         <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title="Open as… (Alt+Return)" onClick={() => onToggleArrange(row, group)}>
           <Icon name="columns" size={15} />
