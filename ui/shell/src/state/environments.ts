@@ -136,3 +136,16 @@ export function lastConnectedNote(link: LinkState, at: number | null | undefined
   const sameDay = new Date(now).toDateString() === when.toDateString();
   return `Last connected ${sameDay ? time : `${when.toLocaleDateString(undefined, { month: "short", day: "numeric" })}, ${time}`}. What you see may be out of date.`;
 }
+
+/**
+ * SYN-09: the tag every pane header of a window bound to a remote environment wears ("· on studio-mac" with a link glyph),
+ * or null in a window on this computer. A bound window is served by the other computer's host, so every view in it runs
+ * there. The name comes from another computer: it is only ever drawn as text.
+ */
+export interface PaneEnvironmentTag { text: string; title: string; state: LinkState["state"] }
+export function paneEnvironmentTag(env: MiniEnvironment, link: LinkState): PaneEnvironmentTag | null {
+  if (env.kind !== "remote") return null;
+  const name = env.name.trim() || "another computer";
+  return { text: `on ${name}`, title: `Runs on ${name} (${linkLabel(link)}). This window is bound to that environment.`, state: link.state };
+}
+export const paneEnvironment: ReadonlySignal<PaneEnvironmentTag | null> = computed(() => paneEnvironmentTag(current.value, currentLink.value));

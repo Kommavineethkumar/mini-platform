@@ -12,6 +12,8 @@ import { autoStatus, resumeAuto } from "../state/autoLookRuntime";
 import { allLooks } from "../state/looks";
 import { LOOK_NAME_MAX } from "../state/appearance";
 import { announce } from "../state/announce";
+import { contexts, focused, launchable } from "../state/store";
+import { autoTargets, type AutoTarget } from "../state/autoLookTargets";
 
 type Kind = Condition["kind"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -51,6 +53,10 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
   const [match, setMatch] = useState<DisplayMatch>(w?.kind === "display" ? w.match : "external");
   const [min, setMin] = useState(w?.kind === "width" && w.min !== undefined ? String(w.min) : "");
   const [max, setMax] = useState(w?.kind === "width" && w.max !== undefined ? String(w.max) : "");
+  const targets = autoTargets(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name })), contexts.value);
+  // A new App rule starts on the app in the focused pane; a new Workspace rule on the active workspace.
+  const [app, setApp] = useState(w?.kind === "app" ? w.app : targets.apps.find((t) => t.id === focused.peek()?.appId)?.id ?? targets.apps[0]?.id ?? "");
+  const [ws, setWs] = useState(w?.kind === "workspace" ? w.workspace : targets.activeWorkspace ?? targets.workspaces[0]?.id ?? "");
   const [look, setLook] = useState(rule ? refValue(rule.look) : "theme:dark");
   const [err, setErr] = useState("");
   const displaysKnown = autoStatus.value.displaysKnown;
@@ -62,7 +68,15 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
       if (!days.length) { setErr("Choose at least one day."); return; }
       when = { kind: "schedule", from, to, ...(days.length < 7 ? { days: [...days].sort((a, b) => a - b) } : {}) };
     } else if (kind === "display") when = { kind: "display", match };
-    else {
+    else if (kind === "app") {
+      if (!app) { setErr("Choose an app."); return; }
+      const label = labelOf(targets.apps, app, w?.kind === "app" ? w.label : undefined);
+      when = { kind: "app", app, ...(label ? { label } : {}) };
+    } else if (kind === "workspace") {
+      if (!ws) { setErr("Choose a workspace."); return; }
+      const label = labelOf(targets.workspaces, ws, w?.kind === "workspace" ? w.label : undefined);
+      when = { kind: "workspace", workspace: ws, ...(label ? { label } : {}) };
+    } else {
       const lo = intOrUndef(min), hi = intOrUndef(max);
       if (lo === undefined && hi === undefined) { setErr("Give a smallest or a largest width."); return; }
       if (lo !== undefined && hi !== undefined && lo > hi) { setErr("The smallest width is larger than the largest."); return; }
@@ -87,6 +101,8 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
           <option value="schedule">Time of day</option>
           <option value="display">Displays (best effort)</option>
           <option value="width">Window width</option>
+          <option value="app">Focused app</option>
+          <option value="workspace">Workspace</option>
         </select>
       </div>
       {kind === "schedule" && (
@@ -118,6 +134,28 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
             </select>
           </div>
           <div class="al-note">{displaysKnown ? "Mini can only tell one display from several, not which is built in." : "This window cannot see your displays yet, so this rule will not apply here."}</div>
+        </>
+      )}
+      {kind === "app" && (
+        <>
+          <div class="al-f">
+            <label for={id("app")}>App</label>
+            <select id={id("app")} class="al-in" value={app} onChange={(e) => { setApp(e.currentTarget.value); setErr(""); }}>
+              {withSaved(targets.apps, app, w?.kind === "app" ? w.label : undefined).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <div class="al-note">Applies while a pane of this app is the focused one.</div>
+        </>
+      )}
+      {kind === "workspace" && (
+        <>
+          <div class="al-f">
+            <label for={id("ws")}>Workspace</label>
+            <select id={id("ws")} class="al-in" value={ws} onChange={(e) => { setWs(e.currentTarget.value); setErr(""); }}>
+              {withSaved(targets.workspaces, ws, w?.kind === "workspace" ? w.label : undefined).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </div>
+          <div class="al-note">Applies while this window is in this workspace.</div>
         </>
       )}
       {kind === "width" && (
@@ -154,6 +192,12 @@ export function RuleEditor({ rule, idPrefix, onDone }: { rule?: AutoRule; idPref
   );
 }
 
+/** The name to keep with a rule: the target's name now, else the one saved with it. */
+const labelOf = (list: readonly AutoTarget[], id: string, saved?: string) => list.find((t) => t.id === id)?.name ?? saved ?? "";
+/** The choices, with the rule's own target kept when it is no longer listed (an app removed, a workspace left). */
+const withSaved = (list: readonly AutoTarget[], id: string, saved?: string): AutoTarget[] =>
+  !id || list.some((t) => t.id === id) ? [...list] : [...list, { id, name: `${saved || id} (not here now)` }];
+
 /** The rules, in precedence order, each with Edit and Delete (and Move in Settings); "Add rule" at the end. */
 export function RuleList({ idPrefix, reorder = false }: { idPrefix: string; reorder?: boolean }) {
   const [editing, setEditing] = useState<string | null>(null); // a rule id, "new", or null
@@ -185,7 +229,7 @@ export function RuleList({ idPrefix, reorder = false }: { idPrefix: string; reor
       )}
       {editing === "new"
         ? <RuleEditor idPrefix={`${idPrefix}-new`} onDone={() => setEditing(null)} />
-        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display or window width"} onClick={() => setEditing("new")}><Icon name="plus" size={11} />Add rule</button>}
+        : <button type="button" class="al-btn add" disabled={full} title={full ? `You can keep ${AUTO_RULES_MAX} rules` : "Switch the Look by time, display, window width, focused app or workspace"} onClick={() => setEditing("new")}><Icon name="plus" size={11} />Add rule</button>}
     </div>
   );
 }
@@ -197,7 +241,7 @@ export function AutoLookSection() {
     <section class="qs-sec al-sec" aria-labelledby="qs-h-auto">
       <div class="al-head">
         <h3 class="qs-h" id="qs-h-auto">Auto</h3>
-        <button type="button" class={`qs-switch${on ? " on" : ""}`} aria-pressed={on} aria-describedby="qs-auto-state" title="Switch the Look by time, display or window width" onClick={() => setAutoEnabled(!on)}>
+        <button type="button" class={`qs-switch${on ? " on" : ""}`} aria-pressed={on} aria-describedby="qs-auto-state" title="Switch the Look by time, display, window width, focused app or workspace" onClick={() => setAutoEnabled(!on)}>
           <span class="qs-knob" aria-hidden="true" /><span class="qs-sw-t">Auto</span>
         </button>
       </div>

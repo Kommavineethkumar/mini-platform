@@ -73,6 +73,7 @@ import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
+import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
 import "./tabDrop.css";
 
@@ -188,10 +189,25 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="app" title={longTip(t.app)}>{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
+      <PaneEnvTag compact={compact} />
       {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
+  );
+}
+
+/** SYN-09: "· on studio-mac" and a link glyph, on every pane of a window bound to a remote environment; nothing otherwise. */
+export function PaneEnvTag({ compact }: { compact?: boolean }) {
+  const tag = paneEnvironment.value;
+  if (!tag) return null;
+  return (
+    <span class="ph-env" data-state={tag.state} data-testid="pane-environment" title={tag.title}>
+      <span class="sep" aria-hidden="true">·</span>
+      {!compact && <span class="ph-env-t">{tag.text}</span>}
+      {compact && <span class="sr-only">{tag.text}</span>}
+      <Icon name="link" size={11} />
+    </span>
   );
 }
 

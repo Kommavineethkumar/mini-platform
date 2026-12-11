@@ -1666,7 +1666,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       if (panes.length) {
         ls.set("mini.firstRunSeen", true);
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length };
+        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
