@@ -43,7 +43,9 @@ import { KinThread, focusRowOf } from "./Rooms";
 import { KinLooseOffers } from "./kinLoose";
 import { GravitySank, sankNotice } from "./GravitySank";
 import { newlySunk } from "../../state/gravitySank";
-import { PileThumbs, pileDrop, tidyLoose } from "./Stacks";
+import { PileThumbs, pileDrop, TIDY_LABEL } from "./Stacks";
+import { openTidy } from "./tidyApply";
+import { TidyReview } from "./TidyReview";
 import { ClosedRow, ClosedToday, reopenClosedRows } from "./ClosedTabs";
 
 // ---------------------------------------------------------------- what is in front
@@ -535,8 +537,9 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <div class="sb-loose">
           <span class="sb-fstack">{loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
           <button type="button" class="t" aria-expanded={open} onClick={() => flip("thread:loose", active)}>{loose.length} loose {loose.length === 1 ? "tab" : "tabs"}</button>
-          <button type="button" class="sb-tidy" onClick={() => tidyLoose(loose, piles)} aria-label="Tidy: ask the agent to sort loose tabs into piles"><Icon name="wand" size={13} />Tidy</button>
+          <button type="button" class="sb-tidy" onClick={() => openTidy(loose, piles)} aria-label={TIDY_LABEL}><Icon name="wand" size={13} />Tidy</button>
         </div>
+        <TidyReview />
         <KinLooseOffers loose={loose} />
         {open && loose.map((e) => rowOf(e, "thread:loose"))}
       </div>

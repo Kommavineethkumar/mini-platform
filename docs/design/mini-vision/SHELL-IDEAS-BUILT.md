@@ -3980,3 +3980,35 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   hairline in `EntryRow`. Also not built: the stack pulse (Thread's live pile card already says "agent working"), a
   "Needs you · N" section heading, and the float does not hold still under the pointer as the Attention lab's lift does.
   Not looked at in a running Mini window.
+
+## Flow TAB-07: Tidy loose tabs with a review step (`sidebar.html#flow=TAB-07`; on by default, no Labs entry)
+
+- Already on main: the "N loose tabs" tray with a Tidy button in the Thread and Stacks sidebars, which handed the loose
+  tabs to the Agent app as a prompt (`tidyPrompt`, plus Kin's sets by tab id with that lab on). Missing for the flow: a
+  proposal, a review step, accept all or edit, and an Undo.
+- Built, the proposal: Tidy now opens a review card under the loose tray with stacks proposed on the device, with no model
+  call. The rule is fixed and tested: loose Browser tabs (no stack, not pinned, private, hidden or in the agent's hands)
+  on one site make a stack named after the site; of the rest, the title word most tabs share (three letters or more, not
+  a filler word) makes a stack named by every word its tabs share, and again until no two tabs share one; the rest stay
+  loose. At most 20 stacks of 60 tabs, as the Browser takes in one call.
+- Built, the review: each stack's name is a text box; untick a tab to leave it loose; drop a whole stack (Keep brings it
+  back); a line counts what moves and what stays loose; a name that matches an existing stack says it adds to it. Cancel
+  or Escape closes the card and nothing moves.
+- Built, Group all and Undo: "Group all" runs the Browser's own `browser.tabs.group.v1` as the person through the host
+  (`api.invoke`, like a palette action), sending stack names, colours and tab ids only. The Browser's answer says which
+  tabs moved; the toast "Tidied 4 tabs into 2 stacks" offers Undo for ten seconds, which asks the Browser for its tab list
+  and takes out only the tabs still in the stack Tidy put them in (an emptied stack goes with them), naming any moved
+  since. A refusal keeps the card open with the Browser's words; an approval the host asks for shows the usual Review toast.
+- Kept: "Ask the agent to tidy" on the card is the old hand-off, unchanged.
+- On by default: it fully works in the shell and the Browser with actions that already exist, needs nothing new from the
+  Rust host, sends nothing off the device and gives the agent nothing new.
+- Code: ui/shell/src/state/tidyProposal.ts (`proposeTidy`, `tidyable`, `titleWords`, the edits, `keptStacks`,
+  `groupInput`, `movedFrom`, `undoBatches`), ui/shell/src/frame/sidebar/tidyApply.ts (`openTidy`, `groupAll`, `undoTidy`,
+  `tidyLoose` moved here from Stacks.tsx), ui/shell/src/frame/sidebar/TidyReview.tsx and tidy.css, wired into Stacks.tsx and
+  Thread.tsx. Tests: ui/shell/src/state/tidyProposal.test.ts (the rule, names, limits, edits, the call's input, what moved,
+  Undo's batches) and ui/shell/src/frame/sidebar/tidyReview.ui.test.ts (the card in both layouts, editing, Group all and
+  Undo through a mocked host, a refusal, an approval, the agent hand-off); thread.kinLoose.ui.test.ts now reaches the agent
+  through the card.
+- Left: the mock's "tabs fly into stacks" motion; a stack proposed into an existing stack by its words (today only a name
+  that matches one joins it); keeping Kin's sets together in the local proposal (the agent hand-off still carries them);
+  Undo after the toast is gone. Not looked at in a running Mini window.
