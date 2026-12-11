@@ -4892,3 +4892,38 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - Left: no streaming "Writing files…" list or permissions summary in the draft sheet (BLD-03); the mock's people-and-time lines in
   the dry run ("asked 4 people") would need a real run and are not invented. Not looked at in a running Mini window. BUILD.md is
   generated from the gap reports, so its four rows still say Partial.
+
+## Flows SET-05, SET-09 and NTF-08: find a binding by name or keys, top bar items in Settings, Do Not Disturb with a length (on by default, no Labs entry)
+- What was there on main: the Mod+/ sheet already had a Find field, but it matched names only, and its groups were a hand-written
+  table. Settings › Appearance › Top bar had the island row only; the band had no Search entry at all. Do Not Disturb was a toggle in
+  Settings and 1 hour / 4 hours / until off in the Controls menu, with no banner.
+- Built, SET-05: the sheet's groups are built from the command registry where it carries keys (the shortcut model's default and
+  Hyper bindings, `EXTRA_COMMANDS`, and the palette's own carried shortcuts, read lazily through `loadCommands`). A hand-written row
+  that names a default binding keeps its wording and moves to that command's group; hand rows the registry lacks (Copy and call,
+  pins, cue sheet, more) stay. A command with no key says "No key", a person's own binding shows, a lab command shows only while its
+  lab is on. Find matches every word of a name, or, when the query looks like keys ("ctrl alt \\", "⌘⇧P", "Mod+K"), the chords in
+  every form (symbols, spelled, spoken, Mod as Cmd or Ctrl).
+- Built, SET-09: three rows in Settings › Appearance › Top bar: Search entry (a "Search ⌘K" chip that opens the bar; off by default,
+  since the band never had one), Relay chip and Voice button (both on, as before). Hiding the Relay chip moves Mini Relay into the
+  Controls menu; hiding the Voice button leaves the microphone-in-use sign. Kept on this device like the other layout prefs
+  (`mini.topbar.search`, `.relay`, `.voice`), and found by Settings search.
+- Built, NTF-08: Do Not Disturb with a length, in Settings › Notifications and the Controls menu alike: For 1 hour, Until this evening
+  (6:00 pm, offered while at least half an hour of the day is left), Until tomorrow (8:00 am), Until I turn it off. While it runs, a
+  banner in Settings says "Do Not Disturb is on until 6:00 PM" (in this computer's clock) with Turn off; the band chip and menu say the
+  same. It writes only the existing `dnd.enabled` / `dnd.until` core settings, which the host already reads.
+- Not built: the "Approvals always show" tag. Approvals do not come through Do Not Disturb: the host gives approval notifications
+  high priority, and with Follow Do Not Disturb on only urgent ones pass (crates/mini-host/src/delivery.rs). Saying otherwise would be
+  false; making them pass needs a Rust change.
+- On by default: all three work in the web UI, need nothing from the Rust host, send nothing new off the device and give the agent
+  nothing new.
+- Code: ui/shell/src/state/shortcutsSheetModel.ts (`buildSheet`, `filterSheet`, `looksLikeKeys`, `keyForms`), shortcutsModel.ts
+  (`groupOf` exported), frame/Overlays.tsx (`ShortcutsSheet`, `useRegistry`, `LAB_KEYED`); state/store.ts (`topbarSearchEntry`,
+  `topbarRelayChip`, `topbarVoiceButton`), frame/TopBand.tsx (`BandSearch`, `relayInMenu`, the DND menu and chip), frame/Island.tsx,
+  pages/settings/Appearance.tsx, search.ts; state/proactiveModel.ts (`dndChoices`, `eveningEnd`, `tomorrowEnd`, `dndEndText`,
+  `dndPatchUntil`), proactive.ts (`setDndUntil`), pages/settings/TopbarAlerts.tsx (`DndSetting`).
+- Tests: state/shortcutsSheetModel.test.ts, frame/shortcutsSheet.ui.test.ts (groups from the registry, find by keys and name, person
+  binding, No key, a lab command); pages/tests/topbarItems.ui.test.ts, pages/relay/indicator.test.ts (rows, kept, search, the band
+  following each); state/proactive.test.ts and pages/tests/dndLength.ui.test.ts (the choices and their ends, the words, the banner and
+  Turn off, only the two settings written).
+- Left: the vision's own rebinding of ⌘B and ⌘\ was not changed. An Island app that draws its own voice pill is not hidden by the
+  Voice button row. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.
