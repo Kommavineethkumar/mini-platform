@@ -33,7 +33,8 @@ import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import type { Effect, Mode, Tool } from "./tools";
 import { alignOps, distributeOps, tidyTargets } from "./align";
 import { createSnapper } from "./snap";
-import { TidyBar, useSnapKeys, useTidyKeys, type TidyAction } from "./Tidy";
+import { useBoardKeys, useSnapKeys, useTidyKeys } from "./keymap";
+import { TidyBar, type TidyAction } from "./Tidy";
 import { annotateLab, queueKey, target } from "./annotate";
 import { sentKey } from "./agentReplies";
 import { AnnotateLayer } from "./AnnotateLayer";
@@ -90,7 +91,6 @@ function workshopPeople(me: { id: string; name: string }, peers: readonly { id: 
 
 const TOOLS = TOOL_ENTRIES;
 /** Quick-add: Alt/Option with an arrow key adds a connected copy of the selected shape on that side. */
-const QUICK_DIR: Record<string, Dir> = { ArrowUp: "up", ArrowRight: "right", ArrowDown: "down", ArrowLeft: "left" };
 const STATUS_LOADING = { kind: "neutral" as const, text: "Loading" };
 const STATUS: Record<string, { kind: "ok" | "warn" | "neutral"; text: string }> = {
   live: { kind: "ok", text: "Live" }, offline: { kind: "warn", text: "Offline" }, loading: STATUS_LOADING, closed: { kind: "neutral", text: "Closed" },
@@ -400,44 +400,7 @@ export function App() {
   // Selection shortcuts act only while the canvas or the layer list has focus: arrows elsewhere move focus.
   const acts = useRef({ dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key });
   acts.current = { dispatch, travel, removeSelection, reorderSelection, nudge, setTool, setSelection, setComposeFor, quickAdd, duplicateSelection, mindKey: mind.key };
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null, a = acts.current;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      const onCanvas = !t || t === document.body || t === canvasRef.current || !!layersRef.current?.contains(t);
-      const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
-      if (e.key === " " && onCanvas) { spaceDown.current = true; e.preventDefault(); return; }
-      if (e.key === "Escape") { if (mode.current.kind !== "idle") a.dispatch({ type: "cancel" }); else if (onCanvas) a.setSelection([]); return; }
-      if (mode.current.kind !== "idle") return;
-      if (mod && k === "z") { e.preventDefault(); a.travel(e.shiftKey ? "redo" : "undo"); return; }
-      if (mod && k === "y") { e.preventDefault(); a.travel("redo"); return; }
-      if (!onCanvas) return;
-      // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
-      if (mode.current.kind === "idle" && a.mindKey(e)) return;
-      if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
-      const writes = !roomRef.current?.readOnly;
-      if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
-      const dir = QUICK_DIR[e.key];
-      if (e.altKey && !mod && dir && selRef.current.length === 1) { e.preventDefault(); if (writes) a.quickAdd(dir); return; }
-      if (mod || e.altKey) return;
-      const by = e.shiftKey ? 10 : 1;
-      const arrows: Record<string, [number, number]> = { ArrowLeft: [-by, 0], ArrowRight: [by, 0], ArrowUp: [0, -by], ArrowDown: [0, by] };
-      const arrow = arrows[e.key];
-      if (arrow && selRef.current.length) { e.preventDefault(); a.nudge(...arrow); return; }
-      if ((e.key === "Delete" || e.key === "Backspace") && selRef.current.length) { e.preventDefault(); a.removeSelection(); return; }
-      if (e.key === "]") { a.reorderSelection("front"); return; }
-      if (e.key === "[") { a.reorderSelection("back"); return; }
-      // C means one thing, a comment for the Agent (Labs) on the one selected shape, and nothing otherwise:
-      // it is no tool's key, so what it does never depends on a setting or on the selection. The Connector is L.
-      if (k === "c") { if (annotating.current.allowed && selRef.current.length === 1) { e.preventDefault(); a.setComposeFor(selRef.current[0] ?? null); } return; }
-      const found = TOOLS.find((x) => x.key === k);
-      if (found && !roomRef.current?.readOnly) a.setTool(found.value);
-    };
-    const onUp = (e: KeyboardEvent) => { if (e.key === " ") spaceDown.current = false; };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onUp);
-    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onUp); };
-  }, []);
+  useBoardKeys({ acts, mode, canvasRef, layersRef, spaceDown, store, selRef, roomRef, annotating, tools: TOOLS });
 
   useEffect(() => {
     if (!room) return;
