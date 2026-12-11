@@ -1935,8 +1935,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       const note = cleanNote(reported.note);
       if (!note) return res("note is required: one or two plain sentences.", true);
       const made = reportsOf(run);
-      if (made.length >= THRESHOLDS.reportsPerRun) return res(`Already reported ${THRESHOLDS.reportsPerRun} things in this run, which is the limit. Carry on with the task.`);
-      if (made.some((r) => r.kind === reported.kind && r.note === note)) return res("Already noted. Carry on with the task.");
+      // An error result, so the loop's own failure bounds apply to a model that keeps calling this past the limit (carry-in a).
+      if (made.length >= THRESHOLDS.reportsPerRun) return res(`Already reported ${THRESHOLDS.reportsPerRun} things in this run, which is the limit. Carry on with the task.`, true);
+      if (made.some((r) => r.kind === reported.kind && r.note === note)) return res("Already noted. Carry on with the task.", true);
       const t = now();
       // The summary is a closed word, never the note. A note is not work: it never uses the step budget.
       const step: Step = { id: newId("step"), kind: "tool", action: REPORT_ISSUE, virtualKind: "report", toolUseId: tu.id, title: "Reported an issue", summary: REPORT_KIND_WORDS[reported.kind], input: { kind: reported.kind, note }, status: "ok", countsTowardLimit: false, startedAt: t, endedAt: t };

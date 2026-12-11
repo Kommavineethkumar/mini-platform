@@ -82,7 +82,7 @@ describe("a report_issue call", () => {
     expect(reportsOf(result.run)).toHaveLength(1);
   });
 
-  it("stops at three different reports a run; the fourth is a plain acknowledgement that records nothing", async () => {
+  it("stops at three different reports a run; the fourth is an error result that records nothing", async () => {
     const { p, result } = await runWith(conv(), async () => "bots", [
       report("a", "tool_broken", "one"), report("b", "blocked", "two"), report("c", "other", "three"), report("d", "missing_context", "four"),
     ]);
@@ -90,13 +90,45 @@ describe("a report_issue call", () => {
     expect(result.run.steps.filter((s) => s.action === REPORT_ISSUE)).toHaveLength(3);
     const results = p.requests[1].messages.at(-1)?.content as { type: string; toolUseId: string; isError?: boolean; content: string }[];
     const fourth = results.find((b) => b.toolUseId === "d");
-    expect(fourth?.isError).not.toBe(true);
+    expect(fourth?.isError).toBe(true);
     expect(fourth?.content).toContain("limit");
   });
 
   it("records a repeat of the same kind and note once", async () => {
-    const { result } = await runWith(conv(), async () => "bots", [report("a", "blocked", "stuck"), report("b", "blocked", "stuck")]);
+    const { p, result } = await runWith(conv(), async () => "bots", [report("a", "blocked", "stuck"), report("b", "blocked", "stuck")]);
     expect(reportsOf(result.run)).toHaveLength(1);
+    const results = p.requests[1].messages.at(-1)?.content as { type: string; toolUseId: string; isError?: boolean; content: string }[];
+    const second = results.find((b) => b.toolUseId === "b");
+    expect(second?.isError).toBe(true);
+    expect(second?.content).toBe("Already noted. Carry on with the task.");
+  });
+
+  it("a model that repeats one report is stopped by the loop's own bound", async () => {
+    const p = new FakePlatform({ script: [...Array.from({ length: 10 }, (_, i) => call(report(`r${i}`, "blocked", "stuck"))), [text("Finished."), done()]] });
+    scoped(p, async () => "bots");
+    await new AgentStore(p.store).saveConversation(conv());
+    const result = await runTurn(p, { conversationId: "bot", text: "Go", options: opts() });
+    expect(result.run.status).toBe("stopped");
+    expect(result.run.reason).toBe("no_progress");
+    expect(p.requests.length).toBeLessThanOrEqual(7);
+    expect(reportsOf(result.run)).toHaveLength(1);
+  });
+
+  it("a model that keeps reporting past the limit is stopped too", async () => {
+    const p = new FakePlatform({
+      script: [
+        call(report("a", "tool_broken", "one"), report("b", "blocked", "two"), report("c", "other", "three")),
+        ...Array.from({ length: 20 }, (_, i) => call(report(`x${i}`, "other", `note ${i}`))),
+        [text("Finished."), done()],
+      ],
+    });
+    scoped(p, async () => "bots");
+    await new AgentStore(p.store).saveConversation(conv());
+    const result = await runTurn(p, { conversationId: "bot", text: "Go", options: opts() });
+    expect(result.run.status).toBe("stopped");
+    expect(result.run.reason).toBe("no_progress");
+    expect(p.requests.length).toBeLessThanOrEqual(14);
+    expect(reportsOf(result.run)).toHaveLength(3);
   });
 
   it("refuses an invented kind and an empty note, recording nothing", async () => {
