@@ -966,7 +966,7 @@ No control read the same at rest and hovered except the segment and tab, which h
 
 **Screenshots** (`docs/superpowers/specs/shots/main-theme-p1/task-11/`, 6 PNG at 1440x900, script `$P1/t11-shots.mjs`; all looked at):
 - `settings-light.png`: Settings (General) in the right pane next to Notes, light; the "Edit layout..." button is held down (it is a touch smaller than at rest and still crisp); the switch for "Reopen windows and tabs" is green, the other switch is off, the Day / Stacks / Tabs control and the pins are in view.
-- `settings-dark.png`: the same page in dark with the pointer over the "Reopen windows and tabs" switch (a slightly lighter green than at rest); the Settings pane carries the blue focus outline; nav row "General" is the selected row.
+- `settings-dark.png`: the same page in dark with the pointer over the "Reopen windows and tabs" switch (computed: rgb(74,222,128) at rest, a little deeper green, rgb(67,200,115), under the pointer; the difference is small in the picture); the Settings pane carries the blue focus outline; nav row "General" is the selected row.
 - `main-light.png`: sidebar, top band and two panes (Files and Notes); the pointer rests on "Hide sidebar" and its kit tooltip is open under the button: rounded box with a hairline ring and shadow, centred, a 6 px gap; the button has its grey hover fill.
 - `main-dark.png`: the same window in dark with the second sidebar pin (Dashboard) held down: it is a little smaller and lighter than its neighbours; the Notes pin shows the selected fill and rim.
 - `rail-light.png`, `rail-dark.png`: the collapsed 68 px rail, top left corner: the Notes, Dashboard (selected) and Files tiles are the same rounded squares as the expanded sidebar's pins.
