@@ -100,7 +100,29 @@ describe("Downloads land: unhappy paths", () => {
 
     await finish("new", "new.pdf", { private: true });
     await act(async () => { btn("Copy the location of new.pdf").click(); });
-    expect(copyText).toHaveBeenCalledExactlyOnceWith("/Users/me/Downloads/new.pdf");
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("/Users/me/Downloads/new.pdf", expect.any(Function));
+  });
+
+  it("retires actions and late copy feedback when a download shelf card is hidden", async () => {
+    on(true); await show();
+    await finish("shelf", "shelf.pdf", { private: true });
+    await act(() => { btn("Put shelf.pdf on the shelf").click(); });
+    await act(async () => { await L.openShelf(); });
+    let finishCopy!: (ok: boolean) => void;
+    vi.mocked(copyText).mockReturnValueOnce(new Promise(resolve => { finishCopy = resolve; }));
+    const copy = btn("Copy the location of shelf.pdf");
+    const open = btn("Open shelf.pdf in Reader");
+    await act(() => copy.click());
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(() => { btn("Hide shelf").click(); open.click(); copy.click(); });
+    expect(mini.intents.send).not.toHaveBeenCalled();
+    expect(copyText).toHaveBeenCalledTimes(1);
+    await act(async () => { finishCopy(true); });
+    expect(mini.ui.toast).not.toHaveBeenCalled();
+    expect(mini.ui.toastError).not.toHaveBeenCalled();
+    await act(async () => { await L.openShelf(); });
+    await act(async () => { btn("Open shelf.pdf in Reader").click(); });
+    expect(mini.intents.send).toHaveBeenCalledTimes(1);
   });
 
   it("says so when the location cannot be copied", async () => {
