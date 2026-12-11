@@ -156,6 +156,17 @@ describe("the health.sweep firing", () => {
     expect(stampKeys(f)).toHaveLength(0);
     expect(out).not.toMatchObject({ stamped: expect.anything() });
   });
+
+  it("answers a non-text event with the structured invalid error, not a TypeError", async () => {
+    pin();
+    const f = fakeCtx();
+    for (const event of [5, {}]) {
+      const out = await fire(f, { event, botId: "b1" }).catch((e: unknown) => e);
+      expect(out).toBeInstanceOf(Error);
+      expect(out).not.toBeInstanceOf(TypeError);
+      expect(String((out as Error).message)).toMatch(/event must be text/);
+    }
+  });
 });
 
 describe("the schedules op and the switch", () => {

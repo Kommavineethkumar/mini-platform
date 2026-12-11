@@ -2061,7 +2061,7 @@ export default {
     // (it names no bot: a firing aimed at one bot with that event name is an ordinary event firing)
     if (typeof input?.event === "string" && input.event.trim() === STREAM_SWEEP_EVENT && !input.conversationId && !input.botId) return streamWake(input, ctx);
     // the Agent's own schedule repairing run health stamps (names no bot either)
-    if (input?.event?.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
+    if (typeof input?.event === "string" && input.event.trim() === HEALTH_SWEEP_EVENT && !input.conversationId && !input.botId) return healthSweep(ctx);
     return fireBotTrigger(input, ctx);
   },
 
