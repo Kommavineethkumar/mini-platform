@@ -103,4 +103,9 @@ describe("terminal.run.v1", () => {
   it("is declared as an external worker action", () => {
     expect(manifest.actions.find((a) => a.id === "terminal.run.v1")).toMatchObject({ sideEffect: "external", handler: "worker" });
   });
+  it("shows the command it will run before it is approved", () => {
+    const a = manifest.actions.find((x) => x.id === "terminal.run.v1") as { preview?: { kind: string; template: string } } | undefined;
+    expect(a?.preview?.kind).toBe("text");
+    expect(a?.preview?.template).toContain("{command}");
+  });
 });

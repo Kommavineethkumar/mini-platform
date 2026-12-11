@@ -14942,8 +14942,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "414b7ad2000ce156dd63cd8219b3e09870f3f3764d913f37af6fe84965d2d960",
-    "size": 345181,
+    "sha256": "f5c3330b94a86e005d779700cbefb04effb6a97b5ddc707738824ead22ea3436",
+    "size": 345638,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15329,7 +15329,11 @@
           },
           "sideEffect": "external",
           "handler": "worker",
-          "timeoutMs": 60000
+          "timeoutMs": 60000,
+          "preview": {
+            "kind": "text",
+            "template": "Runs “{command}” in a terminal session and waits for it to finish"
+          }
         }
       ],
       "topbar": {
@@ -15718,6 +15722,18 @@
           "title": "Shell integration",
           "description": "Lets Terminal see where each command starts and ends, so it can mark commands, jump between prompts and notice coding agents. It only adds hooks for zsh, bash and fish while the session runs, and edits none of your files. Sessions that are already open keep what they started with until you reopen them.",
           "default": true
+        },
+        {
+          "key": "keepShells",
+          "type": "enum",
+          "title": "Keep terminals after quitting Mini",
+          "options": [
+            "off",
+            "ask",
+            "on"
+          ],
+          "description": "off: terminals end when Mini quits. on: they keep running in the background and come back, with their recent output, the next time Mini starts. ask: same, and Mini asks at each quit whether to keep them. Applies to terminals you open from now on. Not available on Windows.",
+          "default": "off"
         },
         {
           "key": "agentDetect",

@@ -108,7 +108,8 @@
       },
       "sideEffect": "external",
       "handler": "worker",
-      "timeoutMs": 60000
+      "timeoutMs": 60000,
+      "preview": { "kind": "text", "template": "Runs “{command}” in a terminal session and waits for it to finish" }
     }
   ],
   "topbar": {
