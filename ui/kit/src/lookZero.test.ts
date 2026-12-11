@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { closeAt, LOOK_VARIABLES, stripHooks } from "./testing/lookHooks";
+import { dropGated, LOOK_VARIABLES, stripHooks } from "./testing/lookHooks";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GOLDEN = join(here, "lookGolden.json");
@@ -33,24 +33,6 @@ const ADDED_RULES: readonly string[] = [
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
 function normalise(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ").replace(/\s*([{};])\s*/g, "$1").trim();
-}
-
-const GATE = /@media not \(\(forced-colors:\s*active\)\s*or\s*\(prefers-contrast:\s*more\)\)\s*\{/g;
-
-/** Delete each gated `@media not ((forced-colors: active) or (prefers-contrast: more)){...}` block that holds `data-look`. */
-function dropGated(css: string): string {
-  let out = "";
-  let last = 0;
-  for (let m = GATE.exec(css); m; m = GATE.exec(css)) {
-    const end = closeAt(css, m.index + m[0].length, "{", "}");
-    if (end < 0) break;
-    if (css.slice(m.index, end).includes("data-look")) {
-      out += css.slice(last, m.index);
-      last = end + 1;
-    }
-    GATE.lastIndex = end + 1;
-  }
-  return out + css.slice(last);
 }
 
 /** The top-level statements and blocks of normalised CSS. */

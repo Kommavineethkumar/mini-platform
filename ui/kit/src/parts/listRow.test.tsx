@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { dropGated } from "../testing/lookHooks";
 import { ListRow, listRowKind, type ListRowProps } from "./listRow";
 
 let root: HTMLElement;
@@ -313,8 +314,10 @@ describe("ListRow: keyboard", () => {
 describe("listRow.css", () => {
   const raw = readFileSync("src/parts/listRow.css", "utf8");
   const css = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+  // The look's gated blocks are covered by lookGated.test.ts; only the ungated rules must be token-only.
+  const ungated = dropGated(css);
   // Every declaration, var(...) removed (nested ones too), so only literals remain.
-  const decls = [...css.matchAll(/\{([^{}]*)\}/g)]
+  const decls = [...ungated.matchAll(/\{([^{}]*)\}/g)]
     .flatMap(([, body]) => body.split(";"))
     .map((d) => /^\s*([a-z-]+)\s*:\s*([\s\S]+?)\s*$/.exec(d))
     .filter((m): m is RegExpExecArray => m !== null)

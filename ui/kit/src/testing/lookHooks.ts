@@ -72,3 +72,22 @@ export function stripHooks(css: string): string {
   }
   return out + css.slice(last);
 }
+
+const GATE_SOURCE = /@media not \(\(forced-colors:\s*active\)\s*or\s*\(prefers-contrast:\s*more\)\)\s*\{/g;
+
+/** Delete each gated `@media not ((forced-colors: active) or (prefers-contrast: more)){...}` block that holds `data-look`. */
+export function dropGated(css: string): string {
+  const GATE = new RegExp(GATE_SOURCE.source, "g");
+  let out = "";
+  let last = 0;
+  for (let m = GATE.exec(css); m; m = GATE.exec(css)) {
+    const end = closeAt(css, m.index + m[0].length, "{", "}");
+    if (end < 0) break;
+    if (css.slice(m.index, end).includes("data-look")) {
+      out += css.slice(last, m.index);
+      last = end + 1;
+    }
+    GATE.lastIndex = end + 1;
+  }
+  return out + css.slice(last);
+}
