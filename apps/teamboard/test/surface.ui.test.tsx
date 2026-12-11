@@ -92,7 +92,7 @@ describe("One surface on the Team board", () => {
   it("keeps task search focused through a composing or held Escape", async () => {
     await open();
     const input = need(host.querySelector<HTMLInputElement>('[aria-label="Search tasks"]'), "task search");
-    const escape = (options: KeyboardEventInit = {}) => input.dispatchEvent(
+    const pressEscape = (options: KeyboardEventInit = {}) => input.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...options }),
     );
     await act(() => {
@@ -101,15 +101,15 @@ describe("One surface on the Team board", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     for (const options of [{ isComposing: true }, { keyCode: 229 }]) {
-      await act(() => { escape(options); });
+      await act(() => { pressEscape(options); });
       expect(input.value).toBe("Plan");
       expect(document.activeElement).toBe(input);
     }
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(input.value).toBe("");
-    await act(() => { escape({ repeat: true }); });
+    await act(() => { pressEscape({ repeat: true }); });
     expect(document.activeElement).toBe(input);
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(document.activeElement).not.toBe(input);
     expect(sdk.mini.portal.request).not.toHaveBeenCalled();
     expect(sdk.mini.kv.set).not.toHaveBeenCalled();
