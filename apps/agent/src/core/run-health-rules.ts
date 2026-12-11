@@ -1,11 +1,26 @@
 import { STOPPED_BY_LIMIT_REASONS, THRESHOLDS } from "./run-health";
-import type { RuleHit, RunFacts, SignalId } from "./run-health";
+import type { RuleHit, RunFacts, RunStamp, SignalId } from "./run-health";
 import type { RunStatus } from "./types";
 
 export interface RingRow {
   runId: string; subject: string; startedAt: number; status: RunStatus;
   durationMs?: number; costUsd?: number;
   hits: Array<{ id: SignalId; key?: string }>;
+  /** Tools (action ids) with at least one error step in this run. */
+  errTools?: string[];
+}
+
+/** The one place a ring row is built from a stamp. */
+export function ringRowOf(stamp: RunStamp): RingRow {
+  const row: RingRow = {
+    runId: stamp.runId, subject: stamp.subject, startedAt: stamp.startedAt, status: stamp.status,
+    hits: stamp.signals.map((h) => (h.key === undefined ? { id: h.id } : { id: h.id, key: h.key })),
+  };
+  if (stamp.durationMs !== undefined) row.durationMs = stamp.durationMs;
+  if (stamp.costUsd !== undefined) row.costUsd = stamp.costUsd;
+  const errTools = Object.keys(stamp.errorsByTool);
+  if (errTools.length > 0) row.errTools = errTools;
+  return row;
 }
 
 /** Declaration order of `SignalId`; results are emitted in this order so they are deterministic. */
@@ -35,19 +50,20 @@ function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   if (facts.status === "done" && !facts.hasFinalText && facts.toolSteps === 0 && !facts.hasChangeSet) bad("empty_answer");
   for (const [tool, n] of Object.entries(facts.errorsByTool)) if (n >= T.repeatedToolError) bad("repeated_tool_error", tool);
   if (facts.attempts >= T.retryStorm) bad("retry_storm");
-  if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) bad("high_tool_error_rate");
+  if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) hits.push({ id: "high_tool_error_rate", level: "info" });
   if (facts.loopTool !== undefined) bad("no_progress_loop", facts.loopTool);
   if (facts.circuitOpened) bad("circuit_opened");
   if (facts.handoffFailed) bad("undelivered_handoff");
 
+  // The multiple is compared with ordinary floating-point arithmetic, so a value exactly on the boundary may fall either side.
   if (spiked(facts.costUsd, medianOf(earlier.map((r) => r.costUsd)), T.costMultiple, T.costFloorUsd)) hits.push({ id: "cost_spike", level: "info" });
   if (spiked(facts.durationMs, medianOf(earlier.map((r) => r.durationMs)), T.slowMultiple, T.slowFloorMs)) hits.push({ id: "slow_run", level: "info" });
 
-  // The window is the last (brokenToolWindow - 1) earlier rows plus the current run.
+  // `earlier` is oldest first; the window is the newest (brokenToolWindow - 1) earlier rows plus the current run.
   const recent = earlier.slice(-(T.brokenToolWindow - 1));
   for (const tool of Object.keys(facts.errorsByTool)) {
     if ((facts.errorsByTool[tool] ?? 0) < 1) continue;
-    const before = recent.filter((r) => r.hits.some((h) => h.key === tool && (h.id === "repeated_tool_error" || h.id === "broken_tool_across_runs"))).length;
+    const before = recent.filter((r) => r.errTools?.includes(tool) === true).length;
     if (before + 1 >= T.brokenToolRuns) bad("broken_tool_across_runs", tool);
   }
   return hits;

@@ -39,6 +39,8 @@ export const THRESHOLDS = {
   issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
 } as const;
 
+/** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
+const REASON_CODE = /^[a-z0-9_.-]{1,40}$/i;
 const TOOL_NAME_MAX = 64;
 const TOOLS_KEPT = 8;
 
@@ -104,7 +106,7 @@ export function factsOf(run: Run, conversation: Conversation | undefined): RunFa
     handoffFailed: steps.some((s) => s.virtual === "handoff" && s.status === "error"),
     origin: run.origin,
   };
-  if (run.reason !== undefined) facts.reason = run.reason;
+  if (run.reason !== undefined) facts.reason = REASON_CODE.test(run.reason) ? run.reason : "other";
   if (run.endedAt !== undefined) facts.endedAt = run.endedAt;
   if (durationMs !== undefined) facts.durationMs = durationMs;
   const loopTool = loopToolOf(tools);

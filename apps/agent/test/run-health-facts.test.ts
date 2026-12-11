@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { THRESHOLDS, factsOf, subjectOf } from "../src/core/run-health";
 import type { RunFacts } from "../src/core/run-health";
-import { evaluateRules } from "../src/core/run-health-rules";
+import type { RunStamp } from "../src/core/run-health";
+import { evaluateRules, ringRowOf } from "../src/core/run-health-rules";
 import type { RingRow } from "../src/core/run-health-rules";
 import type { Conversation, Run, Step } from "../src/core/types";
 
@@ -64,6 +65,17 @@ describe("factsOf", () => {
     expect(f.costUsd).toBeUndefined();
     expect(f.durationMs).toBeUndefined();
   });
+  it("keeps a short reason code", () => {
+    expect(factsOf(run({ reason: "max_steps" }), conv()).reason).toBe("max_steps");
+  });
+  it("replaces a reason that is not a short code, so no free text reaches the stamp", () => {
+    const f = factsOf(run({ reason: "The model said: SECRET sentence here" }), conv());
+    expect(f.reason).toBe("other");
+    expect(JSON.stringify(f)).not.toMatch(/SECRET/);
+  });
+  it("leaves a missing reason missing", () => {
+    expect("reason" in factsOf(run(), conv())).toBe(false);
+  });
   it("exposes the spec floors", () => {
     expect(THRESHOLDS).toMatchObject({ repeatedToolError: 3, retryStorm: 3, brokenToolRuns: 3, brokenToolWindow: 5, baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000, issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200 });
   });
@@ -100,7 +112,7 @@ describe("evaluateRules", () => {
     expect(evaluateRules(f({ attempts: 2 }), []).map((h) => h.id)).not.toContain("retry_storm");
   });
   it("flags a high tool error rate only with enough tools", () => {
-    expect(evaluateRules(f({ toolSteps: 5, toolErrors: 3 }), [])).toContainEqual({ id: "high_tool_error_rate", level: "bad" });
+    expect(evaluateRules(f({ toolSteps: 5, toolErrors: 3 }), [])).toContainEqual({ id: "high_tool_error_rate", level: "info" });
     expect(evaluateRules(f({ toolSteps: 4, toolErrors: 4 }), []).map((h) => h.id)).not.toContain("high_tool_error_rate");
   });
   it("flags a no-progress loop, an opened circuit and an undelivered handoff", () => {
@@ -111,14 +123,33 @@ describe("evaluateRules", () => {
   it("reports a still-running run as an unknown outcome", () => {
     expect(evaluateRules(f({ status: "running" }), [])).toEqual([{ id: "unknown_outcome", level: "info" }]);
   });
-  it("flags a tool that keeps breaking across runs", () => {
-    const hit = { id: "repeated_tool_error" as const, key: "files.read" };
-    const cur = f({ errorsByTool: { "files.read": 1 } });
-    const two = [row(1), row(2, { hits: [hit] }), row(3), row(4, { hits: [hit] })];
-    expect(evaluateRules(cur, two)).toContainEqual({ id: "broken_tool_across_runs", level: "bad", key: "files.read" });
-    expect(evaluateRules(cur, [row(1), row(2, { hits: [hit] })]).map((h) => h.id)).not.toContain("broken_tool_across_runs");
-    // a hit older than the last 4 earlier rows is outside the window
-    expect(evaluateRules(cur, [row(0, { hits: [hit] }), row(1, { hits: [hit] }), row(2), row(3), row(4), row(5)]).map((h) => h.id)).not.toContain("broken_tool_across_runs");
+  describe("broken_tool_across_runs", () => {
+    const tool = "files.read";
+    const cur = f({ errorsByTool: { [tool]: 1 } });
+    const errd = (i: number) => row(i, { errTools: [tool] });
+    const fires = (current: RunFacts, earlier: RingRow[]) => evaluateRules(current, earlier).some((h) => h.id === "broken_tool_across_runs");
+    it("fires when the tool errored in 3 of the last 5 runs, even once per run", () => {
+      expect(evaluateRules(cur, [errd(1), errd(2)])).toContainEqual({ id: "broken_tool_across_runs", level: "bad", key: tool });
+    });
+    it("does not fire with only one earlier run that errored on the tool", () => {
+      expect(fires(cur, [errd(1), row(2)])).toBe(false);
+    });
+    it("does not count earlier runs older than the window (earlier is oldest first)", () => {
+      expect(fires(cur, [errd(0), errd(1), row(2), row(3), row(4), row(5)])).toBe(false);
+      expect(fires(cur, [errd(0), row(1), errd(2), row(3), errd(4)])).toBe(true);
+    });
+    it("does not count earlier hits, only errTools", () => {
+      const hits = [{ id: "repeated_tool_error" as const, key: tool }, { id: "broken_tool_across_runs" as const, key: tool }];
+      expect(fires(cur, [row(1, { hits }), row(2, { hits })])).toBe(false);
+    });
+    it("does not fire when the current run did not error on the tool", () => {
+      expect(fires(f(), [errd(1), errd(2), errd(3)])).toBe(false);
+      expect(fires(f({ errorsByTool: { "web.fetch": 1 } }), [errd(1), errd(2), errd(3)])).toBe(false);
+    });
+  });
+  it("stamps finished_clean when the only hit is the info-level high_tool_error_rate", () => {
+    const out = evaluateRules(f({ toolSteps: 5, toolErrors: 3, errorsByTool: { "files.read": 1, "web.fetch": 1, "bash.run": 1 } }), []);
+    expect(out).toEqual([{ id: "high_tool_error_rate", level: "info" }, { id: "finished_clean", level: null }]);
   });
   it("flags a cost spike against the median of five earlier runs", () => {
     const base = rows(5, { costUsd: 0.01 });
@@ -145,5 +176,27 @@ describe("evaluateRules", () => {
     expect(spike).toContainEqual({ id: "finished_clean", level: null });
     expect(evaluateRules(f({ attempts: 3 }), []).map((h) => h.id)).not.toContain("finished_clean");
     expect(evaluateRules(f({ status: "error" }), []).map((h) => h.id)).not.toContain("finished_clean");
+  });
+});
+
+describe("ringRowOf", () => {
+  const stamp = (o: Partial<RunStamp> = {}): RunStamp => ({ ...f({ runId: "r9", startedAt: 77, durationMs: 5, costUsd: 0.1 }), signals: [], ...o });
+  it("keeps the ring fields, the tools that errored and id/key-only hits", () => {
+    const row = ringRowOf(stamp({
+      errorsByTool: { "files.read": 2, "web.fetch": 1 },
+      signals: [{ id: "repeated_tool_error", level: "bad", key: "files.read" }, { id: "retry_storm", level: "bad" }],
+    }));
+    expect(row).toEqual({
+      runId: "r9", subject: "chats", startedAt: 77, status: "done", durationMs: 5, costUsd: 0.1,
+      errTools: ["files.read", "web.fetch"],
+      hits: [{ id: "repeated_tool_error", key: "files.read" }, { id: "retry_storm" }],
+    });
+    expect(JSON.stringify(row)).not.toContain("level");
+  });
+  it("leaves out errTools and undefined optionals when there are none", () => {
+    const row = ringRowOf(stamp({ durationMs: undefined, costUsd: undefined }));
+    expect("errTools" in row).toBe(false);
+    expect("durationMs" in row).toBe(false);
+    expect("costUsd" in row).toBe(false);
   });
 });
