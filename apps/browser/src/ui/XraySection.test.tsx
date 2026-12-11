@@ -227,7 +227,7 @@ describe("X-ray in site information", () => {
     await act(async () => { inPart("Cut everywhere")[0].click(); });
     expect(cutState.every).toEqual([["wv_1", "px.test", true]]);
     expect(cutState.calls, "nothing else changes").toEqual([]);
-    await act(async () => { [...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].find((b) => b.textContent === "Uncut")!.click(); });
+    await act(async () => { ([...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].find((b) => b.textContent === "Uncut") as HTMLButtonElement).click(); });
     expect(cutState.every.at(-1)).toEqual(["wv_1", "doubleclick.net", false]);
 
     render(null, root);
@@ -267,7 +267,7 @@ describe("X-ray in site information", () => {
     expect(list.getAttribute("aria-label")).toBe("Let through on news.test");
     expect(part().textContent).toContain("Let through on news.test");
     expect(part().textContent).toContain(letThroughNote("news.test"));
-    await act(async () => { [...list.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cut here again")!.click(); });
+    await act(async () => { ([...list.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cut here again") as HTMLButtonElement).click(); });
     expect(cutState.lets.at(-1)).toEqual(["wv_1", "px.test", false]);
 
     render(null, root);

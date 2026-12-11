@@ -15,7 +15,7 @@ import { toast } from "../../state";
 import {
   appAgentSummary, appAgentYeses, appRestoredText, appRevokedText, reachText, revokeLabel, weightText,
   type AppActionLike, type AppAgentYes,
-} from "./appAgentTouch";
+} from "./appAgentYeses";
 import "../common/touchMap.css";
 
 type Notify = (text: string, o?: { action?: string; onAction?: () => void; ttl?: number }) => void;

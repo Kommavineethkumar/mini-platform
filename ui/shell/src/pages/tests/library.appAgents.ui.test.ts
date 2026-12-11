@@ -10,7 +10,7 @@ import type { TrustLine as HostTrustLine } from "@mini/types";
 import { hostLedgerLines } from "../settings/trustLogic";
 import {
   agentsFor, appAgentSummary, appAgentYeses, appRestoredText, appRevokedText, namespacesOf, reachOf, reachText, revokeLabel, weightText,
-} from "../library/appAgentTouch";
+} from "../library/appAgentYeses";
 import { AppAgentTouch } from "../library/AppAgentTouch";
 import { AppSettings } from "../library/AppSettings";
 import { api } from "../../api/client";

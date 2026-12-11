@@ -3884,7 +3884,7 @@ export class Controller {
       const hits = found?.status === "ok" && isPlainRecord(found.output) && Array.isArray(found.output.notes) ? found.output.notes : [];
       const hit = hits.find((n): n is { id: string; text: string; updatedAt: number } =>
         isPlainRecord(n) && n.id === note && typeof n.text === "string" && typeof n.updatedAt === "number");
-      if (!found || found.status !== "ok") return { ok: false, said: "Mini couldn't read the note, so it left it as it is." };
+      if (found?.status !== "ok") return { ok: false, said: "Mini couldn't read the note, so it left it as it is." };
       const swapped = hit ? swapInNote(hit.text, from, to) : { text: "", count: 0 };
       if (!hit || !swapped.count) return { ok: false, said: "The note no longer has the page's address written plainly, so it was left as it is." };
       if (this.disposed || !this.stainNoteSwapTo(runId, stepId, key, there)) return { ok: false, said: "The note was not changed." };

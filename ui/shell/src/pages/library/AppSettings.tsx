@@ -22,7 +22,7 @@ import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
 import { AppAgentTouch } from "./AppAgentTouch";
-import { agentsFor, type AppAgentYes } from "./appAgentTouch";
+import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
