@@ -1,10 +1,12 @@
 // Prompt 27: a dry run's proposed writes as one change set — the exact write set, the per-file outcome, and that it is
 // not atomic. Approve/reject/revert go through the controller (Editor review, `editor.write.v1`, checked restore).
-import { Banner, Button, ErrorNote, Pill } from "@mini/kit";
+// AGT-20: the write set is a File / Change / Outcome table under a one-line summary ("Edit 3 files").
+import { Banner, Button, ErrorNote, Pill, Table } from "@mini/kit";
 import { useState } from "preact/hooks";
-import { changeSetClaim, type ChangeSetOutcome } from "../core/change-set";
+import { changeSetClaim, type ChangeSetFile, type ChangeSetOutcome } from "../core/change-set";
 import type { Run } from "../core/types";
 import { HELD_ELSEWHERE, canProposeChangeSet, interruptedChangeSet, type ChangeSetActionResult } from "./changeSetActions";
+import { changeCell, changeSetSummary } from "./changeSetRows";
 import type { Controller } from "./controller";
 
 const OUTCOME: Record<ChangeSetOutcome, { label: string; kind: "ok" | "warn" | "danger" | "neutral" }> = {
@@ -52,7 +54,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
         <div class="cap" style={{ flex: 1 }}>Change set</div>
         <Pill kind="warn">Not atomic</Pill>
       </div>
-      <div class="muted" style={{ fontSize: 12.5 }}>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>
         Files are written one at a time, not as one transaction. If a write fails, the files already written are put back where it is safe; anything changed by someone else is left alone and shown here.
       </div>
 
@@ -62,21 +64,23 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
         </div>
       )}
 
+      {cs && <div style={{ fontWeight: "var(--fw-semibold)" }}>{changeSetSummary(cs.proposal.files)}</div>}
       {cs && (
-        <ul aria-label="Write set" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
-          {cs.proposal.files.map((f) => {
+        <Table<ChangeSetFile> label="Write set" compact rows={cs.proposal.files} columns={[
+          { key: "file", title: "File", render: (f) => <code style={{ overflowWrap: "anywhere" }}>{f.path}</code> },
+          { key: "change", title: "Change", render: (f) => <span style={{ whiteSpace: "nowrap" }}>{changeCell(f)}</span> },
+          { key: "outcome", title: "Outcome", render: (f) => {
             const st = states.get(f.path);
-            const o = st ? OUTCOME[st.outcome] : undefined;
+            if (!st) return <span class="muted">Not written yet</span>;
+            const o = OUTCOME[st.outcome];
             return (
-              <li key={f.path} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: 12.5 }}>
-                <code style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{f.path}</code>
-                <span class="muted">{f.existed ? "edit" : "new"} +{f.diff.additions} −{f.diff.deletions}</span>
-                {o && <Pill kind={o.kind}>{o.label}</Pill>}
-                {st?.reason && <span class="muted" title={st.reason}>{st.reason}</span>}
-              </li>
+              <span style={{ display: "inline-flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
+                <Pill kind={o.kind}>{o.label}</Pill>
+                {st.reason && <span class="muted" title={st.reason}>{st.reason}</span>}
+              </span>
             );
-          })}
-        </ul>
+          } },
+        ]} />
       )}
 
       {cutOff && (
@@ -85,7 +89,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
       {elsewhere && (
         <Banner role="status" icon="clock">{HELD_ELSEWHERE}</Banner>
       )}
-      {rec && <div class="muted" role="status" style={{ fontSize: 12.5 }}>{rec.summary}</div>}
+      {rec && <div class="muted" role="status" style={{ fontSize: "var(--fs-meta)" }}>{rec.summary}</div>}
 
       {cs && (
         <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
@@ -93,7 +97,7 @@ export function ChangeSetCard({ c, run }: { c: Controller; run: Run }) {
             <>
               <Button size="sm" icon="eye" disabled={working} onClick={() => void act(() => c.proposeRunChangeSet(run.id))}>Show in Editor</Button>
               <Button size="sm" kind="primary" icon="check" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "approved"))}>Approve and write</Button>
-              <Button size="sm" icon="x" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected"))}>Reject</Button>
+              <Button size="sm" icon="x" disabled={blocked} onClick={() => void act(() => c.decideRunChangeSet(run.id, "rejected"))}>Don’t allow</Button>
             </>
           )}
           {canRevert && (
