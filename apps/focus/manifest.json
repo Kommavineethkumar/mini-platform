@@ -89,6 +89,10 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
+      },
       "handler": "worker"
     },
     {
@@ -127,6 +131,10 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Pauses the running focus block; its time left waits until you resume"
+      },
       "handler": "worker"
     },
     {
@@ -146,6 +154,10 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Lets the paused focus block go on from where it stopped"
+      },
       "handler": "worker"
     },
     {
@@ -165,6 +177,10 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Ends the focus block now and keeps the minutes focused in your recent focus"
+      },
       "handler": "worker"
     },
     {
@@ -184,6 +200,10 @@
         "properties": {}
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Ends the focus block now and records none of it"
+      },
       "handler": "worker"
     },
     {
