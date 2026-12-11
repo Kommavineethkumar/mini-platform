@@ -4400,3 +4400,31 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   chooser's "Always use this" for links lives in Settings; a choice cannot be set there directly (only cleared, then made
   in the chooser). The mock's "Opened in Personal" identity note (BRW-24's third frame) is not part of this. Not looked at
   in a running Mini window. BUILD.md's three rows still say Partial.
+
+## Flows AGT-03 and AGT-30: "Add to this message" with an attached total, and the "/" list's Save last run, chips and sources (`agent.html#flow=AGT-03`, `#flow=AGT-30`; on by default, no Labs entry)
+
+- What was there on main: the composer's + menu was headed "Add context" and listed "Image or screenshot…", each source the
+  installed apps can read (This page, Terminal output, File by path, Browser screenshot) and the @ and / helpers, in one
+  flat list. Attachments showed as chips with no total. The "/" list grouped commands, templates and skills with each
+  skill's description only; skill sources were shown only in the palette and the run view; "Save as recipe" sat only in
+  the run view (there is no separate save-as-skill action in the Agent).
+- Built, AGT-03: the menu is headed "Add to this message" with three rows. Attach files… opens the path form (only when an
+  app can read files); Add context lists This page, Terminal output and the @ and / helpers; Add an image opens the disk
+  picker at once, or, when Browser can take a screenshot, a choice of disk or Browser screenshot. Back returns to the three
+  rows. Images could already be attached (paste, drop, picker), so the row is always there. Under the composer, while
+  anything is attached: "N attached · about X tokens", summed from `attachmentTokens`, the same estimate the run's
+  context review (AGT-18) gives each attachment, with the same "estimated" note.
+- Built, AGT-30: in the "/" list each skill names where it comes from ("from your skills folder", "from your team
+  (org)"). When a team skill can be typed, All / Mine / Team chips sit over the list (Mine is every skill that is not a
+  team skill; Mine and Team show skills only). When the open chat's last run has finished, a "Save last run as skill…" row
+  sits under the list (for "/" or a start of "/save"), reachable with the arrow keys; it runs the run view's Save as
+  recipe (`saveRecipe`) on that run, with the same toast words, and clears the "/".
+- On by default: all of it works in the web UI, needs nothing from the Rust host, sends nothing new off the device (the
+  save is the same `recipes.save.v1` the run view already calls) and gives the agent nothing new.
+- Code: apps/agent/src/ui/Composer.tsx (`AttachPicker`, `SlashMenu`, the composer's slash state), ui/composerAdd.ts,
+  ui/RunView.tsx (`saveRunMessage`), core/context-review.ts (`attachmentTokens`).
+- Tests: apps/agent/test/composer-add.test.tsx; test/ui-wave2.test.tsx (image picker through "Add an image").
+- Left: the row is labelled "skill" as the vision has it, but saves a recipe, as the run view's control does; a real
+  save-as-skill (writing a skill file) does not exist. The mock's "Team" pill on each team row and the "New" chip on the
+  save row are not drawn (the source label says it). Not looked at in a running Mini window. BUILD.md's two rows still
+  say Partial.
