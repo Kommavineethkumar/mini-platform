@@ -199,7 +199,7 @@ describe("the marks of spec 2.2", () => {
 
   it("the only rule that reads data-look without a mark is the textarea clamp", () => {
     const bare = RULES.filter((r) => r.head.includes("data-look") && !r.head.includes("data-look~="));
-    expect(bare.map((r) => r.head)).toEqual([`:root[data-look]${GUARD} textarea.inp`]);
+    expect(bare.map((r) => r.head)).toEqual([`:root[data-look]${GUARD} textarea.inp, :root[data-look]${GUARD} div.inp`]);
   });
 });
 
@@ -246,7 +246,8 @@ describe("check (rows 29 and 30)", () => {
 
 describe("the textarea clamp (row 31)", () => {
   const sel = `:root[data-look]${GUARD} textarea.inp`;
-  const rule = RULES.find((r) => r.head === sel);
+  const divSel = `:root[data-look]${GUARD} div.inp`;
+  const rule = RULES.find((r) => r.head === `${sel}, ${divSel}`);
   
   it("exists with the exact text, gated, with its style-ok comment", () => {
     expect(rule?.media).toBe(GATE);
@@ -255,6 +256,7 @@ describe("the textarea clamp (row 31)", () => {
   });
   it("has specificity (0,4,1), above .inp and a one-class consumer rule", () => {
     expect(specificity(sel)).toEqual([0, 4, 1]);
+    expect(specificity(divSel)).toEqual([0, 4, 1]);
     expect(higher(specificity(sel), specificity(".consumer"))).toBe(true);
     expect(higher(specificity(sel), specificity(".inp"))).toBe(true);
   });
@@ -270,6 +272,14 @@ describe("the textarea clamp (row 31)", () => {
     expect(inDoc({ "data-look": "" })).toBe(true);
     expect(inDoc({ "data-look": "tab-pill" })).toBe(true);
     expect(inDoc({ "data-look": "", "data-contrast": "more" })).toBe(false);
+  });
+  it("also clamps a div used as a field, which wraps onto several lines like a textarea (Portal's recipient box)", () => {
+    const doc = document.implementation.createHTMLDocument("");
+    doc.documentElement.setAttribute("data-look", "");
+    doc.body.innerHTML = '<div class="inp"></div><div class="x"></div><input class="inp">';
+    expect(doc.querySelector("div.inp")?.matches(divSel)).toBe(true);
+    expect(doc.querySelector("div.x")?.matches(divSel)).toBe(false);
+    expect(doc.querySelector("input.inp")?.matches(`${sel}, ${divSel}`)).toBe(false);
   });
 });
 

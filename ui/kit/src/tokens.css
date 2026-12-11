@@ -1090,6 +1090,6 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
   :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
   :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
-  :root[data-look]:not([data-contrast="more"]) textarea.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
+  :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
   :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
 }
