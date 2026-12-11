@@ -677,6 +677,28 @@ describe("Long chats", () => {
     // An id the chat does not hold is left alone.
     expect(scrollToItem("nope")).toBe(false);
   });
+
+  it("jumps from a turn-rail dash to a message the window had dropped", async () => {
+    const { c } = await setup();
+    await act(async () => { await c.newChat(); });
+    // Each turn is a message and two notes, so the 30-item window holds only the last 10 turns while the rail reaches back 25.
+    const items = Array.from({ length: 60 }, (_, i) => [
+      { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i },
+      { kind: "note" as const, id: `a${i}`, text: `Answer ${i}`, at: i },
+      { kind: "note" as const, id: `b${i}`, text: `Aside ${i}`, at: i },
+    ]).flat();
+    await act(() => { c.set({ conv: { ...c.state.conv, items } as Conv }); });
+    await show(c);
+    Element.prototype.scrollIntoView = vi.fn();
+    const first = root.querySelector<HTMLButtonElement>(".ag-turnrail button");
+    expect(first?.getAttribute("aria-label")).toBe("Message 36: Question 35");
+    expect(root.querySelector('[data-item="u35"]')).toBeNull();
+    await act(() => first?.click());
+    await settle();
+    expect(root.querySelector('[data-item="u35"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="u34"]')).toBeNull();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
 });
 
 describe("Streamed tokens", () => {
