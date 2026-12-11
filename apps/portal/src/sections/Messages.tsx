@@ -167,7 +167,12 @@ export function Messages() {
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");
   const shown = useMemo(() => filterConversations(convs, kind, q, names, me), [convs, kind, q, names, me]);
-  const [creating, setCreating] = useState<ConversationKind | null>(null);
+  const [creating, setCreating] = useState<ConversationKind | null>(() => (s.nav.params.to ? "dm" : null));
+  // A follow-up from My requests (PTL-18) opens a new direct message to that person; the person still checks and sends it.
+  const [startTo, setStartTo] = useState(s.nav.params.to ?? "");
+  useEffect(() => {
+    if (s.nav.params.to) { setStartTo(s.nav.params.to); setCreating("dm"); }
+  }, [s.nav]);
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW;
   const open = convs.find((c) => c.id === openId);
@@ -243,8 +248,8 @@ export function Messages() {
   return (
     <div ref={rootRef} class="msg-root" data-narrow={narrow ? "" : undefined}>
       {narrow ? (openId ? thread : list) : <>{list}{thread}</>}
-      {creating && <NewConversation initial={creating} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => setCreating(null)}
-        onOpened={(c) => { setCreating(null); opened(c); }} onQueued={() => { setCreating(null); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
+      {creating && <NewConversation initial={creating} initialTo={startTo} msgs={msgs} me={me} directory={directory} outside={outside} onClose={() => { setCreating(null); setStartTo(""); }}
+        onOpened={(c) => { setCreating(null); setStartTo(""); opened(c); }} onQueued={() => { setCreating(null); setStartTo(""); toast("Your mail waits to be sent: it goes out once the portal can be reached."); }} />}
     </div>
   );
 }
@@ -600,9 +605,9 @@ function Composer({ kind, subject: thread, people, onSend }: { kind: Conversatio
 interface Chip { address: Address; label: string }
 
 /** Chips plus what is being typed; `commit()` turns the typed text into a chip (or an error) before a submit. */
-function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }) {
+function useRecipients(people: Person[], o: { outside: boolean; remote: boolean; orgName: string; single?: boolean }, initialText = "") {
   const [chips, setChips] = useState<Chip[]>([]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [error, setError] = useState("");
   const add = (c: Chip) => { setChips((x) => (x.some((y) => y.address === c.address) ? x : o.single ? [c] : [...x, c])); setText(""); setError(""); };
   const commit = (): Chip[] | null => {
@@ -727,15 +732,15 @@ function scopeOptions(s: Session): { value: string; label: string }[] {
   return out;
 }
 
-function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpened, onQueued }: {
-  initial: ConversationKind; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
+function NewConversation({ initial, initialTo = "", msgs, me, directory, outside, onClose, onOpened, onQueued }: {
+  initial: ConversationKind; initialTo?: string; msgs: MiniMessages; me: Address; directory: Person[]; outside: boolean;
   onClose: () => void; onOpened: (c: Conversation) => void; onQueued: () => void;
 }) {
   const s = useSession();
   const [kind, setKind] = useState<ConversationKind>(initial);
   const people = useMemo(() => directory.filter((p) => p.address !== me), [directory, me]);
   const base = { outside, orgName: s.org.name };
-  const dmTo = useRecipients(people, { ...base, remote: true, single: true });
+  const dmTo = useRecipients(people, { ...base, remote: true, single: true }, initialTo);
   const channelMembers = useRecipients(people, { ...base, remote: false });
   const mailTo = useRecipients(people, { ...base, remote: true });
   const scopes = useMemo(() => scopeOptions(s), [s.org]);

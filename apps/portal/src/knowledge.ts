@@ -267,3 +267,27 @@ export function entryFolderLabel(entryPath: string, labels: Record<string, strin
   const folder = parentPath(entryPath);
   return folder === "" ? "Knowledge" : (labels[folder] ?? folder);
 }
+
+/**
+ * How many entries of one folder changed between two reads of it (PTL-10): added, removed, or with a new title or date.
+ * `null` when the two reads are not of the same folder, or the repository was not connected for one of them.
+ */
+export function treeChanges(before: Pick<Tree, "connected" | "path" | "entries">, after: Pick<Tree, "connected" | "path" | "entries">): number | null {
+  if (!before.connected || !after.connected || before.path !== after.path) return null;
+  const old = new Map(before.entries.map((e) => [e.path, e]));
+  let n = 0;
+  for (const e of after.entries) {
+    const was = old.get(e.path);
+    if (!was || was.updatedAt !== e.updatedAt || was.title !== e.title) n++;
+    old.delete(e.path);
+  }
+  return n + old.size;
+}
+
+/** The line after a Refresh: what changed in the folder on screen. */
+export function refreshedLine(changed: number): string {
+  return changed === 0 ? "Refreshed just now: nothing changed in this folder." : `Refreshed just now: ${plural(changed, "entry", "entries")} changed in this folder.`;
+}
+
+/** Where read access comes from; entries the person cannot read are never listed, so the page says so instead. */
+export const ACCESS_NOTE = "Who can read an entry comes from the ACCESS files in the repository. Entries you cannot read are not listed here.";

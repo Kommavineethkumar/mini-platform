@@ -9,9 +9,10 @@ import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, use
 import { useSession } from "../session";
 import { fmtBytes, snapshotLabel, type SnapshotView } from "../collab";
 import { fmtTime } from "../util";
-import { toPortalError, type PortalError } from "../host";
+import { mini, toPortalError, type PortalError } from "../host";
+import { bare } from "../util";
 import type { SnapshotMeta } from "../types";
-import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, type OpenedShare, type SharePreview, type ShareRecord } from "../partnerShare";
+import { STATE_LABEL, contentView, deliveryLabel, findReference, openErrorText, partnerReplies, type OpenedShare, type PartnerReply, type SharePreview, type ShareRecord } from "../partnerShare";
 
 type BodyView = (p: { view: SnapshotView }) => ComponentChildren;
 
@@ -263,6 +264,7 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
             {d.shares.length === 0
               ? <EmptyState icon="link" title="Nothing shared with partners" sub="Open a project snapshot under Shared snapshots and choose Share with a partner." />
               : <ul class="portal-list" aria-label="Partner shares">{d.shares.map((r) => <RecordRow key={r.id} r={r} busy={busy} onRevoke={() => revoke(r, d.cannotRecall)} />)}</ul>}
+            {d.shares.some((r) => r.state === "live") && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>A share has no end date: it opens until it is revoked, its snapshot is deleted or partner review is turned off.</div>}
           </Section>
           <Note icon="warn"><b>What cannot be recalled.</b> {d.cannotRecall}</Note>
         </div>
@@ -272,10 +274,15 @@ function ScopedPartnerShares({ account, orgId }: { account: string; orgId: strin
 }
 
 function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRevoke: () => void }) {
+  const s = useSession();
   const st = STATE_LABEL[r.state];
   const dl = deliveryLabel(r.delivery);
+  // The partner answers in the direct message the share sent; only its sender is in that conversation, so only they see replies.
+  const canRead = !!r.conversationId && r.createdBy.id === s.me.user.id;
+  const [showReplies, setShowReplies] = useState(false);
   return (
-    <li class="portal-row" style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center", padding: "var(--sp-25) 0" }}>
+    <li class="portal-row" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", padding: "var(--sp-25) 0" }}>
+    <div style={{ display: "flex", gap: "var(--sp-3)", alignItems: "center" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontWeight: "var(--fw-semibold)" }}>{r.title}</div>
         <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>
@@ -287,8 +294,39 @@ function RecordRow({ r, busy, onRevoke }: { r: ShareRecord; busy: boolean; onRev
       </div>
       <Pill kind={dl.kind}>{dl.label}</Pill>
       <Pill kind={st.kind}>{st.label}</Pill>
+      {canRead && <Button size="sm" expanded={showReplies} onClick={() => setShowReplies((v) => !v)}>{showReplies ? "Hide replies" : "Replies"}</Button>}
       {r.state !== "revoked" && <Button kind="danger" disabled={busy} onClick={onRevoke}>Revoke</Button>}
+    </div>
+    {canRead && showReplies && r.conversationId && <PartnerReplies conversationId={r.conversationId} recipient={r.recipient} since={r.createdAt} />}
     </li>
+  );
+}
+
+/** The partner's comments on a share (PTL-22): their messages in the share's direct message, read from Team messages. */
+function PartnerReplies({ conversationId, recipient, since }: { conversationId: string; recipient: string; since: number }) {
+  const s = useSession();
+  const res = useResource(async (): Promise<PartnerReply[]> => {
+    const m = mini.messages;
+    const msgs = typeof m.at === "function" ? m.at({ account: s.account, org: bare(s.org.id) }) : m;
+    const h = msgs.open(conversationId);
+    try { return partnerReplies(await h.history(), recipient, since); } finally { h.close(); }
+  }, [s.account, s.org.id, conversationId, recipient, since]);
+  return (
+    <div aria-label={`Replies from ${recipient}`} style={{ paddingLeft: "var(--sp-3)", borderLeft: "2px solid var(--hair2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+      <Async res={res} rows={1} isEmpty={(l) => l.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No replies from {recipient} yet.</div>}>
+        {(list) => (
+          <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            {list.map((m) => (
+              <li key={m.id}>
+                <div class="muted" style={{ fontSize: "var(--fs-meta)" }}><span class="mono">{recipient}</span> · {fmtTime(m.at)}</div>
+                <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "var(--fs-sm)" }}>{m.body}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Async>
+      <div><Button size="sm" kind="ghost" icon="mail" onClick={() => s.go("messages", { conversation: conversationId })}>Open the conversation</Button></div>
+    </div>
   );
 }
 

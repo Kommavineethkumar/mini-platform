@@ -516,6 +516,18 @@ describe("new conversations", () => {
   });
 });
 
+describe("follow-up from My requests (PTL-18)", () => {
+  it("opens a new direct message to the named person, sent only when the person presses Message", async () => {
+    await mount(session({ to: "Bea Lund" }));
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.querySelector<HTMLInputElement>("#msg-new-dm")?.value).toBe("Bea Lund");
+    expect(world.calls.some((c) => c[0] === "create")).toBe(false);
+    await act(async () => button(/^Message$/).click());
+    await settle();
+    expect(world.calls).toContainEqual(["create", { kind: "dm", members: ["user:bea"] }]);
+  });
+});
+
 describe("sending outside (PTL-03)", () => {
   const dialog = () => document.querySelector('[role="dialog"]')!;
   const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };

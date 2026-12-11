@@ -4,8 +4,9 @@ import * as api from "../portal";
 import { mini } from "../host";
 import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
-  SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
-  type EntryHead, type RepoForm, type RepoStatus,
+  ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
+  refreshedLine, treeChanges,
+  type EntryHead, type RepoForm, type RepoStatus, type Tree,
 } from "../knowledge";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
@@ -36,6 +37,20 @@ export function Knowledge() {
   const refresh = () => { setTick((n) => n + 1); void tree.reload(); if (manage) void status.reload(); };
   const refreshRef = useRef(refresh);
   refreshRef.current = refresh;
+
+  // PTL-10: the Refresh button says what changed in the folder on screen. Only a read that came back counts; a failed one
+  // keeps the old rows and says nothing about changes.
+  const baseline = useRef<Tree | null>(null);
+  const [refreshed, setRefreshed] = useState<{ path: string; text: string } | null>(null);
+  const refreshNow = () => { baseline.current = tree.data ?? null; setRefreshed(null); refresh(); };
+  useEffect(() => {
+    const before = baseline.current;
+    if (!before || tree.loading) return;
+    baseline.current = null;
+    if (tree.error || !tree.data || tree.data === before) return;
+    const changed = treeChanges(before, tree.data);
+    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+  }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
 
@@ -80,7 +95,7 @@ export function Knowledge() {
 
   const onChanged = async () => { setTick((n) => n + 1); await tree.reload(); if (manage) await status.reload(); };
   const reset = () => { setLabels({}); openFolder(""); };
-  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); };
+  const openFolder = (p: string) => { setQ(""); setEntryPath(null); setPath(p); setRefreshed(null); baseline.current = null; };
   const connected = tree.data ? tree.data.connected : true;
 
   const body = () => {
@@ -104,6 +119,8 @@ export function Knowledge() {
                 ))}
               </nav>
               {note && <Note icon="clock">{note}</Note>}
+              {refreshed && refreshed.path === t.path && <Note icon="check" tone="ok">{refreshed.text}</Note>}
+              {t.stamp.syncedAt !== null && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>Last refresh from the repository {ago(t.stamp.syncedAt)}</div>}
               {t.folders.length === 0 && t.entries.length === 0 ? <EmptyState icon="folder" title="This folder is empty." /> : (
                 <>
                   {t.folders.length > 0 && (
@@ -125,6 +142,7 @@ export function Knowledge() {
                   {t.entries.length > 0 && <EntryList entries={t.entries} labels={labels} onOpen={setEntryPath} label="Entries" />}
                 </>
               )}
+              <p class="muted" style={{ margin: 0, fontSize: "var(--fs-meta)" }}>{ACCESS_NOTE}</p>
             </div>
           );
         }}
@@ -138,7 +156,7 @@ export function Knowledge() {
       {connected && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center", flexWrap: "wrap" }}>
           <SearchBox value={q} onInput={(v) => { setEntryPath(null); setQ(v.slice(0, SEARCH_MAX)); }} placeholder="Search knowledge" />
-          <Button icon="refresh" onClick={refresh}>Refresh</Button>
+          <Button icon="refresh" onClick={refreshNow}>Refresh</Button>
         </div>
       )}
       {body()}
