@@ -86,6 +86,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/org-config", get(app_org_config))
         .route("/apps/{id}/token", post(app_token))
         .route("/catalog", get(catalog))
+        .route("/catalog/programs", get(catalog_programs))
         .route("/catalog/{id}/listing/{*file}", get(listing_file))
         .route("/updates", get(updates_list))
         .route("/app-update", get(app_update_status))
@@ -1226,6 +1227,18 @@ async fn catalog(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json<V
         Some(unchecked) => json!({"entries": out, "uncheckedUpdates": unchecked}),
         None => Value::Array(out),
     })
+}
+
+/// Which of the programs a catalogue entry says it needs (`?names=python3,npx`) are on this computer, found the way the
+/// programs Mini starts are (the shell's search path, not the bare one of an app opened from the desktop).
+async fn catalog_programs(c: Caller, Query(q): Q) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    let names: Vec<&str> = q.get("names").map(|n| n.split(',').filter(|n| !n.is_empty()).collect()).unwrap_or_default();
+    if names.len() > crate::listing::NEEDS_MAX || names.iter().any(|n| !crate::listing::program_name_ok(n)) {
+        return Err(err(ErrorCode::InvalidInput, "names must be up to 8 program names in lower case, separated by commas."));
+    }
+    let found: serde_json::Map<String, Value> = names.into_iter().map(|n| (n.to_string(), json!(crate::acp_registration::find_executable(n).is_some()))).collect();
+    ok(json!({ "programs": found }))
 }
 
 /// `GET /api/v1/catalog/{packageId}/listing/screenshots/{name}`: a screenshot from the package (bundled catalogue first, then the

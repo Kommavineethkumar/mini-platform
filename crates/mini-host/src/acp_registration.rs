@@ -448,16 +448,28 @@ const SESSION_MARKERS: [&str; 5] = [
 ];
 
 pub(crate) fn resolve_executable(command: &str) -> std::path::PathBuf {
-    use std::path::Path;
-    let path = Path::new(command);
-    if path.components().count() != 1 {
-        return path.to_owned();
+    find_executable(command).unwrap_or_else(|| command.into())
+}
+
+/// Where a bare program name is found on [`search_path`]; `None` when it is not there (or is a path, not a name).
+pub(crate) fn find_executable(command: &str) -> Option<std::path::PathBuf> {
+    if std::path::Path::new(command).components().count() != 1 {
+        return None;
     }
-    search_path()
-        .into_iter()
-        .map(|dir| dir.join(command))
-        .find(|path| path.is_file())
-        .unwrap_or_else(|| path.to_owned())
+    // Windows starts `npx` as `npx.cmd` and `python3` as `python3.exe`.
+    let names: &[&str] = if cfg!(windows) { &["", ".exe", ".cmd", ".bat"] } else { &[""] };
+    search_path().into_iter().flat_map(|dir| names.iter().map(move |ext| dir.join(format!("{command}{ext}")))).find(|path| is_runnable(path))
+}
+
+#[cfg(unix)]
+fn is_runnable(path: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_runnable(path: &std::path::Path) -> bool {
+    path.is_file()
 }
 
 /// Where an agent and the programs it starts are looked for: the process PATH, the login shell's
@@ -523,6 +535,15 @@ pub(crate) fn parse_timestamp(raw: &Value) -> Option<u64> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_program_is_found_by_its_bare_name_only_when_it_is_installed_and_runnable() {
+        assert!(find_executable("sh").is_some());
+        assert!(find_executable("mini-no-such-program-4f1c").is_none());
+        assert!(find_executable("/bin/sh").is_none(), "a path is not a program name");
+        assert_eq!(resolve_executable("/bin/sh"), std::path::PathBuf::from("/bin/sh"));
+        assert_eq!(resolve_executable("mini-no-such-program-4f1c"), std::path::PathBuf::from("mini-no-such-program-4f1c"));
+    }
 
     #[test]
     fn an_agent_is_started_with_the_search_path_and_without_session_markers() {

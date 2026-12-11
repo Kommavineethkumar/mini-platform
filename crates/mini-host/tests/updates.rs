@@ -731,6 +731,25 @@ async fn the_bundled_catalogue_lists_kind_and_screenshots_with_no_network() {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_library_asks_which_needed_programs_are_on_this_computer() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+    let url = |names: &str| format!("{}/api/v1/catalog/programs?names={names}", host.url());
+    let (st, r) = call("GET", url("sh,mini-no-such-program-4f1c"), &host.shell_token, None).await;
+    assert_eq!(st, 200, "{r}");
+    assert_eq!(r["programs"], json!({ "sh": true, "mini-no-such-program-4f1c": false }));
+    let (st, r) = call("GET", url(""), &host.shell_token, None).await;
+    assert_eq!((st, &r["programs"]), (200, &json!({})));
+    for bad in ["../sh", "Sh", "a,b,c,d,e,f,g,h,i"] {
+        let (st, _) = call("GET", url(bad), &host.shell_token, None).await;
+        assert_eq!(st, 400, "{bad}");
+    }
+    let (st, _) = call("GET", url("sh"), "not-a-token", None).await;
+    assert!(st == 401 || st == 403, "{st}");
+}
+
 // ---------------------------------------------------------------- Task 13: the data migration of an update (P4 item 4.5)
 
 /// A worker whose `migrateData` does what its `worker.js` says, through the host's `storage.kv` like a real worker:
