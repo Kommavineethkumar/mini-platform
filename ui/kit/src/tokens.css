@@ -413,7 +413,8 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
 .btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(.97); }
-.ib:hover { background: var(--hover); color: var(--ink); }
+/* One hover for an icon button: the --fill2 wash and the ink glyph, and none while it is disabled. */
+.ib:hover:not(:disabled) { background: var(--fill2); color: var(--ink); }
 /* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
    can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
    (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
@@ -540,7 +541,6 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
-.ib:hover:not(:disabled) { background: var(--fill2); }
 /* A raw .chip button and a switch take the same hover and press as the kit Chip (parts/chip.css): the selected wash on hover, the
    press wash added on press, over whatever fill they have. !important for the switch: Toggle draws its fill inline. */
 button.chip:not(.mini-chip):not(:disabled):hover, a.chip:not(.mini-chip):hover { background-image: linear-gradient(var(--sel), var(--sel)); }

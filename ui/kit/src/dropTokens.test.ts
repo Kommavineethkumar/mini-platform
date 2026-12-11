@@ -77,4 +77,15 @@ describe("drop tokens", () => {
   ])("%s draws its drop state from the tokens", (file, pattern) => {
     expect(read(file)).toMatch(pattern);
   });
+
+  it("never meet a --sys-accent set below the root, so the root-resolved tokens cannot go stale there", () => {
+    const sources = ["tokens.css", "../../shell/src/styles.css", "../../shell/src/sidebar.css", "../../../apps/schedule/src/styles.css", "../../../apps/terminal/src/styles.css", "../../../apps/reader/src/styles.css"];
+    for (const file of sources) {
+      const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "");
+      for (const m of code.matchAll(/([^{}]+)\{[^{}]*--sys-accent\s*:/g)) {
+        const selector = (m[1] ?? "").trim();
+        expect(selector, `${file}: --sys-accent is set on ${selector}`).toMatch(/^(@supports[^{]*\{\s*)?(:root|\.dark)\b/);
+      }
+    }
+  });
 });

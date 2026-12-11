@@ -552,3 +552,13 @@ describe("shortcut chip on a filled button", () => {
     expect(css).toMatch(/\.btn\.primary \.kbd, \.btn\.danger \.kbd\{color:inherit;/);
   });
 });
+
+describe("one hover for an icon button", () => {
+  it("is a single rule that fills with --fill2, lifts the glyph to ink and stands down while disabled", () => {
+    const rules = [...code.matchAll(/(?:^|\})\s*\.ib:hover(:not\(:disabled\))?\s*\{([^}]*)\}/g)];
+    expect(rules, "a second .ib:hover rule would fight the first over the background").toHaveLength(1);
+    expect(present(rules[0])[1]).toBe(":not(:disabled)");
+    expect(present(rules[0])[2]).toMatch(/background:\s*var\(--fill2\)/);
+    expect(present(rules[0])[2]).toMatch(/color:\s*var\(--ink\)/);
+  });
+});
