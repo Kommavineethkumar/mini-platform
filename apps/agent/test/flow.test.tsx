@@ -34,7 +34,7 @@ describe("useFlowedText", () => {
     act(() => render(<Probe text={text} live={live} />, el));
     return { el, set: (t: string, l = live) => act(() => render(<Probe text={t} live={l} />, el)), out: () => el.textContent };
   };
-  const tick = () => act(() => { const run = frames.splice(0); run.forEach((f) => f(0)); });
+  const tick = () => act(() => { const run = frames.splice(0); for (const f of run) f(0); });
 
   it("shows what is already there at once, then flows the part that arrives", () => {
     const m = mount("Hello", true);
