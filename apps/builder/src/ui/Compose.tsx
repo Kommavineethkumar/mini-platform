@@ -8,6 +8,8 @@ import type { Draft, Issue, SurfaceId } from "../core/types";
 import { useTouch } from "../core/touch";
 import { TouchMap } from "./TouchMap";
 
+export { StartNew } from "./StartNew";
+
 type Set = (next: Draft) => void;
 
 const SURFACE_INFO: Record<SurfaceId, { icon: string; sub: string }> = {
