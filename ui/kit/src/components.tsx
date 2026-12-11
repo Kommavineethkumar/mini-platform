@@ -40,13 +40,14 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 /**
  * A push button. `pressed` makes it a toggle (`aria-pressed`); `expanded` / `haspopup` describe a button that opens
  * something; `class` adds classes after the kit's own; `tabIndex` -1 takes it out of the Tab order (a control inside a
- * roving grid's inactive cell, grid.ts).
+ * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
+ * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
-      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
+      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>

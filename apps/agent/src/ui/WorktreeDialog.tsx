@@ -1,11 +1,13 @@
 // "New worktree thread": a chat that works on its own branch in its own folder, so it can change the repository without
-// touching the main checkout or other threads.
-import { Button, Dialog } from "@mini/kit";
+// touching the main checkout or other threads. With Labs: Worktree setup file on, it also shows what the repository's
+// `.mini/worktree.json` will link, copy and run in the new folder; the script runs only when its box is ticked.
+import { Button, Checkbox, Dialog } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { WORKTREE_PREFIX, branchSlug, validBranch } from "../core/worktree";
+import { WORKTREE_CONFIG_PATH, type WorktreeSeedPlan } from "../core/worktree-config";
 import type { Controller } from "./controller";
 
-export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranches" | "newWorktreeThread">; onClose(): void }) {
+export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranches" | "newWorktreeThread"> & Partial<Pick<Controller, "worktreeSeedPlan">>; onClose(): void }) {
   const [{ title, branch, base }, setDraft] = useState({ title: "", branch: "", base: "" });
   const draft = useRef({ title: "", branch: "", base: "" });
   const edit = (field: keyof typeof draft.current, value: string) => {
@@ -14,6 +16,23 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
   };
   const [branches, setBranches] = useState<string[]>([]);
   useEffect(() => { let active = true; void c.gitBranches().then((r) => { if (active) setBranches(r.branches.map((b) => b.name)); }).catch(() => {}); return () => { active = false; }; }, [c]);
+  // What `.mini/worktree.json` asks for, when the lab is on and the repository has the file. `run` is the person's
+  // answer to "run the script": ticked from the start only for a script they have approved before.
+  const [plan, setPlan] = useState<WorktreeSeedPlan | null>(null);
+  const seedPlan = useRef<WorktreeSeedPlan | null>(null);
+  const [run, setRun] = useState(false);
+  const runSetup = useRef(false);
+  const chooseRun = (on: boolean) => { runSetup.current = on; setRun(on); };
+  useEffect(() => {
+    let active = true;
+    void c.worktreeSeedPlan?.().then((found) => {
+      if (!active || !found) return;
+      seedPlan.current = found;
+      setPlan(found);
+      chooseRun(!!found.setup?.trusted);
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [c]);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const making = useRef(false);
@@ -33,11 +52,15 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
     const branch = draft.current.branch.trim();
     const base = draft.current.base.trim();
     if (branch && !validBranch(branch)) return;
+    const asked = seedPlan.current;
+    const seed = asked && !asked.problem
+      ? { share: asked.share, copy: asked.copy, ...(asked.setup && runSetup.current ? { setupHash: asked.setup.hash } : {}) }
+      : undefined;
     making.current = true;
     setBusy(true);
     setProblem("");
     try {
-      const id = await c.newWorktreeThread({ title, ...(branch ? { branch } : {}), ...(base ? { base } : {}) });
+      const id = await c.newWorktreeThread({ title, ...(branch ? { branch } : {}), ...(base ? { base } : {}), ...(seed ? { seed } : {}) });
       if (active.current && id) close();
       else if (active.current) setProblem("Couldn’t confirm the new thread. Check Chats before trying again.");
     } catch {
@@ -57,6 +80,21 @@ export function WorktreeDialog({ c, onClose }: { c: Pick<Controller, "gitBranche
         {bad && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-meta)" }}>Use letters, digits, “-”, “_”, “.” and “/” only.</div>}
         <label><span>Base branch</span><select class="inp" disabled={busy} aria-label="Base branch" value={branches.includes(base) ? base : ""} onChange={(e) => edit("base", e.currentTarget.value)}><option value="">Current branch / custom revision</option>{branches.map((b) => <option value={b}>{b}</option>)}</select></label>
         <label><span>Start from</span><input class="inp" disabled={busy} value={base} placeholder="The current branch" spellcheck={false} onInput={(e) => edit("base", e.currentTarget.value)} /></label>
+        {plan && (
+          <section class="ag-wt-seed" aria-label={`From ${WORKTREE_CONFIG_PATH}`}>
+            <strong>From {WORKTREE_CONFIG_PATH}</strong>
+            {plan.problem && <div role="status">This file could not be used: {plan.problem}. The thread is made without it.</div>}
+            {plan.share.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Link from the main checkout: {plan.share.join(", ")}</div>}
+            {plan.copy.length > 0 && <div style={{ overflowWrap: "anywhere" }}>Copy: {plan.copy.join(", ")}</div>}
+            {plan.setup && <>
+              {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+              {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: the name tells a screen reader what the focused block holds. */}
+              <pre class="ag-wt-script" tabIndex={0} aria-label="Setup script">{plan.setup.script}</pre>
+              <Checkbox checked={run} disabled={busy} onChange={chooseRun} label="Run this after the folder is made" />
+              <div class="muted">Approves this command line. Files it runs are not checked.{plan.setup.trusted ? "" : " You have not run this version before. Read it first."}</div>
+            </>}
+          </section>
+        )}
         {problem && <div role="alert">{problem}</div>}
         <button type="submit" disabled={busy || bad} hidden />
       </form>

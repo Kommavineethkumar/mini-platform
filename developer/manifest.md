@@ -267,7 +267,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -293,6 +293,7 @@ the installed copy stays and the history says why.
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
 | `browser.data` | none | First-party Browser app |
+| `host.desktop` | `apps`: 1 to 20 bundle ids of the programs it may read and press in (`"com.apple.Notes"`); no wildcard, and terminals, password managers and system sign-in windows are refused | Install review, the Labs switch "Hands on the desk", then a request on every use (macOS only) |
 
 Details and examples for each are in the [Capabilities guide](capabilities.md).
 

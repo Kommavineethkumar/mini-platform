@@ -179,7 +179,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | --- | --- | --- | --- |
 | `storage.kv` | — (namespaced per app × scope) | get, set, delete, list | automatically |
 | `host.fs` | `roots` (paths, `${workspace}` for the workspace folder), `mode` r/rw | read, write, list, stat, mkdir, remove, rename, watch, unwatch (§ 3.12) | install review |
-| `host.git` | `roots`, `mode` r/rw (as `host.fs`; the repository's top level must be inside the roots) | status, diff, branches, worktrees, log; with rw: stage, unstage, discard, commit, worktreeAdd, worktreeRemove | install review; computers only |
+| `host.git` | `roots`, `mode` r/rw (as `host.fs`; the repository's top level must be inside the roots) | status, diff, branches, worktrees, log; with rw: stage, unstage, discard, commit, worktreeAdd, worktreeRemove. `worktreeAdd` also takes `share` (at most 32 git-ignored folders, linked from the main checkout) and `copy` (at most 64 git-ignored files of at most 1 MiB, copied); its result's `seeded` lists `{path, kind, done, reason?}` per entry, and an entry left alone never fails the call | install review; computers only |
 | `host.pty` | — | spawn, write, resize, kill, list, info, rename, update, snapshot (data over WS `/api/v1/ws/pty/{id}`). `spawn` also takes `shellIntegration` and `agentPatterns`, and `info`/`list` carry `command` and `agent`: see [terminal-agent-protocol.md](terminal-agent-protocol.md) | install review |
 | `host.process` | `commands` allowlist | run (bounded output, timeout) | install review |
 | `net.fetch` | `hosts` allowlist (`*.example.com`) | request (method, url, headers, body) | install review |
@@ -200,6 +200,7 @@ Each capability has an id, optional constraints, and ops. Apps call `POST /api/v
 | `system.read` | `fields` (required; a list from `cpu`, `mem`, `disk`, `net`, `procs`) | read (§ 3.14). The whole computer, read only | install review |
 | `channels.read` | — | no `cap` op: lets the app call `GET /api/v1/channels` to see which chat channels are connected (never the bot token, the bot's handle, a pairing code or who is connected). Refused in a relay session | install review |
 | `channels.send` | — | no `cap` op: lets the app call `POST /api/v1/channels/send {text, channel?}` to send the owner a message through their connected chat channels (text at most 4,000 characters, 10 per app per minute; every chat message it makes starts with `From the app <name>:`). Refused in a relay session. It reaches the owner's own connected accounts only and cannot read what they write back | install review |
+| `host.desktop` | `apps` (required; 1 to 20 bundle ids, no wildcard; terminals, password managers, system sign-in and Mini itself are refused) | status, requestAccess, windows, snapshot, describe, press, setValue (§ 3.16). Another program's window, through accessibility | install review, then the Labs switch `labs.desktop`, then a request on each use; macOS only |
 
 **`vault/fill` for an HTTP-auth prompt** (Wave 7; the Browser's `authRequest` event, § 3.1.1). `vault/fill {webviewId, itemId, requestId, host}` (the same `vault` capability and per-use `credential` request as a normal fill; `host` is the `authRequest.host`) makes the host read the login, check that `host` is the login's site or a subdomain of it (else `forbidden`), and call `host.webview/answerAuth {id: webviewId, requestId, username, password}` itself as `Actor::System`. The page's app must own `webviewId`; the app gets `{ok: true}` and never sees the username or password, and nothing is logged beyond "filled item X for host Y". If the prompt is gone (answered or timed out) the engine's error comes back unchanged. Without `requestId`, `vault/fill` is the form fill described in § 3.
 
@@ -988,12 +989,35 @@ Adding an event is a contract change: add it to the registry, the TypeScript mir
 
 Event `running.changed {appId}` (shell and CLI) follows any change to a row. Settings, Running (`ui/shell/src/pages/settings/Running.tsx`) draws the rows; Settings, Diagnostics and the icon menu link to it, and the icon menu's count of background items includes the services that are on.
 
+### 3.16 `host.desktop`: another program's window (Labs; implemented in `mini-contract/src/desktop.rs`, `mini-host/src/desktop_gate.rs` and `mini-desktop/src/desktop.rs`)
+
+Reads one window of a declared program as text and presses a control or sets a field's text in it, through the system's accessibility interface. macOS only; other hosts answer `unsupported_role` and report it in `capabilityAvailability`. No pointer or keyboard events are made, no screenshot is taken and no program is started.
+
+**Manifest.** `{ "id": "host.desktop", "apps": ["com.apple.Notes"], "reason": "…" }`. `apps` is 1 to 20 bundle ids, each named once and written out. A missing or malformed list, a wildcard, or a blocked bundle id (terminals, password managers, system sign-in, Mini itself) is an install error.
+
+| op | args | result |
+| --- | --- | --- |
+| `status` | none | `{platform, accessibility: "granted"\|"notGranted", locked}` |
+| `requestAccess` | none | shows the system's accessibility prompt, at most once per run of Mini |
+| `windows` | none | `{windows: [{app: {name, bundleId, pid}, index, title, minimized}]}`, declared programs only |
+| `snapshot` | `bundleId`, `window?` (index) | `{id, app, window, tree, elementCount, focusedElement, truncated}`; at most 500 elements and 64 KiB of text; password fields never show their value |
+| `describe` | `snapshot`, `element` | `{app, window, role, label, actions, expiresInMs}` (`expiresInMs`: how long the snapshot can still be acted on; a `press` or `setValue` request is not left open for longer) |
+| `press` | `snapshot`, `element` | `{ok, path}` |
+| `setValue` | `snapshot`, `element`, `value` (at most 2,000 characters) | `{ok, path, verified}` |
+
+**Gates, in order.** (1) The Labs switch: the host reads the core setting `labs.desktop` and answers `forbidden` with `detail.reason: "lab_off"` while it is absent or false. (2) Policy: `devices.allowDesktopControl: false` answers `denied_by_rule` with `org_policy`. The switch is for the computer, not the workspace: `false` from any organisation a signed-in account belongs to refuses the call in every workspace, a personal one included. (3) A request for the call itself, for `windows`, `snapshot`, `press` and `setValue`. `status` and `requestAccess` only concern Mini's own accessibility permission, and `describe` repeats what an allowed snapshot already holds, so they are not asked.
+
+**Reading and acting are different.** For an agent actor, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` are asked every time, offer only "Allow once", and the card names the control as it is at that moment. A snapshot is kept for two minutes (the host holds the 16 newest) and is used up by one `press` or `setValue`. An agent in read-only mode is refused with `denied_by_rule`.
+
+**Errors.** `forbidden` with `detail.reason` `lab_off`, `permission_denied`, `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` or `element_not_enabled`; `rate_limited` above 60 calls per 10 seconds per app. `snapshot_expiring` (with `detail.expiresInMs`) answers a `press` or `setValue` whose snapshot has under 16 seconds left: the person would not have time to read the request, so none is made. Take a new snapshot and ask again.
+
 ## 4. Actors, invocation and requests
 
 ```jsonc
 // POST /api/v1/actions/invoke
 { "action": "notes.create.v1", "input": { "text": "hi" }, "context": { "workspace": "local:w_1" }, "task": "run_42",
-  "claim": "Saving the notes from this call", "stain": { "from": ["news.example"], "to": "mail.example" } }  // claim and stain are optional
+  "claim": "Saving the notes from this call", "stain": { "from": ["news.example"], "to": "mail.example" },
+  "idempotencyKey": "run_42:3:toolu_01" }  // claim, stain and idempotencyKey are optional
 // 200
 { "status": "ok", "output": { "id": "n_9" }, "invocation": "inv_…" }
 // 202 when a person must decide
@@ -1001,6 +1025,8 @@ Event `running.changed {appId}` (shell and CLI) follows any change to a row. Set
 // 403
 { "status": "denied", "error": { "code": "denied_by_rule", "message": "…" } }
 ```
+
+**Retry key.** `idempotencyKey` is optional: 1 to 200 bytes with no control characters, else `invalid_input`. For an action whose side effect is not `none`, the host keeps a receipt per caller and key and never runs the same call twice. A repeat by the same caller is answered 403 `denied` with `error.code: "conflict"`, the original call's `invocation`, and `error.detail.reason`: `already_ran` (with `outcome: "ok"|"error"` and, for an error, `errorCode`), `in_progress` or `outcome_unknown` (each with `startedAt`), or `idempotency_key_reused` when the key was first used for another action, input or context. Receipts last 7 days and the host keeps at most 5,000 of them per caller, newest first, so one caller's keys never push out another's. Outputs are not kept: a repeat learns that the call ran, never what it returned. Rules, grants and input validation are checked first; a call that is still pending, was denied or expired leaves no receipt. An action with side effect `none` ignores the key, and a host from before this field ignores it altogether, so a caller cannot take a missing `conflict` as proof that the call did not run twice.
 
 Actor comes from the token: shell token → `user`; app token → `app:<id>`; agent run token (minted by the Agent app's worker per run) → `agent:<run>` acting for the user; external agent token → `external:<agentId>`; CLI token → `user` unless `--as-agent`.
 

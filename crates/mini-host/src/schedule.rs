@@ -1507,7 +1507,7 @@ async fn fire(state: &S, e: Entry, wake: Wake, manual: bool) {
             }
         }
     }
-    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None };
+    let req = InvokeRequest { action: e.action.clone(), input, context: Some(e.context.clone()), task: None, wait_ms: FIRE_WAIT_MS, stain: None, claim: None, idempotency_key: None };
     let res = dispatch::invoke(state, actor.clone(), req).await;
     let (status, invocation, error, request) = match &res {
         Ok(InvokeResponse::Ok { invocation, .. }) => ("ok", Some(invocation.clone()), None, None),

@@ -37,6 +37,7 @@ const decisions: [Enforcer, string | null, string[]][] = [
   ["host", "run_budget", ["models.maxTokensPerRun"]],
   ["warn", "version_compare", ["devices.minVersion"]],
   ["host", "developer_mode_is_allowed_unless_the_org_says_no", ["devices.allowDeveloperMode"]],
+  ["host", "desktop_control_defaults_to_allowed_and_only_false_locks", ["devices.allowDesktopControl"]],
   ["host", "dashboard_audience_ceilings", ["dashboard.audience.person", "dashboard.audience.locked", "dashboard.audience.presenting", "dashboard.audience.team"]],
   ["host", "dashboard_proactive_is_on_unless_the_org_says_off", ["dashboard.proactive"]],
   ["host", "proactive_alerts_are_on_unless_the_org_turns_them_off", ["topbar.proactive"]],

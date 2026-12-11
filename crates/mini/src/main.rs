@@ -2,7 +2,14 @@
 //!
 //! ```text
 //! mini serve [--port N] [--profile DIR] [--dev]
-//! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
+//! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--key KEY] [--profile DIR]
+//! mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M] [--max-steps N] [--dry-run] [--json] [--no-wait] [--as-agent NAME] [--profile DIR]
+//! mini runs [--limit N] | get <id> | stop|pause|resume <id> | steer <id> <text...>  [--json] [--as-agent NAME] [--profile DIR]
+//! mini usage [--limit N] [--days N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini chats [--limit N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
+//! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
+//! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
@@ -19,9 +26,11 @@
 //! mini --version
 //! ```
 
+mod agentcmd;
 mod appdev;
 mod datacmd;
 mod doctor;
+mod guides;
 mod relay;
 mod shortcuts;
 
@@ -39,11 +48,37 @@ const USAGE: &str = "Usage:
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
-  mini ask <prompt...> | chats | runs | activity | requests | skills  agent and host shortcuts
+  mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
+                         [--max-steps N] [--dry-run] [--json] [--no-wait]
+                                                     ask Mini's agent; `-` reads the prompt from stdin
+  mini runs [--limit N] [--json]                      list the agent's runs
+  mini runs get <id> [--json]
+  mini runs stop|pause|resume <id> [--json]
+  mini runs steer <id> <text...> [--json]
+  mini usage [--limit N] [--days N] [--json]          token totals over the most recent runs
+  mini chats [--limit N] [--json]
+  mini activity [--limit N] [--json]
+  mini requests [--json]                              requests waiting for your decision
+  mini requests wait <id> [--timeout SECS] [--json]   wait for the decision on one request
+                                                     these take --profile DIR. Add --as-agent NAME to act as an
+                                                     external agent, so your agent mode, rules and approvals apply
+                                                     (not on activity, skills or the requests list). Exit status:
+                                                     0 done, 1 error, 2 waiting for your approval in Mini
+  mini approve <id> [--note TEXT] [--json]            allow once an action another program asked to run
+  mini deny <id> [--note TEXT] [--json]               say no to a waiting request. Both are yours alone and are
+                                                     refused with --as-agent; a longer yes is given in Mini
+  mini skills [list] [--builtin] [--json]             skills in Mini; --builtin lists the guides inside this program
+  mini skills get <name|id> [--json]                  print a built-in guide (no host needed) or a skill in Mini
+  mini skills stub <name> | --dir DIR [--force] [--json]
+                                                     print a guide's pointer file, or write DIR/<name>/SKILL.md for
+                                                     every guide (DIR is another agent's skills folder, for example
+                                                     ~/.claude/skills or ~/.agents/skills)
   mini repl [--profile DIR]                           interactive or scripted commands
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
-  mini call <action> [json-input] [--as-agent NAME] [--no-wait]
-                                                     invoke an action on the running host
+  mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--key KEY]
+                                                     invoke an action on the running host. With --key KEY (your own
+                                                     retry key, up to 200 characters), repeating the command after a
+                                                     lost answer does not run an action that changes something twice
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
   mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
@@ -81,8 +116,8 @@ const USAGE: &str = "Usage:
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
   mini [--profile DIR] [--dev]                       open the desktop app (default)
-  mini --version
-  mini --licenses                                    print Mini's licence, notice and third-party licences
+  mini --version | --help
+  mini --licenses                                   print Mini's licence, notice and third-party licences
 
 Options: --profile DIR (default $MINI_HOME or the platform data dir)";
 
@@ -158,7 +193,14 @@ fn run() -> Result<()> {
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
             "repl" => shortcuts::repl(p),
-            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "ask" | "chats" | "runs" | "activity" | "requests" | "skills") => shortcuts::run(name, p),
+            "ask" => agentcmd::ask(p),
+            "runs" => agentcmd::runs(p),
+            "usage" => agentcmd::usage(p),
+            "requests" => agentcmd::requests(p),
+            "approve" => agentcmd::decide(p, true),
+            "deny" => agentcmd::decide(p, false),
+            "skills" => guides::run(p),
+            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "chats" | "activity") => shortcuts::run(name, p),
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),
@@ -601,11 +643,13 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     let mut profile = None;
     let mut as_agent = None;
     let mut wait = true;
+    let mut key: Option<String> = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(p.value()?.into()),
-            Long("as-agent") => as_agent = Some(p.value()?.string()?),
+            Long("as-agent") => as_agent = Some(agentcmd::agent_name(&mut p)?),
             Long("no-wait") => wait = false,
+            Long("key") => key = Some(p.value()?.string()?),
             Value(v) if action.is_none() => action = Some(v.string()?),
             Value(v) if input.is_none() => input = Some(v.string()?),
             other => return Err(other.unexpected().into()),
@@ -619,7 +663,10 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     };
     let mut client = Client::from_profile(profile)?;
     client.as_agent = as_agent;
-    let body = json!({ "action": action, "input": input, "waitMs": if wait { 10 * 60 * 1000 } else { 0 } });
+    let mut body = json!({ "action": action, "input": input, "waitMs": if wait { 10 * 60 * 1000 } else { 0 } });
+    if let Some(key) = key {
+        body["idempotencyKey"] = json!(key);
+    }
     if wait {
         // Private content (messages, history, terminal output) is only released after an approval in the Mini window.
         eprintln!("(if Mini asks for approval, decide in the Mini window)");
@@ -634,8 +681,33 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
             eprintln!("waiting for approval: request {}", r["request"].as_str().unwrap_or("?"));
             std::process::exit(2);
         }
+        (_, Some("denied")) => match already_ran(&r) {
+            // The earlier call with this key did the work, so the repeat has nothing left to do.
+            Some((line, true)) => {
+                eprintln!("{line}");
+                Ok(())
+            }
+            Some((line, false)) => bail!("{line}"),
+            None => bail!("{}", error_text(&r)),
+        },
         _ => bail!("{}", error_text(&r)),
     }
+}
+
+/// A denied `mini call --key` whose key already ran: the line to print, and whether that earlier call succeeded.
+/// `None` for every other denial, including a key whose call is still running or whose outcome is not known.
+fn already_ran(r: &Value) -> Option<(String, bool)> {
+    let detail = &r["error"]["detail"];
+    if detail["reason"] != "already_ran" {
+        return None;
+    }
+    let invocation = r["invocation"].as_str().unwrap_or("?");
+    Some(if detail["outcome"] == "error" {
+        let code = detail["errorCode"].as_str().map(|c| format!(", {c}")).unwrap_or_default();
+        (format!("already ran and failed (invocation {invocation}{code}); not run again. Use a new --key to try again."), false)
+    } else {
+        (format!("already ran (invocation {invocation}); not run again"), true)
+    })
 }
 
 // ---------------------------------------------------------------- export
@@ -878,6 +950,21 @@ fn app_pack(mut p: lexopt::Parser) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_repeated_key_reports_the_earlier_call() {
+        let denied = |detail: Value| json!({ "status": "denied", "invocation": "inv_1", "error": { "code": "conflict", "message": "m", "detail": detail } });
+        let (line, ok) = already_ran(&denied(json!({ "reason": "already_ran", "outcome": "ok" }))).unwrap();
+        assert!(ok);
+        assert_eq!(line, "already ran (invocation inv_1); not run again");
+        let (line, ok) = already_ran(&denied(json!({ "reason": "already_ran", "outcome": "error", "errorCode": "upstream_error" }))).unwrap();
+        assert!(!ok);
+        assert!(line.contains("inv_1, upstream_error") && line.contains("new --key"), "{line}");
+        for reason in ["in_progress", "outcome_unknown", "idempotency_key_reused"] {
+            assert!(already_ran(&denied(json!({ "reason": reason }))).is_none(), "{reason}");
+        }
+        assert!(already_ran(&json!({ "status": "denied", "error": { "code": "denied_by_rule", "message": "m" } })).is_none());
+    }
 
     #[test]
     fn licenses_print_licence_notice_components_and_texts() {

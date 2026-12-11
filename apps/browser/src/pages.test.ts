@@ -1,5 +1,5 @@
 // Native page hosting against a fake host.webview: placement, visibility rules, events, iframe fallback.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 let roleNow: string | null = null;
@@ -957,5 +957,60 @@ describe("host events do not replace pages when nothing shows (perf plan #3)", (
     expect(Sel.activeShellPage.value).toBe(page);
     expect(Sel.activeLoad.value).not.toBe(load);
     expect(Sel.activeLoad.value.progress).toBe(0.6);
+  });
+});
+
+describe("capturePageRect", () => {
+  // happy-dom draws nothing: stand in for the decoded capture and the canvas, and record what was drawn.
+  const drawn: number[][] = [];
+  let canvas: { width: number; height: number } | undefined;
+  const fakes = (imgW: number, imgH: number) => {
+    drawn.length = 0; canvas = undefined;
+    vi.stubGlobal("Image", class { src = ""; naturalWidth = imgW; naturalHeight = imgH; async decode() {} });
+    const real = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation(((tag: string) => {
+      if (tag !== "canvas") return real(tag);
+      canvas = { width: 0, height: 0 };
+      return Object.assign(canvas, {
+        getContext: () => ({ drawImage: (_i: unknown, ...a: number[]) => drawn.push(a) }),
+        toDataURL: () => "data:image/png;base64,Q1JPUA==",
+      });
+    }) as typeof document.createElement);
+  };
+  const shown = async () => { await open("a", "https://a.example/"); await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1")); };
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+
+  it("crops the area out of the capture at the capture's own scale", async () => {
+    await shown();
+    fakes(1600, 1200); // a 2x capture of the 800 x 600 page area at (10, 40)
+    wv.capture.mockResolvedValue({ png: "RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 110, y: 140, w: 200, h: 50 })).toEqual({ mediaType: "image/png", data: "Q1JPUA==" });
+    expect(wv.capture).toHaveBeenCalledWith("wv1");
+    expect(drawn).toEqual([[200, 200, 400, 100, 0, 0, 400, 100]]);
+    expect(canvas).toMatchObject({ width: 400, height: 100 });
+  });
+
+  it("with maxSide, draws the crop scaled down so its longest side fits", async () => {
+    await shown();
+    fakes(1600, 1200);
+    wv.capture.mockResolvedValue({ dataUrl: "data:image/png;base64,RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 800, h: 600 }, 1024)).toEqual({ mediaType: "image/png", data: "Q1JPUA==" });
+    expect(drawn).toEqual([[0, 0, 1600, 1200, 0, 0, 1024, 768]]);
+    expect(canvas).toMatchObject({ width: 1024, height: 768 });
+    // a crop already within the limit is not scaled up
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 100, h: 50 }, 1024)).not.toBeNull();
+    expect(canvas).toMatchObject({ width: 200, height: 100 });
+  });
+
+  it("answers null for a tab with no page, a failed capture and an area off the page", async () => {
+    fakes(1600, 1200);
+    expect(await P.capturePageRect("nope", { x: 10, y: 40, w: 10, h: 10 })).toBeNull();
+    expect(wv.capture).not.toHaveBeenCalled();
+    await shown();
+    wv.capture.mockRejectedValue(new Error("no"));
+    expect(await P.capturePageRect("a", { x: 10, y: 40, w: 10, h: 10 })).toBeNull();
+    wv.capture.mockResolvedValue({ png: "RlVMTA==" });
+    expect(await P.capturePageRect("a", { x: 5000, y: 5000, w: 10, h: 10 })).toBeNull();
+    expect(drawn).toEqual([]);
   });
 });

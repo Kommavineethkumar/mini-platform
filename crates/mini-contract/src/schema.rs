@@ -8,6 +8,7 @@
 //! The schema permits unknown fields. The host checks top-level fields at third-party install,
 //! and `mini app check` reports them as warnings.
 
+use crate::desktop::{APPS_MAX, BUNDLE_ID_MAX};
 use crate::{AppKind, CAPABILITIES, INTRO_BADGE_MAX, INTRO_BODY_MAX, INTRO_MAX_NOTES, INTRO_TITLE_MAX, LINKS_MAX, PACK_TYPES, RETENTION_CLASSES, RETENTION_MAX, WIDGET_SIZES};
 use serde_json::{json, Value};
 
@@ -85,8 +86,16 @@ pub fn manifest_json_schema() -> Value {
             } },
             "capabilities": { "type": "array", "items": {
                 "type": "object", "required": ["id"],
-                "properties": { "id": { "enum": CAPABILITIES }, "reason": { "type": "string" } },
-                "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands."
+                "properties": {
+                    "id": { "enum": CAPABILITIES }, "reason": { "type": "string" },
+                    "apps": {
+                        "type": "array", "minItems": 1, "maxItems": APPS_MAX, "uniqueItems": true,
+                        "items": { "type": "string", "pattern": r"^[A-Za-z0-9._-]+$", "maxLength": BUNDLE_ID_MAX },
+                        "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard."
+                    }
+                },
+                "allOf": [{ "if": { "properties": { "id": { "const": "host.desktop" } }, "required": ["id"] }, "then": { "required": ["apps"] } }],
+                "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands, apps."
             } },
             "settings": { "type": "array", "items": {
                 "type": "object", "required": ["key", "type", "title"],
