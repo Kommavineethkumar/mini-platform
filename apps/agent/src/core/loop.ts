@@ -24,6 +24,7 @@ import { stainForHost } from "./stain";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
+import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
@@ -999,6 +1000,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // Async children lived in the process that crashed: they are gone, not still running.
     for (const job of run.childJobs ?? []) if (job.state === "running") { job.state = "stopped"; job.endedAt = sessionStartedAt; }
   }
+  // Labs (Stain): the host starts this run with what it kept for earlier runs of the same chat (./stain-chat.ts); never a
+  // run walled in a Room, a private or an Incognito one.
+  const stainChat = stainTable ? await nameStainChat(p, runId, run) : undefined;
   // Resume preflight occurs before claiming the run. Check again before loading execution context.
   const resumeSkills = input.resume ? await verifiedResumeSkills(p, input.resume, chatScope(conv, opts)) : undefined;
   if (!isSub) {
@@ -1616,6 +1620,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     offGuard();
     repairHistory(conv!.history);
+    // Labs (Stain): a run that touched a private tab or ran Incognito leaves its chat before it ends.
+    await leaveStainChatIfWalled(p, runId, run, stainChat);
     try {
       await p.endTask?.(runId);
     } catch {
