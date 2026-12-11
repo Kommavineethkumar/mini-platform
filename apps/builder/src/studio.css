@@ -118,7 +118,7 @@
   list-style: none;
 }
 .layer-tree button[aria-pressed="true"] {
-  background: var(--c-row-sel-c, var(--sel));
+  background: var(--sel);
 }
 .studio-center {
   min-width: 0;
