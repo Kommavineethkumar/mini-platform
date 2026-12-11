@@ -17,7 +17,7 @@ import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
 import { ResearchReport } from "./ResearchReport";
-import { isResearchReport } from "./researchReport";
+import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";

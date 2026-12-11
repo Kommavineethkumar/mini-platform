@@ -4,10 +4,10 @@
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Run, Step } from "../src/core/types";
+import type { Run } from "../src/core/types";
 import { Controller } from "../src/ui/controller";
 import { RunBody } from "../src/ui/parts";
-import { citedSources, isResearchReport, reportText } from "../src/ui/researchReport";
+import { citedSources, isResearchReport, reportText } from "../src/ui/researchCite";
 
 type KvCapArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
 
@@ -69,6 +69,8 @@ async function setup() {
   return { c, ...s };
 }
 
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
+
 const run = (o: Partial<Run> = {}): Run => ({ id: "r_res", conversationId: "conv_x", title: "Vendor consolidation", prompt: "How are mid-size UK firms handling vendor consolidation?", status: "done", reason: "end_turn", startedAt: 1, endedAt: 2, mode: "ask", research: true, maxSteps: 50,
   steps: [], segments: [{ type: "text", text: "Most firms cut vendors by a third [1]." }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], origin: "ui",
   sources: [{ url: "https://www.ons.gov.uk/survey", title: "ONS business survey" }, { url: "https://procurement.example/weekly" }, { url: "https://www.ons.gov.uk/survey", title: "again" }, { url: "javascript:alert(1)", title: "bad" }], ...o } as Run);
@@ -98,16 +100,16 @@ describe("the cited report under the answer", () => {
   it("lists the sources numbered, in place of the chips, and saves the report to Notes", async () => {
     const { c, mini } = await setup();
     await act(() => render(<RunBody run={run()} c={c} />, root));
-    const report = root.querySelector<HTMLElement>(".research-report")!;
+    const report = must(root.querySelector<HTMLElement>(".research-report"));
     expect(report.textContent).toContain("Report");
     expect(report.textContent).toContain("Cited · 2 sources");
     const items = [...report.querySelectorAll("ol li")];
     expect(items.map((li) => li.getAttribute("value"))).toEqual(["1", "2"]);
-    expect(items[0]!.querySelector("a")!.getAttribute("href")).toBe("https://www.ons.gov.uk/survey");
+    expect(must(must(items[0]).querySelector("a")).getAttribute("href")).toBe("https://www.ons.gov.uk/survey");
     expect(root.querySelector("[aria-label=Sources].chips")).toBeNull();
-    const save = [...report.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes")!;
+    const save = must([...report.querySelectorAll("button")].find((b) => b.textContent === "Save to Notes"));
     await act(async () => { save.click(); await new Promise((r) => setTimeout(r, 0)); });
-    const call = (mini.invoke as unknown as { mock: { calls: unknown[][] } }).mock.calls.find((x) => x[0] === "notes.create.v1")!;
+    const call = must((mini.invoke as unknown as { mock: { calls: unknown[][] } }).mock.calls.find((x) => x[0] === "notes.create.v1"));
     expect((call[1] as { text: string }).text).toBe(reportText("Most firms cut vendors by a third [1].", citedSources(run().sources)));
     expect((call[1] as { expectedWorkspace?: string }).expectedWorkspace).toBe("test");
     expect([...report.querySelectorAll("button")].some((b) => b.textContent === "Saved to Notes")).toBe(true);

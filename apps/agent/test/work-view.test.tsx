@@ -475,7 +475,7 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     return { root, setBotWorkRules };
   }
   const typeTag = async (root: HTMLElement, v: string) => {
-    const input = root.querySelector<HTMLInputElement>("#board-tag-b1")!;
+    const input = must(root.querySelector<HTMLInputElement>("#board-tag-b1"));
     await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { input.dispatchEvent(new Event("blur")); });
   };
@@ -484,10 +484,10 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     const { root, setBotWorkRules } = editor();
     await typeTag(root, "#Invoice");
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice" }), { confirm: false });
-    const max = root.querySelector<HTMLSelectElement>("#board-max-b1")!;
+    const max = must(root.querySelector<HTMLSelectElement>("#board-max-b1"));
     await act(async () => { max.value = "3"; max.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3 }), { confirm: false });
-    const row = root.querySelector<HTMLSelectElement>("#rule-b1-colleague-start")!;
+    const row = must(root.querySelector<HTMLSelectElement>("#rule-b1-colleague-start"));
     await act(async () => { row.value = "start"; row.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(setBotWorkRules).toHaveBeenLastCalledWith("b1", expect.objectContaining({ tag: "invoice", maxAtOnce: 3, rows: expect.objectContaining({ colleague: { start: "start", results: "hold" } }) }), { confirm: false });
     expect(root.textContent).toContain("Only a task with #invoice in its title or notes starts on its own");
@@ -495,8 +495,8 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
 
   it("refuses a tag that is not one word, saves nothing, and clears the tag when emptied", async () => {
     const { root, setBotWorkRules } = editor({ botWorkRules: { tag: "invoice", maxAtOnce: 2 } });
-    expect(root.querySelector<HTMLInputElement>("#board-tag-b1")!.value).toBe("#invoice");
-    expect(root.querySelector<HTMLSelectElement>("#board-max-b1")!.value).toBe("2");
+    expect(must(root.querySelector<HTMLInputElement>("#board-tag-b1")).value).toBe("#invoice");
+    expect(must(root.querySelector<HTMLSelectElement>("#board-max-b1")).value).toBe("2");
     await typeTag(root, "two words");
     expect(setBotWorkRules).not.toHaveBeenCalled();
     expect(root.querySelector("[role=alert]")?.textContent).toContain("one word");

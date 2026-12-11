@@ -7,7 +7,7 @@ import type { Conversation } from "../src/core/types";
 
 const ME = "usr_me";
 const BOT = `bot:${ME}/b1` as BotAddress;
-const a = (s: string) => parseAddress(s)! as Address;
+const a = (s: string) => parseAddress(s) as Address;
 
 function wt(o: Partial<WorkTask> = {}): WorkTask {
   return {
@@ -26,7 +26,7 @@ function host(t: WorkTask, rules: Conversation["botWorkRules"], others: WorkTask
     task: async () => JSON.parse(JSON.stringify(t)),
     queue: async () => { queueCalls++; return [t, ...others].map((x) => JSON.parse(JSON.stringify(x))); },
     move: async (_id, m) => {
-      if (t.work!.state !== m.from) throw Object.assign(new Error("moved"), { code: "conflict" });
+      if (t.work?.state !== m.from) throw Object.assign(new Error("moved"), { code: "conflict" });
       moves.push({ to: m.to, ...(m.deferUntil ? { deferUntil: m.deferUntil } : {}) });
       t.work = { state: m.to, wait: m.to === "waiting_owner" ? m.wait ?? "start" : null, host: m.to === "queued" ? null : m.host, claimedAt: 1, error: null };
       log.push(`${m.from}>${m.to}${m.wait ? `:${m.wait}` : ""}`);
@@ -111,8 +111,9 @@ describe("a board task under the limits", () => {
     const r = await runTask(x.h, "t1", "h1");
     expect(r).toMatchObject({ outcome: "skipped" });
     expect(r.outcome === "skipped" && r.reason).toContain("2 at once");
-    expect(x.moves.at(-1)!.to).toBe("queued");
-    expect(x.moves.at(-1)!.deferUntil! - Date.now()).toBeGreaterThan(30_000);
+    const back = x.moves.at(-1);
+    expect(back?.to).toBe("queued");
+    expect((back?.deferUntil ?? 0) - Date.now()).toBeGreaterThan(30_000);
     expect(x.runs).toHaveLength(0);
   });
 

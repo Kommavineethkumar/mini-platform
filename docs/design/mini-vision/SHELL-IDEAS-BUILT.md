@@ -5316,7 +5316,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - On by default: it fully works in the Agent view, needs nothing from the Rust host, sends nothing new off the device (the
   sources are the ones the run already kept; Copy goes to the local clipboard and Save to the local Notes app, both on the
   person's press) and gives the agent nothing new (no new action or prompt; it is only how the answer is shown).
-- Code: apps/agent/src/ui/researchReport.ts (`citedSources`, `isResearchReport`, `reportText`), src/ui/ResearchReport.tsx,
+- Code: apps/agent/src/ui/researchCite.ts (`citedSources`, `isResearchReport`, `reportText`), src/ui/ResearchReport.tsx,
   src/ui/parts.tsx (the report in place of `Sources` for such a run), src/ui/agent.css. Tests:
   apps/agent/test/research-report.test.tsx (numbering and dedupe, only http(s), when a run is a report, the copied text,
   the card under the answer and no chips, Save to Notes with the report text, the error toast and retry, chips for other

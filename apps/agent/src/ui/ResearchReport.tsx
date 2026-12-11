@@ -7,7 +7,7 @@ import type { Run } from "../core/types";
 import type { Controller } from "./controller";
 import { toastError } from "./common";
 import { copyText } from "./copy";
-import { citedSources, reportText } from "./researchReport";
+import { citedSources, reportText } from "./researchCite";
 import { invokeAction } from "./stream/notes";
 
 const SAVE_WORDS = {
