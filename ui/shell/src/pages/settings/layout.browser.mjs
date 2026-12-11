@@ -19,7 +19,15 @@ try {
       const glass = await import('/src/state/glass.ts'); glass.setGlassSupported(true); glass.lookPref.value = 'liquid';
       window.__lab.store.navigate('settings');
     });
-    await page.getByRole('heading', { name: 'General', exact: true }).waitFor();
+    if (width === 390) {
+      // SET-37: a phone-width Settings opened with no section named shows the section list alone, full height.
+      await page.getByRole('button', { name: 'Appearance', exact: true }).waitFor();
+      const list = await page.locator('.set-layout').evaluate((el) => ({ body: getComputedStyle(el.querySelector('nav + div')).display, back: getComputedStyle(el.querySelector('.set-back-bar')).display, nav: el.querySelector('nav').getBoundingClientRect().height, pane: el.getBoundingClientRect().height }));
+      assert.equal(list.body, 'none', 'the section list stands alone at phone width');
+      assert.ok(list.nav >= list.pane - 2, `the section list fills the pane: ${JSON.stringify(list)}`);
+    } else {
+      await page.getByRole('heading', { name: 'General', exact: true }).waitFor();
+    }
     await page.getByRole('button', { name: 'Appearance', exact: true }).click();
     await page.getByRole('heading', { name: 'Appearance', exact: true }).waitFor();
     const layout = await page.locator('.set-layout').evaluate((el) => {
@@ -29,7 +37,10 @@ try {
     });
     if (width === 390) {
       assert.equal(layout.direction, 'column', 'narrow settings stacks navigation above content');
-      assert.ok(layout.body.top >= layout.nav.bottom - 1 && layout.body.width > 300, JSON.stringify(layout));
+      // SET-37: a section drilled into stands alone under "‹ Settings", which has the keyboard.
+      const drilled = await page.locator('.set-layout').evaluate((el) => ({ nav: getComputedStyle(el.querySelector('nav')).display, back: !!document.activeElement?.classList.contains('set-back'), width: el.querySelector('nav + div').getBoundingClientRect().width }));
+      assert.deepEqual({ nav: drilled.nav, back: drilled.back }, { nav: 'none', back: true }, 'a drilled-into section hides the list and focuses the back button');
+      assert.ok(drilled.width > 300, JSON.stringify(drilled));
       const overlaps = await page.locator('.set-row').evaluateAll((rows) => rows.some((row) => {
         const [text, control] = [...row.children]; if (!text || !control) return false;
         const a = text.getBoundingClientRect(), b = control.getBoundingClientRect();
@@ -45,6 +56,14 @@ try {
         return { past, layoutWider: box.querySelector('.set-layout').getBoundingClientRect().right > r.right + 1 };
       });
       assert.deepEqual(fit, { past: [], layoutWider: false }, 'narrow Settings fits its pane');
+      await page.setViewportSize({ width: 390, height: 300 });
+      const sectionHeight = await page.locator('.set-layout > nav + div').evaluate((body) => body.getBoundingClientRect().height);
+      assert.ok(sectionHeight >= 80, `short panes retain usable settings content, got ${sectionHeight}px`);
+      await page.setViewportSize({ width: 390, height: 600 });
+      // Back to the list: the section's own row has the keyboard, and the list has its search.
+      await page.getByRole('button', { name: 'Back to Settings' }).click();
+      const back = await page.locator('.set-layout').evaluate((el) => ({ body: getComputedStyle(el.querySelector('nav + div')).display, focused: document.activeElement?.textContent?.trim() }));
+      assert.deepEqual(back, { body: 'none', focused: 'Appearance' }, '‹ Settings goes back to the list, on the section it left');
       const search = page.getByRole('combobox', { name: 'Search settings' });
       await search.fill('a');
       for (let i = 0; i < 6; i++) await search.press('ArrowDown');
@@ -64,8 +83,6 @@ try {
       }, null, { timeout: 2000 });
       await search.fill('');
       await page.setViewportSize({ width: 390, height: 300 });
-      const bodyHeight = await page.locator('.set-layout > nav + div').evaluate((body) => body.getBoundingClientRect().height);
-      assert.ok(bodyHeight >= 80, `short panes retain usable settings content, got ${bodyHeight}px`);
       await search.fill('a');
       for (let i = 0; i < 6; i++) await search.press('ArrowDown');
       for (const height of [300, 250]) {

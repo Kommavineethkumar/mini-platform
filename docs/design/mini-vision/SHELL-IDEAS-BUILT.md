@@ -5044,3 +5044,36 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   micTest.ui.test.ts (meter, no heard text without local recognition, heard text with it, release on Stop and unmount, refusal).
 - Left: not looked at in a running Mini window; the mic test was not tried against a real microphone. BUILD.md is generated from the
   gap reports, so its rows still say Partial.
+
+## Flows SET-11, SET-34, SET-35 and SET-37: Your packs, typed fields in an app's settings, a lock for settings your organisation sets, Settings at phone width (`settings.html#flow=SET-11`, `#flow=SET-34`, `#flow=SET-35`, `#flow=SET-37`; on by default except SET-34, which is behind the new lab "JSON and number ranges in app settings", off)
+- Built, SET-11: under Appearance › Theme pack, a "Your packs" list. Its first row takes a theme.json dropped on it (dashed, lit
+  with the accent while a file is held over it) or picked with Choose file; the file goes through the same checks as before and a
+  refused file lists every reason. Each of your packs is a row, "Studio Warm (yours)", with "Checked: contrast 4.8:1" (the weakest
+  ink, ink2 and muted on any of its surfaces, and on-accent on accent, in light and dark, rounded down) and "In use" when chosen, and
+  Use, Save as a file and Remove. Add and Remove moved from the picker row into the list; Save as a file stays there for built-ins.
+- Built, SET-34 (lab): in Library › an app › Settings, a setting declared `"type": "json"` is a monospaced JSON box whose parse
+  error shows as you type and blocks Save, and is saved as the value it parses to; a number with `min` and/or `max` says "2 to 60"
+  (or "2 or more", "60 or less") beside its description and is refused outside it ("Enter a number from 2 to 60.").
+- Built, SET-35: a shared lock for any settings row (`Setting`'s `lock`): the row keeps its control in view, dimmed inside a
+  disabled fieldset, and a lock line under its words, "Set by your organisation · Acme IT", with who and when only when known. The
+  policy names only the organisation whose rules are in force (its name comes from the active context), and nothing says when a rule
+  was set, so "when" is never shown today. Applied to the rows org policy already covers: Notifications › Show details,
+  Background's three switches and Developer mode. The start page row (flow ACC-22) and the org rules table keep their own copy.
+- Built, SET-37: at 440px of Settings or less (the existing third-pane and phone breakpoint), Settings drills down: opened with no
+  section named it shows the section list alone, full height, each row with a chevron, search included; picking a section shows it
+  alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
+  that section's row focused. A link that names a section opens on it. Wider, nothing changes.
+- On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
+  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
+  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+- Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
+  (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
+  index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
+  AppSettings.tsx (`SettingField` `typed`); state/labs.ts and labSignals.ts (`labTypedFields`).
+- Tests: pages/settings/setForms.ui.test.ts (drop and list, refused file, Use, the contrast line; the JSON box and the range hint
+  with the lab on and off; the lock line, who and when, the disabled control; list first, drill in and back);
+  pages/library/typedFields.test.ts; state/labs.ui.test.ts; pages/settings/layout.browser.mjs updated for the drill-down at 390px
+  (not run here: no Chrome in this environment).
+- Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
+  why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
+  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
