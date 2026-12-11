@@ -1,7 +1,7 @@
 // A bot's run ledger: what fired it, what it cost and how it ended, newest first. Any run can be replayed (as a dry
 // run, or for real) or put on the Test Bench with the payload it was fired with.
 import { Button, Chip, Spinner } from "@mini/kit";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import { dur, kTokens, openRun } from "../common";
@@ -14,6 +14,7 @@ import type { BenchSeed } from "./TestBench";
 export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conversation; onLoad: (seed: Omit<BenchSeed, "n">) => void }) {
   const [ledger, setLedger] = useState<BotLedger | undefined>();
   const [busy, setBusy] = useState("");
+  const pending = useRef(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
@@ -23,7 +24,9 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
     void loadBotLedger(c, conv).then((l) => { if (on) { setFailed(undefined); setLedger(l); } }, (e) => { if (on) { setLedger(undefined); setFailed(errText(e)); } });
     return () => { on = false; };
   }, [conv.id, rev, running, s.tasks.runs.length]);
-  const act = async (e: BotRunEntry, what: string, fn: () => Promise<string>) => {
+  const act = async (e: BotRunEntry, what: "load" | "dry" | "live", fn: () => Promise<string>) => {
+    if (pending.current || (what === "live" && running)) return;
+    pending.current = true;
     setBusy(`${what}:${e.runId}`);
     setNote(undefined);
     try {
@@ -32,6 +35,7 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
     } catch (err) {
       setNote({ ok: false, text: errText(err) });
     } finally {
+      pending.current = false;
       setBusy("");
     }
   };

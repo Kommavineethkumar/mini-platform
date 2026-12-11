@@ -89,6 +89,32 @@ describe("choosing a pack file that cannot be read", () => {
   });
 });
 
+it("issues one ledger replay when actions are pressed before repaint", async () => {
+  const data: actions.BotLedger = {
+    entries: [{ runId: "fixture-run", conversationId: bot.id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
+      tokens: { inputTokens: 2, outputTokens: 3 } }],
+    health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
+  };
+  mocked.loadBotLedger.mockResolvedValue(data);
+  let finish!: (result: { status: string }) => void;
+  const pending = new Promise<{ status: string }>((resolve) => { finish = resolve; });
+  const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { status: "done" } }).mockReturnValueOnce(pending);
+  const c = { mini: { invoke } } as unknown as Controller;
+  mount(<RunLedger c={c} s={S} conv={bot} onLoad={() => {}} />);
+  await tick();
+  const live = byText("Replay live");
+  const dry = byText("Replay as dry run");
+  expect(live).toBeTruthy();
+  expect(dry).toBeTruthy();
+  act(() => { live?.click(); live?.click(); dry?.click(); });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: false });
+  await act(async () => { finish({ status: "pending" }); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Waiting for your OK"));
+  await click(byText("Replay as dry run"));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenLastCalledWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: true });
+});
+
 describe("Work", () => {
   const run: ScheduledRun = { id: "r1", botId: "b1", label: "Morning check", source: "schedule", scheduledAt: Date.now() - 1000 } as unknown as ScheduledRun;
 
