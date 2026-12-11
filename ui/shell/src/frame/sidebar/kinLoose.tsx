@@ -2,8 +2,10 @@
 // Browser tabs that came from one another (state/kinLoose.ts `looseThreads`) gets one quiet line: "4 tabs from the Ring
 // buffers thread", with "Stack them" and "Not now". The words pull the thread, where the sidebar can show it (looking changes
 // nothing). "Stack them" is the person's own press: the tabs go into one new Browser stack (kinStack.ts `stackTabs`, tab ids
-// only), with a toast that offers Undo for ten seconds. "Not now" hides that offer for this session. The palette offers the
-// first set too, in any layout (`looseOfferNow`, frame/roomsCommands.ts `rooms.kinLoose`). With Kin off: nothing.
+// only), with a toast that offers Undo for ten seconds. "Not now" hides that offer for this session, with a toast that offers
+// Undo for ten seconds too (`notNowLoose`, `undoNotNowLoose`): Undo takes back that Not now only, and the toast names no tab
+// or thread. Nothing goes to the Browser and nothing is stored. The palette offers the first set too, in any layout
+// (`looseOfferNow`, frame/roomsCommands.ts `rooms.kinLoose`). With Kin off: nothing.
 import { signal } from "@preact/signals";
 import { Icon } from "@mini/kit";
 import { announce } from "../../state/announce";
@@ -13,7 +15,8 @@ import { kinGraph } from "../../state/rooms";
 import { kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { entries, now } from "../../state/sidebar";
 import { keyOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
-import { stackTabs } from "./kinStack";
+import { toast } from "../../state/store";
+import { STACK_UNDO_MS, stackTabs } from "./kinStack";
 
 /** Offers the person said "Not now" to, by the anchor's key, for this session. */
 export const looseNotNow = signal<ReadonlySet<string>>(new Set());
@@ -42,6 +45,31 @@ export function looseOfferNow(): LooseThread | null {
   return looseThreads(loose, kinGraph(entries.value, rooms.value)).find((t) => !hidden.has(t.id)) ?? null;
 }
 
+/**
+ * "Not now" on a loose-tabs offer: hidden for this session, with a toast that offers Undo for ten seconds. The toast names
+ * no tab or thread (it may go to the tide line or Quiet hour's account); the announcement does, as before.
+ */
+export function notNowLoose(t: LooseThread): void {
+  looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);
+  announce(`Not now. ${looseThreadWords(t)} stay loose.`);
+  const label = looseOfferLabel(t);
+  toast(`Not now. These ${t.tabs.length} tabs stay loose.`, {
+    action: "Undo", ttl: STACK_UNDO_MS, icon: "layers", undo: true,
+    onAction: () => { undoNotNowLoose(t.id, label); },
+  });
+}
+
+/** Undo on Not now's toast: takes back that Not now only, so the offer is back. Nothing with Kin off or once undone. */
+export function undoNotNowLoose(id: string, label: string): void {
+  if (!labKin.peek()) return;
+  const before = looseNotNow.peek();
+  if (!before.has(id)) return;
+  const after = new Set(before);
+  after.delete(id);
+  looseNotNow.value = after;
+  announce(`Offered again: ${label}.`);
+}
+
 /** The thread to pull for an offer: the anchor's (a stack's anchor is a live loose tab). */
 const pullKey = (t: LooseThread) => keyOf(t.anchor);
 
@@ -65,8 +93,7 @@ export function KinLooseOffers({ loose, canShow = true }: { loose: readonly SbEn
   };
   const notNow = (t: LooseThread, ev: Event) => {
     focusAfter(ev.currentTarget, true);
-    looseNotNow.value = new Set([...looseNotNow.peek(), t.id]);
-    announce(`Not now. ${looseThreadWords(t)} stay loose.`);
+    notNowLoose(t);
   };
   return (
     <ul class="kin-loose" aria-label="Loose tabs that came from one another">
