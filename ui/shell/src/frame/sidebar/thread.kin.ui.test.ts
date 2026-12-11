@@ -182,4 +182,19 @@ describe("Kin in Thread + Lens, lab on", () => {
     act(() => must(ROOMS_COMMANDS["rooms.kinHide"], "rooms.kinHide")());
     expect(kinShown.value).toBeNull();
   });
+
+  it("the palette's Stack from this thread is offered here too and sends the same ids-only message as the thread's button", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_t", ids: ["t1", "t2"] });
+    draw();
+    expect(kinShown.value).toBeNull();
+    const stack = cmd("rooms.kinStack");
+    expect(stack.available()).toBe(true);
+    expect(stack.title).toBe("Stack 2 tabs from this thread");
+    act(() => must(ROOMS_COMMANDS["rooms.kinStack"], "rooms.kinStack")());
+    for (let i = 0; i < 4; i++) await act(async () => { await Promise.resolve(); });
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    expect([e.id, c, extra]).toEqual(["t1", "action", { action: "kin:stack", with: ["t2"] }]);
+    expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|http/);
+    expect(toasts.value.at(-1)).toMatchObject({ action: "Undo", icon: "layers" });
+  });
 });

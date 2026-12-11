@@ -2,10 +2,12 @@
 import type { Mode } from "../state/layout";
 import { driftShown, driftSortPref, setDriftSort } from "../state/driftStore";
 import { labKin } from "../state/labs";
-import { frontEntryOf, kinGraph } from "../state/rooms";
+import type { KinStackPlan } from "../state/kinStack";
+import { frontEntryOf, kinGraph, type KinRelative } from "../state/rooms";
 import { currentRoom, hideKin, kinShown, leaveRoom, roomEntries, rooms, roomsState, saveAsRoom, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
-import { keyOf } from "../state/sidebarModel";
+import { keyOf, type SbEntry } from "../state/sidebarModel";
+import { stackLabel, stackPlanFor, stackTabs } from "./sidebar/kinStack";
 import { focusedId, layout, maxPanes, paletteOpen, sidebarSheet, sidebarShown } from "../state/store";
 
 const hasPanes = () => layout.value.items.some((i) => i.slot === "pane" || i.slot === "dock");
@@ -16,13 +18,26 @@ const close = () => { paletteOpen.value = false; };
  * default Thread + Lens). Null with the lab off, in another sidebar layout, or when that row has no relatives.
  */
 export const kinLayout = (): boolean => sidebarLayout.value === "rooms" || sidebarLayout.value === "thread";
-export function kinTarget(): string | null {
+function kinFront(): { key: string; entry: SbEntry; list: KinRelative[] } | null {
   if (!labKin.value || !kinLayout()) return null;
   const live = roomEntries.value;
   const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
   if (!front) return null;
-  const k = keyOf(front);
-  return kinGraph(live, roomsState.value.rooms).thread(k).length ? k : null;
+  const key = keyOf(front);
+  const list = kinGraph(live, roomsState.value.rooms).thread(key);
+  return list.length ? { key, entry: front, list } : null;
+}
+export function kinTarget(): string | null {
+  return kinFront()?.key ?? null;
+}
+/**
+ * "Stack N tabs from this thread": what the pulled thread's own "Stack N tabs" would gather for the tab in front, without
+ * pulling the thread first. Null when it is not offered (the lab off, another layout, a private tab, no kin, fewer than two
+ * tabs that can stack).
+ */
+export function kinStackTarget(): KinStackPlan | null {
+  const f = kinFront();
+  return f ? stackPlanFor(f.entry, f.list) : null;
 }
 /** "Show kin for this tab": the sidebar comes into view (as a sheet when it is hidden) and the row's thread is listed. */
 function showKinForFront() {
@@ -42,6 +57,7 @@ export const ROOMS_COMMANDS: Record<string, () => void> = {
   "rooms.classic": () => { close(); setSidebarLayout("thread", "window"); },
   "rooms.kin": showKinForFront,
   "rooms.kinHide": () => { close(); hideKin(); },
+  "rooms.kinStack": () => { close(); const p = kinStackTarget(); if (p) void stackTabs(p); },
   // Rooms that drift (labs.drift): the Room list's order, kept on this device.
   "rooms.orderPull": () => { close(); setDriftSort("pull"); },
   "rooms.orderRecent": () => { close(); setDriftSort("recent"); },
@@ -56,6 +72,7 @@ export const ROOMS_PALETTE_COMMANDS: { name: string; title: string; sub: string;
   { name: "rooms.classic", title: "Back to Classic sidebar", sub: "Thread + Lens: today's stacks on a timeline", keywords: ["classic", "thread", "lens", "sidebar", "layout", "rooms"], icon: "branch", available: () => sidebarLayout.value === "rooms" },
   { name: "rooms.kin", title: "Show kin for this tab", sub: "Where the tab in front came from and what was opened from it, in the sidebar", keywords: ["kin", "thread", "related", "opened from", "where", "came from", "provenance", "tab", "rooms"], icon: "branch", available: () => { const k = kinTarget(); return !!k && kinShown.value !== k; } },
   { name: "rooms.kinHide", title: "Hide kin", sub: "Show all tabs in the sidebar again", keywords: ["kin", "thread", "related", "hide", "done", "all tabs"], icon: "branch", available: () => labKin.value && kinLayout() && kinShown.value !== null },
+  { name: "rooms.kinStack", get title() { const p = kinStackTarget(); return p ? `${stackLabel(p)} from this thread` : "Stack tabs from this thread"; }, sub: "The tab in front with the tabs it came from and opened, in one new stack, with Undo", keywords: ["kin", "stack", "group", "thread", "related", "tidy", "tabs", "rooms"], icon: "layers", available: () => kinStackTarget() !== null },
   { name: "rooms.orderPull", title: "Order rooms by pull", sub: "Rooms that need you, or that you keep coming back to, first; each moved row says why", keywords: ["room", "rooms", "order", "sort", "pull", "drift", "needs me", "waiting", "why here"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value !== "pull" },
   { name: "rooms.orderRecent", title: "Order rooms by recency", sub: "The Room list back in the order you last visited them", keywords: ["room", "rooms", "order", "sort", "recency", "recent", "drift", "back"], icon: "columns", available: () => driftShown.value && sidebarLayout.value === "rooms" && driftSortPref.value === "pull" },
 ];
