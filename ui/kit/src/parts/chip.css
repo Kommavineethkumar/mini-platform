@@ -5,8 +5,8 @@
    a tone uses the status washes Pill uses, at full ink (the count and × are not dimmed on a wash: they would miss 4.5:1). */
 .chip.mini-chip {
   height: auto; min-height: var(--hit-sm); max-width: 100%; box-sizing: border-box; flex: none;
-  padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--r-sm);
-  background: var(--fill2); color: var(--ink);
+  padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--c-chip-r, var(--r-sm));
+  background: var(--c-chip-c, var(--fill2)); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body);
   vertical-align: middle;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);

@@ -71,8 +71,8 @@ describe("Badge", () => {
   });
 
   it("puts the neutral radius, fill and ink in CSS", () => {
-    expect(css).toContain(".mini-badge { border-radius: var(--r-sm); }");
-    expect(css).toContain(".mini-badge:not([data-kind]) { background: var(--fill2); color: var(--muted); }");
+    expect(css).toContain(".mini-badge { border-radius: var(--c-badge-r, var(--r-sm)); }");
+    expect(css).toContain(".mini-badge:not([data-kind]) { background: var(--c-badge-c, var(--fill2)); color: var(--muted); }");
   });
 });
 

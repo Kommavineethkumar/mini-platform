@@ -28,6 +28,8 @@ const ADDED_RULES: readonly string[] = [
   ".mini-seg [data-fallback]{background: var(--raised);box-shadow: var(--pill-shadow);}",
   ".mini-group{background: var(--fill);border-radius: var(--r-xl);box-shadow: none;}",
   "@media (forced-colors: active){.mini-group{border: 1px solid ButtonText;}}",
+  // K2: the dark segmented thumb under forced colours (no hook: it restores the literal the hooked rule above would let a look override).
+  "@media (forced-colors: active){.dark .mini-seg .thumb{background: #26262b;}}",
 ];
 
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
