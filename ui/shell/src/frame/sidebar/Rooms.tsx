@@ -20,7 +20,7 @@ import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roo
 import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
-import { appName, folded, toggleFold } from "../../state/sidebar";
+import { appName, folded, now as sidebarNow, toggleFold } from "../../state/sidebar";
 import { keyOf, pilesOf, type SbEntry } from "../../state/sidebarModel";
 import type { PaneName } from "../../state/threadModel";
 import { focusedId, layout, maxPanes } from "../../state/store";
@@ -36,12 +36,6 @@ import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-/** The time now, again every minute while mounted, so today's strips grow and a stay that ended stops saying "now". */
-function useMinute(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
-  return now;
-}
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
 const HINT_KEY = "rooms:hint-one";
@@ -84,7 +78,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
   // Flow TAB-18: when you were in each room today (one shared strip, so the rows line up), and the flattened view.
-  const now = useMinute();
+  // The sidebar's own minute clock redraws the list, so the strips grow and a stay that ended stops saying "now".
+  void sidebarNow.value;
+  const now = Date.now();
   const strips = todayStrips(list, now);
   const flat = roomsFlat.value && list.length > 0;
 
