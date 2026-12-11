@@ -31,8 +31,10 @@ function withoutNot(sel: string): string {
     out = out.slice(0, at) + out.slice(end + 1);
   }
 }
-// The disabled forms a control has: the property, the attributes, and the classes (`.mini-check.disabled`, `.mk-effort.is-disabled`).
-const DISABLED = /:disabled|\[disabled|\[aria-disabled|\[data-disabled|\.disabled(?![\w-])|\.is-disabled(?![\w-])/;
+// The disabled forms a control has: the property, the attributes, and the classes (`.mini-check.disabled`, `.mk-effort.is-disabled`),
+// plus two classes that stand for it: `.is-unavailable` (a model the selector cannot use, tactile.tsx) and `.ed-num.off` (a number field
+// the inspector turns off, Inspector.tsx).
+const DISABLED = /:disabled|\[disabled|\[aria-disabled|\[data-disabled|\.disabled(?![\w-])|\.is-disabled(?![\w-])|\.is-unavailable(?![\w-])|\.ed-num\.off(?![\w-])/;
 // `1` and `initial` take a dimming away (forced colours, a "this is the current one" state); they do not dim.
 const UNDIM = new Set(["1", "initial", "unset", "revert"]);
 
@@ -111,6 +113,8 @@ describe("one disabled opacity", () => {
     expect(run(".x.disabled { opacity: .5; }")).toHaveLength(1);
     expect(run(".x.is-disabled { opacity: .5; }")).toHaveLength(1);
     expect(run(".x[data-disabled] { opacity: .5; }")).toHaveLength(1);
+    expect(run(".x.is-unavailable { opacity: .55; }")).toHaveLength(1);
+    expect(run(".ed-num.off { opacity: .45; }")).toHaveLength(1);
     expect(run("@media (min-width: 1px) { .x:disabled { opacity: .5; } }")).toHaveLength(1);
     expect(run(".x:disabled { opacity: var(--op-disabled); }")).toEqual([]);
     expect(run(".x:not(:disabled):hover { opacity: .8; }")).toEqual([]);

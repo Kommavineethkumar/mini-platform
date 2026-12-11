@@ -165,7 +165,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-grid.g4 { grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); }
 .ed-num { display: flex; align-items: center; height: 26px; border-radius: var(--r-sm); background: var(--field); box-shadow: 0 0 0 .5px var(--hair3); min-width: 0; }
 .ed-num:focus-within { box-shadow: 0 0 0 1.5px var(--ed); }
-.ed-num.off { opacity: .45; }
+.ed-num.off { opacity: var(--op-disabled); }
 .ed-num .k { flex: none; width: 22px; height: 100%; display: grid; place-items: center; color: var(--muted); font-size: calc(10.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); cursor: ew-resize; border-radius: var(--r-sm) 0 0 var(--r-sm); touch-action: none; }
 .ed-num .k:hover, .ed-num .k.on { color: var(--ed); background: var(--ed-wash); }
 .ed-num input { flex: 1; min-width: 0; width: 100%; border: 0; background: transparent; outline: none; font: 500 calc(11.5px * var(--text-scale, 1)) var(--mono, ui-monospace); padding: 0 var(--sp-15) 0 var(--sp-05); color: var(--ink); font-variant-numeric: tabular-nums; }

@@ -35,7 +35,9 @@
 .mk-effort-group { display: flex; flex-wrap: wrap; gap: var(--sp-05); }
 .mk-effort-group > .mk-effort-model { flex: 1 1 45%; }
 .mk-effort-group-h { flex-basis: 100%; padding: var(--sp-05) var(--sp-25) 0; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--faint); }
-.mk-effort-model.is-unavailable { opacity: .55; cursor: not-allowed; }
+.mk-effort-model.is-unavailable { opacity: var(--op-disabled); cursor: not-allowed; }
+/* A disabled group is already dimmed as a whole; an unavailable model inside it must not dim again. */
+.mk-effort.is-disabled .mk-effort-model.is-unavailable { opacity: 1; }
 .mk-effort-model.is-unavailable .s { white-space: normal; }
 .mk-effort-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 32px; padding: 0 var(--sp-25); background: var(--raised); box-shadow: var(--pill-shadow); }
 .mk-effort-cap { font-size: var(--fs-meta); color: var(--muted); font-weight: var(--fw-semibold); }
