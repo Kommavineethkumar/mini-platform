@@ -6,7 +6,8 @@ import { createServer, type Plugin, type ViteDevServer } from "vite";
  * with the bundle, so until then a page would paint Classic and flip to the pack a few frames later. This plugin renders every
  * built-in pack with that same code (no second copy of the colours) and writes the result into index.html, where a small
  * synchronous script puts the chosen pack's stylesheet and marks on the root before the first paint. A pack of the person's own
- * (not known at build time) comes from the copy `applyThemePack` keeps in localStorage (`mini.packBoot`).
+ * (not known at build time) comes from the copy `applyThemePack` keeps in localStorage: `mini.packBoot.v2` for a format 2 pack and
+ * `mini.packBoot` for a format 1 pack (two keys so a shell from before format 2 never finds a format 2 sheet; spec 5.4).
  */
 const TOKEN = "/*__MINI_BOOT_PACKS__*/{}";
 

@@ -13,7 +13,7 @@ import { activeChordHints, shortcutOs } from "../state/shortcuts";
 import { formatChord } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
-import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
+import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
 import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
@@ -254,13 +254,17 @@ export function readBarSelection(focusedId: string | null | undefined): BarSelec
 }
 
 /** What stands beside a result: a bot's own avatar in the state it is in, the kind's tile for everything else. */
-function ItemMark({ it, size, radius = 8 }: { it: PaletteItem; size: number; radius?: number }) {
+export function ItemMark({ it, size, radius = 8, lead = false }: { it: PaletteItem; size: number; radius?: number; lead?: boolean }) {
   const hit = it.kind === "bot" ? (it.data as CrossHit | undefined) : undefined;
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
-  return <LeadTile><Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} /></LeadTile>;
+  const tile = <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
+  // Only the row of a thing that opens a feature leads with the accent tile; the preview beside the list, and rows for content or other programs, keep the plain tile.
+  return lead && LEAD_KINDS.has(it.kind) ? <LeadTile>{tile}</LeadTile> : tile;
 }
+/** The kinds whose row is an entry point into Mini: an app, one of its views, a setting, an action, a quick action or the agent. */
+export const LEAD_KINDS: ReadonlySet<PaletteKind> = new Set<PaletteKind>(["app", "view", "setting", "action", "verb", "agent"]);
 
 function TilePreview({ op }: { op: TileOp }) {
   const style =
@@ -1684,7 +1688,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                       onClick={() => { const i = flat.indexOf(it); setSel(i); if (it.kind === "action") { const fs = schemaToFields((it.data as ActionInfo).input); if (fs.length) { setTimeout(() => firstField.current?.focus(), 0); return; } } run(it); }}>
                       {themeRow
                         ? <span class={`pal-reel-swatch${swatch ? "" : " mini"}`} aria-hidden="true">{(swatch ?? []).map((c, i) => <i key={i} style={{ background: c }} />)}</span>
-                        : <ItemMark it={it} size={28} />}
+                        : <ItemMark it={it} size={28} lead />}
                       <span class="tl">{themeRow && <span class="pal-reel-owner">{themeRow.inUse ? `${themeRow.owner} · In use` : themeRow.owner}</span>}{card && <span class="pal-reel-owner"><AppIcon src={api.iconUrl(card.appId)} size={11} fallback={CROSS_ICON[card.kind]} />{reelOwner(card, actions)}</span>}<span class="a" title={longTip(it.title)}>{it.title}</span>{it.sub && <span class="b" title={longTip(it.sub, 40)}>{it.sub}</span>}
                         {call && <span class="pal-call" id={descId} aria-hidden="true">{call}</span>}
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}

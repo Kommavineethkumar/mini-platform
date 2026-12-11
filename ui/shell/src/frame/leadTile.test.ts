@@ -19,9 +19,16 @@ describe("lead accent tile", () => {
     it(`${f} leads its rows with a LeadTile`, () => {
       const src = read(f);
       expect(src).toMatch(/import \{ LeadTile \} from/);
-      expect(src).toMatch(/<LeadTile><Tile /);
+      expect(src).toMatch(f.endsWith("Palette.tsx") ? /<LeadTile>\{tile\}<\/LeadTile>/ : /<LeadTile><Tile /);
     });
   }
+
+  it("the palette leads only the rows of entry points, and never the preview beside the list", () => {
+    const src = read("ui/shell/src/frame/Palette.tsx");
+    expect(src).toMatch(/LEAD_KINDS: ReadonlySet<PaletteKind> = new Set<PaletteKind>\(\["app", "view", "setting", "action", "verb", "agent"\]\)/);
+    expect(src).toMatch(/<ItemMark it=\{it\} size=\{28\} lead \/>/);
+    expect(src).toMatch(/<ItemMark it=\{cur\} size=\{34\} radius=\{10\} \/>/);
+  });
 
   it("the wrapper draws nothing", () => {
     expect(rules.filter((d) => d.selector === ".lead-tile").map((d) => `${d.prop}: ${d.value}`)).toEqual(["display: contents"]);

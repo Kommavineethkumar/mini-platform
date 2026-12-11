@@ -18,7 +18,14 @@ function firstPaintScript(html: string): string {
   return m[1].replace("/*__MINI_BOOT_PACKS__*/{}", "{}");
 }
 const runFirstPaint = (script: string): void => { new Function(script)(); };
-const oldScript = (): string => firstPaintScript(execFileSync("git", ["show", `${OLD_COMMIT}:ui/shell/index.html`], { cwd: SHELL, encoding: "utf8" }));
+// The old script is pinned as a fixture (a shallow CI or release checkout has no history); the header comment ends at "-->\n".
+const FIXTURE = join(HERE, "themePack.bootMemory.oldIndex.html");
+const fixtureHtml = (): string => { const t = readFileSync(FIXTURE, "utf8"); return t.slice(t.indexOf("-->\n") + 4); };
+const oldScript = (): string => firstPaintScript(fixtureHtml());
+/** index.html at the old commit, or null when the checkout does not have it (shallow clone). */
+function oldIndexFromGit(): string | null {
+  try { return execFileSync("git", ["show", `${OLD_COMMIT}:ui/shell/index.html`], { cwd: SHELL, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; }
+}
 const newScript = (): string => firstPaintScript(readFileSync(join(SHELL, "index.html"), "utf8"));
 const MIST_COLOUR = /#f?[0-9a-f]{3,8}/i;
 
@@ -31,6 +38,12 @@ beforeEach(() => { reset(); if (!window.matchMedia) window.matchMedia = (() => (
 afterEach(reset);
 
 describe("format 2 boot memory", () => {
+  it("the pinned old first-paint page equals git history (skipped when the commit is not in this checkout)", (ctx) => {
+    const git = oldIndexFromGit();
+    if (git === null) return ctx.skip();
+    expect(fixtureHtml()).toBe(git);
+  });
+
   it("parses Mist as format 2", () => { expect(mist.ok).toBe(true); expect(mist.pack.format).toBe(2); });
 
   it("is written under mini.packBoot.v2, never mini.packBoot", () => {
