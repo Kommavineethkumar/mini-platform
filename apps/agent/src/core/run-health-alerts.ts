@@ -1,8 +1,12 @@
-// Run health failure alerts, the pure part: what is new, what is throttled, what the text says.
-// No storage, no clock, no host. The numbers are `THRESHOLDS.alert*`; the spec's throttle (section 5) is one per issue per 6 h,
+// Run health failure alerts. The planners and the text are pure (what is new, what is throttled, what the text says: no storage, no clock,
+// no host); the observer at the end reads and writes through the injected `AlertDeps`. The numbers are `THRESHOLDS.alert*`; the spec's throttle (section 5) is one per issue per 6 h,
 // one per bot per hour, at most 3-5 an hour per device (4 here); "per issue" is kept per bot and kind.
 import { THRESHOLDS } from "./run-health";
-import type { DeadLetterEntry, Run } from "./types";
+import { hasOpenCircuitIssue } from "./run-health-issues";
+import { isNewerValue } from "./run-health-records";
+import { readHealthChecked, recordCircuitClosed, recordCircuitOpened } from "./run-health-store";
+import { updateKvAtomic } from "./store";
+import type { Conversation, DeadLetterEntry, KvStore, Run } from "./types";
 
 /** The only things an alert is for (spec: deterministic triggers; never a judged hit, never a foreground chat). Most urgent first. */
 export type AlertKind = "circuit_opened" | "dead_letter" | "run_failed";
@@ -104,3 +108,86 @@ export function alertText(candidates: readonly AlertCandidate[], extra = 0): str
   }
   return `${total} things need a look in Agent.`;
 }
+
+// ---------------------------------------------------------------- the observer: reads, writes with compare-and-swap, never throws
+
+export interface AlertDeps {
+  kv: KvStore;
+  now: () => number;
+  /** The person's two switches, read fresh at each look. */
+  enabled: () => Promise<{ health: boolean; alerts: boolean }>;
+  /** Shows `text` to the person. The worker sends it as a high-priority island activity, which the host's do-not-disturb skips (Ruling 23). Rejects when it could not. */
+  notify: (text: string) => Promise<void>;
+  /** The bot's dead letters that may need a person (pending and retrying ones). Rejects when the store cannot be read. */
+  pendingDeadLetters: (botId: string) => Promise<ReadonlyArray<Pick<DeadLetterEntry, "id" | "attempts" | "status" | "outcomeUnknown">>>;
+}
+export interface Observed {
+  bot: Pick<Conversation, "id" | "title" | "botHealth">;
+  /** The run that just ended, when the look follows one. */
+  run?: Pick<Run, "id" | "status" | "triggerSource" | "dryRun" | "ephemeral" | "parentRunId">;
+}
+/** "sent": handed to the host, which may still skip it (do-not-disturb, focus, a muted app); the app cannot see that. */
+export type AlertOutcome = "off" | "none" | "sent" | "suppressed";
+
+async function collect(kv: KvStore, o: Observed, seen: BotSeen, now: number): Promise<AlertCandidate | undefined> {
+  let found: AlertCandidate | undefined;
+  try {
+    await updateKvAtomic<BotAlertState>(kv, alertBotKey(o.bot.id), (cur) => {
+      found = undefined; // a swap that is lost runs this again: nothing an earlier attempt decided may survive
+      if (isNewerValue(cur)) return undefined;
+      const before = botAlertStateOf(cur);
+      const plan = planBotAlert(before, { id: o.bot.id, title: o.bot.title }, seen, now);
+      found = plan.candidate;
+      return before !== undefined && JSON.stringify(plan.next) === JSON.stringify(before) ? undefined : plan.next;
+    });
+  } catch { return undefined; } // storage that cannot swap sends nothing
+  return found;
+}
+
+async function deliver(kv: KvStore, notify: AlertDeps["notify"], candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
+  if (candidates.length === 0) return "none";
+  let plan: ReturnType<typeof planDevice> | undefined;
+  try {
+    await updateKvAtomic<DeviceAlertState>(kv, ALERT_DEVICE_KEY, (cur) => {
+      plan = undefined;
+      if (isNewerValue(cur)) return undefined;
+      plan = planDevice(deviceAlertStateOf(cur), candidates.length, now);
+      return plan.next;
+    });
+  } catch { return "none"; }
+  if (!plan) return "none";
+  if (!plan.allowed) return "suppressed";
+  await notify(alertText(candidates, plan.count - candidates.length)).catch(() => undefined);
+  return "sent";
+}
+
+/** Looks at bots (after a run, or in the sweep). Records each open circuit as an Issue and closes the Issue of a circuit that closed (run health on), and, only with failure alerts on, sends at most one coalesced notice. A locked store does nothing. Never throws. */
+export async function observeBots(deps: AlertDeps, items: readonly Observed[]): Promise<AlertOutcome> {
+  try {
+    const on = await deps.enabled();
+    if (!on.health) return "off";
+    // A locked or unreadable store computes nothing and sends nothing: nothing below runs unless the records can be read.
+    const health = await readHealthChecked(deps.kv);
+    if (!health) return "none";
+    const now = deps.now();
+    const candidates: AlertCandidate[] = [];
+    for (const o of items) {
+      const h = o.bot.botHealth;
+      const circuitAt = h?.circuitOpen === true && typeof h.circuitOpenedAt === "number" && Number.isFinite(h.circuitOpenedAt) ? h.circuitOpenedAt : undefined;
+      // Read before any write for this bot: a dead-letter read that fails is a store that cannot be trusted, and ends the look.
+      const pending = on.alerts ? await deps.pendingDeadLetters(o.bot.id) : [];
+      if (circuitAt !== undefined) await recordCircuitOpened(deps.kv, o.bot.id, circuitAt, deps.now);
+      else if (hasOpenCircuitIssue(health.book, o.bot.id, now)) await recordCircuitClosed(deps.kv, o.bot.id, deps.now);
+      if (!on.alerts) continue;
+      const seen: BotSeen = {
+        ...(circuitAt !== undefined ? { circuitAt } : {}),
+        deadLetterIds: pending.filter(needsAPerson).map((d) => d.id),
+        ...(o.run && isUnattendedFailure(o.run) ? { failedRunId: o.run.id } : {}),
+      };
+      const c = await collect(deps.kv, o, seen, now);
+      if (c) candidates.push(c);
+    }
+    return on.alerts ? await deliver(deps.kv, deps.notify, candidates, now) : "off";
+  } catch { return "none"; }
+}
+export const observeBot = (deps: AlertDeps, bot: Observed["bot"], run?: Observed["run"]): Promise<AlertOutcome> => observeBots(deps, [{ bot, ...(run ? { run } : {}) }]);
