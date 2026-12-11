@@ -563,7 +563,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
         {rows.map((r, i) => (
-          <tr class={selected?.(r) ? "sel" : ""} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
+          <tr class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
             tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
             {columns.map((c) => <td style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>

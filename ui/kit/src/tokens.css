@@ -419,7 +419,7 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .row:hover { background: var(--hover); }
 .row:active { background-color: var(--press); }
 .tbl tbody tr:not(.sel):hover td { background: var(--hover); }
-.tbl tbody tr:not(.sel):active td { background-color: var(--press); }
+.tbl tbody tr[data-clickable]:not(.sel):active td { background-color: var(--press); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
 .inp:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }

@@ -65,7 +65,7 @@ const EASES: [file: string, selector: string, prop: string][] = [
 // which is as strong as --press, so its press is a step past the fill (as the icon button's is).
 const PRESSES: [file: string, selector: string, value: string][] = [
   ["tokens.css", ".row", "var(--press)"],
-  ["tokens.css", ".tbl tbody tr", "var(--press)"],
+  ["tokens.css", ".tbl tbody tr[data-clickable]", "var(--press)"],
   ["widgets.css", "button.wv-row", "var(--press)"],
   ["widgets.css", ".wv-act", "color-mix(in srgb, var(--fill2), var(--ink) 14%)"],
   ["tokens.css", ".mini-seg > button", "var(--press)"],
@@ -102,6 +102,14 @@ describe("rows, segments and tabs show a press", () => {
     expect(last).toBe(value);
   });
 
+  it("a table row presses only when it does something: no :active rule reaches a row without data-clickable", () => {
+    const rowPress = (rules["tokens.css"] ?? []).filter((r) => !r.at && parts(r.sel).some((p) => /^\.tbl\b.*\btr\b.*:active/.test(p)));
+    expect(rowPress.length).toBeGreaterThan(0);
+    for (const r of rowPress) expect(r.sel, "table-row press selector").toContain("tr[data-clickable]");
+    // hover stays on every row
+    expect((rules["tokens.css"] ?? []).some((r) => parts(r.sel).includes(".tbl tbody tr:not(.sel):hover td"))).toBe(true);
+  });
+
   it("a segment or tab that is selected takes no press, and the press moves nothing", () => {
     for (const sel of [".mini-seg > button", ".mini-tabs > button"]) {
       const found = pressRules("tokens.css", sel);
@@ -114,8 +122,8 @@ describe("rows, segments and tabs show a press", () => {
   });
 
   it("a pressed table row keeps the selected fill: the press excludes .sel", () => {
-    const found = pressRules("tokens.css", ".tbl tbody tr");
-    expect(found.length, "an :active rule under .tbl tbody tr").toBeGreaterThan(0);
+    const found = pressRules("tokens.css", ".tbl tbody tr[data-clickable]");
+    expect(found.length, "an :active rule under .tbl tbody tr[data-clickable]").toBeGreaterThan(0);
     for (const r of found) expect(r.sel, "table-row press selector").toContain(":not(.sel)");
   });
 
