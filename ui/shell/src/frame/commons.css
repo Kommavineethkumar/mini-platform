@@ -9,16 +9,16 @@
 .cm-title { margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); }
 .cm-place { color: var(--muted); font-size: var(--fs-sm); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cm-grow { flex: 1; }
-.cm-seg { min-width: 0; margin: 0; border: 0; display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--fill); }
+.cm-seg { min-width: 0; margin: 0; border: 0; display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill)); }
 .cm-seg-btn {
-  min-height: var(--seg-h); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink2);
+  min-height: var(--seg-h); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--ink2);
   font: inherit; font-size: var(--fs-sm); cursor: default;
 }
-.cm-seg-btn[aria-pressed="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); }
+.cm-seg-btn[aria-pressed="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .cm-seg-btn:focus-visible, .cm-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .cm-btn {
-  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md);
-  background: var(--raised); color: var(--ink); box-shadow: var(--pill-shadow); font: inherit; font-size: var(--fs-sm); cursor: default;
+  display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--c-btn-r, var(--r-md));
+  background: var(--c-btn-c, var(--raised)); color: var(--ink); box-shadow: var(--c-btn-sh, var(--pill-shadow)); font: inherit; font-size: var(--fs-sm); cursor: default;
 }
 .cm-btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .cm-who { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); margin: 0; font-size: var(--fs-meta); color: var(--ink2); }

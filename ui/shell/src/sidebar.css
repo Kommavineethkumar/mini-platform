@@ -88,7 +88,7 @@
 .sb-ib:hover { background: var(--sb-fill2); color: var(--sb-label); }
 
 .sb-top { padding: 0 var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-2); flex: none; }
-.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: var(--c-field-r, 9px); background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.search-pill { min-height: max(32px, var(--row, 28px)); border-radius: min(var(--c-field-r, 9px), 16px); background: var(--sb-fill2); border: 0; box-shadow: inset 0 0 0 1px var(--sb-sep); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-2) 0 var(--sp-25); color: var(--sb-label3); width: 100%; text-align: left; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .search-pill:hover { background: var(--sb-fill3); box-shadow: inset 0 0 0 1px var(--ns-glass-border, rgba(255, 255, 255, .12)); }
 .search-pill .t { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--sb-label2); font-size: calc(13px * var(--text-scale, 1)); font-weight: 450; }
 .search-pill .kbd { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label3); box-shadow: inset 0 0 0 1px var(--sb-sep); border-radius: var(--r-xs); padding: 0 var(--sp-1); line-height: calc(16px * var(--text-scale, 1)); }
@@ -99,7 +99,7 @@
 .sb-pin:hover { background: var(--sb-fill2); }
 .sb-pin:active { transform: scale(.97); }
 .sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-pin[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
-.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--r-md); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
+.sb-badge { position: absolute; top: -2px; right: 2px; min-width: 16px; height: 16px; padding: 0 4.5px; box-sizing: border-box; border-radius: var(--c-badge-r, var(--r-md)); background: var(--sb-red); color: var(--on-badge, #fff); font-size: 10px; font-weight: var(--fw-semibold); display: grid; place-items: center; box-shadow: 0 0 0 1.5px var(--sb-ring); line-height: 1; }
 
 /* small app buttons (rail, Day and Stacks) */
 .app-row { display: flex; gap: 3px; justify-content: space-between; }
@@ -187,8 +187,8 @@
 .sb-stackh .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-onscreen { animation: sb-rise var(--dur-enter) var(--ease); }
 @keyframes sb-rise { from { opacity: 0; transform: translateY(8px) } }
-.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: 9px; background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
-.sb-pilerow:hover { background: var(--sb-fill); }
+.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, 9px); background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.sb-pilerow:hover { background: var(--c-row-hov-c, var(--sb-fill)); }
 .sb-pilerow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sb-pilerow .nm { font-size: calc(13px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sb-label); }
 .sb-pilerow .sub { font-size: calc(11px * var(--text-scale, 1)); color: var(--sb-label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -431,8 +431,8 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .shell:has(> .sidebar[data-tint]) > .sidebar:not(.sheet)::before { display: none; }
 .sidebar:not(.sheet) { border-right: none; }
 /* A detached window's sidebar: which apps it lists (Sidebar.tsx `detachedAppIds`). */
-.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); padding: 3px 9px; min-height: 24px; border: 0; border-radius: var(--r-pill); background: var(--sb-fill); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
-.sb-scope:hover { background: var(--sb-fill2); color: var(--sb-label); }
+.sb-scope { flex: none; align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); margin: var(--sp-1) var(--sp-3); padding: 3px 9px; min-height: 24px; border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--sb-fill)); box-shadow: var(--c-chip-sh, none); color: var(--sb-label2); font-size: calc(11.5px * var(--text-scale, 1)); }
+.sb-scope:hover { background: var(--c-row-hov-c, var(--sb-fill2)); color: var(--sb-label); }
 .sb-scope .t { font-weight: var(--fw-semibold); color: var(--sb-label); }
 .sb-scope .alt::before { content: "·"; margin-right: var(--sp-15); color: var(--sb-label3); }
 @media (forced-colors: active) { .sb-scope { background: Canvas; color: CanvasText; border: 1px solid ButtonBorder; } }
@@ -553,6 +553,6 @@ html.mini-inactive .sidebar :is(.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-p
   background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent);
 }
 /* The selected row reads the look's fill; the shared rule above keeps the pins and layout buttons on --sb-sel. Same specificity (0,4,1). */
-html.mini-inactive .sidebar .sb-item.sel { background: color-mix(in srgb, var(--c-row-sel-c, var(--sb-sel)) var(--inactive-sel, 55%), transparent) }
+html.mini-inactive .sidebar .sb-item.sel { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)) }
 html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
 @media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }

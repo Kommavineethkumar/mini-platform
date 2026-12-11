@@ -83,7 +83,7 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 
 /* Pane headers. (Grips: styles.css, a hairline that lights up in the system accent.) */
 /* Pane-header buttons: 24 px under a mouse, the finger's 40 under a touch (the header itself grows to 44, tokens.css .phead). */
-.phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-sm); }
+.phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--c-btn-r, var(--r-sm)); }
 
 
 /* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the chrome fades like a native app's, and

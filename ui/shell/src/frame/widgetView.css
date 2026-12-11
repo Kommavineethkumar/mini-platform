@@ -57,8 +57,8 @@
 .wg-pv-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .wg-preview .none, .wg-stage .none { color: var(--muted); font-size: var(--fs-sm); }
 .wg-desc { font-size: calc(12.5px * var(--text-scale)); color: var(--muted); margin: 0; }
-.wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--c-seg-c, var(--fill2)); align-self: flex-start; }
-.wg-sizes button { min-width: 34px; height: 24px; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); font: inherit; font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
+.wg-sizes { display: inline-flex; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-pill)); background: var(--c-seg-c, var(--fill2)); align-self: flex-start; }
+.wg-sizes button { min-width: 34px; height: 24px; border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .wg-sizes button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .wg-sizes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
