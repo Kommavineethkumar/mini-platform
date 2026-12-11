@@ -1,0 +1,71 @@
+// X-ray (Labs), scripts as layers in site information: one read of the engine's request log, from when this page's
+// counts began, shown as layers with counts and sizes. It only shows: no button cuts, stores or sends anything.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+
+const network = vi.fn();
+vi.mock("../webview", () => ({ wv: { network } }));
+const { XrayLayers } = await import("./XrayLayers");
+const { LOG_READ } = await import("../core/xrayLayers");
+
+let root: HTMLElement;
+const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const show = async (since = 50) => { await act(async () => { render(h(XrayLayers, { wvId: "wv_1", top: "https://news.test", since }), root); }); await settle(); };
+let seq = 0;
+const e = (url: string, bytes?: number, ts = 100, type = "script") => ({ seq: ++seq, url, type, ts, ...(bytes != null ? { bytes } : {}) });
+const layers = () => [...root.querySelectorAll(".xray-layer")].map((li) => li.querySelector("div")!.textContent);
+
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); network.mockReset(); });
+afterEach(() => { render(null, root); root.remove(); });
+
+describe("X-ray, scripts by layer", () => {
+  it("reads the newest requests once and shows this page's scripts as layers", async () => {
+    network.mockResolvedValue({ next: 9, complete: true, entries: [
+      e("https://news.test/old.js", 999, 10),
+      e("https://news.test/app.js", 61 * 1024),
+      e("https://securepubads.g.doubleclick.net/t.js", 300 * 1024),
+      e("https://c.amazon-adsystem.com/a.js", 110 * 1024),
+      e("https://www.google-analytics.com/ga.js", 88 * 1024),
+    ] });
+    await show();
+    expect(network).toHaveBeenCalledTimes(1);
+    expect(network).toHaveBeenCalledWith("wv_1", { limit: LOG_READ });
+    expect(root.textContent).toContain("Scripts by layer");
+    expect(root.textContent).toContain("4 scripts, 3 of them from other sites, which sent 89% of the script code.");
+    expect(layers()).toEqual(["This site · 1 script · 61 kB", "Ads · 2 scripts · 410 kB2 sites", "Analytics · 1 script · 88 kB"]);
+    expect(root.textContent).not.toContain("old.js");
+    expect(root.textContent).not.toContain("may be missing");
+  });
+
+  it("opens a layer's sites on a press, each with its own figures", async () => {
+    network.mockResolvedValue({ next: 3, complete: true, entries: [e("https://securepubads.g.doubleclick.net/t.js", 300 * 1024), e("https://c.amazon-adsystem.com/a.js")] });
+    await show();
+    const btn = [...root.querySelectorAll("button")].find((b) => b.textContent === "2 sites")!;
+    expect(btn.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { btn.click(); });
+    const sites = [...root.querySelectorAll('ul[aria-label="Sites in Ads"] li')].map((li) => li.textContent);
+    expect(sites).toEqual(["doubleclick.net1 script · 300 kB", "amazon-adsystem.com1 script"]);
+    expect(layers()[0]).toBe("Ads · 2 scripts · over 300 kB2 sites");
+  });
+
+  it("says when the log may have rolled past the start of the page", async () => {
+    network.mockResolvedValue({ next: LOG_READ, complete: true, entries: Array.from({ length: LOG_READ }, (_, i) => e(`https://news.test/${i}.js`, 10)) });
+    await show();
+    expect(root.textContent).toContain(`Mini read this page's newest ${LOG_READ} requests, so some early scripts may be missing.`);
+  });
+
+  it("shows nothing when the engine can't read its request log", async () => {
+    network.mockRejectedValue({ code: "unsupported" });
+    await show();
+    expect(root.textContent).toBe("");
+  });
+
+  it("has no button that cuts or sends", async () => {
+    network.mockResolvedValue({ next: 2, complete: true, entries: [e("https://news.test/a.js", 10), e("https://px.test/b.js", 10)] });
+    await show();
+    expect([...root.querySelectorAll("button")]).toHaveLength(0);
+    expect(root.textContent).toContain("Sites Mini doesn't know");
+    expect(root.textContent).toContain("px.test");
+  });
+});
