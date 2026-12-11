@@ -22,14 +22,14 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   onPick(target: ResultTarget): void;
   onClose(): void;
 }) {
-  const [q, setQ] = useState(initial);
+  const [criteria, paintCriteria] = useState({ q: initial, caseSensitive: false });
+  const currentCriteria = useRef(criteria);
+  const { q, caseSensitive } = criteria;
   const [composition, setComposition] = useState<string | null>(null);
   const composing = useRef(false);
-  const [caseSensitive, setCase] = useState(false);
   const [answer, setAnswer] = useState<{ seq: number; result: SearchResult } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [attempt, setAttempt] = useState(0);
   const [i, renderSelection] = useState(0);
   const selection = useRef(0);
   const setI = (next: number) => { selection.current = next; renderSelection(next); };
@@ -41,7 +41,12 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   const renderedSeq = seq.current;
   const res = composition === null && answer?.seq === seq.current ? answer.result : null;
   const invalidate = () => { seq.current++; setErr(null); };
-  const changeQuery = (next: string) => { if (next !== q) { invalidate(); setQ(next); } };
+  const changeCriteria = (change: Partial<typeof criteria>) => {
+    invalidate();
+    currentCriteria.current = { ...currentCriteria.current, ...change };
+    paintCriteria(currentCriteria.current);
+  };
+  const changeQuery = (next: string) => { if (next !== currentCriteria.current.q) changeCriteria({ q: next }); };
   const pick = (target: ResultTarget) => {
     if (retired.current || composing.current || answer?.seq !== seq.current) return;
     retired.current = true;
@@ -50,9 +55,8 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
 
   const retry = () => {
     if (!err || retired.current || composing.current || seq.current !== renderedSeq) return;
-    invalidate();
+    changeCriteria({});
     input.current?.focus({ preventScroll: true });
-    setAttempt(n => n + 1);
   };
 
   const dismiss = () => {
@@ -77,7 +81,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
     }, 250);
     return () => clearTimeout(id);
-  }, [q, caseSensitive, attempt]);
+  }, [criteria]);
 
   const targets = useMemo(() => (res ? flatten(res.groups) : []), [res]);
   const indexOf = (index: number) => targets.length ? Math.max(0, Math.min(index, targets.length - 1)) : -1;
@@ -113,7 +117,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
             onCompositionStart={(e) => { composing.current = true; setComposition(e.currentTarget.value); }}
             onCompositionEnd={(e) => { composing.current = false; setComposition(null); changeQuery(e.currentTarget.value); }}
             onInput={(e) => { const next = e.currentTarget.value; if (composing.current) setComposition(next); else changeQuery(next); }} />
-          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => { invalidate(); setCase((c) => !c); }}>Aa</Button>
+          <Button size="sm" kind="ghost" pressed={caseSensitive} title="Match case" label="Match case" onClick={() => changeCriteria({ caseSensitive: !currentCriteria.current.caseSensitive })}>Aa</Button>
         </div>
         <div class={`fif-status${err && !short ? " err" : ""}`} role="status" aria-live="polite">{status}</div>
         {err && !short && composition === null && <div class="fif-status"><Button size="sm" onClick={retry}>Retry search</Button></div>}
