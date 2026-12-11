@@ -1,0 +1,4 @@
+/* Settings › Developer › Install from file: the drop zone and the package preview (PackageDrop.tsx, flow SET-33). */
+.pkg-drop { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); padding: var(--sp-4) var(--sp-35); border: 2px dashed var(--hair2); border-radius: var(--r-xl); text-align: center; }
+.pkg-drop[data-over] { border-color: var(--accent); background: var(--sel); }
+.pkg-preview { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--r-xl); }

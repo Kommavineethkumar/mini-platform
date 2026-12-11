@@ -144,6 +144,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
   const [picked, setPicked] = useState("");
+  // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
+  const [starting, setStarting] = useState(false);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
@@ -267,6 +269,13 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     const ok = await applyDrafted(next, base);
     if (ok) { setTalking(false); setTalked(true); setPane("compose"); }
     return ok;
+  };
+  // BLD-01: a new project from the start sheet. What was open is saved first, as it is, then the new one opens beside it.
+  const createNew = async (next: Draft, base: Draft): Promise<boolean> => {
+    if (currentDraft.current !== base) return false;
+    cancelPendingSave();
+    await host.store.save(base);
+    return applyDrafted(next, base);
   };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
@@ -399,7 +408,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <h2 class="cap-t">Blueprint</h2>
+                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><button type="button" class="btn sm" onClick={() => setStarting(true)}>New…</button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
@@ -424,6 +433,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                   </div>
                 </>
               ) : <div class="panel"><p class="muted pad" role="status">Loading composer…</p></div>}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} />}
             </section>
           )}
 

@@ -36,7 +36,7 @@ import { UpdateStatus } from "./UpdateStatus";
 import { askedOf } from "./installSteps";
 import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
-import type { PublishOutcome } from "./publish";
+import type { ListingRow, PublishOutcome } from "./publish";
 import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { AddsToFoot } from "./AddOnParts";
@@ -62,7 +62,7 @@ export function LibraryPage(props: PageProps) {
   const [selected, setSelected] = useState<string | undefined>();
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
-  const [publishDlg, setPublishDlg] = useState(false);
+  const [publishDlg, setPublishDlg] = useState<false | true | { account: string; row: ListingRow }>(false);
   const [sourcesDlg, setSourcesDlg] = useState(false);
   const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
   const toggle = useAction();
@@ -264,8 +264,10 @@ export function LibraryPage(props: PageProps) {
       {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
         goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
       {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
+        resubmit={publishDlg === true ? undefined : publishDlg.row} initialAccount={publishDlg === true ? undefined : publishDlg.account}
         onSubmitted={(account, outcome) => setListings({ account, outcome })} />}
-      {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)} />}
+      {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)}
+        onResubmit={(row, account) => { setListings(undefined); setPublishDlg({ account, row }); }} />}
     </Page>
   );
 }

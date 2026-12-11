@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_POLICY, draftFromPolicy, isEntry, normMyFederation, normOrgFederation, parseEntries, policyBody, policyDirty, policySummary, validatePolicy } from "./federation";
+import { DEFAULT_POLICY, draftFromPolicy, isEntry, normMyFederation, normOrgFederation, parseEntries, peerRows, policyBody, policyDirty, policySummary, validatePolicy } from "./federation";
 import { myFederation, orgFederation, putMyFederation, putOrgFederation } from "./portal";
 
 describe("entries", () => {
@@ -47,5 +47,34 @@ describe("answers", () => {
 
   it("have API calls for the section", () => {
     for (const f of [orgFederation, putOrgFederation, myFederation, putMyFederation]) expect(typeof f).toBe("function");
+  });
+});
+
+describe("peers (PTL-41)", () => {
+  const policy = (allow: string[], deny: string[] = [], enabled = true) => ({ enabled, allow, deny });
+  it("lists each allow entry with what it covers", () => {
+    expect(peerRows(policy(["riverbend.example", "northshore.example/sales", "local", "local/research", "*"])).map((r) => [r.peer, r.covers])).toEqual([
+      ["riverbend.example", "Every organisation there"],
+      ["northshore.example/sales", "One organisation there"],
+      ["This portal", "Every other organisation on this portal"],
+      ["research (this portal)", "One organisation on this portal"],
+      ["Anyone", "Every organisation anywhere"],
+    ]);
+  });
+  it("applies deny over allow, as the portal does", () => {
+    const rows = peerRows(policy(["riverbend.example", "northshore.example", "local/research", "*"], ["northshore.example", "riverbend.example/sales"]));
+    expect(rows.map((r) => r.policy)).toEqual([
+      "Allowed, except riverbend.example/sales",
+      "Denied: a deny entry wins",
+      "Allowed",
+      "Allowed, except northshore.example, riverbend.example/sales",
+    ]);
+    expect(rows.map((r) => r.tone)).toEqual(["ok", "warn", "ok", "ok"]);
+    expect(peerRows(policy(["riverbend.example/ops"], ["*"]))[0].policy).toBe("Denied: a deny entry wins");
+    expect(peerRows(policy(["riverbend.example/ops"], ["riverbend.example"]))[0].policy).toBe("Denied: a deny entry wins");
+  });
+  it("says nothing is exchanged while the organisation's switch is off", () => {
+    expect(peerRows(policy(["riverbend.example"], [], false))).toEqual([{ entry: "riverbend.example", peer: "riverbend.example", covers: "Every organisation there", policy: "Off: nothing is exchanged", tone: "neutral" }]);
+    expect(peerRows(policy([]))).toEqual([]);
   });
 });

@@ -3,6 +3,7 @@ import { Button, Dialog, ErrorNote, Pill, Section, Table } from "@mini/kit";
 import { checkRecordedPromotion, getAccount, promoteReviewedRollout, promotionAttemptState, setRolloutPaused, stagedRollouts, type PromotionAttempt, type PromotionCheck, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, EmptyState, Note, useResource } from "../kitx";
+import { PILOT_PILL, pilotGate, pilotState } from "../pilotGate";
 
 const STAGE: Record<string, string> = {
   pilot: "Pilot only",
@@ -272,6 +273,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                 <Pill kind="neutral">{Object.hasOwn(STAGE, r.stage) ? STAGE[r.stage] : "Unknown stage"}</Pill>
                 {r.portalRequirement && <p>Required Portal workflow: {PORTAL_WORKFLOW.get(r.portalRequirement) ?? "Unrecognized feature"}</p>}
                 {r.stage === "pilot" && <Pill kind={r.readyToPromote ? "ok" : "warn"}>{r.readyToPromote ? "Ready for promotion" : "Promotion blocked"}</Pill>}
+                {r.stage === "pilot" && <GateCard rollout={r} />}
                 {(r.stage === "pilot" || r.stage === "paused") && (
                   <Button size="sm" disabled={busy || !hasFreshList || !active()} onClick={() => { if (active()) choose(r); }}>{r.stage === "pilot" ? "Pause pilot…" : "Resume pilot…"}</Button>
                 )}
@@ -291,6 +293,7 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
                   </div>)}
                 <Table rows={r.pilots.map((p) => ({ ...p, key: p.workspaceId }))} columns={[
                   { key: "workspace", title: "Pilot workspace", render: (p) => p.name ?? p.workspaceId },
+                  { key: "works", title: "Works", render: (p) => { const pill = PILOT_PILL[pilotState(p)]; return <Pill kind={pill.kind}>{pill.text}</Pill>; } },
                   { key: "check", title: "Latest check", render: (p) => p.check
                     ? <Pill kind={p.check.ok ? "ok" : "warn"}>{p.check.ok ? "Check passed" : "Check failed"}</Pill>
                     : "Waiting for check" },
@@ -343,5 +346,18 @@ export function StagedRollouts({ org, account }: { org: string; account: string 
         </Dialog>
       )}
     </Section>
+  );
+}
+
+/** BLD-18: the gate, from the pilot checks this rollout carries. Open when every pilot reports it works. Promotion still needs the
+ *  Portal's own "Ready for promotion" and the reviewed confirm; the card only reads. */
+function GateCard({ rollout }: { rollout: StagedRollout }) {
+  const gate = pilotGate(rollout.pilots);
+  return (
+    <div class="portal-gate" data-testid="pilot-gate" role="status" aria-label={`${gate.line}. ${gate.title}.`}>
+      <Pill kind={gate.open ? "ok" : "warn"}>{gate.line}</Pill>
+      <b>{gate.title}</b>
+      {gate.open && !rollout.readyToPromote && <span class="muted">Portal has not cleared promotion yet.</span>}
+    </div>
   );
 }
