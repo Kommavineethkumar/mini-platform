@@ -160,3 +160,74 @@ None of these is a rule threshold. They are the stage's own timings and sizes, k
 - Any real-browser or real-host check: the marker, Issues tab and host schedule were checked only by the happy-dom UI tests and the agent suite, not in a running app or against a real host.
 - `tools/gate.sh` (including its cargo test) was not run. The Rust side was not touched; only `pnpm lint` (Biome plus the Clippy ratchet) ran.
 - Other packages' test suites: no other package was touched by this task, so none were run.
+
+## Stage 3
+
+Version and cost stamps in ledger rows and the strip; failure alerts (off by default); the stage 2 carry-in fixes.
+
+### Base and head
+
+- Base: `324e332ef7677b7e9caec095ebca35bf05179c54` (end of stage 2).
+- Head when the gate was run: `e7a1a2afb9acdfd029edbbd9e5e44521cdb48673`. 28 commits in `324e332ef..HEAD` (the first is the stage plan's own docs commit). `git status --short` was empty before the run. This record is one more commit on top.
+
+### Results (all run from the clean tree at the head above)
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm --filter @mini-app/agent typecheck` | 0 | no errors |
+| `pnpm --filter @mini-app/agent test` | 0 | Test Files 361 passed, 7 skipped (368); Tests 5348 passed, 63 skipped (5411); 0 failed |
+| `CARGO_TARGET_DIR=/private/tmp/run-health-target pnpm lint` | 0 | biome 15616 diagnostics in 82 rules; clippy 77 in 33 lints; lint-ratchet ok |
+| `pnpm lint:style` | 0 | 216 files with literals; color 757, fontSize 655, radius 190, spacing 791, shadow 228, zIndex 191, duration 190; ok (identical to the stage 3 preflight: no new style debt) |
+| `node tools/check-case.mjs` | 0 | no case collisions |
+| `node tools/check-look-adoption.mjs --structure` | 0 | 39 stylesheets ok |
+
+- Agent tests before: 352 files, 5087 passed, 63 skipped. After: 361 files, 5348 passed, 63 skipped. This stage added 9 test files (`catalog-manifest`, `run-health-alert-observer`, `run-health-alerts-worker`, `run-health-alerts`, `run-health-ledger-ui`, `run-health-setting-platforms`, `run-health-stage3-gates`, `run-health-strip`, `run-health-versions`); the +261 passing tests is a net figure that also counts tests added to existing files. The skipped count is unchanged (63). No other package's suite was run: the only files outside `apps/agent` that changed are `packages/catalog.json`, `ui/mock/agent.js` and the plan.
+- Biome before: 15616 diagnostics. After: 15616. Clippy before 77, after 77. `tools/lint-baseline.json` is unchanged by this stage (`git diff 324e332ef..HEAD -- tools/lint-baseline.json` is empty).
+- File-count rule: the loop over `git rev-list 324e332ef..HEAD` printed no commit above 5 files (largest: 5). The `git diff --name-only 324e332ef..HEAD` check for the owner's uncommitted files, `loop.ts` and the other named files printed nothing. `git log --name-only 324e332ef..HEAD | grep -c '^\.superpowers/'` printed `4`, not `0`: two commits (`ea6cf193b`, `bafb649c9`) added task reports under the git-ignored `.superpowers/` and `e7a1a2afb` stopped tracking them again (the four lines are those two additions plus the two removals). History was not rewritten (no amend or rebase is allowed); the net effect is zero: `git diff --name-only 324e332ef..HEAD | grep -c '^\.superpowers/'` is `0` and `git ls-files .superpowers` is empty.
+
+### Constants added to `THRESHOLDS` (`apps/agent/src/core/run-health.ts`)
+
+None of these is a rule threshold.
+
+| Constant | Value | Used by |
+|---|---|---|
+| `stampRetryMs` | 3 600 000 | the callers that remember a run whose stamp could not be written (how long it is left alone) |
+| `sweepTriesPerBatch` | 3 | the backfill sweep (a pass makes at most batch x 3 stamp attempts) |
+| `ringPerSubject` | 100 | the ring (rows kept per subject) |
+| `versionCleanRuns` | 2 | `run-health-issues.ts` (`autoResolveClean`: a bot version change plus this many clean runs resolves an Issue) |
+| `alertIssueMs` | 21 600 000 | the alert throttle: one per kind per bot per 6 h |
+| `alertBotMs` | 3 600 000 | the alert throttle: one per bot per hour |
+| `alertDeviceMax` | 4 | the alert throttle: at most this many per device per `alertDeviceMs` |
+| `alertDeviceMs` | 3 600 000 | the alert throttle's device window |
+| `alertDeadLettersKept` | 200 | how many dead letters the alert look keeps (the bot engine's own `MAX_DEAD_LETTERS`) |
+| `alertRunsKept` | 10 | how much alert state is kept |
+| `alertTitleChars` | 40 | the island title is clipped to this |
+| `alertBudgetMs` | 2 000 | the time limit of the look after a run (the stamp's `STAMP_BUDGET_MS`) |
+| `alertSweepBudgetMs` | 10 000 | the time limit of the look at every bot in the health sweep |
+| `alertShowMs` | 30 000 | how long a sent alert stays in the band (`notify/activity` `dismissAfterMs`, at most 30 000) |
+
+**No rule threshold changed (the tuning gate).** The thresholds keep their starting values; the owner chose to proceed without the stage 1 printout.
+
+### Failure alerts
+
+- Setting: `failureAlerts`, default off, true only for the literal `true`; needs `runHealth` on.
+- Two observation points, each time-limited: a bot run's end after its record is saved, and the `health.sweep` firing.
+- Channel: `notify/activity` at priority `high`, never `notify/island` `needs` (Ruling 23). Read from the code: `crates/mini-host/src/delivery.rs:641` maps an island `needs` state to `Priority::Urgent`, and `delivery.rs:455` skips a notice under do-not-disturb unless its priority is `Urgent` (`if dnd(p, env) && c.priority < Priority::Urgent`); `docs/CONTRACT.md` lines 804-835 describe the same rules. So a `high` activity is skipped under do-not-disturb and an island `needs` would not be.
+- Where the floor is raised when the switch is seen off: the platforms' `runHealthSetting`, the worker's sweep and `syncSchedules`, and the view's sweep. The gap they leave is Ruling 12.
+- New KV keys, under the declared `rh:` prefix: `rh:alert:<botId>` and `rh:alert-device`. Clear run health data leaves alert state in place on purpose (Ruling 9).
+- Manifest: the new setting and the widened `notify` reason; no version bump (Ruling 24).
+- `packages/catalog.json` was regenerated with `pnpm build:apps` (not hand-edited): +116/-57. The `dev.mini.agent` entry changed in its settings, its `notify` reason and its version; the editor, focus and notes entries changed in their manifests, traced to earlier manifest commits; every other entry changed only in its sha256. `ui/mock/agent.js` lists both settings (`runHealth`, `failureAlerts`); `node --check ui/mock/agent.js` and `apps/agent/test/catalog-manifest.test.ts` were run to check it.
+
+### Stage 2 Minor findings (Ruling 30)
+
+- Done: `isOpenAt` consistency, the `kv.delete?.` fallback and the `null` tombstone count, pre-Clear cache refills, the blank bot name.
+- Deferred, with reasons: focus after a choice or a Clear in the Issues tab (needs a design decision); a never-run bot reading "Ready" in Fleet and "No runs yet" in the chat (needs an engine field, not wording).
+
+### Not run
+
+- The stage 1 printout on real data (the owner said to proceed without it).
+- A real-host check that an island `high` activity is skipped under do-not-disturb and that a native banner shows the neutral `glance` line. The do-not-disturb rule was read from `delivery.rs` and is pinned only as far as the call's priority and channel (Task 16 case 7).
+- A real-binary E2E of an alert.
+- The dev mock (`ui/mock/agent.js`) was not opened in a browser.
+- `tools/gate.sh` and its cargo test were not run (only `pnpm lint`, Biome plus the Clippy ratchet).
+- Other packages' test suites.
