@@ -17,7 +17,7 @@ export interface RunFacts {
   errorsByTool: Record<string, number>;
   /** Tool in a no-progress loop. */
   loopTool?: string;
-  /** Class of the last failed attempt. */
+  /** Error class of the last attempt only; absent when that attempt succeeded, even if an earlier one failed. */
   attempts: number; errorClass?: ErrorClass;
   costUsd?: number; costEstimated?: boolean;
   hasFinalText: boolean; hasChangeSet: boolean;
@@ -47,7 +47,8 @@ export function subjectOf(conversation: Conversation | undefined): string {
 }
 
 function toolName(step: Step): string {
-  return (step.action ?? step.title ?? "").slice(0, TOOL_NAME_MAX);
+  // Never `step.title`: it is display text and can carry the person's words.
+  return typeof step.action === "string" && step.action !== "" ? step.action.slice(0, TOOL_NAME_MAX) : "unknown";
 }
 
 function errorsByTool(tools: Step[]): Record<string, number> {

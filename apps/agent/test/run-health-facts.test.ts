@@ -27,6 +27,16 @@ describe("factsOf", () => {
     const f = factsOf(run({ steps: [step({ status: "error" }), step({ status: "error" }), step({ action: "web.fetch", status: "error" }), step({ kind: "model", action: undefined, status: "error" }), step()] }), conv());
     expect(f).toMatchObject({ steps: 5, toolSteps: 4, toolErrors: 3, errorsByTool: { "files.read": 2, "web.fetch": 1 } });
   });
+  it("never takes a tool name from display text", () => {
+    const f = factsOf(run({ steps: [step({ status: "error", action: undefined, title: "Sub-agent · SECRET TASK TEXT" })] }), conv());
+    expect(f.errorsByTool).toEqual({ unknown: 1 });
+    expect(JSON.stringify(f)).not.toMatch(/SECRET/);
+  });
+  it("groups errored tool steps with no action and no title under unknown, never an empty key", () => {
+    const f = factsOf(run({ steps: [step({ status: "error", action: undefined, title: undefined }), step({ status: "error", action: undefined, title: undefined })] }), conv());
+    expect(f.errorsByTool).toEqual({ unknown: 2 });
+    expect(Object.keys(f.errorsByTool)).not.toContain("");
+  });
   it("derives duration, cost, attempts and final text", () => {
     const f = factsOf(run({ cost: { usd: 0.5, unpriced: true }, attempts: [{ attempt: 1, startedAt: 1, errorClass: "rate_limit" }, { attempt: 2, startedAt: 2 }] } as Partial<Run>), conv());
     expect(f).toMatchObject({ durationMs: 3000, costUsd: 0.5, costEstimated: true, attempts: 2, hasFinalText: true });
