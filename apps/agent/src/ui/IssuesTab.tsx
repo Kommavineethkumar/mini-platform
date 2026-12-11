@@ -3,6 +3,7 @@ import { Button, ago } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { IssueChange } from "../core/run-health-issues";
 import type { IssueGroup, IssueView } from "../core/run-health-view";
+import { BackgroundAi, SpendLine } from "./BackgroundAi";
 import type { Controller, UiState } from "./controller";
 import { CHANGE_HINTS, CHANGE_LABELS, CHANGES_FOR, GROUP_LABELS, issueFacts, issueTitle, issueWhere } from "./runHealth";
 
@@ -76,7 +77,14 @@ export function IssuesTab({ c, s }: { c: Controller; s: UiState }) {
       );
     });
 
-  return <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>{body}<ClearFooter c={c} /></div>;
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      {on ? <SpendLine c={c} s={s} /> : null}
+      {body}
+      {on ? <BackgroundAi c={c} s={s} /> : null}
+      <ClearFooter c={c} />
+    </div>
+  );
 }
 
 /** Each row's name for its buttons: its title; with where it was seen when another row has the same title; with its place in that run of rows when even those match. */
