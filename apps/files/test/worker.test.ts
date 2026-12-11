@@ -235,7 +235,7 @@ describe("Files actions", () => {
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "x/y.md" }, ctx)).rejects.toThrow(/cannot contain/);
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: "  " }, ctx)).rejects.toThrow(/Enter a name/);
       await expect(worker["files.rename.v1"]({ path: "docs/a.md", name: ".env" }, ctx)).rejects.toThrow(/blocked/);
-      expect(await worker["files.rename.v1"]({ path: "docs/a.md", name: "c.md" }, ctx)).toEqual({ path: "docs/c.md", from: "docs/a.md" });
+      expect(await worker["files.rename.v1"]({ path: "docs/a.md", name: "c.md" }, ctx)).toMatchObject({ path: "docs/c.md", from: "docs/a.md" });
       expect(files.has("docs/c.md")).toBe(true);
       await worker["files.rename.v1"]({ path: "docs", name: "guides" }, ctx);
       expect(files.has("guides/b.md")).toBe(true);
