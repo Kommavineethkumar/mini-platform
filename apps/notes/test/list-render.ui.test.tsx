@@ -247,6 +247,10 @@ describe("an open search while notes are saved", () => {
     expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
     expect(titles()).toEqual(["Note 3"]);
     expect(host.textContent).not.toContain("Search temporarily unavailable");
+    await act(() => { retry!.click(); });
+    await advance(); await tick();
+    expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
+    expect(titles()).toEqual(["Note 3"]);
   });
 
   it("drops a late answer that belongs to the workspace the person has left", async () => {
