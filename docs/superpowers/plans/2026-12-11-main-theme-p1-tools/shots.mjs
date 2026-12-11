@@ -10,6 +10,7 @@
 //   --press  CSS selector to hold the mouse button down on (use with --hover semantics: moves there first)
 //   --focus  CSS selector to focus (keyboard focus ring: also sends no key)
 //   --click  CSS selector to click once
+//   --route  shell route to open before the state is set, e.g. settings/notifications (palette dispatch, as the visual gate does)
 //   --wait   extra ms to wait after the state is set (default 300)
 //   --engine chromium (default) or webkit. Chromium needs CHROME_PATH (see the notes).
 // Prints one line per scheme: whether the page says "could not start" and the frame count.
@@ -27,7 +28,7 @@ for (let i = 2; i < process.argv.length; i++) if (process.argv[i].startsWith("--
 const rtPath = a.rt || process.env.MINI_RT;
 const out = a.out || process.env.MINI_SHOTS_OUT;
 if (!rtPath || !out || !a.name) {
-  console.error("usage: node shots.mjs --rt <runtime.json> --out <dir> --name <state> [--apps a,b] [--size WxH] [--hover sel] [--press sel] [--focus sel] [--click sel] [--wait ms] [--engine chromium|webkit]");
+  console.error("usage: node shots.mjs --rt <runtime.json> --out <dir> --name <state> [--apps a,b] [--size WxH] [--hover sel] [--press sel] [--focus sel] [--click sel] [--route r] [--wait ms] [--engine chromium|webkit]");
   process.exit(2);
 }
 fs.mkdirSync(out, { recursive: true });
@@ -52,6 +53,7 @@ for (const scheme of ["light", "dark"]) {
       }
     }
   }
+  if (a.route) { await dispatch(page, { kind: "route", route: a.route }); await page.waitForTimeout(1200); }
   await page.mouse.move(5, h - 5);
   await settle(page);
   if (a.focus) await page.locator(a.focus).first().focus();
