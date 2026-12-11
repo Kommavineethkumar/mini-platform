@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 // The folder-collision note inside the real Chat: it shows only when the host offers git (a worktree thread needs it),
-// and only while another chat is running in this chat's folder.
+// and only while another chat is running in this chat's folder. Also the thread pane's own behaviour in the real Chat:
+// it stays pinned to the bottom while the reply grows, and the turn rail leaves when the pane is too narrow for it.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
+import { TURN_RAIL_PANE_MIN } from "../src/ui/TurnRail";
 import type { UiState } from "../src/ui/uiState";
 
 function stub(withGit: boolean) {
@@ -38,6 +40,7 @@ let root: HTMLElement;
 const controllers: Controller[] = [];
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await act(() => render(null, root));
   root.remove();
   for (const c of controllers.splice(0)) c.dispose();
@@ -73,5 +76,80 @@ describe("The folder note in the chat", () => {
   it("is left out when the host offers no git, whatever else is running", async () => {
     await twoChats(false);
     expect(root.querySelector("[data-folder-collision]")).toBeNull();
+  });
+
+  it("opens the worktree dialog from its button", async () => {
+    await twoChats(true);
+    expect(root.querySelector("[role=dialog]")).toBeNull();
+    const button = root.querySelector<HTMLButtonElement>("[data-folder-collision] button");
+    await act(async () => { button?.click(); });
+    await vi.waitFor(() => expect(document.body.querySelector("[role=dialog], dialog")).not.toBeNull());
+  });
+});
+
+/** A chat with two messages of yours, open in the real Chat. */
+async function threadChat() {
+  const c = new Controller(stub(false) as never, init);
+  controllers.push(c);
+  await c.load();
+  await act(async () => { await c.createBot("Scout", "Researcher"); });
+  const open = c.state.conv;
+  await act(async () => {
+    if (open) c.set({ conv: { ...open, items: [{ kind: "user", id: "u1", text: "First", at: 1 }, { kind: "user", id: "u2", text: "Second", at: 2 }] } });
+  });
+  await act(() => render(<Chat c={c} />, root));
+  return root.querySelector<HTMLElement>(".ag-scroll") as HTMLElement;
+}
+
+/** Gives the scroller a height that tests can grow, and a scroll position that remembers what was set. */
+function measured(scroller: HTMLElement, height: { v: number }) {
+  let top = 0;
+  Object.defineProperty(scroller, "scrollTop", { get: () => top, set: (v: number) => { top = v; }, configurable: true });
+  Object.defineProperty(scroller, "scrollHeight", { get: () => height.v, configurable: true });
+  Object.defineProperty(scroller, "clientHeight", { get: () => 300, configurable: true });
+}
+
+const grow = async (scroller: HTMLElement, text: string) => {
+  await act(async () => {
+    const p = document.createElement("p");
+    p.textContent = text;
+    scroller.append(p);
+    await Promise.resolve();
+  });
+};
+
+describe("The thread pane in the chat", () => {
+  it("follows the reply as it grows between notifications while pinned", async () => {
+    const scroller = await threadChat();
+    const height = { v: 600 };
+    measured(scroller, height);
+    height.v = 900;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
+  it("lets go once the person has scrolled up", async () => {
+    const scroller = await threadChat();
+    const height = { v: 2000 };
+    measured(scroller, height);
+    scroller.scrollTop = 100;
+    await act(async () => { scroller.dispatchEvent(new Event("scroll")); });
+    height.v = 2400;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(100);
+  });
+
+  it("hides the turn rail in a pane narrower than the rail needs, and shows it once there is room", async () => {
+    let measure: () => void = () => {};
+    vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { measure = cb; } observe() {} disconnect() {} });
+    const scroller = await threadChat();
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
+    const width = { v: 800 };
+    Object.defineProperty(scroller, "clientWidth", { get: () => width.v, configurable: true });
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).toBeNull();
+    width.v = TURN_RAIL_PANE_MIN;
+    await act(async () => { measure(); });
+    expect(root.querySelector(".ag-turnrail")).not.toBeNull();
   });
 });

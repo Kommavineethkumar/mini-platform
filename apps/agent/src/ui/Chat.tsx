@@ -334,7 +334,13 @@ function useStickToBottom(dep: unknown) {
     if (!el) return;
     const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
     el.addEventListener("scroll", on, { passive: true });
-    return () => el.removeEventListener("scroll", on);
+    // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
+    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) el.scrollTop = el.scrollHeight; });
+    follow?.observe(el, { childList: true, subtree: true, characterData: true });
+    return () => {
+      el.removeEventListener("scroll", on);
+      follow?.disconnect();
+    };
   }, []);
   useEffect(() => {
     const el = ref.current;
