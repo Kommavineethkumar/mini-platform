@@ -1,14 +1,14 @@
 [
   {
     "packageId": "dev.mini.agent",
-    "version": "1.14.0",
-    "sha256": "a898fe3d7420741f6b34c9306300c9d5dc17a879fc95b29bc0cb1499347be364",
-    "size": 1120942,
+    "version": "1.15.0",
+    "sha256": "c48d897183ddd25caf1c2a9a445ff088e913cf3ada8a716f516234981aa859e7",
+    "size": 1154612,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
       "name": "Agent",
-      "version": "1.14.0",
+      "version": "1.15.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -3680,7 +3680,7 @@
         },
         {
           "id": "notify",
-          "reason": "Show progress in the island."
+          "reason": "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away."
         },
         {
           "id": "shell.views",
@@ -3890,12 +3890,13 @@
           "key": "followUp",
           "type": "enum",
           "title": "A message while the agent is working",
-          "description": "Queue: it is sent when the current run is done. Steer: the agent stops its current reply at once and carries on with the new message. Alt+Enter does the other one.",
+          "description": "Ask (ask each time, the default): the message box asks Steer now or Queue for next, and Alt+Enter steers without asking. Queue (always queue): it is sent when the current run is done. Steer (always steer): the agent stops its current reply at once and carries on with the new message. With Queue or Steer, Alt+Enter does the other one.",
           "options": [
+            "ask",
             "queue",
             "steer"
           ],
-          "default": "queue"
+          "default": "ask"
         },
         {
           "key": "research",
@@ -3943,6 +3944,20 @@
           "title": "Summarize long chats automatically",
           "description": "When the conversation nears 75% of the model's window, older messages are replaced by a summary. /compact does it on demand.",
           "default": true
+        },
+        {
+          "key": "runHealth",
+          "type": "boolean",
+          "title": "Notice when a run goes wrong",
+          "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that.",
+          "default": true
+        },
+        {
+          "key": "failureAlerts",
+          "type": "boolean",
+          "title": "Tell me when a bot fails while I am away",
+          "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+          "default": false
         },
         {
           "key": "memory",
@@ -4168,8 +4183,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "685ff081e65c4abe85149a76a7c1d54b4617d9c593e9897dd15e189ce39ed8c8",
-    "size": 467305,
+    "sha256": "35b117e6b0b58d75dd2af268057b53ad0799b7cc47dce6abd8f741679c9dd84e",
+    "size": 476218,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6653,8 +6668,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "51c752dfdf4bdc0072709479a5813b2486c9cb4bdd50ec3f0114531d61f96107",
-    "size": 305115,
+    "sha256": "16c712b93daea739cc25b3ea47956607149ea84b4ad1b46a1138c827c16a1b89",
+    "size": 305521,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -6956,8 +6971,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "0dd6078da41b26b4cac2e0a4453c74e78673790ddecdb4d1b40eff89b1ed2f68",
-    "size": 283430,
+    "sha256": "fe7a5f2e9f237d2f31b4ef2cf2b476068cb8549063d49b4efff934b030930fc6",
+    "size": 285313,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7152,8 +7167,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "136e5a67b7f89c3cfe59008eef321b2a30c774168c5ae660ec2dcd868dfdc6f6",
-    "size": 129091,
+    "sha256": "5316c521f8dfb670c5ea0e0e23df98eeb4a4144dc9c793662a9419fbba843d73",
+    "size": 129425,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -7876,8 +7891,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "51f4827aea0ac7f34ccba9cf5b447f15b60d4cc6eada7ddc7f689c9900a4c0bf",
-    "size": 142169,
+    "sha256": "ecfc822ee0184a32f5d899a183a0dca299392853ca585e1940d8ee8cb4949051",
+    "size": 142551,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -8252,8 +8267,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "b5803a2b87c615348b53e4fd162a2b8c4d8046eff8e45d4bd4d0f18f467fdebb",
-    "size": 143854,
+    "sha256": "7914fd64605dee1b0e28fae5168a0f473508675e85bc8186d49deea201dcf61d",
+    "size": 144257,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -8306,8 +8321,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "267a9a75b78fdc25b5e2716a0edf65888af729a4308309200d1c3151a203facc",
-    "size": 225157,
+    "sha256": "b1aa0b871f62ef19ed13a6db0fda63198f04f6003cb9c4854093a45c7b46a3b5",
+    "size": 226754,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8688,8 +8703,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "6e46dfcd0c769b636ab7ce79183a02b989f52dc0a6edc603e7b4a69802967bb8",
-    "size": 425739,
+    "sha256": "16615fde75969083ea8c5e06d4f92f38b42f09214849353622563f319d848df1",
+    "size": 433866,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8739,7 +8754,7 @@
               },
               "review": {
                 "type": "object",
-                "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+                "description": "A proposed change to show read-only (nothing is applied), or with kind rewind what an Agent Replay rewind would do to the file. Refused for another workspace or project; the same id twice shows once.",
                 "properties": {
                   "id": {
                     "type": "string"
@@ -8769,6 +8784,17 @@
                   },
                   "workspace": {
                     "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "rewind"
+                    ],
+                    "description": "rewind: what a Replay rewind in Agent would do to the file, not a change waiting for approval"
+                  },
+                  "where": {
+                    "type": "string",
+                    "description": "For a rewind, the point it goes back to (after turn 2)"
                   }
                 },
                 "required": [
@@ -8803,6 +8829,10 @@
             "required": [
               "opened"
             ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Shows {path} in the Editor, in its own tab"
           },
           "sideEffect": "none",
           "handler": "ui"
@@ -8891,6 +8921,10 @@
               "path",
               "bytes"
             ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Writes {path} straight to disk; no checkpoint is kept first"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -9124,8 +9158,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "a5ca3ffa6c9f3430ba6cd33ae645cc273eee834b35c21428bcef28dbef7a9376",
-    "size": 116691,
+    "sha256": "db3c16d43b7bd56c4d664f1d7706828334d77754bc10c9af7c17a1415a2ec7df",
+    "size": 117023,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -9217,8 +9251,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "d2e99691df5b3d339e1db973ba0ccc66c714e8a9b79b35db2336c52a7f5a17ea",
-    "size": 151025,
+    "sha256": "758d762fe5b687bec6a10c08b349226a75fa1fa5183fdf14d16c472b24baa7af",
+    "size": 151451,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9786,8 +9820,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "93409d4cf46e70c0b811bcb155fdf7f0ba2f0941a2c6e20c3653574d1e875a45",
-    "size": 120241,
+    "sha256": "5f3be627ead5adeef5ddb0ef9e0d341dc8c1cbd4e7e99c6f79be33bf8c71b9a5",
+    "size": 123157,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -9879,6 +9913,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
+          },
           "handler": "worker"
         },
         {
@@ -9917,6 +9955,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Pauses the running focus block; its time left waits until you resume"
+          },
           "handler": "worker"
         },
         {
@@ -9936,6 +9978,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Lets the paused focus block go on from where it stopped"
+          },
           "handler": "worker"
         },
         {
@@ -9955,6 +10001,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Ends the focus block now and keeps the minutes focused in your recent focus"
+          },
           "handler": "worker"
         },
         {
@@ -9974,6 +10024,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Ends the focus block now and records none of it"
+          },
           "handler": "worker"
         },
         {
@@ -10181,8 +10235,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "979057d79724ba8422dd677a307c7d13ac358c44f8f61af4cc7373192ccfd7d3",
-    "size": 135736,
+    "sha256": "4437d79100827e88d42d4f86182e98b5822c898a48092f5a075da08ae032001b",
+    "size": 136103,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10266,8 +10320,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "3f92571f0c543ae2cf95f7b143eedbd9774da7ce42897264d3c67c120e57978a",
-    "size": 221330,
+    "sha256": "94a76b3ea30669404dba05e8b9de0fa90d9117d061c975b200538149dd6e44d8",
+    "size": 221735,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10731,8 +10785,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "97c0882533443cb0d76a8cb659a3938f14fba0e081c062d2c1584994bf70801b",
-    "size": 223575,
+    "sha256": "fd4d45213cff81627c348136b32797151168b712d2eea774612962ee3fa03e10",
+    "size": 227556,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10794,7 +10848,7 @@
               },
               "kinFrom": {
                 "type": "string",
-                "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+                "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
               }
             },
             "required": [
@@ -10932,6 +10986,11 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the note alone if it changed after this time (a guarded write)"
               }
             },
             "required": [
@@ -11494,8 +11553,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "953148ae3ba01e1c8ac423cfbcde8c88304d070072ca381a96d902add757a441",
-    "size": 535802,
+    "sha256": "4fa115b7df52a620cff04b5115fbea152820dff0d8b7d825a13e5ea68e3f8890",
+    "size": 536251,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -11855,8 +11914,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "74661e79eca6d77ba3aa77727e4c88ab55dc54f4c19bf6874c2ef9611395b54c",
-    "size": 715904,
+    "sha256": "d98a0acd5c2851ff18ec978935a85e02f586f4484061e1968459d50808646af3",
+    "size": 716271,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -12420,8 +12479,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "f360540d43403a8dfd42a5e8f98b1bae419ce662fb794b5896c522dce0d13ea6",
-    "size": 170752,
+    "sha256": "21245077a39d2189ae472a3792be884f1c4b99347f375636d7980b378d343d7f",
+    "size": 171107,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -13195,8 +13254,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "6b0176cf6ce47c332515b37c731ef142335c0d6aeaccc24070e63cb4cf43e1ea",
-    "size": 181356,
+    "sha256": "143110fa118d470205bb90e550383799343449e3eed3aac8aadf3e0abd71fb90",
+    "size": 181951,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13526,8 +13585,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "45a69776f4e1a3ccbdf3ef18cdc7f6d65baf99f28419ee77b927d5f844a11115",
-    "size": 155262,
+    "sha256": "d83cd138fe79f9865b9784d6a97265d57b33c181ac6fc3a15175bd62ea9b5659",
+    "size": 155672,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13676,8 +13735,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "a1dd5766a7852fe3a2ce5f854df057be57341555a0ed46ac0e54402a2f48bc5b",
-    "size": 181135,
+    "sha256": "25924c9edce2537d93fed1d71f9d164c57009ff070b05a25fa4652f8bc8d0f55",
+    "size": 181459,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -14047,8 +14106,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "3a3e29c4d86d445e136e93c716e86261f838be442daf645068265124e431b020",
-    "size": 254693,
+    "sha256": "aefcb2a08ac64f450a8bd0732e1305dbe5a152d3c457e01e2ebaf170b07ea63e",
+    "size": 255021,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -14793,8 +14852,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "43c9e68cff932737fa73789841ebc3683a2d00f9fce55d0b570be7558b5d6488",
-    "size": 341924,
+    "sha256": "5ea9240b7ad1259ce5b0d9612ec90570805c0881e5308b4c9f3fabbe3bea77ea",
+    "size": 342301,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15613,8 +15672,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "141d9b817cf2bbe92c84704d9105cd8a40a1063000a1930b33bda89f929b1287",
-    "size": 125211,
+    "sha256": "442d4decd92bf32922278ed891e95917f147e966ac3243a14be3a944f884a4ae",
+    "size": 125583,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -15726,8 +15785,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "e114cbde129a0ae607b804aaed9eb4805211acf6192bb0eeb40ad8c9a757b7c8",
-    "size": 163440,
+    "sha256": "1a25a89ef0425a81e05354c0391f8502a1153f62d667c6ecd293b422e0db074d",
+    "size": 163802,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
