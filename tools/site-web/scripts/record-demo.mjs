@@ -55,6 +55,11 @@ export function trimArgs(src, out, startSeconds, maxSeconds = MAX_SECONDS) {
   return ["-y", "-ss", startSeconds.toFixed(2), "-i", src, "-t", String(maxSeconds), "-an", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", out];
 }
 
+/** Chrome's sandbox stays on; it is switched off only when the script runs as root, where Chrome refuses to start with it. */
+export function chromeArgs(uid = process.getuid?.()) {
+  return uid === 0 ? ["--no-sandbox"] : [];
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () =>
   new Promise((ok) => {
@@ -116,7 +121,7 @@ async function record({ name, bin }) {
 
     const filmDir = join(tmp, "film");
     mkdirSync(filmDir);
-    browser = await chromium.launch({ executablePath: chromePath(), headless: !process.env.HEADED, args: ["--no-sandbox"] });
+    browser = await chromium.launch({ executablePath: chromePath(), headless: !process.env.HEADED, args: chromeArgs() });
     const context = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1, colorScheme: "light", recordVideo: { dir: filmDir, size: VIEWPORT } });
     const page = await context.newPage();
     const filmStart = Date.now();
