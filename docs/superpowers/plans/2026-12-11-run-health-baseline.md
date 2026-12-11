@@ -124,7 +124,7 @@ Noticed marker, Issues view, one shared health vocabulary for chats and bots, th
 | `node tools/check-case.mjs` | 0 | no case collisions |
 | `node tools/check-look-adoption.mjs --structure` | 0 | 39 stylesheets ok |
 
-- Agent tests before: 343 files, 4917 passed, 63 skipped. After: 352 files, 5084 passed, 63 skipped. This stage added 9 test files and 167 passing tests; no test was skipped or removed.
+- Agent tests before: 343 files, 4917 passed, 63 skipped. After: 352 files, 5084 passed, 63 skipped. This stage added 9 test files; the +167 passing tests is a net figure. The skipped count is unchanged (63). One old test, `botHealthTone: danger when the circuit is open ...` in `ui-v2-bot-studio.test.tsx`, was replaced by the shared-vocabulary tests in `bot-health-vocabulary-ui.test.tsx` (commit 200d0ae43).
 - Biome before: 15617 diagnostics. After: 15616. The baseline in `tools/lint-baseline.json` moved `lint/correctness/noUnusedImports` 47 to 46 (the `RunView` import removal); nothing else in the baseline changed.
 - File-count rule: the loop over `git rev-list 522af5a80..HEAD` printed no commit above 5 files (largest: 5). `git log --name-only 522af5a80..HEAD | grep -c '^\.superpowers/'` printed `0`.
 
@@ -150,7 +150,7 @@ None of these is a rule threshold. They are the stage's own timings and sizes, k
 
 ### Setting and sweep seams
 
-- Setting: `runHealth`, default on (`settings.ts`: `runHealth: s.runHealth !== false`). Off stops stamping, hides the Noticed marker and Issues tab, and stops both sweeps; stored data stays until the person clears it.
+- Setting: `runHealth`, default on (`settings.ts`: `runHealth: s.runHealth !== false`). Off stops stamping, hides the Noticed marker, shows no Issues content (the Issues tab stays, with an off message and its Clear action), and stops both sweeps; stored data stays until the person clears it.
 - Two sweep seams: the view's own timer (`ui/controllerHealth.ts`, while the Agent view is open) and the `health.sweep` host schedule (`run-health-sweep.ts`, registered from `worker.ts`, every `sweepEveryMinutes`), which repairs unattended runs when no view is open.
 - Reading of gate 1: it concerns a run the person stopped, not a run stopped at a limit (spec section 3: "Never signals: stopped by the person"). A run stopped at a limit (`stopped_by_limit`) can still be `bad`.
 
