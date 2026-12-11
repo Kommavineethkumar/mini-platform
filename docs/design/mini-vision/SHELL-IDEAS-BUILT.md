@@ -5574,3 +5574,57 @@ entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
   merging panes on screen, and there are no pane lanes outside a room; dragging Tape's folded ribbon to scrub, and reloading
   pages at their scroll and selection on step in (the shell does not know them); ONB-19, ONB-20 and ONB-21 (profile import,
   password import, default browser) need the Rust host and were left out. Not looked at in a running Mini window.
+
+## Flows ACC-10, ACC-22, LIB-06, LIB-17 and VOI-08, with ACC-05, ACC-24, LIB-15, LIB-23 and VOI-18 checked: workspace steps, start page, incoming install heading, launcher number keys, talk shortcut Save (`start.html#flow=ACC-10`, `#flow=ACC-22`, `portal.html#flow=LIB-06`, `#flow=LIB-17`, `settings.html#flow=VOI-08`; on by default, no new Labs entry)
+
+Round 40. Main's code was read first: two rows were stale and only needed their BUILD.md rows corrected; three flows had gaps that
+could be built in the UI with existing host calls. Nothing here needs the Rust host, sends anything new off the device or gives the
+agent anything new, so all of it is on by default.
+
+### ACC-10 and ACC-22: already shipped (rows corrected)
+- ACC-10: the palette, the switcher menu, the sidebar swipe and Ctrl+Shift+[ / ] all step workspaces and end in the toast "Atlas ·
+  Next workspace. Press Ctrl+Shift+[ to go back." (state/workspaceStep.ts, workspaceStepModel.ts; frame/Frame.tsx binds the keys,
+  state/shortcutsModel.ts lists them). Tests: frame/workspaceSwitch.ui.test.ts. The keys differ from the mock's ⌃⌥← / →, which
+  arrange panes.
+- ACC-22: Settings › General › Start page has New tab (with the Browser), says "Saved. Mini opens there next time." and has the
+  organisation-set copy (pages/settings/General.tsx, state/startPage.ts).
+
+### LIB-06: the incoming install review says where it came from (on by default)
+- What: the review for `mini app install` (or an install another Mini window started) is titled "Install request from outside this
+  window" (or "Update request…"), with "Terminal Buddy 0.9.2 · from a file · for you. The mini command line or another Mini window
+  asked; nothing changes until you accept." A replace or an update asking for more keeps its own headline; the Library's own installs
+  keep "Review install".
+- Code: ui/shell/src/pages/library/incomingWords.ts (`elsewhereHeading`), pages/library/InstallFlow.tsx (`elsewhere` on
+  `ReviewDialog`), frame/IncomingReview.tsx.
+- Tests: pages/tests/library.incomingReview.ui.test.ts.
+- Left: naming the command itself (the host's review does not say which program asked) and the terminal's ✓ line (CLI side).
+
+### LIB-17: ⌘1 to ⌘9 in the launcher (on by default)
+- What: the first nine apps in the order the launcher draws them (Pinned, Recent, All apps; the results while searching), one number
+  per app, carry ⌘1 to ⌘9 (Ctrl+1 to Ctrl+9 off macOS), shown on the tile and summed up in the footer. The key opens that app; the
+  launcher takes it, so the layout keys (⌘1 to ⌘3) behind it are left alone. Shift or Alt with the digit is not the number key.
+- Code: ui/shell/src/state/launcherModel.ts (`numberedTiles`, `tileDigit`), frame/Launcher.tsx, frame/launcher/Tile.tsx,
+  frame/launcher.css (`.lc-num`).
+- Tests: frame/launcherNumbers.ui.test.ts, state/launcherModel.test.ts.
+- Left: ⌘Space to open it (macOS keeps it for Spotlight; ⌘⇧A, All apps and the palette open it).
+
+### VOI-08: Save for a new talk shortcut, with how each platform says it (on by default)
+- What: a recorded chord is no longer saved on the key press. It shows "How each platform says it" (macOS, Windows, Linux), Save
+  keeps it and says "Saved. Hold ⇧⌘Space and speak to try it." (a toast in Settings › Voice, a status line in Voice's own settings),
+  Cancel or Esc keeps the old shortcut, and a save that fails keeps the chord on offer. Both recorders behave the same.
+- Code: sdk/js/src/shortcut.ts (`PLATFORM_NAMES`, `platformLabels`, `savedShortcutLine`); ui/shell/src/pages/settings/Voice.tsx
+  (`ShortcutField`, `saveShortcut`); apps/voice/src/ui/Recorder.tsx, ui/Main.tsx (`save` now resolves whether it was kept),
+  styles.css (`.rec-platforms`).
+- Tests: sdk/js/test/shortcut.test.ts, ui/shell/src/pages/settings/talkShortcut.ui.test.ts, apps/voice/test/recorder.test.tsx.
+- Left: the saved value names the keys (Super, not Mod), as before, so on another platform the same setting reads as the preview
+  shows rather than becoming Ctrl.
+
+### Checked and left out
+- ACC-05 (single sign-on): needs the host to open the browser and receive the OIDC callback (loopback or deep link). Not built.
+- ACC-24 (guest): the names-only directory and the guest app limits are the Portal server's to enforce; not built here.
+- LIB-15 and LIB-23: already built behind the Labs switches Add-on performance warning and Blocked or yanked, in words (both off, for
+  the reasons in labs.ts). What is left needs the host (add-on frames in a host's slots; the blocker, reason and yanked versions
+  reaching the shell; stopping or rolling back an installed copy). Rows updated.
+- VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
+  the menu-bar icon's. Not built.
+- Not looked at in a running Mini window.

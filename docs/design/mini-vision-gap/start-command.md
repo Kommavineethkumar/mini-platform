@@ -107,7 +107,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ACC-07 | Switch workspace/project | Sidebar switcher | Shipped | read | frame/Sidebar.tsx:60-140; sidebar/WorkspaceMosaic.tsx | — |
 | ACC-08 | Local workspace CRUD | Create, rename, remove | Partial | read | pages/settings/Workspaces.tsx:1-89 | Delete offers no choice between keeping and deleting the workspace data |
 | ACC-09 | Workspace map | All workspaces as frames | Shipped | read | pages/map/index.tsx:1-119 | — |
-| ACC-10 | Next/previous workspace | Step through workspaces | Partial | read | frame/commands.ts:126-127,191-192 | No toast naming the workspace after a switch; shortcut binding not verified |
+| ACC-10 | Next/previous workspace | Step through workspaces | Shipped | read | state/workspaceStep.ts; state/workspaceStepModel.ts (`switchedWords`); frame/Frame.tsx (Ctrl+Shift+[ / ]); state/shortcutsModel.ts (DEFAULT_KEYS); frame/workspaceSwitch.ui.test.ts | Palette, switcher menu, sidebar swipe and Ctrl+Shift+[ / ] all step and end in a toast "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." that names the key back as the person bound it (left out when unbound) and replaces itself on quick steps. The keys are Ctrl+Shift+[ / ] rather than the mock's ⌃⌥← / →, which arrange panes. |
 | ACC-11 | Publish team kit | Workspace → kit | Partial | read | frame/KitDialogs.tsx:20-110 | No explicit version field (the server assigns it on republish) |
 | ACC-12 | New workspace from kit | Browse, preview, apply | Shipped | read | KitDialogs.tsx:112-235 | — |
 | ACC-13 | Review kit update | Adopt or skip | Shipped | read | KitDialogs.tsx:236-347 | — |
@@ -119,7 +119,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ACC-19 | Sign out / disconnect | Remove account | Shipped | read | Accounts.tsx:37-60 | — |
 | ACC-20 | Just you on this Mac | No-account state | Shipped | read | Accounts.tsx:33-36 | — |
 | ACC-21 | Device approval wait | Pending approval | Shipped | read | accountsLogic.ts:90-110 | — |
-| ACC-22 | Choose start page | Where Mini opens | Partial | read | General.tsx:20-40; state/startPage.ts | No "New tab" option; the locked copy differs ("Your organization decides…") |
+| ACC-22 | Choose start page | Where Mini opens | Shipped | read | pages/settings/General.tsx; state/startPage.ts (`NEW_TAB_START`, `lockedStartLine`) | Start page offers Where I left off, Library, Dashboard, New tab (with the Browser) and each app; saving says "Saved. Mini opens there next time."; the organisation-set case reads "Set by your organisation", "Fieldwork Studio · Dashboard" and "Your admin chose this. You can still open a new tab any time." |
 | ACC-23 | New tab start page | Search field, favourites, recents | Shipped | read | apps/browser/src/ui/Pages.tsx:61-84,159,175-202 | — |
 | ACC-24 | Guest member | Limited guest view | Partial | read (shallow) | pages/common/scopes.ts:127; apps/portal/src/projects.ts:134 | Names-only directory and the app limits were not found |
 
