@@ -35,15 +35,22 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const listId = useId();
-  const picked = useRef(false);
+  const retired = useRef(false);
   const seq = useRef(0);
   const res = composition === null && answer?.seq === seq.current ? answer.result : null;
   const invalidate = () => { seq.current++; setErr(null); };
   const changeQuery = (next: string) => { if (next !== q) { invalidate(); setQ(next); } };
   const pick = (target: ResultTarget) => {
-    if (picked.current || composing.current || answer?.seq !== seq.current) return;
-    picked.current = true;
+    if (retired.current || composing.current || answer?.seq !== seq.current) return;
+    retired.current = true;
     onPick(target);
+  };
+
+  const dismiss = () => {
+    if (retired.current) return;
+    retired.current = true;
+    seq.current++;
+    onClose();
   };
 
   useEffect(() => { input.current?.focus(); input.current?.select(); return () => { seq.current++; }; }, []);
@@ -55,6 +62,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
     if (query.length < MIN_QUERY) { setAnswer(null); setBusy(false); setErr(null); return; }
     setBusy(true);
     const id = setTimeout(() => {
+      if (retired.current || seq.current !== mine) return;
       run(query, { caseSensitive }, () => seq.current !== mine)
         .then((r) => { if (seq.current !== mine || !r) return; setAnswer({ seq: mine, result: r }); setI(0); setErr(null); setBusy(false); })
         .catch((e) => { if (seq.current !== mine) return; setErr(e instanceof Error ? e.message : String(e)); setBusy(false); });
@@ -69,9 +77,9 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [activeId, res]);
 
   const key = (e: KeyboardEvent) => {
-    if (e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
+    if (retired.current || e.defaultPrevented || composing.current || e.isComposing || e.keyCode === 229) return;
     const index = indexOf(selection.current);
-    if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    if (e.key === "Escape") { e.preventDefault(); if (!e.repeat) dismiss(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); if (index >= 0) setI(indexOf(index + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); if (index >= 0) setI(indexOf(index - 1)); }
     else if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") { e.preventDefault(); if (e.repeat) return; const t = targets[index]; if (t) pick(t); }
@@ -88,7 +96,7 @@ export function FindInFiles({ initial = "", run, onQuery, onPick, onClose }: {
   let row = 0;
   return (
     <>
-      <div class="qo-scrim" onClick={onClose} />
+      <div class="qo-scrim" onClick={dismiss} />
       <div class="qo fif" role="dialog" aria-label="Find in files" onKeyDown={key}>
         <div class="qo-in">
           {busy ? <Spinner /> : <Icon name="search" size={14} />}
