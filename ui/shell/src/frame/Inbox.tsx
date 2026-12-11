@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { Avatar, Banner, Button, Empty, Icon, Popover, StatePanel, Tabs, useBump, useScrollEdges } from "@mini/kit";
 import { badgeText, flatten, group, inboxLabel, presenceLabel, whenText } from "../state/inboxLogic";
 import { AGENTS_EMPTY, needsCount, type AgentRow } from "../state/agentAttentionLogic";
+import { StainHint } from "../pages/common/StainHint";
 import { agentInbox, denyRequest, dismissFinished, openAgent, wireAgentAttention } from "../state/agentAttention";
 import { connectToTeam, inboxError, inboxItems, inboxLoading, inboxOpen, inboxTeam, inboxUnread, markInboxRead, openInboxItem, refreshInbox, teammatesOnline, wireInbox } from "../state/inbox";
 import { contexts, reviewRequestId } from "../state/store";
@@ -179,6 +180,7 @@ function InboxPanel({ onClose }: { onClose: () => void }) {
                   <li key={r.key} class={`inbox-row agent-${r.group}`} data-inbox-row={r.key} tabIndex={-1} aria-label={r.label} aria-keyshortcuts={r.deniable ? "Enter D" : "Enter"}>
                     <div class="inbox-text">
                       <div class="inbox-line" title={`${r.who} ${r.text}`}><strong>{r.who}</strong> <span class="inbox-title">{r.text}</span></div>
+                      {r.stain && <StainHint text={r.stain} class="inbox-stain" />}
                       <div class="inbox-meta">{whenText(r.at, Date.now())}</div>
                     </div>
                     <div class="inbox-actions">

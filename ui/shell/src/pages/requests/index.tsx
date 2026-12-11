@@ -14,7 +14,9 @@ import { hostLedgerLines } from "../settings/trustLogic";
 import { connection } from "../../state/store";
 import { visibleInterval } from "../../state/visibleInterval";
 import { orgName } from "../common/scopes";
-import { decideRefusal, type DecideRefusal } from "../../state/trustModel";
+import { decideRefusal, requestStainHint, type DecideRefusal } from "../../state/trustModel";
+import { stainLabOn } from "../../state/stainLab";
+import { StainHint } from "../common/StainHint";
 import { narrowDecisions } from "../../state/refusalWords";
 import { ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -101,6 +103,8 @@ export function RequestsPage(props: PageProps) {
 function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: Record<string, string>; now: number; selected: boolean; onClick: () => void }) {
   const k = KIND_META[r.kind];
   const st = statusPill(r);
+  // Labs Stain: a waiting request that carries a value a page showed says so in the list, by site (never the value).
+  const stain = r.status === "pending" && r.kind !== "question" ? requestStainHint(r, stainLabOn.value) : undefined;
   return (
     <button type="button" class="row" onClick={onClick} aria-current={selected ? "true" : undefined}
       style={{ height: "auto", width: "100%", border: 0, textAlign: "left", alignItems: "flex-start", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-25)", margin: "var(--sp-05) 0", background: selected ? "var(--sel)" : "transparent", borderRadius: "var(--r-lg)" }}>
@@ -108,6 +112,7 @@ function Row({ r, names, now, selected, onClick }: { r: ApprovalRequest; names: 
       <span style={{ flex: 1, minWidth: 0 }}>
         <span style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{rowTitle(r, names)}</span>
         <span style={{ display: "block", fontSize: textPx(12.5), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.summary}</span>
+        {stain && <StainHint text={stain} class="req-row-stain" />}
         <span class="muted" style={{ display: "block", fontSize: textPx(11.5), marginTop: "var(--sp-05)" }}>
           {r.status === "pending" ? (r.routedTo === "user" ? expiresIn(r.expiresAt, now) : "Sent to your organisation's admins") : `${fullDay(r.decidedAt ?? r.createdAt)}`}
         </span>

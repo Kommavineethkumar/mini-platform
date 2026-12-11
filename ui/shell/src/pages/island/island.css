@@ -49,6 +49,9 @@ html.isl-root, html.isl-root body, html.isl-root #root { background: transparent
 .isl-req-text { display: flex; flex-direction: column; min-width: 0; }
 .isl-req-l1, .isl-req-l2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .isl-req-l2 { color: color-mix(in srgb, currentColor 62%, transparent); }
+/* Labs Stain: "Carries a value from …" (pages/common/StainHint.tsx), beside the app's name on the line form, else under the line. */
+.isl-req-who { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
+.isl-req-stain { flex: 0 1 auto; color: color-mix(in srgb, currentColor 62%, transparent); }
 .isl-req-glyph { font-weight: var(--fw-semibold); }
 .isl-req-glyph[data-undo="undoable"] { color: var(--ok); }
 .isl-req-glyph[data-undo="partly"], .isl-req-glyph[data-undo="no"] { color: var(--warn); }
