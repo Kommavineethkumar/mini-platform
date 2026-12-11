@@ -175,8 +175,8 @@ export function restoreRefusal(e: unknown): string | undefined {
 /** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
 export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
   if (isConnectionLine(l)) return `Disconnected ${l.who.name}. It will ask to connect again.`;
-  // A vouch record (Stain): the send it was for has happened; striking it forgets the record.
-  if (l.source === "vouch") return `Forgot: ${l.sentence}. It was for one send, and the next one asks again.`;
+  // A vouch record (Stain): the send it was for has happened; striking it forgets the record and changes no send.
+  if (l.source === "vouch") return `Forgot: ${l.sentence}. Its one send has already gone; this changes no other send.`;
   // An ask line the earned leash widened (TRUST-HOST.md Part 6): the strike ends the widening, and the line asks every time.
   if (l.decision === "ask") return `Struck: ${l.sentence}. The widening ended, so it asks every time again.`;
   if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;

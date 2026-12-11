@@ -274,13 +274,26 @@ function MarksProblem({ tabId, marks, where }: { tabId: string; marks: PageMarks
 }
 
 /** After "Never keep this site": where the chip was, until the tab's page changes. */
-function NeverDone({ tabId, host }: { tabId: string; host: string }) {
+function NeverDone({ notice }: { notice: NonNullable<ReturnType<typeof neverNotice.peek>> }) {
+  const { host } = notice;
   const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(false);
+  const saving = useRef(false);
+  const undo = async () => {
+    if (saving.current || neverNotice.peek() !== notice) return;
+    saving.current = true;
+    setBusy(true);
+    setProblem(false);
+    try { await keepSiteAgain(host); }
+    catch { if (neverNotice.peek() === notice) setProblem(true); }
+    finally { saving.current = false; setBusy(false); }
+  };
   return (
     <span class="la-done" role="status">
       <span class="la-done-t">Mini won’t keep pages from {host}.</span>
       <Button size="sm" kind="ghost" disabled={busy} label={`Undo: keep pages from ${host} again`}
-        onClick={() => { setBusy(true); void keepSiteAgain(host).catch(() => {}).finally(() => { setBusy(false); if (neverNotice.peek()?.tabId === tabId) neverNotice.value = null; }); }}>Undo</Button>
+        onClick={() => void undo()}>Undo</Button>
+      {problem && <span role="alert">Browser couldn’t undo this preference. Try again.</span>}
     </span>
   );
 }
@@ -288,7 +301,7 @@ function NeverDone({ tabId, host }: { tabId: string; host: string }) {
 export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () => number }) {
   const note = noteFor(tab);
   const done = neverNotice.value;
-  if (tab && done && done.tabId === tab.id && siteOf(tab.url) === done.host) return <NeverDone tabId={tab.id} host={done.host} />;
+  if (tab && done && done.tabId === tab.id && siteOf(tab.url) === done.host) return <NeverDone key={done.host} notice={done} />;
   const look = lookingAgainFor(tab);
   if (tab && look) return <LookingStatus tabId={tab.id} look={look} now={now()} />;
   const ret = placeReturnFor(tab);

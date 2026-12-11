@@ -185,6 +185,24 @@ describe("with the switch on", () => {
     expect(await L.snapshots().count()).toBe(1);
   });
 
+  it("keeps Undo available after the site preference could not be saved", async () => {
+    const kv = memKv();
+    L.resetSnapshotsForTests(kv, () => t);
+    await act(async () => { await L.neverKeepSite(tab.id, URL_); });
+    const undo = () => root.querySelector<HTMLButtonElement>('button[aria-label="Undo: keep pages from news.example again"]');
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Fixture write failed"));
+    await act(async () => { undo()?.click(); });
+    await settle();
+    expect(L.neverHosts.value).toEqual(["news.example"]);
+    expect(undo()?.disabled).toBe(false);
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("couldn’t undo");
+    await act(async () => { const retry = undo() as HTMLButtonElement; retry.click(); retry.click(); });
+    await settle();
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(L.neverHosts.value).toEqual([]);
+    expect(undo()).toBeNull();
+  });
+
   it("turning the switch off takes the chip away", async () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;

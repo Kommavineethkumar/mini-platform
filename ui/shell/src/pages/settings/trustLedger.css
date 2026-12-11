@@ -63,4 +63,6 @@
 .tl-renew-line .btn.primary { max-width: 100%; white-space: normal; text-align: left; }
 /* The line a step's "Allowed by your yes" mark opened (spec 5.9). */
 .tl-row.lit { box-shadow: inset 0 0 0 calc(var(--bw) * 2) var(--accent); }
-.tl-row.lit:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A row takes the focus from script only: a link opened it, or its pressed control went (Forget, Strike, Disconnect). */
+.tl-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tl-gone:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }

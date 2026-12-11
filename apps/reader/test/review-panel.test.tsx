@@ -181,18 +181,19 @@ describe("review panel", () => {
     const v = { ...view, revisions:[{ ...meta, sha256:hash }, must(view.revisions[1], "second revision")] };
     const updated = active({ view:v });
     let allowed = true;
+    let recheck: Promise<typeof v> | undefined;
     const request = vi.fn(async (_a: string, method: string, path: string, _body?: unknown) => {
       if (method === "POST") return { comment:{} };
       if (path.endsWith("/revisions/1")) {
         if (!allowed) throw new Error("Fixture cannot open original revision");
         return { revision:v.revisions[0], textLayer:true, pages:updated.pages };
       }
-      return v;
+      return recheck ?? v;
     });
     const device = draftDevice();
-    const display = (account = "acct", workspace = "workspace") => act(async () => {
+    const display = (account = "acct", workspace = "workspace", page = 2) => act(async () => {
       const client = new ReviewClient({request} as unknown as PortalApi, account);
-      render(<ReviewPanel {...base} client={client} active={updated} selection={() => "two percent"} draftKv={device} draftWorkspace={workspace} />, host);
+      render(<ReviewPanel {...base} client={client} page={page} active={updated} selection={() => "two percent"} draftKv={device} draftWorkspace={workspace} />, host);
     });
     const close = () => act(async () => render(null, host));
     await display();
@@ -219,6 +220,17 @@ describe("review panel", () => {
     await vi.waitFor(() => expect(must(host.querySelector("textarea")).value).toBe("A saved private note."));
     expect(host.querySelector(".note-quote")?.textContent).toBe("“two percent”");
     expect(request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
+    let release!: (copy: typeof v) => void;
+    recheck = new Promise(resolve => { release = resolve; });
+    const form = () => must(host.querySelector<HTMLFormElement>(".note-form"));
+    const reads = request.mock.calls.length;
+    await submit(form());
+    expect(request.mock.calls.slice(reads).map(c => c[1])).toEqual(["GET"]);
+    await display("acct", "workspace", 1);
+    await act(async () => { release(v); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
+    await display();
+    expect(must(host.querySelector("textarea")).value).toBe("A saved private note.");
     await submit(must(host.querySelector<HTMLFormElement>(".note-form")));
     expect(request.mock.calls.filter(c => c[1] === "POST").map(c => c[3])).toMatchObject([
       { revision:1, contentHash:hash, page:2, quote:"two percent", body:"A saved private note." },

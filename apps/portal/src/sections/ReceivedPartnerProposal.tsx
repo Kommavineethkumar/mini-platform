@@ -36,7 +36,12 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
   const [pendingDigest, setPendingDigest] = useState<string>();
   const [counter, setCounter] = useState<CounterState>("unknown");
   const [editing, setEditing] = useState<RevisedTerms>();
-  const [counterPreview, setCounterPreview] = useState<RevisedTerms>();
+  const [counterPreview, showCounterPreview] = useState<RevisedTerms>();
+  const exactCounterPreview = useRef<RevisedTerms>();
+  const setCounterPreview = (next: RevisedTerms | undefined) => {
+    exactCounterPreview.current = next;
+    showCounterPreview(next);
+  };
   const [pendingCounter, setPendingCounter] = useState<RevisedTerms>();
   const closed = proposal?.withdrawnAt !== undefined || (typeof counter === "object" && counter?.state === "withdrawn");
   const live = useRef(false);
@@ -180,9 +185,10 @@ function OpenProposal({ account, org, recipientId, conversationId, messageId, or
   };
 
   const proposeCounter = async () => {
-    if (!proposal || closed || !counterPreview || counter !== null || pendingCounter || pendingDigest || !live.current || inflight.current) return;
+    if (!proposal || closed || !counterPreview || counterPreview !== exactCounterPreview.current ||
+        counter !== null || pendingCounter || pendingDigest || !live.current || inflight.current) return;
     const expected = counterPreview;
-    inflight.current = true; setBusy(true); setNotice(""); setPendingCounter(expected);
+    inflight.current = true; setBusy(true); setNotice(""); setPendingCounter(expected); setCounterPreview(undefined);
     try {
       const row = validCounter(await api.counterReceivedPartnerProposal(account, org, conversationId, messageId, expected));
       if (!live.current) return;
