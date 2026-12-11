@@ -180,6 +180,25 @@ describe("run health stage 3 gates", () => {
       await observeBots(same.deps, [{ bot: b, run }]); // a retried write of the same look
       await observeBots(same.deps, [{ bot: b }]); // the sweep that comes later
       expect(same.notices).toEqual(["A run of Scout failed."]);
+      // Seen again once both throttles (6 h per problem, 1 h per bot) have run out: only the per-run record holds it back.
+      same.state.now = T0 + THRESHOLDS.alertIssueMs + HOUR;
+      await observeBots(same.deps, [{ bot: b, run }]);
+      await observeBots(same.deps, [{ bot: b }]);
+      expect(same.notices).toEqual(["A run of Scout failed."]);
+
+      // The same circuit opening and the same dead letter, seen again after the throttles: still one notice each, none new.
+      const again = rig({ alerts: true });
+      await observeBots(again.deps, [{ bot: bot("b3") }]);
+      again.state.dead = [{ id: "d1", status: "pending", attempts: 1 }];
+      again.state.now = T0 + 10;
+      await observeBots(again.deps, [{ bot: bot("b3", open(T0 + 5)) }]);
+      const sent = again.notices.length;
+      expect(sent).toBeGreaterThan(0);
+      again.state.now = T0 + THRESHOLDS.alertIssueMs + HOUR;
+      await observeBots(again.deps, [{ bot: bot("b3", open(T0 + 5)) }]);
+      again.state.now = T0 + 2 * THRESHOLDS.alertIssueMs + 2 * HOUR;
+      await observeBots(again.deps, [{ bot: bot("b3", open(T0 + 5)) }]);
+      expect(again.notices).toHaveLength(sent);
     });
 
     it("never lets a hostile title, error or reason reach notify, the store or the Issue book", async () => {
@@ -309,7 +328,7 @@ describe("run health stage 3 gates", () => {
   it("9: off means not recorded: a run that settles while off is never stamped, even after the switch is turned on", async () => {
     const p = await botPlatform([[text("one"), done()], [text("two"), done()]]);
     const store = new AgentStore(p.store);
-    setSwitch(p, () => runHealthSettingOf(false, p.store, () => p.now() + 5));
+    setSwitch(p, () => runHealthSettingOf(false, p.store, () => p.now()));
     const off = await runBot(p);
     expect(await stampOf(p.store, off.run)).toBeUndefined();
     const floor = await p.store.get<number>(FLOOR_KEY);

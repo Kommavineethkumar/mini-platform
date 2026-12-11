@@ -111,7 +111,7 @@ export async function stampRun(
     await updateKv<RunStamp>(kv, runStampKey(run.id), () => done);
 
     // A backfilled run from before the last "Clear run health data": a Clear may have landed while the three writes above were in flight.
-    if (opts.backfilled && run.startedAt < (await readFloor(kv))) {
+    if (opts.backfilled && run.startedAt <= (await readFloor(kv))) {
       await takeBack(kv, run, undefined);
       return "skipped_cleared";
     }
@@ -237,7 +237,7 @@ export async function backfillStamps(
         const live = run !== undefined && run.status === "running" && now() - (run.resume?.heartbeatAt ?? run.startedAt) < LIVE_MS;
         if (!run || run.status === "waiting" || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live) { out.skipped += 1; continue; }
         // "Clear run health data" may have run since this pass began: its floor is read again for each run that needs a stamp.
-        if (run.startedAt < (await readFloor(kv))) { out.skipped += 1; continue; }
+        if (run.startedAt <= (await readFloor(kv))) { out.skipped += 1; continue; }
         tries += 1;
         const outcome = await stampRun(store, kv, run, { backfilled: true, now });
         if (outcome === "stamped") { out.stamped += 1; left -= 1; opts.failed?.delete(summary.id); }
