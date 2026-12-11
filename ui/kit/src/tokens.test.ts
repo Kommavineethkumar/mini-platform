@@ -288,7 +288,7 @@ describe("collaboration indicators", () => {
 
   it("has eight distinct peer hues in each theme, each selected by data-peer-hue", () => {
     for (const theme of ["light", "dark"] as const) expect(new Set(PEERS.map((p) => hex(solid(theme, p)))).size).toBe(8);
-    PEERS.forEach((p, i) => expect(code).toContain(`[data-peer-hue="${i}"] { --peer: var(${p}); }`));
+    for (const [i, p] of PEERS.entries()) expect(code).toContain(`[data-peer-hue="${i}"] { --peer: var(${p}); }`);
   });
 
   it("keeps peer hues and the snap guide at 3:1 or more against --ground, --side and --raised, in light and dark", () => {
