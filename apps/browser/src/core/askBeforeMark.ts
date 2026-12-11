@@ -10,7 +10,7 @@
 // (the control with focus or under the pointer, only while the page has a recent gesture). Either way it runs in the page's own
 // world, so a page could mislead where the chip sits: it is a label only. It answers nothing, decides nothing and changes no answer;
 // the request was already settled by the person's own earlier answer (pages.ts `autoAnswer`).
-import { ASK_MARK_ATTR, HOST_CSS, MARK_CSS, markGlyph, normaliseOrigin } from "./askAnchor";
+import { ASK_MARK_ATTR, HOST_CSS, MARK_CSS, MARK_NO_CSS, MARK_STRIKE, markGlyph, normaliseOrigin } from "./askAnchor";
 
 /** The id a settled-as-before mark is kept under on the page (the same attribute as a yes's mark, so a clear of all takes it too). */
 export const beforeMarkId = (requestId: string): string => `before:${requestId}`;
@@ -22,10 +22,9 @@ const CONTROLS = "button,a[href],input,select,summary,label,[role=button],[role=
 export const BEFORE_BOX_SLACK = 3;
 
 // Drawn inside web pages, so no Mini token exists there: the yes mark's own chip, and for "not allowed as before" the same chip in a
-// quiet grey with each glyph struck through.
-// style-ok: colours drawn inside third-party pages, where Mini's tokens do not exist
-const NO_CSS = ";color:rgba(92,96,108,.95);box-shadow:0 0 0 1px rgba(92,96,108,.45),0 1px 3px rgba(0,0,0,.18)";
-const STRIKE = "M2.6 13.4L13.4 2.6";
+// quiet grey with each glyph struck through (askAnchor.ts MARK_NO_CSS, MARK_STRIKE, shared with round fifty's Don't allow chip).
+const NO_CSS = MARK_NO_CSS;
+const STRIKE = MARK_STRIKE;
 
 export interface BeforeMarkArgs {
   /** The request the lasting answer settled (beforeMarkId names the mark). */

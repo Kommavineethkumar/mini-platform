@@ -10,6 +10,7 @@
 // ones are taken back through their apps after the files, and Undo puts them back first, also after a reload.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
 import { noteFileChange } from "../core/rewind-files";
+import { tellTakeBack, toldSteps } from "../core/replay-tell";
 import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { checkTurnApps } from "../core/replay-turn-apps";
@@ -267,6 +268,8 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, asked: Rewi
         if (c.replayUndo?.branchId !== m.branchId) return false;
         c.replayUndo.changed = [...files.changed];
         noteFileChange(c, "back", files.changed);
+        // The agent is told of the steps taken back through their apps too, as of the files.
+        tellTakeBack(c, { how: "back", steps: toldSteps(appsRun?.done) });
         if (appsRun?.done.length) c.replayUndo.apps = appsRun.done;
         if (appsRun?.stopped) c.replayUndo.appsStopped = appsRun.stopped;
       });
@@ -326,9 +329,15 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   try {
     const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
     // The files are written by now: a chat that cannot save its note must not make the result read as if nothing was restored.
-    try { await h.editConv((c) => noteFileChange(c, "again", res.changed)); } catch { /* the agent is not told of the restore; the person still is */ }
+    try {
+      await h.editConv((c) => {
+        tellTakeBack(c, { how: "again", steps: apps?.undone ?? [] });
+        noteFileChange(c, "again", res.changed);
+      });
+    } catch { /* the agent is not told of the restore; the person still is */ }
     return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] }, ...withApps };
   } catch (e) {
+    if (apps?.undone.length) await h.editConv((c) => tellTakeBack(c, { how: "again", steps: apps.undone })).catch(() => undefined);
     return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] }, ...withApps };
   }
 }

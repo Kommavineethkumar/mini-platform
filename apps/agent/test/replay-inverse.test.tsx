@@ -169,6 +169,8 @@ describe("Replay: take back a step through its app", () => {
     expect(note.trashed).toBe(false);
     // The chat is untouched.
     expect(must(c.state.conv, "conv").items.map((i) => i.id)).toEqual(["m1", "i1", "m2", "i2"]);
+    // The agent is told with the next message, by the step's title, turn and app only (core/replay-tell.ts).
+    expect(c.state.conv?.fileNotes).toEqual(["The person took back these steps of yours through their apps: “Move Standup to Trash” in turn 2 (Notes)."]);
     expect(document.activeElement).toBe(inPanel("Undo"));
 
     await click(inPanel("Undo"));
@@ -176,6 +178,8 @@ describe("Replay: take back a step through its app", () => {
     expect(panel()?.textContent).toContain("Undone through Notes: Move “Standup” back to Trash.");
     expect(calls.at(-1)).toEqual(["notes.delete.v1", { id: "n1", expectedUpdatedAt: 5 }]);
     expect(note.trashed).toBe(true);
+    // Undone exactly: nothing is left to tell the agent.
+    expect(c.state.conv?.fileNotes).toBeUndefined();
     await click(inPanel("Done"));
     await settleUntil(() => !!inPanel("Take back this step"));
   });
