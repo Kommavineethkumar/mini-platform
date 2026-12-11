@@ -1558,3 +1558,20 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-receipt .add { color: var(--ok-ink); }
 .ag-receipt .del { color: var(--danger-ink); }
 .ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+
+/* A bot's version history (flow AGT-43): each row can open one version on its own, with Removed / Added cards per
+   changed part and everything the version holds. */
+.bs-history-item { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.bs-version-open { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
+.bs-version-label { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.bs-version-diff { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.bs-version-part { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.bs-version-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-2); }
+.bs-version-card { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); font-size: var(--fs-sm); min-width: 0; }
+.bs-version-card p { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-version-card.removed { background: var(--danger-wash); color: var(--danger-ink); }
+.bs-version-card.added { background: var(--ok-wash); color: var(--ok-ink); }
+.bs-version-facts { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.bs-version-facts dt { font-size: var(--fs-meta); color: var(--muted); }
+.bs-version-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-version-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
