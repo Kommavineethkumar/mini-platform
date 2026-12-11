@@ -360,7 +360,7 @@ describe("listRow.css", () => {
     const tokens = readFileSync("src/tokens.css", "utf8");
     const used = new Set([...css.matchAll(/var\((--[a-z0-9-]+)/gi)].map((m) => m[1]));
     for (const name of used) {
-      if (name.startsWith("--lr-")) continue;
+      if (name.startsWith("--lr-") || name.startsWith("--c-")) continue; // --c-* are the look's own variables, declared nowhere in the kit
       expect(tokens, name).toMatch(new RegExp(`${name.replace(/-/g, "\\-")}\\s*:`));
     }
     for (const d of decls) if (d.prop.startsWith("--lr-")) expect(d.value, d.prop).toMatch(/^var\(--[a-z0-9-]+\)$/);

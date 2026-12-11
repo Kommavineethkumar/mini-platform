@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { closeAt, LOOK_VARIABLES, stripHooks } from "./testing/lookHooks";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GOLDEN = join(here, "lookGolden.json");
@@ -32,36 +33,6 @@ const ADDED_RULES: readonly string[] = [
 /** Comments out, whitespace collapsed to one space, and none left around braces and semicolons. */
 function normalise(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\s+/g, " ").replace(/\s*([{};])\s*/g, "$1").trim();
-}
-
-/** The index of the `)` or `}` that closes the bracket opened just before `from`, skipping quoted strings; -1 when it never closes. */
-function closeAt(s: string, from: number, open: string, close: string): number {
-  let depth = 1;
-  let quote = "";
-  for (let i = from; i < s.length; i++) {
-    const c = s[i];
-    if (quote) { if (c === "\\") i++; else if (c === quote) quote = ""; continue; }
-    if (c === '"' || c === "'") quote = c;
-    else if (c === open) depth++;
-    else if (c === close && --depth === 0) return i;
-  }
-  return -1;
-}
-
-/** Replace each `var(--c-NAME, FALLBACK)` with FALLBACK (balanced parentheses; the fallback may hold commas and `var(...)`). */
-function stripHooks(css: string): string {
-  const head = /var\(--c-[a-z0-9-]+\s*,\s*/g;
-  let out = "";
-  let last = 0;
-  for (let m = head.exec(css); m; m = head.exec(css)) {
-    const bodyStart = m.index + m[0].length;
-    const end = closeAt(css, bodyStart, "(", ")");
-    if (end < 0) break;
-    out += css.slice(last, m.index) + stripHooks(css.slice(bodyStart, end).trim());
-    last = end + 1;
-    head.lastIndex = last;
-  }
-  return out + css.slice(last);
 }
 
 const GATE = /@media not \(\(forced-colors:\s*active\)\s*or\s*\(prefers-contrast:\s*more\)\)\s*\{/g;
@@ -151,6 +122,31 @@ function surplus(a: readonly string[], b: readonly string[]): string[] {
   }
   return out;
 }
+
+describe("stripHooks", () => {
+  it("is the identity when there is no hook", () => {
+    const css = ".a{color: var(--ink);box-shadow: 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03);}";
+    expect(stripHooks(css)).toBe(css);
+  });
+
+  it("reads a nested var() in the fallback", () => {
+    expect(stripHooks("color: var(--c-x, var(--ink, #123));")).toBe("color: var(--ink, #123);");
+  });
+
+  it("keeps commas in the fallback", () => {
+    expect(stripHooks("box-shadow: var(--c-btn-sh, 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03));")).toBe(
+      "box-shadow: 0 0 0 .5px var(--hair3), inset 0 1px 1px rgba(0,0,0,.03);",
+    );
+  });
+
+  it("replaces two hooks in one value", () => {
+    expect(stripHooks("border: var(--c-a, 1px) solid var(--c-b, var(--hair));")).toBe("border: 1px solid var(--hair);");
+  });
+
+  it("lists 37 distinct variable names", () => {
+    expect(new Set(LOOK_VARIABLES).size).toBe(37);
+  });
+});
 
 describe("reduce (the test's own reduction)", () => {
   it("replaces a hook whose fallback holds another var(), and leaves other variables alone", () => {
