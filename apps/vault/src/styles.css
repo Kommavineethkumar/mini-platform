@@ -101,8 +101,8 @@ h1, h2, h3, p { margin: 0; }
   font: 500 11.5px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  background: var(--fill2);
-  border-radius: 5px;
+  background: var(--c-badge-c, var(--fill2));
+  border-radius: var(--c-badge-r, 5px);
   padding: 1px var(--sp-15);
 }
 .heading-actions {
@@ -132,7 +132,7 @@ h1, h2, h3, p { margin: 0; }
   border-radius: var(--r-md);
   color: var(--faint);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 .search:focus-within {
   color: var(--ink2);
@@ -156,7 +156,7 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-05);
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hair);
-  border-radius: 7px;
+  border-radius: var(--c-seg-r, 7px);
 }
 .segments button {
   border: 0;
@@ -166,13 +166,13 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 9px;
   font-size: 11.5px;
   font-weight: var(--fw-medium);
-  border-radius: 5px;
+  border-radius: var(--c-thumb-r, 5px);
 }
 .segments button:hover { color: var(--ink); }
 .segments button.active {
-  background: var(--raised);
+  background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--c-thumb-sh, var(--card-shadow));
 }
 
 /* List + detail */
@@ -187,9 +187,9 @@ h1, h2, h3, p { margin: 0; }
 .item-list {
   display: flex;
   flex-direction: column;
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   overflow: hidden;
 }
 .item-row + .item-row { border-top: 1px solid var(--hair); }
@@ -239,9 +239,9 @@ h1, h2, h3, p { margin: 0; }
 .detail {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
   line-height: 1.45;
   min-width: 0;
@@ -329,7 +329,7 @@ h1, h2, h3, p { margin: 0; }
   padding: var(--sp-3);
   border-radius: var(--r-md);
   background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
 }
 .totp-heading {
   display: flex;
@@ -369,9 +369,9 @@ h1, h2, h3, p { margin: 0; }
 .create-card {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .card-head {
   display: flex;
@@ -394,12 +394,12 @@ h1, h2, h3, p { margin: 0; }
   width: 100%;
   margin-top: 5px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-field-r, 7px);
   background: var(--field);
   color: var(--ink);
   padding: 7px var(--sp-25);
   font-size: 12.5px;
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible {
   outline: none;
@@ -416,7 +416,7 @@ h1, h2, h3, p { margin: 0; }
   margin-top: 5px;
   height: 31px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   padding: 0 var(--sp-25);
   font-size: 11.5px;
   font-weight: var(--fw-medium);
@@ -439,9 +439,9 @@ h1, h2, h3, p { margin: 0; }
 
 /* Compact Password Generator panel */
 .studio {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border-radius: var(--r-xl);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;

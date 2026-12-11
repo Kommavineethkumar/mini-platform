@@ -193,7 +193,7 @@ button.pill:hover { background: var(--hover); }
 .ih { box-sizing: border-box; height: 100%; overflow: auto; padding: 24px; display: flex; flex-direction: column; gap: 14px; max-width: 560px; margin: 0 auto; background-color: var(--ground); background-image: none; color: var(--ink); }
 .ih h1 { margin: 0; font-size: 17px; font-weight: 600; letter-spacing: -.015em; }
 .ih .lead { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--raised); box-shadow: 0 0 0 1px var(--hair); font-size: 12.5px; color: var(--muted); }
+.ih .note { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-radius: var(--r-md); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); font-size: 12.5px; color: var(--muted); }
 .ih .note > span { flex: 1; min-width: 0; }
 .ih .note strong { color: var(--ink); font-weight: 600; }
 .ih .note.warn { background: var(--warn-wash); box-shadow: none; color: var(--warn-ink); }
