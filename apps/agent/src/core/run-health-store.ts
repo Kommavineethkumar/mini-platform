@@ -3,7 +3,7 @@
 import { THRESHOLDS, factsOf } from "./run-health";
 import type { RunStamp } from "./run-health";
 import { applyStamp, ageBook, emptyBook } from "./run-health-issues";
-import type { IssueBook } from "./run-health-issues";
+import type { Issue, IssueBook } from "./run-health-issues";
 import { evaluateRules, ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
 import { updateKv, updateKvAtomic } from "./store";
@@ -21,26 +21,40 @@ export type StampOutcome = "stamped" | "skipped_deleted" | "failed";
 const LIVE_MS = 30_000;
 const BACKFILL_LIMIT = 200;
 
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isRow = (v: unknown): v is RingRow =>
+  isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number";
+const isIssue = (v: unknown): v is Issue => isObject(v) && typeof v.fp === "string" && typeof v.state === "string";
+
+// A stored element of the wrong shape is dropped, so one bad value cannot make every later stamp fail.
 const ringOf = (v: unknown): Ring => {
   const ring = v as Partial<Ring> | null | undefined;
-  return ring?.v === 1 && Array.isArray(ring.rows) ? { v: 1, rows: ring.rows } : { v: 1, rows: [] };
+  return ring?.v === 1 && Array.isArray(ring.rows) ? { v: 1, rows: ring.rows.filter(isRow) } : { v: 1, rows: [] };
 };
 const bookOf = (v: unknown): IssueBook => {
   const book = v as Partial<IssueBook> | null | undefined;
-  return book?.v === 1 && Array.isArray(book.issues) ? { v: 1, issues: book.issues } : emptyBook();
+  return book?.v === 1 && Array.isArray(book.issues) ? { v: 1, issues: book.issues.filter(isIssue) } : emptyBook();
 };
 
 export async function readRing(kv: KvStore): Promise<Ring> {
-  return ringOf(await kv.get<unknown>(RING_KEY));
+  try {
+    return ringOf(await kv.get<unknown>(RING_KEY));
+  } catch {
+    return { v: 1, rows: [] };
+  }
 }
 
 export async function readIssues(kv: KvStore): Promise<IssueBook> {
-  return bookOf(await kv.get<unknown>(ISSUES_KEY));
+  try {
+    return bookOf(await kv.get<unknown>(ISSUES_KEY));
+  } catch {
+    return emptyBook();
+  }
 }
 
 /**
- * Stamps one finished run: ring row, stamp, then the Issue book. Stamping a run again replaces its ring row and stamp and
- * leaves the book as it was. Never throws; a host without atomic storage fails closed (nothing is written).
+ * Stamps one finished run: ring row, Issue book, then the stamp, so a stamp means "fully applied". Stamping a run again
+ * replaces its ring row and stamp and leaves the book as it was (an Issue ignores a run id it already lists). Never throws; a host without atomic storage fails closed (nothing is written).
  */
 export async function stampRun(
   store: AgentStore, kv: KvStore, run: Run, opts: { backfilled?: boolean; now?: () => number } = {},
@@ -60,14 +74,15 @@ export async function stampRun(
       const built: RunStamp = { ...facts, signals: evaluateRules(facts, earlier), ...(opts.backfilled ? { backfilled: true as const } : {}) };
       const next = [...rows, ringRowOf(built)].sort((a, b) => a.startedAt - b.startedAt).slice(-THRESHOLDS.ringMax);
       stamp = built;
-      scope = next.filter((r) => r.subject === facts.subject);
+      // Only rows up to this run's own start: an old run is never judged against runs that came after it.
+      scope = next.filter((r) => r.subject === facts.subject && r.startedAt <= facts.startedAt);
       return { v: 1, rows: next };
     });
     if (!stamp) return "failed";
     const done = stamp;
 
-    await updateKv<RunStamp>(kv, runStampKey(run.id), () => done);
     await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => ageBook(applyStamp(bookOf(cur), done, scope, now()), now()));
+    await updateKv<RunStamp>(kv, runStampKey(run.id), () => done);
 
     // The chat may have been deleted while this ran: its stamp must not outlive it.
     if (await store.isDeleted(run.conversationId)) {
@@ -80,7 +95,7 @@ export async function stampRun(
   }
 }
 
-/** Stamps finished runs nobody stamped, newest first, up to `limit` runs looked at. */
+/** Stamps finished runs nobody stamped (or stamped under another status): the newest `limit` runs, oldest first. */
 export async function backfillStamps(
   store: AgentStore, kv: KvStore, opts: { limit?: number; now?: () => number } = {},
 ): Promise<{ stamped: number; skipped: number }> {
@@ -90,14 +105,16 @@ export async function backfillStamps(
     const ids = (await store.listRuns())
       .sort((a, b) => b.startedAt - a.startedAt)
       .slice(0, opts.limit ?? BACKFILL_LIMIT)
+      .reverse()
       .map((r) => r.id);
     for (const id of ids) {
       try {
-        if ((await kv.get<unknown>(runStampKey(id))) !== undefined) continue; // already stamped: neither stamped nor skipped
+        const stamp = await kv.get<unknown>(runStampKey(id));
         const run = await store.getRun(id);
-        const live = run !== undefined && (run.status === "running" || run.status === "waiting")
-          && now() - (run.resume?.heartbeatAt ?? run.startedAt) < LIVE_MS;
-        if (!run || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live) { out.skipped += 1; continue; }
+        // Already stamped under the run's current status: neither stamped nor skipped.
+        if (stamp !== undefined && (!run || (isObject(stamp) && stamp.status === run.status))) continue;
+        const live = run !== undefined && run.status === "running" && now() - (run.resume?.heartbeatAt ?? run.startedAt) < LIVE_MS;
+        if (!run || run.status === "waiting" || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live) { out.skipped += 1; continue; }
         if ((await stampRun(store, kv, run, { backfilled: true, now })) === "stamped") out.stamped += 1;
         else out.skipped += 1;
       } catch {

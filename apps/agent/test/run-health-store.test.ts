@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { ISSUES_KEY, RING_KEY, backfillStamps, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
 import type { RunStamp } from "../src/core/run-health";
+import type { Issue } from "../src/core/run-health-issues";
 import type { RingRow } from "../src/core/run-health-rules";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
@@ -234,5 +235,164 @@ describe("backfillStamps", () => {
     const { kv, store } = await setup();
     store.listRuns = async () => { throw new Error("index down"); };
     await expect(backfillStamps(store, kv)).resolves.toEqual({ stamped: 0, skipped: 0 });
+  });
+});
+
+/** A KV whose compare-and-swap throws for the keys `failOn` names. */
+class FlakyKv extends MemoryKv {
+  failOn: (key: string) => boolean = () => false;
+  override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+    if (this.failOn(key)) throw new Error("write failed");
+    return super.compareExchange(key, expected, replacement);
+  }
+}
+
+const failedHit = { id: "run_failed" as const, key: "unknown" };
+const failedRun = (id: string, startedAt: number) => run(id, "b1", { startedAt, endedAt: startedAt + 100, status: "error" });
+const cleanRun = (id: string, startedAt: number) => run(id, "b1", { startedAt, endedAt: startedAt + 100, segments: [{ type: "text", text: "ok" }] as never });
+const openIssue = (o: Partial<Issue> = {}): Issue => ({
+  fp: "bot:b1|run_failed|unknown", subject: "bot:b1", signal: "run_failed", key: "unknown",
+  state: "open", openedAt: 1000, lastSeenAt: 4000, count: 2, runIds: ["x1", "x2"], cleanSince: 0, ...o,
+});
+
+describe("stampRun judges a run against the runs before it", () => {
+  it("does not open an Issue on the strength of hits in newer runs", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: [5000, 6000, 7000].map((t) => row(t, { startedAt: t, hits: [failedHit] })) });
+    const r = failedRun("older", 1000);
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 10_000 })).toBe("stamped");
+    expect((await readIssues(kv)).issues).toEqual([]);
+  });
+
+  it("does not resolve an Issue on the strength of newer clean rows", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: [5000, 6000, 7000, 8000, 9000].map((t) => row(t, { startedAt: t })) });
+    await kv.set(ISSUES_KEY, { v: 1, issues: [openIssue()] });
+    const r = cleanRun("older", 1000);
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 10_000 })).toBe("stamped");
+    expect((await readIssues(kv)).issues[0]).toMatchObject({ state: "open", cleanSince: 1 });
+  });
+
+  it("backfill over runs saved in mixed order matches stamping them one by one in start order", async () => {
+    const now = () => 50_000;
+    const runs = [failedRun("c", 3000), failedRun("a", 1000), cleanRun("d", 4000), failedRun("b", 2000)];
+    const backfilled = await setup();
+    for (const r of runs) await backfilled.store.saveRun(r);
+    expect((await backfillStamps(backfilled.store, backfilled.kv, { now })).stamped).toBe(4);
+    const direct = await setup();
+    for (const r of [...runs].sort((x, y) => x.startedAt - y.startedAt)) {
+      await direct.store.saveRun(r);
+      await stampRun(direct.store, direct.kv, r, { now });
+    }
+    expect((await readIssues(direct.kv)).issues.length).toBeGreaterThan(0);
+    expect(await readRing(backfilled.kv)).toEqual(await readRing(direct.kv));
+    expect(await readIssues(backfilled.kv)).toEqual(await readIssues(direct.kv));
+  });
+});
+
+describe("stampRun writes the stamp last", () => {
+  const circuitConv = () => ({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } }) as unknown as Conversation;
+
+  it("an Issue write that throws leaves no stamp, and a later backfill records the hit once", async () => {
+    const kv = new FlakyKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(circuitConv());
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    kv.failOn = (key) => key === ISSUES_KEY;
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+    kv.failOn = () => false;
+    expect(await backfillStamps(store, kv, { now: () => 2500 })).toEqual({ stamped: 1, skipped: 0 });
+    const book = await readIssues(kv);
+    expect(book.issues).toHaveLength(1);
+    expect(book.issues[0]).toMatchObject({ count: 1, runIds: ["r1"] });
+  });
+
+  it("a stamp write that throws after the Issue write is repaired by stamping again", async () => {
+    const reference = new FlakyKv();
+    const refStore = new AgentStore(reference);
+    await refStore.saveConversation(circuitConv());
+    const r = run("r1", "b1");
+    await refStore.saveRun(r);
+    expect(await stampRun(refStore, reference, r, { now: () => 2500 })).toBe("stamped");
+
+    const kv = new FlakyKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(circuitConv());
+    await store.saveRun(r);
+    kv.failOn = (key) => key.startsWith("runstamp:");
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
+    kv.failOn = () => false;
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    expect(await readIssues(kv)).toEqual(await readIssues(reference));
+    expect((await readIssues(kv)).issues[0]?.count).toBe(1);
+  });
+});
+
+describe("backfillStamps and unfinished runs", () => {
+  it("never stamps a waiting run, whatever its heartbeat", async () => {
+    const now = 1_000_000;
+    const { kv, store } = await setup();
+    await store.saveRun(run("w", "b1", { status: "waiting", endedAt: undefined, resume: { heartbeatAt: now - 60_000 } } as never));
+    expect(await backfillStamps(store, kv, { now: () => now })).toEqual({ stamped: 0, skipped: 1 });
+    expect(kv.data.has(runStampKey("w"))).toBe(false);
+  });
+
+  it("stamps a run again when its status changed since the stamp", async () => {
+    const now = 1_000_000;
+    const { kv, store } = await setup();
+    const resume = { heartbeatAt: now - 60_000 } as never;
+    await store.saveRun(run("r1", "b1", { status: "running", endedAt: undefined, resume }));
+    expect((await backfillStamps(store, kv, { now: () => now })).stamped).toBe(1);
+    expect(stampOf(kv, "r1").status).toBe("running");
+    await store.saveRun(run("r1", "b1", { status: "done", resume }));
+    expect(await backfillStamps(store, kv, { now: () => now })).toEqual({ stamped: 1, skipped: 0 });
+    const rows = (await readRing(kv)).rows;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe("done");
+    expect(stampOf(kv, "r1").status).toBe("done");
+    const before = structuredClone([...kv.data.entries()]);
+    expect(await backfillStamps(store, kv, { now: () => now })).toEqual({ stamped: 0, skipped: 0 });
+    expect([...kv.data.entries()]).toEqual(before);
+  });
+});
+
+describe("a bad stored element does not block stamping", () => {
+  it("drops non-row elements from the ring", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: [null, row(1), 7, { runId: "x", subject: "bot:b1" }, row(2)] });
+    const r = run("r1", "b1", { startedAt: 5000 });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r)).toBe("stamped");
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1", "old2", "r1"]);
+    expect((kv.data.get(RING_KEY) as { rows: unknown[] }).rows).toHaveLength(3);
+  });
+
+  it("drops non-Issue elements from the Issue book", async () => {
+    const kv = new MemoryKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } } as unknown as Conversation);
+    await kv.set(ISSUES_KEY, { v: 1, issues: [null, 3, { fp: "x" }, openIssue({ lastSeenAt: 2400 })] });
+    expect((await readIssues(kv)).issues.map((i) => i.signal)).toEqual(["run_failed"]);
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    const stored =(kv.data.get(ISSUES_KEY) as { issues: Issue[] }).issues;
+    expect(stored.map((i) => i.signal).sort()).toEqual(["circuit_opened", "run_failed"]);
+  });
+});
+
+describe("readRing and readIssues never reject", () => {
+  const rejecting = { get: async () => { throw new Error("kv down"); }, set: async () => undefined };
+
+  it("return the empty ring when the storage read throws", async () => {
+    await expect(readRing(rejecting)).resolves.toEqual({ v: 1, rows: [] });
+  });
+
+  it("return the empty book when the storage read throws", async () => {
+    await expect(readIssues(rejecting)).resolves.toEqual({ v: 1, issues: [] });
   });
 });

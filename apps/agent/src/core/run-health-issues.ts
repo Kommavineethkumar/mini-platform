@@ -58,7 +58,7 @@ function cleanRunsSince(scope: RingRow[], issue: Issue): number {
 }
 
 function recordHit(issue: Issue, stamp: RunStamp): Issue {
-  return { ...issue, count: issue.count + 1, lastSeenAt: stamp.startedAt, cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
+  return { ...issue, count: issue.count + 1, lastSeenAt: Math.max(issue.lastSeenAt, stamp.startedAt), cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
 }
 
 /** Folds one finished run into the book. `scope` is the subject's ring rows, oldest first; this run's own row is added when absent. */

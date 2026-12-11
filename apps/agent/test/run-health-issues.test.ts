@@ -173,6 +173,20 @@ describe("applyStamp: resolving and coming back", () => {
   });
 });
 
+describe("applyStamp: lastSeenAt never moves backwards", () => {
+  it("keeps the later lastSeenAt when an older run's hit is recorded", () => {
+    const older = stampOf(1, [fetchErr]);
+    const out = applyStamp({ v: 1, issues: [issue({ lastSeenAt: T0 + 9000, runIds: ["r7", "r8"] })] }, older, [ringRowOf(older)], T0 + DAY);
+    expect(out.issues[0]).toMatchObject({ count: 3, lastSeenAt: T0 + 9000 });
+  });
+
+  it("moves lastSeenAt forward for a newer run's hit", () => {
+    const newer = stampOf(9, [fetchErr]);
+    const out = applyStamp({ v: 1, issues: [issue({ lastSeenAt: T0 + 2000 })] }, newer, [ringRowOf(newer)], T0 + DAY);
+    expect(out.issues[0]).toMatchObject({ lastSeenAt: newer.startedAt });
+  });
+});
+
 describe("applyStamp: scope without the current row", () => {
   it("gives the same book with or without the current run's row, and leaves scope alone", () => {
     const first = stampOf(1, [fetchErr]);
