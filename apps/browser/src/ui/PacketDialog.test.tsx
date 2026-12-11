@@ -1071,6 +1071,12 @@ it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer 
   await click("Review closing send");
   expect(root.textContent).toContain("An already published packet stays shared.");
   expect(posts()).toHaveLength(0);
+  const keep = need([...root.querySelectorAll("button")].find(button => button.textContent === "Keep send check"), "keep packet check");
+  const previous = need([...root.querySelectorAll("button")].find(button => button.textContent === "Confirm closing send"), "close confirmation");
+  await act(async () => { keep.click(); previous.click(); });
+  expect(posts()).toHaveLength(0);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await click("Review closing send");
   failAction(new Error("Portal closed the send but its reply was lost."));
   await click("Confirm closing send");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));

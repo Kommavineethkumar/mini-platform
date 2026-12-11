@@ -25,7 +25,12 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
   const [status, setStatus] = useState("");
   const [revision, setRevision] = useState<number>();
   const [closed, setClosed] = useState(false);
-  const [reviewClosure, setReviewClosure] = useState(false);
+  const [reviewClosure, paintReviewClosure] = useState<symbol>();
+  const activeClosure = useRef<symbol>();
+  const setReviewClosure = (review: boolean) => {
+    activeClosure.current = review ? Symbol() : undefined;
+    paintReviewClosure(activeClosure.current);
+  };
   const [mustCheck, setMustCheck] = useState(false);
   const current = () => live.current && context.account === mini.context?.account && context.org === mini.context?.org
     && context.workspace === mini.context?.workspace && context.project === mini.context?.project;
@@ -58,10 +63,10 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     return () => { live.current = false; off(); };
   }, [context, project]);
 
-  async function check(trigger: EventTarget | null, action: "check" | "close") {
+  async function check(trigger: EventTarget | null, action: "check" | "close", reviewed?: symbol) {
     const { account, workspace } = context;
     if (!account || !workspace || !pending || !current() || checking.current
-      || (action === "close" && (!reviewClosure || !pending.canClose || mustCheck))) return;
+      || (action === "close" && (!reviewed || reviewed !== activeClosure.current || !pending.canClose || mustCheck))) return;
     const focused = trigger !== null && document.activeElement === trigger;
     checking.current = true;
     setBusy(true); setStatus(""); setReviewClosure(false);
@@ -105,7 +110,7 @@ export function PacketSendChecks({ onClose }: { onClose?: () => void }) {
     <Button kind="primary" disabled={busy} onClick={e => void check(e.currentTarget, "check")}>Check packet send</Button>
     {pending.canClose && !mustCheck && (reviewClosure ? <>
       <Button disabled={busy} onClick={() => setReviewClosure(false)}>Keep send check</Button>
-      <Button disabled={busy} onClick={e => void check(e.currentTarget, "close")}>Confirm closing send</Button>
+      <Button disabled={busy} onClick={e => void check(e.currentTarget, "close", reviewClosure)}>Confirm closing send</Button>
     </> : <Button disabled={busy} onClick={() => setReviewClosure(true)}>Review closing send</Button>)}
   </>;
   const content = <>
