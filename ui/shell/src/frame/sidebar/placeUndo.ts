@@ -6,7 +6,7 @@
 import { announce } from "../../state/announce";
 import { recordLabUse } from "../../state/labUse";
 import { labGravity } from "../../state/labSignals";
-import { PLACE_REMOVE_ACTION, placeAway } from "../../state/places";
+import { PLACE_REMOVE_ACTION, placeAway, placeOf } from "../../state/places";
 import type { SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import { sidebarCommand } from "./commands";
@@ -60,7 +60,8 @@ export function offerPlaceUndo(e: SbEntry, action: string, answer: unknown, name
 export async function runRowAction(e: SbEntry, action: string): Promise<void> {
   const name = action === PLACE_REHOME_ACTION ? placeAway(e)?.place : undefined;
   const answer = await sidebarCommand(e, "action", { action });
-  // Only a place action is Gravity's; close, rename, move and the rest of the row menu are not use of it. Counted once the host answered.
-  if (answer !== null && (action === PLACE_REHOME_ACTION || action === PLACE_REMOVE_ACTION)) recordLabUse("gravity");
+  // Only a place action on a row that is a place is Gravity's: close, rename, move, and "unpin" on a plain pinned tab (the Browser
+  // offers the same id) are not use of it. Counted once the host answered.
+  if (answer !== null && (action === PLACE_REHOME_ACTION || action === PLACE_REMOVE_ACTION) && placeOf(e)) recordLabUse("gravity");
   offerPlaceUndo(e, action, answer, name);
 }

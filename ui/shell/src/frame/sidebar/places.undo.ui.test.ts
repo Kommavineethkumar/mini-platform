@@ -146,4 +146,9 @@ describe("use of Gravity (labUse)", () => {
     for (const a of ["close", "rename", "move"]) await runRowAction(bulk(), a);
     expect(used()).toBe(false);
   });
+  it("unpin on a pinned tab that keeps no place (the Browser's plain row menu) does not count", async () => {
+    const plain = bulk({ actions: [{ id: "unpin", label: "Unpin tab" }] });
+    await runRowAction(plain, "unpin");
+    expect(used()).toBe(false);
+  });
 });
