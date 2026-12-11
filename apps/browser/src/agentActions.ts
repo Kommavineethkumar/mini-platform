@@ -140,6 +140,9 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
   return { ok: true, tabId: t.id, submitted: !!r.submitted };
 }
 
+/** A screenshot is for the agent to read, so it asks the host for a JPEG at this quality rather than a lossless PNG. */
+const SCREENSHOT_QUALITY = 80;
+
 async function screenshotAction(input: { tabId?: string; runId?: string }) {
   await assertNotStopped();
   const t = await pickTab(input);
@@ -149,7 +152,8 @@ async function screenshotAction(input: { tabId?: string; runId?: string }) {
   const wvId = webviewIdOf(t.id);
   if (wvId) {
     try {
-      const r = await wv.capture(wvId);
+      const r = await wv.capture(wvId, { format: "jpeg", quality: SCREENSHOT_QUALITY });
+      if (r.data && r.mime) return { ok: true, mime: r.mime, data: r.data };
       const png = r.png ?? r.dataUrl?.replace(/^data:image\/png;base64,/, "");
       if (png) return { ok: true, mime: "image/png", data: png };
     } catch (e) {
@@ -159,7 +163,7 @@ async function screenshotAction(input: { tabId?: string; runId?: string }) {
       if (dataUrl?.startsWith("data:image/png;base64,")) return { ok: true, mime: "image/png", data: dataUrl.slice("data:image/png;base64,".length) };
     }
   }
-  throw new MiniApiError("unsupported_role", "Screenshots aren't available yet: the desktop app doesn't expose page capture. Use browser.read.v1 to get the page text.");
+  throw new MiniApiError("unsupported_role", "Screenshots aren't available for this page: the browser engine can't capture it. Use browser.read.v1 to get the page text.");
 }
 
 /** An address on this computer: where an app being built is served, and the only place `browser.check_url.v1` goes. */

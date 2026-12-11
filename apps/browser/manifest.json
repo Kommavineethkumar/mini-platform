@@ -374,7 +374,7 @@
     {
       "id": "browser.screenshot.v1",
       "title": "Screenshot the page",
-      "description": "Returns a PNG of the agent tab. Not available until the desktop app exposes page capture.",
+      "description": "Returns an image of the agent tab (a JPEG, or a PNG when the engine can only give that). Not available when the page's engine cannot capture it.",
       "input": {
         "type": "object",
         "properties": {
@@ -396,7 +396,7 @@
           },
           "data": {
             "type": "string",
-            "description": "base64 PNG"
+            "description": "base64 image data of the given mime type"
           }
         }
       },

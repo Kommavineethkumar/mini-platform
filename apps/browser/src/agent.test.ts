@@ -258,7 +258,7 @@ describe("take over and stop", () => {
 });
 
 describe("browser.screenshot.v1", () => {
-  it("is unsupported until the desktop exposes capture", async () => {
+  it("is unsupported when the engine cannot capture", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     await expect(call("browser.screenshot.v1", {})).rejects.toMatchObject({ code: "unsupported_role" });
   });
@@ -266,6 +266,12 @@ describe("browser.screenshot.v1", () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     wv.capture.mockResolvedValueOnce({ png: "AAAA" });
     expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/png", data: "AAAA" });
+  });
+  it("asks the host for a JPEG at quality 80 and returns the mime it answers", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    wv.capture.mockResolvedValueOnce({ mime: "image/jpeg", data: "JPEG", png: undefined });
+    expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/jpeg", data: "JPEG" });
+    expect(wv.capture).toHaveBeenLastCalledWith(expect.any(String), { format: "jpeg", quality: 80 });
   });
 });
 
@@ -390,6 +396,14 @@ describe("browser.check_url.v1", () => {
     expect(r.injection.flagged).toBe(true);
     expect(r.missing).toEqual(["screenshot"]);
     expect(r.screenshot).toBeNull();
+  });
+
+  it("returns the screenshot, and names nothing missing, when the engine captures", async () => {
+    fakeLogs({ console: [], network: [] });
+    wv.capture.mockResolvedValueOnce({ mime: "image/jpeg", data: "JPEG" });
+    const r = await call("browser.check_url.v1", { url: "http://localhost:3000", timeoutSec: 1 });
+    expect(r.screenshot).toMatchObject({ mime: "image/jpeg", data: "JPEG" });
+    expect(r.missing).toBeUndefined();
   });
 
   it("leaves out what an earlier load of the same tab logged", async () => {
