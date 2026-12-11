@@ -239,7 +239,7 @@ body { overflow: hidden; }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
-.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--c-chip-c, var(--fill2)); }
+.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); }
 .term .tab[aria-selected="true"] .tagent { color: var(--ink2); }
 .term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
 .term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }

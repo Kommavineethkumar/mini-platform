@@ -382,8 +382,8 @@ select.inp { padding-right: var(--sp-2); }
 .bd-touch-tile[data-state="lit"][data-amber] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--bd-touch-amber-line); }
 .bd-touch-tile[data-state="lit"][data-amber] svg { color: var(--warn-ink); }
 .bd-touch-tile[data-missing] { color: var(--ink2); outline: 1px dashed var(--danger-ink); outline-offset: -1px; }
-.bd-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); color: var(--muted); }
-.bd-touch-tag[data-k="missing"] { background: var(--danger-wash); color: var(--danger-ink); }
+.bd-touch-tag { flex: none; padding: 0 var(--sp-1); border-radius: var(--r-sm); font-size: var(--fs-meta); font-weight: var(--fw-semibold); line-height: 1.6; background: var(--c-chip-c, var(--fill2)); box-shadow: var(--c-chip-sh, none); color: var(--muted); }
+.bd-touch-tag[data-k="missing"] { background: var(--danger-wash); color: var(--danger-ink); box-shadow: none; }
 .bd-touch-says { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
 .bd-touch-says-h { font-weight: var(--fw-semibold); font-size: var(--fs-sm); margin-bottom: var(--sp-1); }
 .bd-touch-says ul { list-style: none; margin: 0; padding: 0; }

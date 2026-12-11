@@ -175,10 +175,11 @@ article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--m
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
   background: var(--c-chip-c, var(--fill2));
+  box-shadow: var(--c-chip-sh, none);
   color: var(--muted);
 }
-.delta.up { background: var(--ok-wash); color: var(--ok-ink); }
-.delta.down { background: var(--warn-wash); color: var(--warn-ink); }
+.delta.up { background: var(--ok-wash); color: var(--ok-ink); box-shadow: none; }
+.delta.down { background: var(--warn-wash); color: var(--warn-ink); box-shadow: none; }
 
 /* Category bars */
 .cat {
