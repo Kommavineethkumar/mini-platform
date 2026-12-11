@@ -114,6 +114,21 @@ describe("Reader: Pinch to shorten", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("asks again before shortening changed private text at the same address", async () => {
+    await show({ private: true });
+    await press("Short");
+    await press("Shorten");
+    expect(calls).toHaveLength(1);
+    const changed = { ...article, blocks: [{ t: "p" as const, text: "A new private revision. " + long }, { t: "p" as const, text: long }] };
+    await act(async () => render(h(ReaderView, { article: changed, prefs: DEFAULT_READER, zoom: { condenser, private: true } }), root));
+    await settle();
+    expect(calls).toHaveLength(1);
+    expect(root.textContent).toContain("This is a private tab. Shorten it with your model anyway?");
+    await press("Shorten");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.text).toBe(changed.blocks.map(block => block.text).join("\n\n"));
+  });
+
   it("is a boolean app setting, off by default", async () => {
     expect(DEFAULT_SETTINGS.labsZoom).toBe(false);
     const manifest = (await import("../../manifest.json")).default as { settings: { key: string }[]; capabilities: { id: string }[] };
