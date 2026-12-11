@@ -42,7 +42,7 @@ describe("the spot (pure)", () => {
     expect(readChatPlaces(null).spots).toEqual([]);
     expect(readChatPlaces({ v: 2, spots: [] }).spots).toEqual([]);
     const raw = { v: 1, spots: [{ conv: "a", spot: spot("x") }, { conv: "a", spot: spot("y") }, { conv: "b", spot: { ...spot("x"), frac: 3 } }, { conv: "c", spot: spot("z") }, null] };
-    expect(readChatPlaces(raw).spots.map((e) => [e.conv, e.spot.item])).toEqual([["a", "x"], ["c", "z"]]);
+    expect(readChatPlaces(raw).spots.map((e) => [e.conv, e.spot?.item])).toEqual([["a", "x"], ["c", "z"]]);
     let p = readChatPlaces(raw);
     p = withSpot(p, "a", spot("new"));
     expect(p.spots.map((e) => e.conv)).toEqual(["c", "a"]);
@@ -59,7 +59,7 @@ describe("the spot (pure)", () => {
     expect(placeStateOf(["a"], spot("b"))).toBe("moved");
     expect(placeStateOf(null, spot("b"))).toBe("kept");
     expect(placeStateOf(["a"], undefined)).toBeNull();
-    expect(placeActions("kept").map((a) => a.id)).toEqual(["place", "unpin", "spot"]);
+    expect(placeActions("kept").map((a) => a.id)).toEqual(["place", "unpin", "spot", "addPlace"]);
     expect(placeActions("moved").map((a) => a.id)).toEqual(["unpin", "spot", "forgetSpot"]);
     expect(placeActions(null).map((a) => a.id)).toEqual(["unpin", "spot"]);
   });
@@ -233,7 +233,7 @@ describe("the sidebar's place actions", () => {
       // Remember this spot with no thread on screen says what to do.
       await expect(must(handlers.action, "the action handler")({ id: "c1", action: "spot" })).rejects.toThrow("Open this chat first");
       expect(toasts).toEqual([]);
-      expect(await must(handlers.action, "the action handler")({ id: "c1", action: "unpin" })).toEqual({ done: true });
+      expect(await must(handlers.action, "the action handler")({ id: "c1", action: "unpin" })).toEqual({ done: true, undo: "undoPlace" });
       expect(c.pin).toHaveBeenCalledWith("c1", false);
       expect(c.send).not.toHaveBeenCalled();
       stop();
