@@ -4083,3 +4083,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the Browser's agent action `browser.bookmarks.import.v1` (Moving day) still imports the whole file; it has no
   folder choice. The preview does not open a folder to list its bookmarks, and two same-named sibling folders are one row
   (the import merges them by name anyway). Not looked at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows AGT-43, AGT-28 and AGT-27: bot version history in plain words, the tidy setting, held suggestions (`agent.html#flow=AGT-43`, `#flow=AGT-28`, `#flow=AGT-27`; on by default, no Labs entry)
+
+- Found on main: AGT-43's history list, Restore (a new version) and the field-name summary line; AGT-28's Files, History,
+  "Tidy now" and "Undo this tidy", and the tidy setting itself, `memoryDream` (Apply / Propose / Off, default Apply), on
+  the Agent's settings page only; AGT-27's Suggested tab with Save / "No thanks", and the run's injection-guard mark on
+  what was learned while a page tried to instruct the agent (`source.flagged`, which already turns such a save into a
+  suggestion).
+- Built, AGT-43: each history row has Open, which shows that version on its own, read-only: per changed part, a red
+  Removed card and a green Added card in plain words (the old and new text; for lists only the items that went and came;
+  access, limits and first words in words), then everything the version holds, and "Restore this version". The restored
+  row (the bot is on a restore and the version before it is still kept) carries Undo, which restores that version, again
+  as a new version. The success text is "Restored as a new version, so it can be undone."; after Undo, "Undone: the bot
+  is back as it was, as a new version." Both wait for a run to finish, as Restore did.
+- Built, AGT-28: History in the Memory sheet holds a Tidying select (Apply, Propose, Off) under "Tidy now". It writes the
+  same `memoryDream` setting, so the sheet and the settings page are one choice; the History line and "Tidy now" follow
+  at once, and a failed write says so and goes back. Apply stays the default and is not behind a lab: it is today's
+  behaviour (the shipped default), so the select gives the agent nothing new; moving it behind a lab would change what
+  every existing install does.
+- Built, AGT-27: a suggestion whose `source.flagged` is set is held in red under Suggested ("Held: a page tried to
+  instruct"), with its source ("Source: northwind.example, not you.", the pages the run had read); "No thanks" is the
+  primary button and Save opens a confirm ("Save this anyway?", Cancel focused) before it keeps it. No new detection.
+- On by default: all three work in the web UI, need nothing from the Rust host, send nothing new off the device and give
+  the agent nothing new.
+- Code: apps/agent/src/core/bot-history.ts (`versionDiff`, `versionFacts`), apps/agent/src/ui/bots/History.tsx
+  (`Changes`, `OpenVersion`, Undo), apps/agent/src/ui/MemorySheet.tsx (`TidySetting`, `heldSuggestion`, `heldSource`),
+  apps/agent/src/ui/agent.css (`.bs-version-*`, `.mem-tidy-setting`, `.mem-item.held`).
+- Tests: apps/agent/test/bot-history.test.ts (Removed / Added words, lists, limits, reordering, what a version holds),
+  apps/agent/test/bot-history-studio.test.tsx (open a version, restore from it, Undo on the restored row, no Undo after
+  another change, waits for a run, the new success text), apps/agent/test/memory-sheet.test.tsx (the Tidying select,
+  its write and the History line, a failed write; the held row, its source, Save behind the confirm, No thanks).
+- Left: the chat card "1 memory is waiting for your yes" that AGT-27's mock opens with is not built (the run's reply
+  already says it held something). Versions are named by their time, not numbered as in the mock. Not looked at in a
+  running Mini window. BUILD.md's three rows still say Partial.
