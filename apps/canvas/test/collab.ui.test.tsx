@@ -1853,6 +1853,29 @@ describe("Comments on frames", () => {
     } finally { list.mockRestore(); }
   });
 
+  it("does not report an empty removed-frame list when another page can contain a draft", async () => {
+    const local = fakeKv();
+    const self = teamScope("member");
+    mocks.kv = local;
+    const key = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    for (let i = 1; i < 25; i++) await local.set(key(i), { text: " " });
+    await local.set(key(25), { text: "Keep this private review" });
+    const notes = await notesOf();
+    const before = [...local.store.entries()];
+    await mount(self);
+    await tick(40);
+    await click(button("Comments"));
+    await vi.waitFor(() => expect(button("View drafts for removed frames")).toBeTruthy());
+    await click(button("View drafts for removed frames"));
+    await vi.waitFor(() => expect(button("More removed-frame drafts")).toBeTruthy());
+    expect(host.textContent).not.toContain("No saved drafts for removed frames.");
+    expect(host.textContent).toContain("No saved drafts on this page.");
+    await click(button("More removed-frame drafts"));
+    await vi.waitFor(() => expect(field("Saved comment for a removed frame")?.value).toBe("Keep this private review"));
+    expect([...local.store.entries()]).toEqual(before);
+    expect(notes.entries()).toEqual([]);
+  });
+
   it("retries the failed second page of private removed-frame drafts without changing them", async () => {
     const local = fakeKv();
     const self = teamScope("member");
