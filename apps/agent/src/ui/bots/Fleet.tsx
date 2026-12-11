@@ -3,7 +3,7 @@ import { Button, Checkbox, Chip, EmptyPanel, Icon, Spinner } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
-import { TILE_WORDS, botHealth, runtimeStanding, scopeLabel } from "../bot";
+import { type BotTone, TILE_WORDS, botHealth, failedRunsWait, failuresInARow, runtimeStanding, scopeLabel } from "../bot";
 import type { Controller, UiState } from "../controller";
 import { copyText } from "../copy";
 import { BotImportError, MAX_PACK_BYTES, applyBotImport, downloadPack, errText, exportBots, loadFleet, packFileName, previewBotImport, type BotImportResult, type BotRuntimeState } from "./actions";
@@ -11,7 +11,7 @@ import { archetypeTemplate } from "./draft";
 import { LoadFailed } from "./LoadFailed";
 
 /** A bot's one-word state in the fleet, and the colour it is said in. */
-export interface FleetTone { tone: "" | "ok" | "warn" | "danger"; label: string }
+export interface FleetTone { tone: BotTone; label: string }
 
 /**
  * The words and colour come from the shared vocabulary in `ui/bot.ts`, so a bot reads the same here as in its chat.
@@ -21,6 +21,16 @@ export function fleetTone(b: BotRuntimeState): FleetTone {
   const st = runtimeStanding(b);
   if (st.why === "ready" && b.triggerCount === 0) return { tone: "", label: TILE_WORDS.onDemand };
   return botHealth(st);
+}
+
+/** The small line under a bot's name in the fleet: its role, how many triggers are on, and what is wrong, in the words the chip uses. */
+export function fleetSubline(b: Pick<BotRuntimeState, "role" | "triggerCount" | "consecutiveFailures" | "deadLetterCount">): string {
+  return [
+    b.role,
+    `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`,
+    b.consecutiveFailures ? failuresInARow(b.consecutiveFailures) : "",
+    b.deadLetterCount ? failedRunsWait(b.deadLetterCount) : "",
+  ].filter(Boolean).join(" · ");
 }
 
 /** The fleet's counts, each with the colour it is shown in when it is not zero. A bot is in one of the first three. */
@@ -188,7 +198,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
                 <li key={b.id}>
                   <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} onClick={() => onSelect(b.id)}>
                     <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
-                    <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{[b.role, `${b.triggerCount} trigger${b.triggerCount === 1 ? "" : "s"} on`, b.consecutiveFailures ? `${b.consecutiveFailures} failure${b.consecutiveFailures === 1 ? "" : "s"} in a row` : "", b.deadLetterCount ? `${b.deadLetterCount} dead letter${b.deadLetterCount === 1 ? "" : "s"}` : ""].filter(Boolean).join(" · ")}</span></span>
+                    <span class="bd-text"><span class="bd-t">{b.title}</span><span class="bd-s">{fleetSubline(b)}</span></span>
                     <Chip tone={t.tone || "neutral"}>{t.label}</Chip>
                   </button>
                 </li>

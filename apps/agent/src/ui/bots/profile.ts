@@ -3,7 +3,7 @@
 // guesses. Pure, so it is tested without a DOM.
 import { ago } from "@mini/kit";
 import type { BotTrigger, Conversation } from "../../core/types";
-import { type BotActivityView, type BotRoutine, botStanding, botStateLine, configOf, scopeLabel } from "../bot";
+import { type BotActivityView, type BotRoutine, botStanding, botStateLine, configOf, failuresInARow, scopeLabel } from "../bot";
 
 export interface BotProfile {
   name: string;
@@ -67,9 +67,7 @@ function health(conv: Conversation, now: number): string[] {
   const h = conv.botHealth;
   if (!h || h.totalRuns <= 0) return [];
   const out = [`${h.totalRuns} ${h.totalRuns === 1 ? "run" : "runs"} so far: ${h.successRuns} finished, ${h.failedRuns} failed.`];
-  if (h.circuitOpen) out.push(h.circuitReason?.trim() ? `It stopped itself: ${h.circuitReason.trim()}.` : "It stopped itself after too many failures in a row.");
-  else if (h.consecutiveFailures === 1) out.push("The last run failed.");
-  else if (h.consecutiveFailures > 1) out.push(`The last ${h.consecutiveFailures} runs failed.`);
+  if (h.consecutiveFailures > 0) out.push(`${failuresInARow(h.consecutiveFailures)}.`);
   if (h.lastRunAt) out.push(`Last ran ${ago(h.lastRunAt, now).toLowerCase()}.`);
   return out;
 }
