@@ -518,7 +518,7 @@
     "ui/kit/src/widgets.css": {
       "color": 2,
       "fontSize": 27,
-      "radius": 4,
+      "radius": 3,
       "spacing": 20,
       "shadow": 5,
       "zIndex": 2
@@ -854,7 +854,7 @@
     "ui/shell/src/sidebar.css": {
       "color": 7,
       "fontSize": 36,
-      "radius": 15,
+      "radius": 10,
       "spacing": 29,
       "shadow": 10,
       "zIndex": 10
@@ -871,7 +871,7 @@
     "ui/shell/src/styles.css": {
       "color": 42,
       "fontSize": 12,
-      "radius": 4,
+      "radius": 3,
       "spacing": 19,
       "shadow": 10,
       "zIndex": 18

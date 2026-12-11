@@ -417,7 +417,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .04em; }
-.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: default; }
+.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--r-md); cursor: default; }
 .set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
