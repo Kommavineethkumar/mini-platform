@@ -20,6 +20,8 @@ import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
 import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
+import { AddOnDiagram } from "./AddOnParts";
+import { ThemePreview, entryPack } from "./ThemeShelf";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
 
@@ -56,6 +58,7 @@ export function AppDetail(props: {
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
   const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
+  const themePack = entryPack(e);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
@@ -112,6 +115,10 @@ export function AppDetail(props: {
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
       ]} />
+      {/* LIB-16: a theme pack's preview, light and dark, in the pack's own colours. */}
+      {themePack && <div data-testid="theme-detail"><Cap>Preview</Cap><div class="tp-pair">{(["light", "dark"] as const).map((m) => <ThemePreview pack={themePack} mode={m} />)}</div></div>}
+      {/* LIB-14: an add-on's host app, drawn with the parts the add-on fills. */}
+      <AddOnDiagram entry={e} all={props.all ?? []} />
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">
           <Cap>Works with</Cap>

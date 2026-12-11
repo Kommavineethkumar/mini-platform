@@ -1857,7 +1857,7 @@ describe("Comments on frames", () => {
     const local = fakeKv();
     const self = teamScope("member");
     mocks.kv = local;
-    const key = (i: number) => "canvas-feedback-draft:" + JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`]);
+    const key = (i: number) => `canvas-feedback-draft:${JSON.stringify([self.key, "usr_me", FEEDBACK_ROOM, `old:${1000 + i}`])}`;
     for (let i = 1; i < 25; i++) await local.set(key(i), { text: " " });
     await local.set(key(25), { text: "Keep this private review" });
     const notes = await notesOf();

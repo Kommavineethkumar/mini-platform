@@ -3,6 +3,7 @@ import { useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
+import { contexts } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { validateFolderPath, validatePackagePath } from "../library/paths";
 import { PublishDialog } from "../library/PublishDialog";
@@ -10,7 +11,7 @@ import { useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
 import { Code, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { readDevMode, setDevMode } from "../../state/developerMode";
 import { askConfirmDevOn } from "./developerModeSection";
 import { RISKS, statusLine, TURNS_ON } from "../../state/developerModeLogic";
@@ -31,7 +32,7 @@ export function DeveloperMode(props: { toast: PageProps["toast"] }) {
   };
   return (
     <SettingGroup id="developer-mode-group" title="Developer mode" sub="Inspect Element for web pages and for Mini's own app views">
-      <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading..."}
+      <Setting id="developer-mode" title="Developer mode" sub={info ? statusLine(info) : "Loading..."} lock={info && !info.allowed ? { who: activeOrgName(contexts.value) } : undefined}
         help={<div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
           <div><b style={{ fontWeight: "var(--fw-semibold)" }}>What it turns on</b></div>
           <ul style={{ margin: 0, paddingLeft: 18 }}>{TURNS_ON.map((t) => <li>{t}</li>)}</ul>
