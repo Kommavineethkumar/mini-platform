@@ -55,6 +55,24 @@ it("Run asks about the step first; only a yes here confirms it, and Run without 
   expect(run).toHaveBeenCalledTimes(2);
 });
 
+it.each(["Run it too", "Run without it"])("blocks an old %s after cancelling the step review", async (choice) => {
+  const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
+  await act(() => render(<Detail recipe={RECIPE} installed={new Set()} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
+  const click = (label: string) => {
+    const control = byText(label);
+    if (!control) throw new Error(`Missing control: ${label}`);
+    control.click();
+  };
+  await act(() => click("Run"));
+  await act(() => { click("Cancel"); click(choice); });
+  expect(run).not.toHaveBeenCalled();
+
+  await act(() => click("Run"));
+  await act(() => { click(choice); click(choice); });
+  if (choice === "Run it too") expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false, [0]);
+  else expect(run).toHaveBeenCalledExactlyOnceWith("tidy", {}, false);
+});
+
 it("a recipe with no such step runs on the first press, as before", async () => {
   const run = vi.spyOn(api, "run").mockResolvedValue(OUT);
   const plain = { ...RECIPE, steps: RECIPE.steps.map(({ ask: _a, ...s }) => s) };

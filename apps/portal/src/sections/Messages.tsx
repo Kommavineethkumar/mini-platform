@@ -329,15 +329,16 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   };
 
   // A link to one message: page back until it is there (or the thread starts), then show it.
-  const sought = useRef<string | null>(null);
   useEffect(() => {
-    if (!focus || status !== "ready" || sought.current === focus) return;
-    sought.current = focus;
+    const h = handle.current;
+    if (!focus || status !== "ready" || !h) return;
+    let current = true;
     void (async () => {
       let list = items;
       for (let i = 0; i < FIND_PAGES && !list.some((m) => !m.pending && m.id === focus); i++) {
         if (!olderPage(oldestSeq(list))) break;
         const got = await loadOlder();
+        if (!current || handle.current !== h) return;
         if (!got || got === list) break;
         list = got;
       }
@@ -345,6 +346,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         setHighlight(focus);
         stick.current = false;
         requestAnimationFrame(() => {
+          if (handle.current !== h) return;
           const el = log.current?.querySelector<HTMLElement>(`[data-id="${typeof CSS !== "undefined" && CSS.escape ? CSS.escape(focus) : focus}"]`);
           el?.scrollIntoView({ block: "center" });
           el?.focus({ preventScroll: true });
@@ -352,6 +354,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
       } else toast("That message is no longer in this conversation.", "error");
       onFocused();
     })();
+    return () => { current = false; };
   }, [focus, status]);
 
   // Keep the newest in view while the reader is at the bottom.
