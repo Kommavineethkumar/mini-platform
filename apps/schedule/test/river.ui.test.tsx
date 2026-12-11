@@ -445,6 +445,29 @@ describe("due dates as flags", () => {
     expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
+  it("shows a late River plan receipt only on the day it belongs to", async () => {
+    await openRiver();
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    mineUpdate.mockImplementationOnce(async (id, value) => {
+      await waiting;
+      mock.mine.push({ id, value, seq: 7 });
+      return { id, value, seq: 7 };
+    });
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    try {
+      await act(() => flag("Ship the docs").click());
+      await act(() => need(buttonStarting("Plan here"), "Plan here").click());
+      expect(mineUpdate).toHaveBeenCalledTimes(1);
+      await act(() => nav("Next day").click());
+      await act(async () => { finish(); await waiting; });
+      expect(buttonStarting("Undo")).toBeUndefined();
+      expect(mock.mine).toHaveLength(1);
+      await act(() => nav("Previous day").click());
+      expect(buttonStarting("Undo")).toBeDefined();
+    } finally { finish(); }
+  });
+
   it("stands on the bank across the pane too", async () => {
     await openRiver();
     const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");

@@ -32,7 +32,7 @@ const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" 
 /** With the River lab on, a fourth view shows one day as a river. */
 const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "River" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
-type Planned = { id: string; private: boolean; seq: number; title: string; when: string };
+type Planned = { id: string; day: number; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
 /** How far ahead "up next" looks, so a series that is quiet for a while still has a next time. */
 const NEXT_DAYS = 30;
@@ -472,6 +472,10 @@ export function App() {
   // nobody else on it, so nobody is invited or told, and the River never changes an event that is already there.
   const planWhere = planTarget({ hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly });
   const riverDay = days[0]!;
+  const currentRiverDay = useRef(riverDay);
+  currentRiverDay.current = riverDay;
+  const visiblePlan = planned?.day === riverDay ? planned : null;
+  const planAttempt = useRef(0);
   const cannotPlan = nowOnDay(riverDay, now) === 1440
     ? "This day has passed, so nothing can be planned on it. Your tasks are listed here to look at."
     : planWhere === null
@@ -495,13 +499,14 @@ export function App() {
     if (pending.has(task.id)) return;
     planning.current.set(target, pending);
     pending.add(task.id);
+    const attempt = ++planAttempt.current;
     const id = crypto.randomUUID();
     try {
       const entry = await target.update(id, value);
-      if (!riverRef.current || roomFor(planWhere === "private") !== target) return;
-      setPlanned({ id, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
+      if (attempt !== planAttempt.current || !riverRef.current || roomFor(planWhere === "private") !== target) return;
+      setPlanned({ id, day: riverDay, private: planWhere === "private", seq: entry.seq, title: value.title, when: rangeLabel(value.start, value.end, hour12) });
     } catch (e) {
-      if (roomFor(planWhere === "private") === target) setNotice(explain(e));
+      if (attempt === planAttempt.current && riverDay === currentRiverDay.current && roomFor(planWhere === "private") === target) setNotice(explain(e));
     } finally {
       pending.delete(task.id);
     }
@@ -510,7 +515,7 @@ export function App() {
   /** Take the block just planned back off, unless it was changed since (then it is opened like any other event). */
   const undoPlanned = async () => {
     const p = planned;
-    if (!p || latestPlan.current !== p || undoing.current.has(p)) return;
+    if (!p || p.day !== currentRiverDay.current || latestPlan.current !== p || undoing.current.has(p)) return;
     setNotice(null); setInfo(null);
     const target = roomFor(p.private);
     const current = target?.get(p.id);
@@ -631,11 +636,11 @@ export function App() {
           hour12={hour12}
           cannotPlan={cannotPlan}
           onlyMe={planWhere === "private"}
-          planned={planned ? { title: planned.title, when: planned.when } : null}
+          planned={visiblePlan ? { title: visiblePlan.title, when: visiblePlan.when } : null}
           onOpen={openOccurrence}
           onOpenTask={openTask}
           onPlan={planTask}
-          undoPending={!!planned && undoing.current.has(planned)}
+          undoPending={!!visiblePlan && undoing.current.has(visiblePlan)}
           onUndo={() => void undoPlanned()}
           onDismissPlanned={() => setPlanned(null)}
         />
