@@ -11,6 +11,7 @@ import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
+import { useTooltip } from "./tooltip";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -53,13 +54,19 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   );
 }
 
-/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
-export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
+/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
+ *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
+ *  it on, else the OS `title`; a disabled button always keeps the `title`. */
+export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string }) {
+  const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
-      style={color ? { color } : undefined}>
-      <Icon name={icon} size={size} />
-    </button>
+    <>
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+        style={color ? { color } : undefined}>
+        <Icon name={icon} size={size} />
+      </button>
+      {tip}
+    </>
   );
 }
 
