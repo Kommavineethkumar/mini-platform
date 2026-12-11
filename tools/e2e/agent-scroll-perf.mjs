@@ -16,6 +16,9 @@ import { startRealHost } from "./lib.mjs";
 const arg = (name, fallback) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : fallback; };
 const TURNS = Number(arg("--turns", 80)), REPEATS = Number(arg("--repeats", 5)), HEADED = process.argv.includes("--headed");
 const OUT = arg("--out", "");
+// --compare blur (default, I08): glass vs solid. --compare mask (I16): the thread's top-edge fade mask on vs forced off, blur left as shipped.
+const COMPARE = arg("--compare", "blur");
+assert.ok(["blur", "mask"].includes(COMPARE), "--compare is blur or mask");
 const binary = arg("--binary", process.env.MINI_E2E_BINARY);
 assert.ok(binary, "Pass --binary target/debug/mini");
 const agent = "dev.mini.agent";
@@ -86,20 +89,39 @@ try {
     requestAnimationFrame(step);
   }));
 
-  const variants = { glass: "full", solid: "reduced" }, runs = { glass: [], solid: [] }, blur = {};
+  const maskOf = () => app.evaluate(() => { const el = document.querySelector(".ag-scroll"); return { more: el.dataset.more ?? "", mask: getComputedStyle(el).maskImage }; });
+  const setMask = (on) => app.evaluate((v) => {
+    let tag = document.getElementById("i16-mask-off");
+    if (!tag) { tag = document.createElement("style"); tag.id = "i16-mask-off"; document.head.append(tag); }
+    tag.textContent = v ? "" : ".ag-scroll { -webkit-mask-image: none !important; mask-image: none !important; }";
+  }, on);
+  const compare = COMPARE === "mask"
+    ? { names: ["masked", "bare"], apply: (name) => setMask(name === "masked") }
+    : { names: ["glass", "solid"], apply: (name) => setTransparency(name === "glass" ? "full" : "reduced") };
+  const [first, second] = compare.names;
+  const runs = { [first]: [], [second]: [] }, blur = {}, mask = {};
   for (let r = 0; r < REPEATS; r++) {
-    for (const name of r % 2 ? ["solid", "glass"] : ["glass", "solid"]) {
-      await setTransparency(variants[name]);
+    for (const name of r % 2 ? [second, first] : [first, second]) {
+      await compare.apply(name);
       await page.waitForTimeout(400);
       blur[name] = { header: await blurOf(".ag-head"), composer: await blurOf(".composer:not(.hero)") };
-      runs[name].push(await scrollOnce());
+      const run = await scrollOnce();
+      // The thread is mid-scroll on the last frame, so the fade is in force whenever content is hidden above.
+      if (COMPARE === "mask") mask[name] = await maskOf();
+      runs[name].push(run);
     }
   }
-  assert.ok(runs.glass[0].scrolled > 2000, `the thread must be long enough to scroll (scrolled ${runs.glass[0].scrolled}px)`);
-  assert.notEqual(blur.glass.header, "none", "glass variant: the header must blur");
-  assert.equal(blur.solid.header, "none", "solid variant: the header must not blur");
-  assert.equal(blur.solid.composer, "none", "solid variant: the composer must not blur");
-  const report = { gpu, headed: HEADED, turns: TURNS, repeats: REPEATS, scrolledPx: runs.glass[0].scrolled, blur, glass: summarise(runs.glass), solid: summarise(runs.solid) };
+  assert.ok(runs[first][0].scrolled > 2000, `the thread must be long enough to scroll (scrolled ${runs[first][0].scrolled}px)`);
+  if (COMPARE === "blur") {
+    assert.notEqual(blur.glass.header, "none", "glass variant: the header must blur");
+    assert.equal(blur.solid.header, "none", "solid variant: the header must not blur");
+    assert.equal(blur.solid.composer, "none", "solid variant: the composer must not blur");
+  } else {
+    assert.match(mask.masked.more, /above|both/, "masked variant: the thread must have content hidden above");
+    assert.notEqual(mask.masked.mask, "none", "masked variant: the fade mask must be in force");
+    assert.equal(mask.bare.mask, "none", "bare variant: the mask must be off");
+  }
+  const report = { compare: COMPARE, gpu, headed: HEADED, turns: TURNS, repeats: REPEATS, scrolledPx: runs[first][0].scrolled, blur, ...(COMPARE === "mask" ? { mask } : {}), [first]: summarise(runs[first]), [second]: summarise(runs[second]) };
   console.log(JSON.stringify(report, null, 2));
   if (OUT) writeFileSync(OUT, `${JSON.stringify(report, null, 2)}\n`);
 } finally {
