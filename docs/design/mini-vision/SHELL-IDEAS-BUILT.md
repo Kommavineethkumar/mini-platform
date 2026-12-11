@@ -5535,3 +5535,42 @@ entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
   the row menu and the Omnibox.
 - SHL-34 ⌘N new window is not built: the Browser keeps one active tab for all windows, so a second Browser window would mirror
   the first until it has per-window state.
+
+## Flows TAB-18, TAB-19, TAB-20 and TAB-21: today's strip and All tabs in Rooms, Lanes by pane, Journal's Everything, Tape's passing chip; rows checked for TAB-27, TAB-30 and ONB-22 (`sidebar.html#flow=TAB-18`, `#flow=TAB-19`, `#flow=TAB-20`, `#flow=TAB-21`, `#flow=TAB-27`, `#flow=TAB-30`, `start.html#flow=ONB-22`; on by default, no new Labs entry)
+
+- What was there on main (BUILD.md's "Missing" was stale for all four concepts): Rooms (an opt-in sidebar layout), Lanes as
+  named lanes in a room (`labs.lanes`), Journal (`labs.journal`) and Tape with the time ribbon (`labs.tape`) were all built in
+  earlier rounds. TAB-27's hover reveal, TAB-30's Notes and Recipes rows and ONB-22's first-run hints were built too (their own
+  sections above); their rows only needed the gap report brought up to date, and this round changed no code for them.
+- Built, TAB-18 (Rooms): each other room's row carries a thin strip of when you were in it today, on one strip of today's hours
+  shared by every row so they line up, in the room's colour, and said in the row's name ("Here today 9:00 AM to 9:40 AM.").
+  Stays come from what Rooms already keeps (`Room.visits`, the last 30 entries): a stay ends at the next room you entered, now,
+  or after 90 minutes, because leaving a room for no room is not recorded; back-to-back entries read as one stay. All tabs (a
+  button under the rooms, or the palette's "All tabs of every room") replaces the rooms with one list of every tab of every
+  room and the hallway, newest first, each row saying its room; picking a row brings it up as anywhere in the sidebar; Rooms,
+  Escape or "Show rooms again" go back. The flattened state is per window and not stored.
+- Built, TAB-19 (Lanes, inside `labs.lanes`): beside the named Lanes toggle, By pane shows the room you are in as one lane per
+  pane, left to right as the panes stand, then the dock, the side panel and "Also in this room" (a stack's tabs, notes moved in),
+  each lane that pane's own trail, newest first and named "Left pane · Browser". Zip merges the lanes into one timeline, newest
+  first, each row keeping its pane mark; Unzip and By pane go back. Palette: "Show this room by pane", "Zip the pane lanes",
+  "Show this room as a list". Nothing is stored; turning the lab off puts the list back.
+- Built, TAB-20 (Journal, inside `labs.journal`): Everything, a toggle beside Keep my entries, shows every tab, page and note in
+  the entries as plain rows, newest first, one row per app and address (or title); a press opens it (the address in the Browser,
+  else the app's view). Gaps and panes with neither a title nor an address never become rows.
+- Built, TAB-21 (Tape, inside `labs.tape`): while the film scrolls, a chip at its top says the time of the first frame still in
+  view ("Yesterday 4:10 PM" for another day), and goes 1.2 s after the film stops. It is `aria-hidden`: each frame already says
+  its time.
+- On by default, no new Labs entry: each part fully works in the shell, needs nothing from the Rust host, reads only what the
+  shell already keeps on this device, sends nothing off it and gives the agent nothing. The Rooms parts show wherever Rooms is
+  the sidebar layout; the Lanes, Journal and Tape parts are part of those flows and show only while their existing labs are on.
+- Code: ui/shell/src/state/roomsToday.ts (`todayStrips`, `staysWords`, `allTabs`), state/roomsStore.ts (`roomsFlat`,
+  `setRoomsFlat`), frame/sidebar/Rooms.tsx (`RoomRow` strip, `AllTabs`, By pane and Zip), rooms.css, frame/roomsCommands.ts;
+  state/paneLanes.ts, state/lanesStore.ts (`paneLanesMode`, `setPaneLanes`), frame/lanesCommands.ts, frame/commands.ts;
+  state/journal.ts (`everythingRows`), state/journalStore.ts (`openJournalPane`), frame/sidebar/Journal.tsx, journal.css;
+  frame/sidebar/Tape.tsx (`usePassing`), tape.css.
+- Tests: state/roomsToday.test.ts, frame/sidebar/rooms.allTabs.ui.test.ts, frame/sidebar/lanes.byPane.ui.test.ts (and the
+  palette row list in lanes.ui.test.ts), frame/sidebar/journal.everything.ui.test.ts, frame/sidebar/tape.passing.ui.test.ts.
+- Left: pulling the Rooms list down past its top to flatten (the button and palette do it); Lanes zip by a button, not by
+  merging panes on screen, and there are no pane lanes outside a room; dragging Tape's folded ribbon to scrub, and reloading
+  pages at their scroll and selection on step in (the shell does not know them); ONB-19, ONB-20 and ONB-21 (profile import,
+  password import, default browser) need the Rust host and were left out. Not looked at in a running Mini window.

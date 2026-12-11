@@ -7,11 +7,12 @@
 import "./journal.css";
 import { useEffect, useState } from "preact/hooks";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { KEEP_LADDER, splitByDay, startOfDay, type AsItWasPlan, type JournalEntry, type JournalPane, type KeepDays } from "../../state/journal";
+import { KEEP_LADDER, everythingRows, splitByDay, startOfDay, type AsItWasPlan, type EverythingRow, type JournalEntry, type JournalPane, type KeepDays } from "../../state/journal";
 import {
-  asItWasFor, daysWord, deviceWord, draftAgainAbout, entryIntoNote, forgetJournal, journal, journalLit, journalPrefs, keepJournalEntry, notThisEntry, redoEntry, reopenAsItWas, reopenEntry,
+  asItWasFor, daysWord, deviceWord, draftAgainAbout, entryIntoNote, forgetJournal, journal, journalLit, journalPrefs, keepJournalEntry, notThisEntry, openJournalPane, redoEntry, reopenAsItWas, reopenEntry,
   setKeepMyEntries, setKeptFor, tidyJournal,
 } from "../../state/journalStore";
+import { addressLabel } from "../../state/deskTape";
 import { openUrl } from "../../state/openUrl";
 import { BROWSER_APP } from "../../state/labs";
 import { openCore } from "../../state/store";
@@ -28,6 +29,8 @@ export function JournalList() {
   const prefs = journalPrefs.value;
   const lit = journalLit.value;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // Everything (flow TAB-20): every tab and note in the entries as plain rows instead of the diary. Per sidebar, not stored.
+  const [every, setEvery] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   // Look again every minute, so drafts go at midnight even with the sidebar open and nothing else changing.
   useEffect(() => {
@@ -59,10 +62,16 @@ export function JournalList() {
             {KEEP_LADDER.map((d) => <option key={d} value={String(d)}>{daysWord(d)}</option>)}
           </select>
         </label>
+        <button type="button" class="jr-tgl" aria-pressed={every} onClick={() => setEvery(!every)}
+          title="Every tab and note in your entries as plain rows">
+          <Icon name="list" size={11} />Everything
+        </button>
       </div>
 
       {empty ? (
         <p class="jr-empty" role="status">Nothing is kept yet. Drafts dissolve at midnight.</p>
+      ) : every ? (
+        <Everything rows={everythingRows(s.entries)} now={now} />
       ) : (
         <>
           {today.length > 0 && <ol class="jr-list" aria-label="Today">{today.map((e) => <Entry key={e.id} e={e} now={now} lit={lit === e.id} keepFor={prefs.keepFor} />)}</ol>}
@@ -152,5 +161,26 @@ function Entry({ e, now, lit, keepFor }: { e: JournalEntry; now: number; lit: bo
         <span class="jr-k">{kept ? `Kept on ${deviceWord()} · ${daysWord(e.keepFor ?? keepFor)}` : "Draft · dissolves tonight unless kept"}</span>
       </div>
     </li>
+  );
+}
+
+/** Everything: the tabs, pages and notes in the entries as plain rows, newest first; a press opens one. */
+function Everything({ rows, now }: { rows: readonly EverythingRow[]; now: number }) {
+  if (!rows.length) return <p class="jr-empty" role="status">No tabs or notes in your entries yet.</p>;
+  return (
+    <ul class="jr-all" aria-label="Everything in your entries, newest first">
+      {rows.map(({ pane: p, at }) => {
+        const name = p.title || (p.address ? addressLabel(p.address) : p.appName);
+        return (
+          <li key={`${p.app}:${p.address ?? ""}:${p.title}`}>
+            <button type="button" class="jr-row" onClick={() => { openJournalPane(p); }} aria-label={`Open ${name}, ${p.appName}, ${timeLabel(at, now)}`}>
+              <span class="t">{name}</span>
+              <span class="m">{p.address && p.title ? addressLabel(p.address) : p.appName}</span>
+              <span class="jr-t">{timeLabel(at, now)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
