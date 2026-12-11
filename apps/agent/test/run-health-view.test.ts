@@ -134,6 +134,11 @@ describe("issueViews", () => {
     const out = issueViews(book(issue({ fp: "w", subject: longest }), issue({ fp: "x", subject: `${longest}z` })), [], NOW);
     expect(out.map((v) => v.fp)).toEqual(["w"]);
   });
+  it("lists a circuit Issue, which carries no run ids, in the open group", () => {
+    const circuit = issue({ fp: "bot:b1|circuit_opened|", subject: "bot:b1", signal: "circuit_opened", key: undefined, runIds: [] });
+    const out = issueViews(book(circuit), [], NOW);
+    expect(out.map((v) => [v.fp, v.group, v.signal, v.runIds])).toEqual([["bot:b1|circuit_opened|", "open", "circuit_opened", []]]);
+  });
   it("keeps at most the last five run ids, as strings", () => {
     const v = must(issueViews(book(issue({ runIds: ["a", "b", "c", "d", "e", "f"] })), [], NOW)[0]);
     expect(v.runIds).toEqual(["b", "c", "d", "e", "f"]);

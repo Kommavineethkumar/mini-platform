@@ -180,7 +180,8 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
 
   if (stamp.signals.some((h) => h.id === "finished_clean")) {
     issues.forEach((issue, i) => {
-      if (!isOpenAt(issue, now) || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
+      // A circuit Issue closes with its circuit (`closeCircuitIssue`), never by clean runs.
+      if (issue.signal === "circuit_opened" || !isOpenAt(issue, now) || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
       // Recomputed from the scope, not incremented, so applying the same stamp twice is harmless.
       const cleanSince = cleanRunsSince(scope, issue);
       const onNew = cleanRunsOnNewVersion(scope, issue);
@@ -201,5 +202,48 @@ export function ageBook(book: IssueBook, now: number): IssueBook {
       issues.push(Math.max(issue.lastSeenAt, issue.reopenedAt ?? 0) >= cutoff ? issue : { ...without(issue, "snoozedUntil"), state: "resolved", resolvedReason: "aged_out", resolvedAt: now });
     } else if (Math.max(issue.lastSeenAt, issue.resolvedAt ?? 0) >= cutoff) issues.push(issue);
   }
+  return { v: 1, issues };
+}
+
+/** A bot-level event (not a run): a circuit that opened, `at` when it did. */
+export interface BotEvent { subject: string; signal: "circuit_opened"; at: number }
+
+/**
+ * Folds a bot-level event into the Issue book. Idempotent: an event at or before the Issue's `lastSeenAt` changes nothing and
+ * returns `book` itself. The Issue opens at once and carries no run ids; a later opening counts, and brings back a resolved
+ * Issue or one whose snooze has run out. Muted, ignored and still-snoozed Issues keep their state.
+ */
+export function applyBotEvent(book: IssueBook, ev: BotEvent, now: number): IssueBook {
+  const fp = fingerprint(ev.subject, ev.signal, undefined);
+  const index = book.issues.findIndex((i) => i.fp === fp);
+  const existing = book.issues[index];
+  if (!existing) {
+    const created: Issue = { fp, subject: ev.subject, signal: ev.signal, state: "open", openedAt: ev.at, lastSeenAt: ev.at, count: 1, cleanSince: 0, runIds: [] };
+    return { v: 1, issues: capped([...book.issues, created], now) };
+  }
+  if (existing.lastSeenAt >= ev.at) return book;
+  let next: Issue = { ...existing, count: existing.count + 1, lastSeenAt: ev.at };
+  if (existing.state === "resolved") {
+    next = { ...without(next, "resolvedAt", "resolvedReason"), state: "open", cameBack: true, cleanSince: 0 };
+  } else if (existing.state === "snoozed" && isOpenAt(existing, now)) {
+    next = { ...without(next, "snoozedUntil"), state: "open" };
+  }
+  const issues = book.issues.slice();
+  issues[index] = next;
+  return { v: 1, issues };
+}
+
+/** Whether the bot's circuit Issue is open at `now` (a lapsed snooze is open). */
+export const hasOpenCircuitIssue = (book: IssueBook, botId: string, now: number): boolean =>
+  book.issues.some((i) => i.fp === fingerprint(`bot:${botId}`, "circuit_opened", undefined) && isOpenAt(i, now));
+
+/** The circuit closed: its open Issue resolves as clean. Anything else is left, and `book` is returned itself. */
+export function closeCircuitIssue(book: IssueBook, subject: string, now: number): IssueBook {
+  const fp = fingerprint(subject, "circuit_opened", undefined);
+  const index = book.issues.findIndex((i) => i.fp === fp);
+  const issue = book.issues[index];
+  if (!issue || !isOpenAt(issue, now)) return book;
+  const issues = book.issues.slice();
+  issues[index] = { ...without(issue, "snoozedUntil"), state: "resolved", resolvedReason: "clean", resolvedAt: now };
   return { v: 1, issues };
 }

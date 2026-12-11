@@ -2,7 +2,7 @@
 // that was deleted while the run was being stamped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOOR_KEY } from "../src/core/run-health-records";
-import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, readRing, runHealthSettingOf, runStampKey, stampRun } from "../src/core/run-health-store";
+import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, readRing, recordCircuitClosed, recordCircuitOpened, runHealthSettingOf, runStampKey, stampRun } from "../src/core/run-health-store";
 import { THRESHOLDS } from "../src/core/run-health";
 import type { RunStamp } from "../src/core/run-health";
 import type { Issue } from "../src/core/run-health-issues";
@@ -1102,5 +1102,78 @@ describe("raiseFloor and runHealthSettingOf", () => {
   it("a Clear that cannot record its floor reports undefined", async () => {
     const { kv, store } = await setup();
     expect(await clearRunHealth(store, rejecting(kv, "set"))).toBeUndefined();
+  });
+});
+
+describe("circuit Issues in the store", () => {
+  const FP = "bot:b1|circuit_opened|";
+  /** Counts the writes the Issue book receives. */
+  class CountingKv extends MemoryKv {
+    swaps = 0;
+    override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+      const ok = await super.compareExchange(key, expected, replacement);
+      if (key === ISSUES_KEY && ok) this.swaps += 1;
+      return ok;
+    }
+  }
+  it("records an opening once and shows it in readIssues", async () => {
+    const kv = new CountingKv();
+    expect(await recordCircuitOpened(kv, "b1", 500, () => 10_000)).toBe("recorded");
+    expect(await recordCircuitOpened(kv, "b1", 500, () => 10_000)).toBe("unchanged");
+    expect(kv.swaps).toBe(1);
+    expect((await readIssues(kv)).issues).toMatchObject([{ fp: FP, state: "open", openedAt: 500, count: 1, runIds: [] }]);
+  });
+  it("is removed by clearRunHealth with the rest", async () => {
+    const { kv, store } = await setup();
+    await recordCircuitOpened(kv, "b1", 5000, () => 10_000);
+    await clearRunHealth(store, kv);
+    expect((await readIssues(kv)).issues).toEqual([]);
+  });
+  it("leaves a newer version's book exactly as it is, and fails", async () => {
+    const kv = new MemoryKv();
+    await kv.set(ISSUES_KEY, { v: 2, issues: [] });
+    expect(await recordCircuitOpened(kv, "b1", 500)).toBe("failed");
+    expect(await recordCircuitClosed(kv, "b1")).toBe("failed");
+    expect(kv.data.get(ISSUES_KEY)).toEqual({ v: 2, issues: [] });
+  });
+  it("never throws when the atomic write does", async () => {
+    class Throwing extends MemoryKv {
+      override async compareExchange(): Promise<boolean> { throw new Error("disk"); }
+    }
+    expect(await recordCircuitOpened(new Throwing(), "b1", 500)).toBe("failed");
+    const open = new Throwing();
+    await open.set(ISSUES_KEY, { v: 1, issues: [{ fp: FP, subject: "bot:b1", signal: "circuit_opened", state: "open", openedAt: 1, lastSeenAt: 1, count: 1, runIds: [], cleanSince: 0 }] });
+    expect(await recordCircuitClosed(open, "b1")).toBe("failed");
+  });
+  it("ignores an opening older than the last Clear, and records a newer one", async () => {
+    const kv = new CountingKv();
+    await kv.set(FLOOR_KEY, 600);
+    expect(await recordCircuitOpened(kv, "b1", 500, () => 10_000)).toBe("unchanged");
+    expect(kv.swaps).toBe(0);
+    expect(kv.data.get(ISSUES_KEY)).toBeUndefined();
+    expect(await recordCircuitOpened(kv, "b1", 700, () => 10_000)).toBe("recorded");
+  });
+  it("is not undone by a circuit that is still open after a Clear", async () => {
+    const { kv, store } = await setup();
+    expect(await recordCircuitOpened(kv, "b1", 500, () => 10_000)).toBe("recorded");
+    await clearRunHealth(store, kv, () => 5000);
+    expect(await recordCircuitOpened(kv, "b1", 500, () => 10_000)).toBe("unchanged");
+    expect((await readIssues(kv)).issues).toEqual([]);
+    expect(await recordCircuitOpened(kv, "b1", 6000, () => 10_000)).toBe("recorded");
+  });
+  it("closes the Issue when the circuit closes, and a later opening brings it back", async () => {
+    const kv = new MemoryKv();
+    await recordCircuitOpened(kv, "b1", 500, () => 10_000);
+    expect(await recordCircuitClosed(kv, "b1", () => 10_500)).toBe("closed");
+    expect((await readIssues(kv)).issues[0]).toMatchObject({ state: "resolved", resolvedReason: "clean", resolvedAt: 10_500 });
+    expect(await recordCircuitClosed(kv, "b1", () => 10_600)).toBe("unchanged");
+    expect(await recordCircuitOpened(kv, "b1", 11_000, () => 11_000)).toBe("recorded");
+    expect((await readIssues(kv)).issues[0]).toMatchObject({ state: "open", cameBack: true, count: 2 });
+  });
+  it("leaves a muted Issue and an empty book as they are", async () => {
+    const kv = new MemoryKv();
+    expect(await recordCircuitClosed(kv, "b1")).toBe("unchanged");
+    await kv.set(ISSUES_KEY, { v: 1, issues: [{ fp: FP, subject: "bot:b1", signal: "circuit_opened", state: "muted", openedAt: 1, lastSeenAt: 1, count: 1, runIds: [], cleanSince: 0 }] });
+    expect(await recordCircuitClosed(kv, "b1")).toBe("unchanged");
   });
 });

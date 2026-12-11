@@ -4,7 +4,7 @@
 import { readBotHistory } from "./bot-history";
 import { THRESHOLDS, factsOf } from "./run-health";
 import type { RunStamp } from "./run-health";
-import { applyStamp, ageBook, changeIssue, emptyBook } from "./run-health-issues";
+import { applyBotEvent, applyStamp, ageBook, changeIssue, closeCircuitIssue, emptyBook } from "./run-health-issues";
 import type { IssueBook, IssueChange } from "./run-health-issues";
 import { FLOOR_KEY, ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns,  isNewerValue, ringOf, ringWithoutRuns, runStampKey } from "./run-health-records";
 import type { Ring } from "./run-health-records";
@@ -275,6 +275,41 @@ export async function changeIssueState(kv: KvStore, fp: string, change: IssueCha
     return "failed";
   }
 }
+
+type BotWrite = "recorded" | "closed" | "unchanged" | "failed";
+
+/** Applies `change` to the stored book; `outcome` says what the last attempt did. Never throws; a newer version's book is left alone ("failed"). */
+async function updateBook(kv: KvStore, ok: BotWrite, change: (book: IssueBook) => IssueBook): Promise<BotWrite> {
+  try {
+    let outcome: BotWrite = "unchanged";
+    await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
+      outcome = "unchanged"; // a retried callback starts clean
+      if (isNewerValue(cur)) { outcome = "failed"; return undefined; }
+      const book = bookOf(cur);
+      const next = change(book);
+      if (next === book) return undefined;
+      outcome = ok;
+      return next;
+    });
+    return outcome;
+  } catch {
+    return "failed";
+  }
+}
+
+/** A bot's circuit opened at `at`: an Issue at once, once. An opening from before the last Clear is not recorded again. Never throws. */
+export async function recordCircuitOpened(kv: KvStore, botId: string, at: number, now: () => number = Date.now): Promise<BotWrite> {
+  try {
+    if (at < (await readFloor(kv))) return "unchanged";
+  } catch {
+    return "failed";
+  }
+  return updateBook(kv, "recorded", (book) => applyBotEvent(book, { subject: `bot:${botId}`, signal: "circuit_opened", at }, now()));
+}
+
+/** A bot's circuit closed: its Issue resolves as clean. Never throws. */
+export const recordCircuitClosed = (kv: KvStore, botId: string, now: () => number = Date.now): Promise<BotWrite> =>
+  updateBook(kv, "closed", (book) => closeCircuitIssue(book, `bot:${botId}`, now()));
 
 /**
  * The Issue book and the ring as stored, or `undefined` when the store could not be read or holds a newer version's value.
