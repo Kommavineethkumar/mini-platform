@@ -56,6 +56,8 @@
 .ac-stain-values > li.ac-swapped { color: var(--ink); }
 .ac-swap-choice, .ac-swap-list { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); }
 .ac-swap-list { margin: 0; padding: 0; list-style: none; }
+/* "See what Stain kept" (Labs Stain): a quiet look under the marked lines, set in from the card's edge as they are. */
+.ac-stain-kept { padding: 0 var(--sp-25); }
 
 .ac-preview { margin: 0; max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 

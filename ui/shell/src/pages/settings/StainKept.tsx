@@ -1,11 +1,12 @@
-// Settings › Labs, under Stain while it is on: what Stain's origin index keeps (`GET /api/v1/trust/stain-origins`, shell
-// only). The addresses, amounts and numbers the Agent or a guest read on web pages, for a day, by the site they came from,
-// so a send that carries one later is marked. The person can see them and forget one, or all after a confirm
-// (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never shown by its digits: the host keeps only
-// their hash, so it lists them masked.
+// Settings › Labs, under Stain while it is on, and a stained approval card's "See what Stain kept": what Stain's origin
+// index keeps (`GET /api/v1/trust/stain-origins`, shell only). The addresses, amounts and numbers the Agent or a guest read
+// on web pages, for a day, by the site they came from, so a send that carries one later is marked. The person can see them
+// and forget one, or all after a confirm (`POST /api/v1/trust/stain-origins/forget`). A card or routing number is never
+// shown by its digits: the host keeps only their hash, so it lists them masked. Forgetting changes no card already shown:
+// a card says what was marked when it was raised.
 import { useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
-import { Button, Empty, ErrorNote, Sheet } from "@mini/kit";
+import { Button, Empty, ErrorNote, LinkButton, Sheet } from "@mini/kit";
 import { api } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -110,13 +111,33 @@ export function StainKeptSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** The row under the Stain lab that opens the sheet. */
-export function StainKeptOpener() {
+/**
+ * The button that opens the sheet, and the sheet while it is open. `quiet`: the kit's muted link-style button, so on a card
+ * it reads as a way to look, not a choice beside Allow once and Don't allow. `onClose` runs once the sheet has closed.
+ */
+function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
+  const close = () => { setOpen(false); onClose?.(); };
+  const show = () => setOpen(true);
   return (
-    <div data-stain-kept-opener style={{ margin: "0 0 var(--sp-25)" }}>
-      <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={() => setOpen(true)}>See what Stain kept</Button>
-      {open && <StainKeptSheet onClose={() => setOpen(false)} />}
+    <div data-stain-kept-opener={quiet ? "card" : "labs"} style={quiet ? undefined : { margin: "0 0 var(--sp-25)" }}>
+      {quiet
+        ? <LinkButton tone="muted" size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</LinkButton>
+        : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</Button>}
+      {open && <StainKeptSheet onClose={close} />}
     </div>
   );
+}
+
+/** The row under the Stain lab that opens the sheet. */
+export function StainKeptOpener() {
+  return <KeptOpener quiet={false} />;
+}
+
+/**
+ * The same sheet from a stained approval card (frame/ApprovalCard.tsx), under its "Marked:" lines: a quiet button that opens
+ * it over the card. Opening, forgetting and closing decide nothing on the card. `onClose` runs once the sheet has closed.
+ */
+export function StainKeptCardOpener({ onClose }: { onClose?: () => void }) {
+  return <KeptOpener quiet onClose={onClose} />;
 }

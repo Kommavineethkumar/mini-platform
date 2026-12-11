@@ -2,13 +2,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren, ComponentType } from "preact";
 import { Banner, Button, Dialog, ErrorNote, Field, Kbd, MenuItem, MenuSep, Pill, Popover, ToastStack, UNDO_WINDOW_MS, formatShortcut, type StackToast, textPx } from "@mini/kit";
-import type { ApprovalRequest, Actor, Decision, QuestionAnswer } from "@mini/types";
+import type { ApprovalRequest, Actor, Decision, MiniEvent, QuestionAnswer } from "@mini/types";
 import { api, decideShown, explain } from "../api/client";
 import { PASSWORD_NOTE, QUESTION_TEXT_MAX, buildAnswer, looksSecret, questionOf } from "../pages/requests/logic";
 import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import {
-  appById, confirmDlg, contexts, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
@@ -16,6 +16,7 @@ import { occlude, snapshotSrc, snapshots } from "../state/occlusion";
 import { intersects, toWindowRect } from "./rect";
 import { quickStyleOpen } from "../state/quickStyle";
 import { labBar, labCopyCall, labCueSheet, labTide, labTideLine, labTideSnooze } from "../state/labSignals";
+import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
 import { CUE_SHORTCUT } from "./cueSheetCommands";
 import { SHOW_CALLS_KEY } from "./palette/callToggle";
 import { PIN_KEY } from "./palette/pins";
@@ -32,7 +33,7 @@ import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefus
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
 import { DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
-import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainSwapControls } from "./ApprovalCard";
+import { ApprovalCardBody, ApprovalCardButtons, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
 /** Pictures of the native pages, painted exactly where the pages are while an overlay holds occlusion.
@@ -384,6 +385,31 @@ const placeOf = (r: ApprovalRequest): string | undefined => {
 };
 
 /**
+ * Whether the Stain lab (the Agent's `labsStain`) is on, read only while `wanted` (a card with "Marked:" lines) and the Agent
+ * is here, and again when the Agent's settings change. Off until read, and off when the host can't be asked.
+ */
+function useStainLab(wanted: boolean): boolean {
+  const here = appById.value.has(AGENT_APP);
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    setOn(false);
+    const lab = labById("stain");
+    if (!wanted || !here || !lab) return;
+    let live = true;
+    const pull = () => { readLab(lab).then((v) => { if (live) setOn(v); }, () => { /* the host is away: stays as it was */ }); };
+    pull();
+    const tap = (ev: MiniEvent) => {
+      if (ev.appId !== AGENT_APP || ev.type !== "app.settings") return;
+      if (ev.settings && typeof ev.settings === "object") setOn(labOn((ev.settings as Record<string, unknown>).labsStain));
+      else pull();
+    };
+    eventTaps.add(tap);
+    return () => { live = false; eventTaps.delete(tap); };
+  }, [wanted, here]);
+  return on;
+}
+
+/**
  * Every request but a question, as one approval card (TRUST-SPEC.md 5): the four cells, the preview, and the buttons the
  * matrix allows for the action's kind and risk. Esc closes without deciding; the request keeps waiting.
  *
@@ -405,7 +431,12 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // A guest's Always is a pane scope (TRUST-HOST.md Part 5): the pane is its place, and it binds to no folder or site.
   const place = placeOf(r) ?? base.guest?.pane;
   const card = useMemo(() => refused.reduce(narrowForRefusal, { ...base, offers: base.offers.filter((o) => o.id !== "always" || !!place) }), [base, place, refused]);
-  const armed = useClickGuard(card);
+  // "See what Stain kept" (Labs Stain): the sheet opens over the card and decides nothing. As it closes, the grant buttons
+  // wait the guard again, so a quick second press on the sheet's own buttons never lands on Allow under it.
+  const [keptClosed, setKeptClosed] = useState(0);
+  const stainLab = useStainLab(!!card.stain?.values?.length);
+  const kept: StainKeptLink | undefined = stainLab ? { onClose: () => setKeptClosed((n) => n + 1) } : undefined;
+  const armed = useClickGuard(card, keptClosed);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
   useEffect(() => {
@@ -414,7 +445,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     const later = setTimeout(() => {
       if (card.risk === "high") return;
       const a = document.activeElement as HTMLElement | null;
-      if (!a?.closest(".trust-offer, .ac-sheet, details")) q(".trust-primary")?.focus();
+      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, details")) q(".trust-primary")?.focus();
     }, CLICK_GUARD_MS + 30);
     return () => { clearTimeout(first); clearTimeout(later); };
   }, [key]);
@@ -459,7 +490,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         <span style={{ flex: 1 }} />
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} />}
       </>}>
-      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap}
+      <ApprovalCardBody card={card} refusal={refused.at(-1)?.text} swap={swap} kept={kept}
         extra={sheet && place ? <ScopeSheet card={card} offer={sheet} action={r.action ?? r.capability ?? ""} place={place} isSite={placeIsSite(r)} busy={busy}
           onCancel={() => setSheet(undefined)} onConfirm={(ms, parent) => void decide("allow_always", alwaysLimits(sheet, ms, !base.guest, parent))} /> : null} />
       <div class="muted" style={{ fontSize: textPx(12.5), display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "center" }}>

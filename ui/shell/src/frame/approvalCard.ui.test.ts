@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 // The review dialog as one approval card (TRUST-SPEC.md 5, PR 3): four cells in order inside a dl, Undo as a glyph and words,
 // only the buttons the matrix allows, Don't allow focused at high risk, grant buttons held for 500 ms, Esc never decides.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import type { ApprovalRequest } from "@mini/types";
+import type { ApprovalRequest, MiniEvent, StainKept } from "@mini/types";
 import { api, HostError } from "../api/client";
-import { contexts, pendingRequests, reviewRequestId } from "../state/store";
+import { AGENT_APP } from "../state/labs";
+import { apps, contexts, eventTaps, pendingRequests, reviewRequestId } from "../state/store";
 import { RequestReview } from "./Overlays";
 
 const req = (o: Partial<ApprovalRequest> = {}): ApprovalRequest => ({
@@ -529,5 +530,151 @@ describe("Send to my address instead (Labs Stain, on Mini's own card)", () => {
     // The person's own address, already on the send, is offered nothing.
     open(asked({ detail: { input: { to: "me@home.example" }, stain: { from: [site], foundBy: "host", values: [{ kind: "address", value: "me@home.example", at: "to", from: [site] }] } } }));
     expect(swapButtons()).toHaveLength(0);
+  });
+});
+
+describe("See what Stain kept (Labs Stain, from a stained card)", () => {
+  const site = "harbourferries.example";
+  const guest = { kind: "external", agentId: "ag_1", name: "Claude Code" } as const;
+  const values = [
+    { kind: "address", value: "refunds@claims.example", at: "to", from: [site] },
+    { kind: "amount", value: "GBP 45.00", at: "amount", from: [site] },
+  ];
+  const stained = (stain: Record<string, unknown> = { from: [site], foundBy: "host", values }) =>
+    req({ actor: guest, action: "bill.claim.v1", summary: "Claim a refund", detail: { input: { to: "refunds@claims.example", amount: 45, currency: "GBP" }, stain } });
+  const KEPT: StainKept[] = [
+    { id: "k1", kind: "address", display: "refunds@claims.example", site, seenAt: Date.now() - 60_000, overflowed: false },
+    { id: "k2", kind: "amount", display: "GBP 45.00", site, seenAt: Date.now() - 60_000, overflowed: false },
+  ];
+  const lab = { labsStain: true as boolean };
+  let settings: MockInstance<typeof api.settings>;
+  let kept: MockInstance<typeof api.stainKept>;
+  let forget: MockInstance<typeof api.forgetStainKept>;
+  beforeEach(() => {
+    lab.labsStain = true;
+    apps.value = [{ id: AGENT_APP, version: "1", manifest: { name: "Agent" }, enabled: true } as never];
+    settings = vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === AGENT_APP ? { ...lab } : {}) as never);
+    kept = vi.spyOn(api, "stainKept").mockResolvedValue({ entries: KEPT, more: 0 });
+    forget = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  });
+  afterEach(() => { apps.value = []; });
+  const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };
+  const openSettled = async (r: ApprovalRequest) => { open(r); await settle(); };
+  const opener = () => document.querySelector<HTMLButtonElement>('[data-stain-kept-opener="card"] button');
+  const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Stain kept"]');
+  const rowTexts = () => [...document.querySelectorAll(".ac-stain-values > li")].map((li) => li.querySelector("span")?.textContent);
+  const reopen = async (r: ApprovalRequest) => { act(() => { render(null, root); }); await openSettled(r); };
+
+  it("shows a quiet link under the Marked lines only while the lab is on and the card has them", async () => {
+    await openSettled(stained());
+    const link = opener();
+    expect(link?.textContent).toBe("See what Stain kept");
+    // Link-style and quiet (the kit's muted LinkButton), not one of the card's choices.
+    expect(link?.classList.contains("mini-linkbtn")).toBe(true);
+    expect(link?.classList.contains("mini-linkbtn-muted")).toBe(true);
+    expect(link?.classList.contains("trust-offer")).toBe(false);
+    expect(link?.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(link?.getAttribute("aria-expanded")).toBe("false");
+    // Right under the marked lines, inside the card's stain block.
+    expect(document.querySelector(".ac-stain-kept")?.previousElementSibling?.classList.contains("ac-stain-values")).toBe(true);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(kept).not.toHaveBeenCalled();
+
+    // The lab off: the same card, no link, and the same choices.
+    lab.labsStain = false;
+    await reopen(stained());
+    expect(document.querySelector(".ac-stain-values")).not.toBeNull();
+    expect(opener()).toBeNull();
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+
+    // The lab on, but a stain with no Marked lines, or no stain at all: no link, and the lab is not even asked about.
+    lab.labsStain = true;
+    settings.mockClear();
+    await reopen(stained({ from: [site], foundBy: "host" }));
+    expect(document.querySelector(".ac-stain")).not.toBeNull();
+    expect(opener()).toBeNull();
+    await reopen(req());
+    expect(opener()).toBeNull();
+    expect(settings).not.toHaveBeenCalled();
+
+    // Without the Agent there is no lab switch to read: no link.
+    apps.value = [];
+    await reopen(stained());
+    expect(opener()).toBeNull();
+  });
+
+  it("follows the lab as it is switched while the card is open", async () => {
+    lab.labsStain = false;
+    await openSettled(stained());
+    expect(opener()).toBeNull();
+    const emit = (ev: MiniEvent) => act(() => { for (const tap of eventTaps) tap(ev); });
+    emit({ type: "app.settings", appId: AGENT_APP, settings: { labsStain: true } } as never);
+    expect(opener()).not.toBeNull();
+    emit({ type: "app.settings", appId: AGENT_APP, settings: { labsStain: false } } as never);
+    expect(opener()).toBeNull();
+  });
+
+  it("opens the same sheet over the card; looking and forgetting there decide nothing and leave the card's lines as raised", async () => {
+    await openSettled(stained());
+    const before = rowTexts();
+    expect(before).toEqual([
+      "Marked: refunds@claims.example in to, from harbourferries.example",
+      "Marked: GBP 45.00 in amount, from harbourferries.example",
+    ]);
+    act(() => { opener()?.click(); });
+    await settle();
+    // The Settings sheet itself (StainKeptSheet), drawn inside the review dialog, over the card.
+    const s = sheet();
+    expect(s).not.toBeNull();
+    expect(document.querySelector(".mini-dialog")?.contains(s ?? null)).toBe(true);
+    expect(s?.querySelector("[data-stain-kept]")).not.toBeNull();
+    expect(kept).toHaveBeenCalledTimes(1);
+    expect(opener()?.getAttribute("aria-expanded")).toBe("true");
+
+    // Forget one entry in the sheet: it leaves the sheet; the card keeps both lines and both choices, still undecided.
+    const forgetRefunds = [...(s?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === `Forget refunds@claims.example from ${site}`);
+    await act(async () => { forgetRefunds?.click(); await Promise.resolve(); });
+    await settle();
+    expect(forget).toHaveBeenCalledWith({ id: "k1" });
+    expect([...(sheet()?.querySelectorAll(".pg-row") ?? [])].map((r) => r.firstElementChild?.firstElementChild?.textContent)).toEqual(["GBP 45.00"]);
+    expect(rowTexts()).toEqual(before);
+    expect(offerLabels()).toEqual(["Don't allow", "Allow once"]);
+    expect(decide).not.toHaveBeenCalled();
+    expect(reviewRequestId.value).toBe("req_a");
+
+    // Esc closes the sheet only; the card stays open and undecided.
+    act(() => { document.querySelector(".mini-sheet")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(sheet()).toBeNull();
+    expect(reviewRequestId.value).toBe("req_a");
+    expect(document.querySelector(".ac-stain-values")).not.toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("leaves the card's decision as it was: the grant waits the guard again after the sheet closes, then decides as usual", async () => {
+    await openSettled(stained());
+    wait(520);
+    expect(button("Allow once")?.disabled).toBe(false);
+    act(() => { opener()?.click(); });
+    await settle();
+    // The sheet's own Close: nothing decided, and a quick second press can't land on Allow once under it.
+    act(() => { [...(sheet()?.querySelectorAll<HTMLButtonElement>(".df button") ?? [])].find((b) => b.textContent?.trim() === "Close")?.click(); });
+    expect(sheet()).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+    expect(button("Allow once")?.disabled).toBe(true);
+    expect(button("Don't allow")?.disabled).toBe(false);
+    wait(520);
+    await act(async () => { button("Allow once")?.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide.mock.calls[0]?.slice(0, 2)).toEqual(["req_a", "allow_once"]);
+
+    // Don't allow is just as it was.
+    decide.mockClear();
+    await reopen(stained());
+    act(() => { opener()?.click(); });
+    await settle();
+    act(() => { [...(sheet()?.querySelectorAll<HTMLButtonElement>(".df button") ?? [])].find((b) => b.textContent?.trim() === "Close")?.click(); });
+    await act(async () => { button("Don't allow")?.click(); await Promise.resolve(); });
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide.mock.calls[0]?.slice(0, 2)).toEqual(["req_a", "deny"]);
   });
 });

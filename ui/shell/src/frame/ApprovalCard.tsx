@@ -10,6 +10,7 @@ import {
   sentenceFor, stainNote, stainValueRows, waitLeft,
   type ApprovalCard, type CardCell, type CardFlag, type CardStainSwap, type Offer, type UndoCell,
 } from "../state/trustModel";
+import { StainKeptCardOpener } from "../pages/settings/StainKept";
 
 const FLAG_TEXT: Record<string, string> = {
   injection: "A page asked the agent to do this. Only a one-time yes is possible during this task.",
@@ -36,15 +37,19 @@ function flagNote(card: ApprovalCard, f: CardFlag): string | undefined {
   return `${note.replace(/\.$/, "")}. Only a one-time yes is possible.`;
 }
 
-/** Grant buttons stay disabled for 500 ms after the card mounts or its content changes (spec 5.10, click-through guard). */
-export function useClickGuard(card: ApprovalCard): boolean {
+/**
+ * Grant buttons stay disabled for 500 ms after the card mounts or its content changes (spec 5.10, click-through guard), and
+ * again whenever `again` changes: the review dialog bumps it as a sheet over the card closes ("See what Stain kept"), so a
+ * second press meant for the sheet's own buttons never lands on a grant under it.
+ */
+export function useClickGuard(card: ApprovalCard, again = 0): boolean {
   const key = cardKey(card);
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     setArmed(false);
     const t = setTimeout(() => setArmed(true), CLICK_GUARD_MS);
     return () => clearTimeout(t);
-  }, [key]);
+  }, [key, again]);
   return armed;
 }
 
@@ -100,6 +105,14 @@ export interface StainSwapControls {
   onUndo: () => void;
 }
 
+/**
+ * "See what Stain kept" on the card (Labs Stain on): the review dialog passes it when the lab is on. It opens the sheet that
+ * Settings › Labs › Stain opens (pages/settings/StainKept.tsx); `onClose` runs as that sheet closes. Looking decides nothing.
+ */
+export interface StainKeptLink {
+  onClose?: () => void;
+}
+
 /** "Send to my address instead": one button for one own address, or a button that opens a short list of up to three. */
 function SwapChoice({ from, swapTo, c }: { from: string; swapTo: string[]; c: StainSwapControls }) {
   const [open, setOpen] = useState(false);
@@ -138,8 +151,12 @@ function SwapChoice({ from, swapTo, c }: { from: string; swapTo: string[]; c: St
  * addresses, and for each swap made on the send "Swapped for {address} on this send. Mini still asks you to allow it." with
  * Undo swap (once, after the last: one undo puts the whole send back as it was asked). Allow once and Don't allow stay as they
  * are; a swap only changes the send they decide.
+ *
+ * With `kept` (the review dialog, Labs Stain on) and at least one "Marked:" line, a quiet "See what Stain kept" under the
+ * lines opens the same sheet as Settings › Labs › Stain, over the card. It decides nothing and closes nothing; forgetting
+ * there changes none of these lines, which say what was marked when the request was raised.
  */
-function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapControls }) {
+function StainValues({ card, swap, kept }: { card: ApprovalCard; swap?: StainSwapControls; kept?: StainKeptLink }) {
   const rows = stainValueRows(card.stain, swap?.swapped ?? [], swap?.own ?? [], !!swap?.canSwap);
   if (!rows.length) return null;
   const lastSwap = rows.map((r) => r.kind).lastIndexOf("swapped");
@@ -157,6 +174,7 @@ function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapContr
           </li>
         ))}
       </ul>
+      {kept && rows.some((r) => r.kind === "marked") && <div class="ac-stain-kept"><StainKeptCardOpener onClose={kept.onClose} /></div>}
       {swap?.error && <div class="ac-note warn ac-swap-error" role="alert">{swap.error}</div>}
     </>
   );
@@ -165,9 +183,9 @@ function StainValues({ card, swap }: { card: ApprovalCard; swap?: StainSwapContr
 /**
  * The card's body: who and risk, the because line, the four cells, the preview, and what the flags mean. `refusal` is the plain
  * words for a decision the host just refused (`decideRefusal`), said on the card above the buttons it left. `swap`: "Send to my
- * address instead" under the marked values (`StainValues`).
+ * address instead" under the marked values (`StainValues`). `kept`: "See what Stain kept" under them (Labs Stain on).
  */
-export function ApprovalCardBody({ card, extra, refusal, swap }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls }) {
+export function ApprovalCardBody({ card, extra, refusal, swap, kept }: { card: ApprovalCard; extra?: ComponentChildren; refusal?: string; swap?: StainSwapControls; kept?: StainKeptLink }) {
   const who = guestBadge(card) ?? card.who.name;
   const riskLabel = card.riskClass ? RISK_CLASS_LABEL[card.riskClass] : undefined;
   return (
@@ -195,7 +213,7 @@ export function ApprovalCardBody({ card, extra, refusal, swap }: { card: Approva
         ? (
           <Fragment key={f}>
             <div class="ac-note warn ac-stain" role="note"><span class="ac-stain-mark" aria-hidden="true" /><span>{note}</span></div>
-            <StainValues card={card} swap={swap} />
+            <StainValues card={card} swap={swap} kept={kept} />
           </Fragment>
         )
         : <div key={f} class={`ac-note ${DANGER_FLAGS.has(f) ? "danger" : "warn"}`} role="note">{note}</div>)}
