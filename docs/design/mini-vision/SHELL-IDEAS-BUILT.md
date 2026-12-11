@@ -5508,6 +5508,7 @@ entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
   About, with per-app update marks in the sidebar, but nothing in the band.
 - Built: while a newer Mini is known (`appUpdate.available`), the band's right side shows one update icon, "Mini 1.5.0 is
   available. Open About", which opens Settings › About where the release link is. It goes away once the status says none.
+  (Round 41, UPD-04: the icon now opens a small sheet instead; see "Update and demo flows" below.)
 - On by default: it reads a status the shell already holds; no Rust host change, nothing new fetched or sent, nothing for
   the agent.
 - Code: ui/shell/src/frame/AppUpdateBand.tsx, frame/TopBand.tsx.
@@ -5846,4 +5847,51 @@ default.
 - SYN-12 (personal sync), SYN-14 (phone as a full host, Noise pairing), SYN-15 (route a capability to a paired desktop) and
   SYN-16 (org workspace runner): each needs a server, the Rust host, a native phone Mini or a Portal policy and audit route. Not
   built; rows updated with why.
+
+## Update and demo flows, round 41 (UPD-01, UPD-02, UPD-04, UPD-05, SET-42)
+
+### UPD-04: the band's update icon opens a sheet (on by default, no Labs entry)
+- What was there on main: the host's scheduled check finds a newer Mini (`GET /api/v1/app-update`), the shell toasts it, Settings ›
+  About shows it with Open release page, and the band shows one update icon (SHL-02) that jumped to About.
+- Built: the icon ("Mini 1.5.0 is available. Show details") opens a small sheet anchored under it, never a modal: "Mini 1.5.0", the
+  release date and "pre-release" when the host says so, and how it installs today (by hand from the release page, checked against
+  SHA256SUMS, data stays). Later closes it and keeps the icon; Details opens Settings › About; Open release page links only the https
+  page the host built. A sheet left open closes when the status clears and does not come back by itself.
+- On by default: it reads the status the shell already holds; no Rust host change, nothing new fetched or sent (the page opens only
+  on the person's click, the same page About links), nothing for the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx (`appUpdateFacts`, `appUpdatePage`, `APP_UPDATE_HOW`).
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: release notes and download size (the host's status carries neither), and the signed download, verify, swap at quit and
+  relaunch. Those need the host: there is no signed update feed, compiled-in key or installer step yet
+  (crates/mini-host/src/app_update.rs says why). Not looked at in a running Mini window.
+
+### SET-42: try the demo organisation from Settings › Accounts (on by default, no Labs entry)
+- What was there on main: `mini portal --seed-demo` builds the Acme org and prints its one-time passwords; Accounts' Connect a
+  portal signs in; the sidebar's workspace switcher moves between Personal and Acme › Engineering › Mini 1.4. The README was the
+  only place that said so.
+- Built: a "Try the demo organisation" group in Settings › Accounts with the command
+  (`mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo`, its own folder and a port that does not collide
+  with a local portal on 7420) and a copy button. Sign in to the demo opens the usual Connect a portal dialog with
+  `http://127.0.0.1:7421` and `admin@acme.test` filled in; the password is the one the terminal printed and is never filled in.
+  Once an account is on the demo portal the row says Connected and points at the workspace switcher. Settings search finds it
+  ("Try the demo", "Demo organisation", "Acme demo", "Demo portal").
+- On by default: existing sign-in call only; Mini does not start the demo or read its passwords; nothing new sent; nothing for the
+  agent.
+- Code: ui/shell/src/pages/settings/accountsLogic.ts (`DEMO_COMMAND`, `DEMO_PORTAL_URL`, `demoConnectInitial`,
+  `connectedToDemo`), pages/settings/Accounts.tsx (`DemoOrg`), pages/settings/search.ts.
+- Tests: ui/shell/src/pages/settings/demoOrg.ui.test.ts.
+- Left: a one-click demo inside Mini. The host can start a seeded local portal (`localPortalStart({ seedDemo })`), but it keeps only
+  the setup code from the portal's output, so the demo passwords would be lost; that needs a host change. The README's own demo
+  command still uses 7420.
+
+### Checked and left out
+- UPD-01 (download and verify): already there on main, outside the shell. release.yml builds the universal DMG and ZIP, the Windows
+  installer, portable ZIP and MSIX, the Linux .deb and AppImage, `SHA256SUMS` and (with a key) `SHA256SUMS.minisig`; README § Install
+  gives the minisign and hash steps and the macOS and SmartScreen prompts. Nothing to build in ui/shell; row updated.
+- UPD-02 (command-line install): already there on main. scripts/install.sh takes `--version`, checks the SHA-256 and the minisign
+  signature when a key is set, installs `~/.local/bin/mini` and says when that is not on PATH, and `--uninstall` keeps the data;
+  install.ps1 has `-Uninstall`. Row updated.
+- UPD-05 (org-managed updates): not built. No policy key pins or holds Mini's own version: the host's `ENFORCEMENT` table
+  (crates/mini-host/src/policy.rs) has none, and a new key needs that table, the Portal's mirror and its editor. A shell-only lock
+  would show a policy nothing enforces.
 - Not looked at in a running Mini window.

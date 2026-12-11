@@ -16,14 +16,14 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Browse (`browse.html`) | 68 | 0 | 30 | 9 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 46 | 1 | 49 | 2 | 1 | 99 |
-| Settings (`settings.html`) | 36 | 0 | 55 | 13 | 0 | 104 |
-| **All flows** | **357** | **15** | **236** | **31** | **1** | **640** |
-| New in the vision only (31) | 2 | 0 | 12 | 16 | 1 | 31 |
+| Settings (`settings.html`) | 39 | 0 | 53 | 12 | 0 | 104 |
+| **All flows** | **360** | **15** | **234** | **30** | **1** | **640** |
+| New in the vision only (31) | 2 | 0 | 13 | 15 | 1 | 31 |
 
 Read it honestly:
 
-- **56% of flows are Shipped** (357), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 357 Shipped flows, 258 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **56% of flows are Shipped** (360), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 360 Shipped flows, 261 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -697,7 +697,7 @@ Normalising the labels:
 | [PTL-49](portal.html#flow=PTL-49) Edit the org template | Shipped | Per-app Required / Suggested, an "A new member gets" preview that follows the choice, and a save toast that says what new members get and are offered. The portal keeps no template version number, so there is no "Saved as v5". | read | portal-flows-checked.md |
 | [PTL-50](portal.html#flow=PTL-50) Org knowledge repository setup | Shipped | Repository address, branch, sign-in Segmented (token/ssh key), status Note, entry/folder counts, access-file faults, sync/refresh, disconnect with confirm. | read | portal-flows-checked.md |
 
-### Settings (`settings.html`): Shipped 36 · Partial 55 · Missing 13
+### Settings (`settings.html`): Shipped 39 · Partial 53 · Missing 12
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -745,7 +745,7 @@ Normalising the labels:
 | [SET-39](settings.html#flow=SET-39) Run Mini headless and open in a browser | Partial | mini serve [--port] [--profile] [--dev] ships. Missing: the iframe-fallback state "This site does not allow embedding" with Open in a new tab (only a dev-preview note, Main.tsx:653). Token-printed-once link not verified. | read | settings-looks.md |
 | [SET-40](settings.html#flow=SET-40) Call an action from a terminal | Shipped | mini call <action> [json] [--as-agent] [--no-wait] ships and exits 2 on pending approval. The in-Mini approval prompt and denied path were not traced. | read | settings-looks.md |
 | [SET-41](settings.html#flow=SET-41) Read the log | Partial | mini logs --tail N / --path and scrubbing ship. Scrubber writes [redacted] not [removed]; no home-path masking (/Users/[user]) found by grep in hygiene.rs. | read | settings-looks.md |
-| [SET-42](settings.html#flow=SET-42) Try the demo org | Partial | --seed-demo exists. Accounts sign-in and workspace switching were not read; nothing verified of the Personal/Acme switcher. | name | settings-looks.md |
+| [SET-42](settings.html#flow=SET-42) Try the demo org | Shipped | Round 41: Settings › Accounts › Try the demo organisation shows the command (own folder, port 7421) with Copy and opens Connect a portal filled in with the demo address and admin@acme.test; the seed prints each password once; the workspace switcher lists… | read | settings-looks.md |
 | [SYN-01](settings.html#flow=SYN-01) Mini Relay: choose a connection | Partial | The connection is chosen on cards, on by default: "How devices reach this computer" holds a Quick tunnel and a Named tunnel card (a radio group, arrow keys move, locked while a save runs), and the named card shows the hostname and token fields under it; the… | read | settings-looks.md |
 | [SYN-02](settings.html#flow=SYN-02) Relay pairing with QR | Shipped | Full/Read-only access, Remember this device, QR, link, expiry timer ship. The typed short code ("Show the code") was not verified. | read | settings-looks.md |
 | [SYN-03](settings.html#flow=SYN-03) Persistent link | Shipped | Toggle, copyable link, replace-with-confirm, publishing status pill, ciphertext-only registry explanation ship. "See what the registry holds" disclosure not found. | read | settings-looks.md |
@@ -764,11 +764,11 @@ Normalising the labels:
 | [SYN-16](settings.html#flow=SYN-16) Org workspace runner (new) | Missing | No org workspace-runner policy or audit entry. Vision marks it NEW. Rechecked in round 41: needs a Portal policy key, a runner and an audit route, none of which exist. | read | settings-looks.md |
 | [SYN-17](settings.html#flow=SYN-17) Hide, don't break on unsupported platform (new) | Partial | Behind labs.phoneshell, at phone widths: an app whose manifest says needsComputer is left out, not greyed, of the command bar (its actions, views and app row), with a line under the list naming it and why, and of the sidebar; its panes are left out of the… | read | settings-looks.md |
 | [SYN-18](settings.html#flow=SYN-18) Phone shell: a room is the unit (new) | Partial | Rechecked in round 41: built behind labs.phoneshell (off by default) under 520 px. Home is the Rooms miniature, one pane at a time with a strip and swipes, the sidebar as a sheet, 44 px targets, a commands fan under the thumb, and the approval card as a sheet… | read | settings-looks.md |
-| [UPD-01](settings.html#flow=UPD-01) Download and verify an install | Partial | Release workflow builds macOS universal DMG, Windows NSIS/portable ZIP/MSIX and references SHA256SUMS/minisig (counts only). Linux .deb and the release-page layout were not read. | name | settings-looks.md |
-| [UPD-02](settings.html#flow=UPD-02) Command-line install and uninstall | Partial | install.sh exists with --uninstall; --version, checksum verify and PATH install not read. Vision cites README; script lives under scripts/. | name | settings-looks.md |
+| [UPD-01](settings.html#flow=UPD-01) Download and verify an install | Shipped | Round 41 re-check: release.yml publishes the macOS universal DMG and ZIP, Windows installer, portable ZIP and MSIX, Linux .deb and AppImage, SHA256SUMS and (with a key) SHA256SUMS.minisig; README § Install gives the minisign and hash steps and names the macOS… | read | settings-looks.md |
+| [UPD-02](settings.html#flow=UPD-02) Command-line install and uninstall | Shipped | Round 41 re-check: --version X, SHA-256 against SHA256SUMS and a minisign signature when a key is configured, installs ~/.local/bin/mini and says when that is not on PATH, --uninstall removes the program and says the data was kept; install.ps1 has -Uninstall.… | read | settings-looks.md |
 | [UPD-03](settings.html#flow=UPD-03) Update Mini (manual today) | Partial | About header links "View desktop releases". Missing: the Updates row ("Updates are manual today", Open release page) and the Version/build/Copy rows. | read | settings-looks.md |
-| [UPD-04](settings.html#flow=UPD-04) In-app update of the binary (new) | Missing | No in-app self-update (icon, notes+size, signed download, swap at quit). updatesModel serves app updates only. Vision marks it NEW. | read | settings-looks.md |
-| [UPD-05](settings.html#flow=UPD-05) Update available with org policy (new) | Missing | No managed-update state (lock icon, "Updates are managed by your organisation"). Vision marks it NEW. | read | settings-looks.md |
+| [UPD-04](settings.html#flow=UPD-04) In-app update of the binary (new) | Partial | Round 41: the band's update icon opens a small sheet (version, release date, pre-release, how it installs by hand) with Later, Details and Open release page. Missing, all host work: release notes and size in the status, the signed download and its check, the… | read | settings-looks.md |
+| [UPD-05](settings.html#flow=UPD-05) Update available with org policy (new) | Missing | Round 41 re-check: no policy key pins or holds Mini's own version, so there is nothing to show as managed. Needs a key in the host's ENFORCEMENT table, the Portal's mirror and its editor first; a shell-only lock would show a policy nothing enforces. | read | settings-looks.md |
 | [UPD-06](settings.html#flow=UPD-06) Relaunch and restore after update | Partial | Restored-session strip with Dismiss and focus-return ships (names panes). Missing: tabs/unsaved-draft counts and the post-update "What's new" note. | read | settings-looks.md |
 | [UPD-07](settings.html#flow=UPD-07) Data location and uninstall | Missing | No "Where your data lives" row (profile folder, Reveal, size, uninstall note). MINI_HOME exists only in CLI/docs. | read | settings-looks.md |
 | [STA-01](settings.html#flow=STA-01) Empty app or list | Partial | Kit Empty (icon tile, title, sub, action) exists; the zero-empty-state rule (one sentence + one primary action in every app/pane) was not audited per app. | name | settings-looks.md |
