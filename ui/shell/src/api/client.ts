@@ -138,6 +138,8 @@ export interface InstallReview {
   capabilities: { id: string; reason?: string; constraints?: unknown; label?: string; autoGranted: boolean; perUse?: boolean }[];
   scope: { kind: string; id?: string };
   source?: string;
+  /** The package's SHA-256, as the host computed it from the bytes it will install. */
+  sha256?: string;
   expiresAt?: number;
   /** Set when installing would take over another app's id: the app it removes, and the host's warning (shown above Install). */
   replaces?: ExistingApp;
@@ -168,6 +170,7 @@ export function normalizeReview(raw: any): InstallReview {
     capabilities: Array.isArray(raw?.capabilities) ? raw.capabilities.map((c: any) => ({ id: String(c.id), reason: c.reason || undefined, constraints: c.constraints, label: c.label, autoGranted: Boolean(c.autoGranted), perUse: c.perUse === true ? true : undefined })) : [],
     scope: raw?.scope ?? { kind: "user" },
     source: raw?.source,
+    ...(typeof raw?.sha256 === "string" && /^[0-9a-f]{64}$/i.test(raw.sha256) ? { sha256: raw.sha256.toLowerCase() } : {}),
     expiresAt: raw?.expiresAt,
     ...(raw?.replaces && typeof raw.replaces === "object" ? { replaces: raw.replaces as ExistingApp } : {}),
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),

@@ -31,7 +31,7 @@ import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
 import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
@@ -256,6 +256,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
   const id = useFieldId("lib");
   // LIB-23 (labs.libblocked): Blocked or Yanked with who and when, and a plain line in place of Get.
   const block = labLibBlocked.value && !dev ? blockLine(e, installedApp) : undefined;
+  const can = canSummary(e);
   return (
     <div role="listitem" data-grid-cell class={`card lib-card${selected ? " sel" : ""}`} style={{ "--h": appHue(e.packageId) }}>
       <span class="lib-aw" aria-hidden="true" />
@@ -279,6 +280,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
         </>}
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      {can && <div class="lib-sum muted" data-testid="lib-can">{can}</div>}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
       <div class="lib-tags">

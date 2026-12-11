@@ -248,6 +248,7 @@ export function ReviewDialog(props: {
           <div class="muted" style={{ fontSize: textPx(12.5) }}>{review.app.publisher}{fromFile ? " (not verified)" : ""}{props.updating && from ? ` · updating from ${from}` : ""}</div>
         </div>
       </div>
+      {review.sha256 && <div class="muted mono" data-testid="package-sha256" title={review.sha256} style={{ fontSize: textPx(11.5), userSelect: "text" }}>Package fingerprint (SHA-256) {review.sha256.slice(0, 16)}…</div>}
       {diff.length > 0 && <p data-testid="update-diff" style={{ margin: 0, fontSize: textPx(12.5) }}>{diff.join(" ")}</p>}
       {lines.length > 0 && (
         <p data-testid="capability-summary" style={{ margin: 0, fontSize: textPx(12.5) }}>

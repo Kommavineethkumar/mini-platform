@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
 import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { capabilityInfo } from "../common/capabilities";
+import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
 import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
@@ -243,7 +243,7 @@ export function AppSettings(props: {
           </div>
           <ErrorNote error={toggle.error} />
         </Section></div>
-        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><Chips items={m.capabilities.map((c) => c.id)} /></div>}
+        {m.capabilities.length > 0 && <div><div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Declared in its manifest</div><p data-testid="capability-summary" style={{ margin: "0 0 var(--sp-15)", fontSize: textPx(12.5) }}>{capabilitySummary(m.capabilities)}</p><Chips items={m.capabilities.map((c) => c.id)} /></div>}
       </Body>
 
       {reviewedInstall && reviewedInstall === installKey && (

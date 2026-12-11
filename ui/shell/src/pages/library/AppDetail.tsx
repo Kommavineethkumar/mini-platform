@@ -5,7 +5,7 @@
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
-import { capabilityInfo } from "../common/capabilities";
+import { capabilityInfo, capabilitySummary } from "../common/capabilities";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
@@ -16,7 +16,7 @@ import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
@@ -52,14 +52,13 @@ export function AppDetail(props: {
   const installedCopy = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
   const block = labLibBlocked.value && installedCopy?.source !== "dev" ? blockLine(e, installedCopy) : undefined;
   const blockWords = block && !(blockedHere && e.blocked) ? block : undefined;
-  const caps = e.capabilities ?? [];
   const rel = worksWith(e, props.all ?? []);
   const manifest = (e as { manifest?: Parameters<typeof insideApp>[0] }).manifest;
   const inside = manifest ? insideApp(manifest) : [];
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
   // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
-  const declared = (manifest as { capabilities?: unknown } | undefined)?.capabilities;
-  const asked: typeof caps | undefined = e.capabilities ?? (Array.isArray(declared) ? (declared as typeof caps).filter((c) => c && typeof c.id === "string") : undefined);
+  const asked = askedCapabilities(e);
+  const caps = asked ?? [];
   const lab = labTouch.value && Boolean(asked);
   // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
   const installedApp = e.installed ? appsSignal.value.find((a) => a.id === e.packageId) : undefined;
@@ -144,10 +143,13 @@ export function AppDetail(props: {
         <div>
           <Cap>What it can do</Cap>
           {caps.length === 0
-            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{e.capabilities ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
-            : <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+            ? <div class="muted" style={{ fontSize: textPx(12.5) }}>{asked ? "It asks for no permissions." : "Its permissions are listed before it installs. You choose what to allow."}</div>
+            : <>
+              <p data-testid="capability-summary" style={{ margin: "var(--sp-1) 0 0", fontSize: textPx(12.5) }}>{capabilitySummary(caps)}</p>
+              <ul style={{ margin: "var(--sp-1) 0 0", padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
                 {caps.map((c) => { const i = capabilityInfo(c.id, c); return <li style={{ fontSize: textPx(12.5) }}><span class="mono" style={{ fontWeight: "var(--fw-semibold)" }}>{c.id}</span><span class="muted"> · {i.sentence}</span></li>; })}
-              </ul>}
+              </ul>
+            </>}
         </div>
       )}
       <div>

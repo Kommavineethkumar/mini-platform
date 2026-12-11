@@ -4,6 +4,7 @@ import type { AppKind, CapabilityRequest, CatalogEntry, ContextsTree, Extends, I
 import { HostError, type ExistingApp, type InstallReview, type ShellApp } from "../../api/client";
 import { orgIndex, orgName, scopeLabel } from "../common/scopes";
 import { badgeLabel } from "../../state/appList";
+import { capabilityInfo } from "../common/capabilities";
 
 export type LibTab = "apps" | "installed" | "updates";
 
@@ -72,6 +73,28 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
   return out;
+}
+
+/** What a listing asks for: its own `capabilities` (a Portal's), else the ones declared inside its manifest (the host's catalogue). */
+export function askedCapabilities(e: { capabilities?: CapabilityRequest[] | null; manifest?: unknown }): CapabilityRequest[] | undefined {
+  if (e.capabilities) return e.capabilities;
+  const declared = (e.manifest as { capabilities?: unknown } | null | undefined)?.capabilities;
+  return Array.isArray(declared) ? declared.filter((c): c is CapabilityRequest => Boolean(c) && typeof (c as { id?: unknown }).id === "string") : undefined;
+}
+
+/**
+ * The "will be able to" line on a Library card: the titles of the first `max` things the app asks for, those that can reach
+ * beyond the app (sensitive ones) first, then in the order the app declares them. Undefined when the entry lists none, so a
+ * card never claims "nothing" for an app whose permissions are not shown yet.
+ */
+export function canSummary(e: { capabilities?: CapabilityRequest[] | null; manifest?: unknown }, max = 3): string | undefined {
+  const asked = askedCapabilities(e);
+  if (!asked?.length) return undefined;
+  const infos = asked.map((c) => capabilityInfo(c.id, c));
+  const titles: string[] = [];
+  for (const i of [...infos.filter((x) => x.sensitive), ...infos.filter((x) => !x.sensitive)]) if (!titles.includes(i.title)) titles.push(i.title);
+  const rest = titles.length - max;
+  return `Will be able to: ${titles.slice(0, max).join(", ")}${rest > 0 ? ` and ${rest} more` : ""}.`;
 }
 
 export const catalogKey = (e: Pick<CatalogEntry, "packageId" | "source">) => `${e.source}:${e.packageId}`;

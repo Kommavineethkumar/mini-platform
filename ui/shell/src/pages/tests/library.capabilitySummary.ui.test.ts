@@ -1,0 +1,86 @@
+// @vitest-environment happy-dom
+// The same plain capability summary on every Library surface that lists permissions: the catalogue card ("Will be able to"),
+// the app's detail sheet and its settings page. The install review's package fingerprint comes from the host's review.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import type { CapabilityRequest } from "@mini/types";
+import { act } from "preact/test-utils";
+import { CatalogGrid } from "../library";
+import { AppDetail } from "../library/AppDetail";
+import { AppSettings } from "../library/AppSettings";
+import { askedCapabilities, canSummary, type RichEntry } from "../library/logic";
+import { api, normalizeReview } from "../../api/client";
+import { apps } from "../../state";
+
+const CAPS = [{ id: "storage.kv" }, { id: "notify" }, { id: "host.pty", reason: "Run your build" }, { id: "net.fetch" }, { id: "vault" }] as CapabilityRequest[];
+
+const entry = (o: Partial<RichEntry> = {}): RichEntry => ({
+  packageId: "dev.test.term", version: "1.3.0", name: "Terminal Buddy", publisher: "Lantern Tools", description: "A terminal helper", category: "developer",
+  scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o,
+} as RichEntry);
+
+let root: HTMLElement;
+beforeEach(() => {
+  vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
+  vi.spyOn(api, "portal").mockImplementation((async () => []) as typeof api.portal);
+  root = document.createElement("div"); document.body.appendChild(root);
+});
+afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); apps.value = []; });
+
+const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+const q = (s: string) => document.body.querySelector<HTMLElement>(s);
+
+describe("canSummary", () => {
+  it("names the first three things it asks for, the ones that reach beyond the app first", () => {
+    expect(canSummary({ capabilities: CAPS })).toBe("Will be able to: Terminal, Network, Vault and 2 more.");
+  });
+  it("lists everything when three or fewer, without a count", () => {
+    expect(canSummary({ capabilities: [{ id: "storage.kv" }, { id: "host.pty" }] })).toBe("Will be able to: Terminal, Its own storage.");
+  });
+  it("reads the host's catalogue shape, where the asks sit inside the manifest", () => {
+    expect(canSummary({ manifest: { capabilities: [{ id: "host.pty" }, { id: 7 }, null] } })).toBe("Will be able to: Terminal.");
+    expect(askedCapabilities({ manifest: { capabilities: "nope" } })).toBeUndefined();
+  });
+  it("says nothing when the entry lists no permissions, rather than claiming there are none", () => {
+    expect(canSummary({})).toBeUndefined();
+    expect(canSummary({ capabilities: [] })).toBeUndefined();
+  });
+});
+
+describe("the catalogue card", () => {
+  it("shows the line under the summary only for an entry that lists permissions", () => {
+    act(() => render(h(CatalogGrid, { entries: [entry({ capabilities: CAPS }), entry({ packageId: "dev.test.bare", name: "Bare" })], tree: undefined, onOpen() {}, onGet() {}, onUpdate() {} }), root));
+    const lines = [...document.body.querySelectorAll('[data-testid="lib-can"]')];
+    expect(lines.map((l) => l.textContent)).toEqual(["Will be able to: Terminal, Network, Vault and 2 more."]);
+  });
+});
+
+describe("the detail sheet", () => {
+  it("puts the summary above the permission list, from a manifest's asks too", async () => {
+    act(() => render(h(AppDetail, { entry: entry({ manifest: { capabilities: [{ id: "storage.kv" }, { id: "host.pty" }] } } as never), tree: undefined, onClose() {}, onGet() {}, onUpdate() {}, onSettings() {} }), root));
+    await tick();
+    expect(q('[data-testid="capability-summary"]')?.textContent).toBe("Uses its own storage, terminal.");
+  });
+});
+
+describe("the settings page", () => {
+  it("summarises what the app declares", async () => {
+    const app = {
+      id: "dev.fixture.term", version: "1.0.0", scope: { kind: "user" }, source: "local", sha256: "x", installedAt: 1, enabled: true, required: false, settings: {}, grants: [],
+      manifest: { id: "dev.fixture.term", name: "Fixture", version: "1.0.0", publisher: { name: "Fixture" }, actions: [], views: [], capabilities: [{ id: "storage.kv" }, { id: "notify" }] },
+    } as unknown as Awaited<ReturnType<typeof api.app>>;
+    vi.spyOn(api, "app").mockResolvedValue(app);
+    await act(async () => { render(h(AppSettings, { appId: app.id, tree: undefined, onBack() {}, openApp() {}, toast() {}, onGone() {} }), root); });
+    await vi.waitFor(() => expect(q('[data-testid="capability-summary"]')).not.toBeNull());
+    expect(q('[data-testid="capability-summary"]')?.textContent).toBe("Uses its own storage, notifications. No network, no terminal or programs.");
+  });
+});
+
+describe("normalizeReview", () => {
+  it("keeps the host's package fingerprint, and drops anything that is not a SHA-256", () => {
+    const sha = "AB".repeat(32);
+    expect(normalizeReview({ id: "r1", appId: "a", sha256: sha }).sha256).toBe(sha.toLowerCase());
+    expect(normalizeReview({ id: "r1", appId: "a", sha256: "short" }).sha256).toBeUndefined();
+    expect(normalizeReview({ id: "r1", appId: "a" }).sha256).toBeUndefined();
+  });
+});
