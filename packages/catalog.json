@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.17.0",
-    "sha256": "c57f9a5ac299fb58089994f49a01ca1cb6d2c1baff1d156a7466ca1705657c0d",
-    "size": 1160806,
+    "sha256": "9f1a32e8a614aa5d5e6c9948a5b3f6173adf2f942d7247c1f4381528336a67c9",
+    "size": 1161234,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4066,7 +4066,7 @@
           "key": "failureAlerts",
           "type": "boolean",
           "title": "Tell me when a bot fails while I am away",
-          "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it. Nothing is shown while do-not-disturb is on.",
+          "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the top bar when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
           "default": false
         },
         {

@@ -733,7 +733,7 @@ settings.add("Agent", () => [
   ui.setRow("Daily and weekly digests", "", sSw("memoryDigests")),
   ui.setRow("Keep weekly digests (days)", "", sNum("memoryDigestWeeklyDays", 7)),
   ui.setRow("Notice when a run goes wrong", "A Noticed line under a run that went wrong, and repeated problems in the Issues tab", sSw("runHealth")),
-  ui.setRow("Tell me when a bot fails while I am away", "A short island notice; off while do-not-disturb is on", sSw("failureAlerts")),
+  ui.setRow("Tell me when a bot fails while I am away", "A short top-bar notice; nothing is shown while do-not-disturb is on", sSw("failureAlerts")),
   ui.setRow("Let chats flag problems", "Bots can already note a problem with a run; this lets chats do it too. The notes stay on this device", sSw("reportIssueChats")),
 ]);
 

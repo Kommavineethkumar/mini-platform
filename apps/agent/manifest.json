@@ -3507,7 +3507,7 @@
       "key": "failureAlerts",
       "type": "boolean",
       "title": "Tell me when a bot fails while I am away",
-      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it. Nothing is shown while do-not-disturb is on.",
+      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the top bar when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
       "default": false
     },
     {
