@@ -233,8 +233,9 @@ export function useOcclusion(open: boolean, reason: string) {
 export { copyText } from "./clipboard";
 
 /** Copy `text`, and say how it went: a plain toast when it worked, a failure toast (failure icon and colour, not the check mark) when it did not. */
-export async function copyAndToast(text: string, done: string, failed: string): Promise<boolean> {
-  const ok = await copyText(text);
+export async function copyAndToast(text: string, done: string, failed: string, current?: () => boolean): Promise<boolean> {
+  const ok = await copyText(text, current);
+  if (current && !current()) return false;
   if (ok) mini.ui.toast(done); else mini.ui.toastError(failed);
   return ok;
 }
