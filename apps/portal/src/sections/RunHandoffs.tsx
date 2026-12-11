@@ -25,7 +25,8 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
   };
   const rows = res.data?.[direction] ?? [];
   const current = res.error ? undefined : rows.find((row) => row.id === open);
-  const now = useNow(15_000);
+  const [lastChecked, setLastChecked] = useState(0);
+  const now = Math.max(useNow(15_000), lastChecked);
 
   return (
     <Section title="Run handoffs" sub="Review what a teammate chose to share before taking responsibility. A decision here does not start an Agent run." gap={12}>
@@ -53,7 +54,7 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
         ) : null}
       </Async>
       {current && <Review key={`${current.id}:${current.version}`} account={account} offer={current} now={now}
-        refreshing={res.loading} refresh={refresh} currentReview={currentReview}
+        refreshing={res.loading} refresh={refresh} currentReview={currentReview} onExpired={setLastChecked}
         onEvidence={(snapshot) => s.go("shared", { snapshot })}
         onReceipt={(receipt) => {
           const data = res.data;
@@ -65,8 +66,8 @@ export function RunHandoffs({ account, org }: { account: string; org: string }) 
   );
 }
 
-function Review({ account, offer, now, refreshing, refresh, currentReview, onEvidence, onReceipt }: {
-  account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean;
+function Review({ account, offer, now, refreshing, refresh, currentReview, onExpired, onEvidence, onReceipt }: {
+  account: string; offer: RunHandoff; now: number; refreshing: boolean; refresh: () => Promise<void>; currentReview: () => boolean; onExpired: (at: number) => void;
   onEvidence: (snapshot: string) => void; onReceipt: (offer: RunHandoff) => void;
 }) {
   const s = useSession();
@@ -90,6 +91,8 @@ function Review({ account, offer, now, refreshing, refresh, currentReview, onEvi
   async function decide(action: RunHandoffAction) {
     if (!live.current || deciding.current || disabled || !currentReview() || status !== "offered" || s.account !== account || bare(s.org.id) !== offer.orgId) return;
     if (action === "withdraw" ? !sender : !recipient || (action === "accept" && missingEvidence)) return;
+    const checked = Date.now();
+    if (offer.expiresAt <= checked) { onExpired(checked); return; }
     deciding.current = true; setBusy(true); setError(null);
     try {
       const receipt = await api.decideRunHandoff(account, offer, action, draft.current.choice.trim() || undefined, draft.current.step || undefined);
