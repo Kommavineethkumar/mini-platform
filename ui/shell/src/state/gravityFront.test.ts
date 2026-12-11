@@ -86,7 +86,7 @@ describe("resurfaceOfNote", () => {
     const r = resurfaceOfNote(note({ pages: ["https://a.example/one", "https://a.example/two", "https://a.example/three"], tabs: ["both", "saved"] }), [both, priv, red, otherApp, notOpened]);
     expect(r?.rows.map((x) => x.entry.id)).toEqual(["both"]);
     const many = Array.from({ length: 6 }, (_, i) => tab(`m${i}`, { url: `https://b.example/${i}` }));
-    const r2 = resurfaceOfNote(note({ pages: many.map((m) => m.url!) }), many);
+    const r2 = resurfaceOfNote(note({ pages: many.map((m) => m.url ?? "") }), many);
     expect(r2?.rows).toHaveLength(RESURFACE_MAX);
     expect(resurfaceOfNote(note({ pages: ["https://b.example/0"] }), [tab("x", { url: "https://b.example/0" })], () => true)).toBeNull();
   });

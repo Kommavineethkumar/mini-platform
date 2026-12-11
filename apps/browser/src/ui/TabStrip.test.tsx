@@ -139,7 +139,7 @@ describe("TabStrip asking mark", () => {
     activeTab.value = tabs.value.tabs[0];
     askingLines.value = { b: "b.example is asking to use your camera" };
     await show();
-    const mark = markOf("b")!;
+    const mark = markOf("b"); if (!mark) throw new Error("no asking mark on b");
     expect(mark).toBeTruthy();
     expect(mark.getAttribute("role")).toBe("img");
     expect(mark.getAttribute("aria-label")).toBe("b.example is asking to use your camera");
@@ -170,7 +170,7 @@ describe("TabStrip asking mark", () => {
     activeTab.value = tabs.value.tabs[0];
     askingLines.value = { b: "Asking to use your camera" };
     await show();
-    const mark = markOf("b")!;
+    const mark = markOf("b"); if (!mark) throw new Error("no asking mark on b");
     expect(mark.closest("button")).toBeNull();
     await act(async () => { mark.click(); });
     expect(activate).toHaveBeenCalledWith("b");

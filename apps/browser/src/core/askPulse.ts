@@ -46,5 +46,5 @@ export function askingByTab(q: readonly Prompt[], tabs: readonly { id: string; p
  */
 export function stripAsking(lines: Readonly<Record<string, string>>, tabId: string, inFront: boolean): string | null {
   if (inFront) return null;
-  return Object.prototype.hasOwnProperty.call(lines, tabId) ? lines[tabId]! : null;
+  return Object.hasOwn(lines, tabId) ? (lines[tabId] ?? null) : null;
 }

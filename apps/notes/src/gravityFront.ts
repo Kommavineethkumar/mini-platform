@@ -57,7 +57,7 @@ export function pageOf(url: string): string | null {
   }
 }
 
-const LINK = /https?:\/\/[^\s<>"'`\]\[]+/gi;
+const LINK = /https?:\/\/[^\s<>"'`\][]+/gi;
 
 /** The pages a note's web links point to, each once, in the order written, at most `FRONT_MAX_PAGES`. Pure. */
 export function linkedPages(text: string): string[] {

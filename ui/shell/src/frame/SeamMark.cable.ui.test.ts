@@ -19,6 +19,7 @@ import { labCables, labSeams, resetLabsForTest } from "../state/labs";
 import { clearSeams, recordSeam, seamLog } from "../state/seamsSession";
 import { dividerSeams } from "../state/seamDivider";
 import { seamPairs } from "../state/seams";
+import type { FrameCommandReply } from "../state/bridgeMsg";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -26,8 +27,8 @@ const B = "dev.mini.browser";
 const shown = [{ id: "b1", appId: B }, { id: "n1", appId: NOTES_APP }];
 const WORDS = "roasted within 48 hours of order";
 let root: HTMLElement;
-let calls: { item: string; name: string; args: any }[] = [];
-let answer: (name: string) => any = () => ({ output: { ok: true } });
+let calls: { item: string; name: string; args: unknown }[] = [];
+let answer: (name: string) => FrameCommandReply = () => ({ output: { ok: true } });
 
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);

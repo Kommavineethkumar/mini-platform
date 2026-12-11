@@ -34,7 +34,7 @@ const fact = (n: 1 | 2 | 3) => card()?.querySelector(`.mini-fail-fact[data-step=
 
 async function editAndSave(text = "# Mine") {
   await press("Edit");
-  const area = root.querySelector<HTMLTextAreaElement>("textarea")!;
+  const area = root.querySelector<HTMLTextAreaElement>("textarea"); if (!area) throw new Error("no textarea");
   await act(async () => { area.value = text; area.dispatchEvent(new Event("input", { bubbles: true })); });
   await press("Save file");
 }
@@ -106,7 +106,7 @@ describe("a failed save in Files", () => {
     apiMocks.write.mockRejectedValueOnce(coded("capability_not_granted", "host.fs write not granted"));
     await editAndSave();
     expect(card()?.dataset.failure).toBe("appReadOnly");
-    expect([...card()!.querySelectorAll(".mini-fail-acts button")].map((x) => x.textContent)).toEqual(["Details"]);
+    expect([...(card()?.querySelectorAll(".mini-fail-acts button") ?? [])].map((x) => x.textContent)).toEqual(["Details"]);
     expect(fact(3)).toContain("Settings › Apps");
   });
 
@@ -127,7 +127,7 @@ describe("a failed save in Files", () => {
     apiMocks.write.mockRejectedValueOnce(coded("not_found", "/w does not exist"));
     await editAndSave("# Keep me");
     expect(card()?.dataset.failure).toBe("gone");
-    expect([...card()!.querySelectorAll(".mini-fail-acts button")].map((x) => x.textContent)).toEqual(["Copy your edits", "Details"]);
+    expect([...(card()?.querySelectorAll(".mini-fail-acts button") ?? [])].map((x) => x.textContent)).toEqual(["Copy your edits", "Details"]);
     expect(writeText).not.toHaveBeenCalled();
     await press("Copy your edits");
     expect(writeText).toHaveBeenCalledWith("# Keep me");
