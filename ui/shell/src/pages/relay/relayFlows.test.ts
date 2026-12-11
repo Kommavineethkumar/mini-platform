@@ -9,16 +9,17 @@ import { RelayFollowHostApps } from "./FollowHostApps";
 import { deviceOnline, tunnelReadout } from "./model";
 
 describe("deviceOnline (SYN-04)", () => {
-  const devices = [{ id: "a", label: "iPhone" }, { id: "b", label: "iPad" }];
+  const iphone = { id: "a", label: "iPhone" }, ipad = { id: "b", label: "iPad" };
+  const devices = [iphone, ipad];
   it("is true only while a remembered session carries the device's label", () => {
-    expect(deviceOnline(devices[0]!, devices, [{ label: "iPhone", remembered: true }])).toBe(true);
-    expect(deviceOnline(devices[1]!, devices, [{ label: "iPhone", remembered: true }])).toBe(false);
+    expect(deviceOnline(iphone, devices, [{ label: "iPhone", remembered: true }])).toBe(true);
+    expect(deviceOnline(ipad, devices, [{ label: "iPhone", remembered: true }])).toBe(false);
     // A session paired with a fresh code is not the remembered device, even with the same name.
-    expect(deviceOnline(devices[0]!, devices, [{ label: "iPhone" }])).toBe(false);
+    expect(deviceOnline(iphone, devices, [{ label: "iPhone" }])).toBe(false);
   });
   it("gives no answer when the label does not name one device", () => {
-    const twins = [{ id: "a", label: "iPhone" }, { id: "b", label: "iPhone" }];
-    expect(deviceOnline(twins[0]!, twins, [{ label: "iPhone", remembered: true }])).toBeUndefined();
+    const twins = [iphone, { id: "b", label: "iPhone" }];
+    expect(deviceOnline(iphone, twins, [{ label: "iPhone", remembered: true }])).toBeUndefined();
     expect(deviceOnline({ id: "c", label: "" }, [{ id: "c", label: "" }], [])).toBeUndefined();
   });
 });
@@ -39,7 +40,7 @@ describe("lastConnectedNote (SYN-10)", () => {
   const now = new Date(2026, 11, 11, 16, 0).getTime();
   const at = new Date(2026, 11, 11, 15, 10).getTime();
   it("says when the other computer was last reached while the link is down", () => {
-    const note = lastConnectedNote({ state: "offline" }, at, now)!;
+    const note = lastConnectedNote({ state: "offline" }, at, now) ?? "";
     expect(note).toMatch(/^Last connected .*3:10/);
     expect(note).toContain("out of date");
     expect(lastConnectedNote({ state: "offline" }, new Date(2026, 11, 9, 15, 10).getTime(), now)).toMatch(/Dec 9/);
@@ -72,7 +73,7 @@ describe("Follow host apps (SYN-11)", () => {
     const set = vi.spyOn(api, "setRelayFollow").mockResolvedValue({ ok: true, followHostApps: true, relaySession: "mrs_1" });
     await act(() => render(h(RelayFollowHostApps, {}), root));
     expect(toggle()?.getAttribute("aria-checked")).toBe("false");
-    await act(() => toggle()!.click()); await settle();
+    await act(() => toggle()?.click()); await settle();
     expect(set).toHaveBeenCalledWith(true);
     expect(relayFollowHostApps.value).toBe(true);
     expect(toggle()?.getAttribute("aria-checked")).toBe("true");
@@ -82,7 +83,7 @@ describe("Follow host apps (SYN-11)", () => {
     asSession("mrs_1");
     vi.spyOn(api, "setRelayFollow").mockRejectedValue(new Error("No active Relay session."));
     await act(() => render(h(RelayFollowHostApps, {}), root));
-    await act(() => toggle()!.click()); await settle();
+    await act(() => toggle()?.click()); await settle();
     expect(relayFollowHostApps.value).toBe(false);
     expect(toggle()?.getAttribute("aria-checked")).toBe("false");
     expect(root.textContent).toContain("Follow host apps was not changed");

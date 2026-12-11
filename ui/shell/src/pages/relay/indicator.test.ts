@@ -61,7 +61,7 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
     { id: "mrs_2", label: "Studio iPad", createdAt: 1, lastSeenAt: 2, expiresAt: 3, scope: "read-only" },
   ] });
   // A press opens the chip's menu (SYN-07): what Relay is doing, the sessions by name, and Relay settings.
-  await act(() => indicator()!.click()); await tick(0);
+  await act(() => indicator()?.click()); await tick(0);
   expect(navigate).not.toHaveBeenCalled();
   expect(indicator()?.getAttribute("aria-expanded")).toBe("true");
   const menu = () => document.querySelector<HTMLElement>('[role="menu"][aria-label="Mini Relay"]');
@@ -69,8 +69,8 @@ it("tracks starting, running, session counts, errors and stop, and opens Relay",
   expect(menu()?.textContent).toContain("My iPhone");
   expect(menu()?.textContent).toContain("Studio iPad");
   expect(menu()?.textContent).toContain("Read-only");
-  const settings = [...menu()!.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.includes("Relay settings…"))!;
-  await act(() => settings.click()); await tick(0);
+  const settings = [...(menu()?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])].find((b) => b.textContent?.includes("Relay settings…"));
+  await act(() => settings?.click()); await tick(0);
   expect(navigate).toHaveBeenCalledWith("settings/relay");
   expect(menu()).toBeNull();
   current.status.state = "error";

@@ -40,7 +40,7 @@ describe("Remembered devices", () => {
     expect(confirmDlg.value?.body).toContain("new pairing code");
     expect(confirmDlg.value?.danger).toBe(true);
     expect(api.forgetRelayDevice).not.toHaveBeenCalled();
-    await act(async () => { await confirmDlg.value!.run(); }); await settle();
+    await act(async () => { await confirmDlg.value?.run(); }); await settle();
     expect(api.forgetRelayDevice).toHaveBeenCalledWith("mdi_1");
     expect(root.textContent).not.toContain("My iPhone"); expect(root.textContent).toContain("iPad");
   });
@@ -59,7 +59,7 @@ describe("Remembered devices", () => {
     vi.mocked(api.forgetRelayDevice).mockRejectedValueOnce(new Error("Relay is busy"));
     await act(() => render(h(RelayDevices, { sessions: 0 }), root)); await settle();
     await act(() => button("Forget My iPhone").click()); await settle();
-    await act(async () => { await confirmDlg.value!.run(); }); await settle();
+    await act(async () => { await confirmDlg.value?.run(); }); await settle();
     expect(root.textContent).toContain("Relay is busy");
     expect(root.textContent).toContain("My iPhone");
   });
