@@ -32,6 +32,18 @@ function mount(o: Partial<NextVersionProps> = {}) {
   return { el, props };
 }
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement | undefined;
+/** The button, or a failure that names it. */
+const need = (el: HTMLElement, text: string): HTMLButtonElement => {
+  const b = button(el, text);
+  if (!b) throw new Error(`no "${text}" button`);
+  return b;
+};
+/** The nth pending answer, or a failure that says none was asked for. */
+const nth = <T,>(list: readonly T[], i: number): T => {
+  const v = list[i];
+  if (v === undefined) throw new Error(`nothing pending at ${i}`);
+  return v;
+};
 
 describe("NextVersion", () => {
   it("offers a draft when the frame has open comments, and not without them or on a view-only board", () => {
@@ -154,9 +166,9 @@ it("places one frame and one receipt when the same reviewed draft is submitted t
   host = el;
   document.body.append(el);
   await act(() => { render(<Harness />, el); });
-  await act(async () => { button(el, "Draft next version")!.click(); });
+  await act(async () => { need(el, "Draft next version").click(); });
   await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
-  const place = button(el, "Place beside Sign up")!;
+  const place = need(el, "Place beside Sign up");
   await act(() => { place.click(); place.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
@@ -181,15 +193,15 @@ it("does not show a delayed Agent draft from another board even when the frame I
   }
   const el = document.createElement("div"); host = el; document.body.append(el);
   await act(() => { render(<Harness board={oldBoard} />, el); });
-  await act(() => { button(el, "Draft next version")!.click(); });
+  await act(() => { need(el, "Draft next version").click(); });
   await act(() => { render(<Harness board={newBoard} />, el); });
   expect(button(el, "Draft next version")?.disabled).toBe(false);
-  await act(async () => { finish[0]!({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await act(async () => { nth(finish, 0)({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
   expect(el.textContent).not.toContain("Old board answer");
   expect(button(el, "Place beside Sign up")).toBeUndefined();
-  await act(() => { button(el, "Draft next version")!.click(); });
+  await act(() => { need(el, "Draft next version").click(); });
   expect(call).toHaveBeenCalledTimes(2);
-  await act(async () => { finish[1]!({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await act(async () => { nth(finish, 1)({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
   await vi.waitFor(() => expect(el.textContent).toContain("New board answer"));
   await act(() => { render(<Harness board={oldBoard} />, el); });
   expect(el.textContent).not.toContain("New board answer");

@@ -135,6 +135,11 @@ it("allows the next task to choose a model while the old catalog request is pend
     ? { task: path === "/tasks/t2" ? { ...task, id: "t2", title: "Next review" } : task, reviewedRevision: rev }
     : { proposal: { id: "s1", projectId: "p1" } });
   const pending: ((value: Awaited<ReturnType<typeof f.catalog>>) => void)[] = [];
+  const answer = (i: number) => {
+    const send = pending[i];
+    if (!send) throw new Error(`no catalog request pending at ${i}`);
+    return send;
+  };
   f.catalog.mockImplementation(() => new Promise(resolve => { pending.push(resolve); }));
   await show(f.mini);
   await click("Choose a text model");
@@ -143,11 +148,11 @@ it("allows the next task to choose a model while the old catalog request is pend
   await click("Choose a text model");
   expect(f.catalog).toHaveBeenCalledTimes(2);
 
-  await act(async () => { pending[0]!({ models: [{ id: "old", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  await act(async () => { answer(0)({ models: [{ id: "old", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
   expect(root.querySelector("select")).toBeNull();
   expect(button("Choose a text model")?.disabled).toBe(true);
 
-  await act(async () => { pending[1]!({ models: [{ id: "current", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
+  await act(async () => { answer(1)({ models: [{ id: "current", provider: "local", kind: "openai_compatible" }], textOnlyOnce: true }); });
   expect(root.querySelector("select")?.textContent).toContain("current");
   expect(root.querySelector("select")?.textContent).not.toContain("old");
   expect(f.complete).not.toHaveBeenCalled();
