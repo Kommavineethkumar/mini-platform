@@ -17,7 +17,7 @@ import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
   DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
-  topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
+  topLevel, transact, validShape, type BoxKind, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
@@ -35,7 +35,7 @@ import { boardPicture } from "./boardPicture";
 import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
-import { placeSeams, seamShape } from "./seams";
+import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { diagramOn } from "./diagramAsk";
@@ -155,6 +155,18 @@ export function App() {
   useEffect(() => mini.on("command", (c) => { if (wantsChat((c as { args?: unknown }).args)) setChatOpen(true); }), []);
   /** Living seams (labs): what "Go to where it came from" does here (set each render below, once the board helpers exist). */
   const seamActs = useRef<(params: unknown) => Promise<void>>(async () => {});
+  /** Living seams (labs): a quote put on the board, and the seam's Undo of one (set each render below). */
+  type SeamAnswer = { ok: boolean; reason?: string; landing?: string };
+  const seamQuoteActs = useRef<(input: unknown) => Promise<SeamAnswer>>(async () => ({ ok: false }));
+  const seamUndoActs = useRef<(input: unknown) => Promise<SeamAnswer>>(async () => ({ ok: false }));
+  const quoteLandings = useRef(createQuoteLandings());
+  useEffect(() => {
+    const handle = (() => { try { return (mini as { handle?: typeof mini.handle }).handle?.bind(mini); } catch { return undefined; /* not hosted yet */ } })();
+    if (!handle) return;
+    const offQuote = handle(SEAM_QUOTE, (input: unknown) => seamQuoteActs.current(input));
+    const offUndo = handle(SEAM_UNDO, (input: unknown) => seamUndoActs.current(input));
+    return () => { offQuote(); offUndo(); };
+  }, []);
   /** One surface (labs): show the sticky a view param names (set below, once the board helpers exist). */
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
   /** Links: follow a link to a frame or shapes (set below, once navigation exists). */
@@ -1221,6 +1233,47 @@ export function App() {
     setSelection([want]);
     setViewport({ zoom, x: b.x + b.w / 2 - w / 2 / zoom, y: b.y + b.h / 2 - h / 2 / zoom }, true);
     canvasRef.current?.focus();
+  };
+  // Quote the selection onto the board (seams.ts, labs): only the person's press of "Quote into Canvas" on the Lasso card
+  // beside a pane next to this one sends `seam.quote`. The quote becomes a sticky with its source, in the middle of what this
+  // pane shows, as one step of the board's Undo; the landing token lets the seam's ledger take it back off. The keyboard
+  // stays where the person is.
+  const boardKey = (r: CanvasRoom | null): string | null => (r ? `${r.scope.key}|${copyBoard ?? ""}` : null);
+  const quoteState = (r: CanvasRoom | null): QuoteBoardState => ({
+    status: r?.status ?? "none", team: !!r && r.scope.kind !== "personal", readOnly: !r || r.readOnly,
+    full: capacity(store.current.doc.size).state === "full", past: past.open, presenting: nav.presenting,
+  });
+  seamQuoteActs.current = async (input) => {
+    const q = parseSeamQuote(input);
+    if (!q) return { ok: false, reason: "Canvas could not read that quote." };
+    for (let i = 0; i < 8 && (roomRef.current?.status ?? "loading") === "loading"; i++) await new Promise((ok) => setTimeout(ok, 250));
+    const r = roomRef.current, no = quoteRefusal(quoteState(r)), key = boardKey(r);
+    if (no || !r || !key) return { ok: false, reason: no ?? "Open a board in that pane, then quote onto it." };
+    const text = quoteStickyText(q);
+    if (!text) return { ok: false, reason: "That quote is longer than a sticky note holds." };
+    const st = stageRef.current, v = vpRef.current, { doc, tree } = store.current;
+    const mid = { x: v.x + (st?.clientWidth ?? 0) / 2 / v.zoom, y: v.y + (st?.clientHeight ?? 0) / 2 / v.zoom };
+    const base = stickyShape(doc, tree, mid, text) as BoxShape;
+    const corner = quoteCorner(doc, { x: base.x, y: base.y });
+    const shape: BoxShape = { ...base, ...corner, h: quoteStickyHeight(text, base.w, base.h, TEXT_SIZE) };
+    const id = nextId();
+    if (!commit([{ op: "create", id, shape }])) return { ok: false, reason: "The board did not take it." };
+    setSelection([id]);
+    say(`A quote${q.from ? ` from ${q.from}` : ""} is on the board as a sticky note.`);
+    return { ok: true, landing: quoteLandings.current.add({ board: key, id, text }) };
+  };
+  seamUndoActs.current = async (input) => {
+    const token = (input as { landing?: unknown } | null | undefined)?.landing;
+    const l = quoteLandings.current.get(token);
+    if (!l || typeof token !== "string") return { ok: false, reason: "Canvas no longer knows where that went." };
+    const r = roomRef.current;
+    const no = quoteUndoRefusal(l, { board: r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null, readOnly: !r || r.readOnly, past: past.open, text: textOfShape(store.current.doc, l.id) });
+    if (no) return { ok: false, reason: no };
+    if (!commit(removeOps(store.current.doc, store.current.tree, [l.id]))) return { ok: false, reason: "The board did not take it back off." };
+    quoteLandings.current.drop(token);
+    setSelection(selRef.current.filter((x) => x !== l.id));
+    say("Took the quote back off the board.");
+    return { ok: true };
   };
 
   const draftNextVersion = (frame: ShapeId) => {
