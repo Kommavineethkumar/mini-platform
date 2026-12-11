@@ -279,6 +279,7 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 210px; }
 /* Memory as files, and its history: a row opens a file or a commit's changes, shown as the plain text the agent reads. */
 .mem-list li.mem-commit { flex-direction: column; align-items: stretch; gap: 0; }
+.mem-tidy-setting { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 var(--sp-2); }
 .mem-commit-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .mem-filerow { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0; border: 0; background: transparent; color: var(--ink); font-size: var(--fs-body); text-align: left; }
 .mem-filerow .muted { flex: none; font-size: 11.5px; }

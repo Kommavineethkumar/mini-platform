@@ -25,7 +25,7 @@ const commits: Commit[] = [
 ];
 
 function make(settings: Record<string, unknown> = {}, memory: Partial<UiState["memory"]> = {}) {
-  const c = { mini: { settings }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
+  const c = { mini: { settings, updateSettings: vi.fn(async (_patch: Record<string, unknown>) => {}) }, editMemory: vi.fn<(id: string, text: string) => Promise<boolean>>(), addMemory: vi.fn<(text: string, opts: unknown) => Promise<boolean>>(), exportMemory: vi.fn<(format: "markdown" | "json") => Promise<string>>(), closeMemory: vi.fn(), tidyMemory: vi.fn(async () => {}), undoTidy: vi.fn(async () => {}) };
   const s = { memory: { open: true, loading: false, items: [], files, commits, personWide: false, ctx: {}, ...memory }, convs: [] };
   return { c, ui: <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} /> };
 }
@@ -240,5 +240,52 @@ describe("the Memory sheet's Files and History tabs", () => {
     await click(tab("History"));
     expect(document.body.textContent).toContain("No history yet");
     expect(button("Tidy now")).toBeDefined();
+  });
+
+  describe("the tidy setting (AGT-28)", () => {
+    const tidySelect = () => {
+      const label = [...document.querySelectorAll<HTMLLabelElement>("label")].find((l) => l.textContent?.trim() === "Tidying");
+      return must(document.getElementById(must(label, "Tidying label").htmlFor) as HTMLSelectElement | null, "Tidying select");
+    };
+    const choose = (el: HTMLSelectElement, v: string) => act(async () => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
+
+    it("sits in History with Apply, Propose and Off, on today's setting (Apply when none is set)", async () => {
+      const { ui } = make();
+      await show(ui);
+      await click(tab("History"));
+      const sel = tidySelect();
+      expect([...sel.options].map((o) => o.textContent)).toEqual(["Apply", "Propose", "Off"]);
+      expect(sel.value).toBe("apply");
+      expect(document.body.textContent).toContain("Off never tidies.");
+
+      const asks = make({ memoryDream: "propose" });
+      await show(asks.ui);
+      expect(tidySelect().value).toBe("propose");
+    });
+
+    it("writes the Agent's own setting, and the History line follows at once", async () => {
+      const { c, ui } = make();
+      await show(ui);
+      await click(tab("History"));
+      await choose(tidySelect(), "off");
+      expect(c.mini.updateSettings).toHaveBeenCalledExactlyOnceWith({ memoryDream: "off" });
+      expect(tidySelect().value).toBe("off");
+      expect(document.body.textContent).toContain("Tidying is off in the Agent's settings.");
+      expect(must(button("Tidy now")).disabled).toBe(true);
+      await choose(tidySelect(), "propose");
+      expect(c.mini.updateSettings).toHaveBeenLastCalledWith({ memoryDream: "propose" });
+      expect(document.body.textContent).toContain("waits for your yes under Suggested");
+    });
+
+    it("says so and goes back when the setting cannot be saved", async () => {
+      const { c, ui } = make();
+      c.mini.updateSettings.mockRejectedValueOnce(new Error("host is away"));
+      await show(ui);
+      await click(tab("History"));
+      await act(async () => { const el = tidySelect(); el.value = "off"; el.dispatchEvent(new Event("change", { bubbles: true })); });
+      expect(document.body.textContent).toContain("Could not change how the agent tidies.");
+      expect(tidySelect().value).toBe("apply");
+      expect(must(button("Tidy now")).disabled).toBe(false);
+    });
   });
 });

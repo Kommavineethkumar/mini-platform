@@ -2,13 +2,15 @@
 // moved or forgotten. Suggested items (a proposal, or anything learned after a page tried to instruct the agent) wait here for
 // a yes. Finished tasks are listed with how long they stay. Everything can be exported.
 // Files shows the same notes laid out as the folder the agent reads; History shows what changed and when, with a tidy
-// pass taken back as a whole.
+// pass taken back as a whole, and the tidy setting itself (Apply, Propose or Off, flow AGT-28), which writes the same
+// `memoryDream` setting as the Agent's settings page.
 import { Banner, Button, Empty, ErrorNote, Field, Icon, IconButton, Pill, Select, Sheet, Spinner, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { roomWords } from "../core/memory/rooms";
 import { broughtWords } from "../core/memory/customs";
 import { heldReason, scopeWords, showCommit, sourceLine, typeWords, type Commit, type MemoryFile, type MemoryItem, type MemoryType, type ScopeKind } from "../core/memory";
 import { readSettings } from "../core/settings";
+import type { DreamMode } from "../core/memory/config";
 import { plural, type Controller, type UiState } from "./controller";
 import { StainKept } from "./StainKeptList";
 import { StainSent } from "./StainSent";
@@ -164,13 +166,50 @@ function Files({ files, open, onOpen }: { files: MemoryFile[]; open?: string; on
  * What changed and when, newest first. Commits are written when the notes are tidied: one for what changed since the
  * last tidy, then the tidy's own, which is what "Undo this tidy" takes back.
  */
-function History({ c, commits, tidying, why, open, onOpen }: { c: Controller; commits: Commit[]; tidying: boolean; why: { line: string; can: boolean }; open?: string; onOpen: (id?: string) => void }) {
+const TIDY_MODES: { value: DreamMode; label: string }[] = [
+  { value: "apply", label: "Apply" },
+  { value: "propose", label: "Propose" },
+  { value: "off", label: "Off" },
+];
+
+/**
+ * How the agent tidies its notes, chosen where the tidies are listed. It writes the Agent's own `memoryDream` setting,
+ * so this and the Agent's settings page are one choice; the new value shows at once and stays shown while it is saved.
+ */
+function TidySetting({ c, mode, onChosen }: { c: Controller; mode: DreamMode; onChosen: (m: DreamMode | undefined) => void }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string>();
+  const choose = async (next: DreamMode) => {
+    if (next === mode || saving) return;
+    setSaving(true);
+    setError(undefined);
+    onChosen(next);
+    try {
+      await c.mini.updateSettings({ memoryDream: next });
+    } catch {
+      onChosen(undefined);
+      setError("Could not change how the agent tidies. Nothing was changed.");
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div class="mem-tidy-setting">
+      <Select<DreamMode> label="Tidying" value={mode} options={TIDY_MODES} onChange={(v) => void choose(v)} disabled={saving} width={160}
+        hint="Apply tidies on its own, and each tidy can be undone. Propose waits for your yes under Suggested. Off never tidies." />
+      {error && <ErrorNote error={error} />}
+    </div>
+  );
+}
+
+function History({ c, commits, tidying, why, mode, onMode, open, onOpen }: { c: Controller; commits: Commit[]; tidying: boolean; why: { line: string; can: boolean }; mode: DreamMode; onMode: (m: DreamMode | undefined) => void; open?: string; onOpen: (id?: string) => void }) {
   return (
     <div>
       <div class="tasks-head" style={{ padding: "var(--sp-2) 0 var(--sp-05)" }}>
         <span class="muted" style={{ fontSize: 12.5, flex: 1, minWidth: 0 }}>{why.line}</span>
         <Button size="sm" icon="wand" disabled={!why.can || tidying} onClick={() => void c.tidyMemory()}>{tidying ? "Tidying…" : "Tidy now"}</Button>
       </div>
+      <TidySetting c={c} mode={mode} onChosen={onMode} />
       {commits.length ? (
         <ul class="mem-list" aria-label="Memory history">
           {commits.map((k) => (
@@ -206,6 +245,10 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   const [scope, setScope] = useState<ScopeKind>("workspace");
   const [file, setFile] = useState<string | undefined>();
   const [commit, setCommit] = useState<string | undefined>();
+  const [tidyChoice, setTidyChoice] = useState<DreamMode | undefined>();
+  const savedTidy = readSettings(c.mini.settings).memoryConfig.dream;
+  // A choice made here shows until the saved setting says otherwise (it arrives, or something else changed it).
+  useEffect(() => { setTidyChoice(undefined); }, [savedTidy]);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string>();
   const exportFlight = useRef<symbol>();
@@ -243,7 +286,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
   if (!m.open) return null;
   const cfg = readSettings(c.mini.settings);
   const off = !cfg.memory;
-  const dream = cfg.memoryConfig.dream;
+  const dream = tidyChoice ?? cfg.memoryConfig.dream;
   const often = cfg.memoryConfig.dreamEveryHours === 24 ? "about once a day" : `at most every ${plural(cfg.memoryConfig.dreamEveryHours, "hour")}`;
   const tidy = off
     ? { can: false, line: "Memory is off, so nothing is tidied." }
@@ -339,7 +382,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
       ) : tab === "files" ? (
         <Files files={m.files} open={file} onOpen={setFile} />
       ) : tab === "history" ? (
-        <History c={c} commits={m.commits} tidying={!!m.tidying} why={tidy} open={commit} onOpen={setCommit} />
+        <History c={c} commits={m.commits} tidying={!!m.tidying} why={tidy} mode={dream} onMode={setTidyChoice} open={commit} onOpen={setCommit} />
       ) : tab === "tasks" ? (
         list(tasks, "Finished tasks", { title: "No finished tasks", sub: `Tasks the agent finishes are kept for ${cfg.memoryConfig.episodeDays} days so it can recall them. Keep one to hold it ${cfg.memoryConfig.keptDays} days.` })
       ) : (
