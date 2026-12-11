@@ -31,9 +31,12 @@ pub struct Build {
 pub struct Stopper {
     child: Arc<Mutex<Child>>,
     pid: u32,
-    /// Set by the waiter, under the child lock, in the same step that reaps the shell. From then on the pid is free for the system to
-    /// reuse, so the group is never signalled again.
+    /// Set by the waiter, under the child lock, in the same step that reaps the shell.
     reaped: Arc<AtomicBool>,
+    /// Set in that same step when processes of the group were still alive (unix). The kernel does not hand out a group id while a
+    /// member lives, so the group can still be signalled safely after the reap. Without survivors the pid is free for reuse and
+    /// the group is never signalled again.
+    left_behind: Arc<AtomicBool>,
 }
 
 impl Stopper {
@@ -44,6 +47,9 @@ impl Stopper {
         if !self.reaped.load(Ordering::SeqCst) {
             kill_tree(self.pid);
             let _ = child.kill();
+        } else if self.left_behind.load(Ordering::SeqCst) && group_alive(self.pid) {
+            // The shell is gone but it left work behind (`vite --watch &`): the group id is still held by those processes.
+            kill_tree(self.pid);
         }
     }
 }
@@ -92,6 +98,8 @@ impl Build {
         let waiting = Arc::clone(&child);
         let reaped = Arc::new(AtomicBool::new(false));
         let reaped_by_waiter = Arc::clone(&reaped);
+        let left_behind = Arc::new(AtomicBool::new(false));
+        let left_behind_by_waiter = Arc::clone(&left_behind);
         thread::spawn(move || {
             // Polled, never waited on while holding the lock, so a stop can always take it. The readers are not waited for
             // first: a process the command left behind can hold the pipes open long after the command has exited.
@@ -99,6 +107,7 @@ impl Build {
                 let mut guard = waiting.lock().unwrap_or_else(|e| e.into_inner());
                 match guard.try_wait() {
                     Ok(Some(status)) => {
+                        left_behind_by_waiter.store(group_alive(pid), Ordering::SeqCst);
                         reaped_by_waiter.store(true, Ordering::SeqCst);
                         break status.code();
                     }
@@ -121,7 +130,12 @@ impl Build {
             });
         });
         Ok(Build {
-            stopper: Stopper { child, pid, reaped },
+            stopper: Stopper {
+                child,
+                pid,
+                reaped,
+                left_behind,
+            },
         })
     }
 
@@ -156,6 +170,22 @@ fn read_lines(pipe: impl Read, mut line: impl FnMut(String)) {
             }
         }
     }
+}
+
+/// Whether any process of the group led by `pid` is still alive (signal 0 only checks that the group exists).
+#[cfg(unix)]
+fn group_alive(pid: u32) -> bool {
+    match i32::try_from(pid) {
+        // SAFETY: kill(2) takes plain integers and touches no memory.
+        Ok(pid) => unsafe { libc::kill(-pid, 0) == 0 },
+        Err(_) => false,
+    }
+}
+
+/// A job tree cannot be found again once its root is gone, so nothing is left to signal after the reap.
+#[cfg(windows)]
+fn group_alive(_pid: u32) -> bool {
+    false
 }
 
 #[cfg(unix)]
@@ -335,7 +365,7 @@ mod tests {
     // The shell exits at once but a process it left behind keeps both pipes open: the end must still be reported.
     #[cfg(unix)]
     #[test]
-    fn the_end_is_reported_when_a_left_behind_process_holds_the_pipes() {
+    fn the_end_is_reported_and_the_leftover_stopped_when_a_left_behind_process_holds_the_pipes() {
         let (build, rx, pid) = start_with_grandchild("sleep 600 & echo $!");
         let mut ended = false;
         while let Ok(event) = rx.recv_timeout(Duration::from_secs(20)) {
@@ -345,10 +375,8 @@ mod tests {
             }
         }
         assert!(ended, "no end event while the pipes were held open");
-        // The shell is reaped, so its pid may be reused: dropping must not signal the group. Clean the leftover up by hand.
+        // The shell is reaped but its group still has a member, so the group id cannot be reused: dropping must still stop it.
         drop(build);
-        assert!(alive(pid), "the group was signalled after the shell was reaped");
-        unsafe { libc::kill(pid, libc::SIGKILL) };
         wait_until_gone(pid);
     }
 
