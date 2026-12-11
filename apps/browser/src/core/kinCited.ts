@@ -12,6 +12,7 @@
 // which page it cited and the Highlights rail says "Cited in" the note only while the tab still shows that page (the tab may
 // move on). The same rule as the id: never for a private tab or one an agent drives.
 import { kinCitedPage } from "@mini/types";
+import { pageKey } from "./highlights";
 import type { Tab } from "./types";
 
 /** The tab id a capture to Notes may name, or undefined for a private or agent-driven tab. Pure. */
@@ -32,4 +33,25 @@ export function citedPageOf(t: Pick<Tab, "id" | "private" | "agent" | "url">): s
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What a note of highlights ("Send all highlights to Notes" on the Highlights rail) may name: the tab in front and its page,
+ * the same `kinFrom` and `kinPage` "Save page to Notes" sends, both or neither. Only while that tab still shows the page the
+ * highlights were kept on (the same `pageKey`), and never for a private page, a private or agent-driven tab, a page that is
+ * not on the web or an address over the host's cap. Pure.
+ */
+export function citedHighlightsOf(
+  tab: { id: string; private?: boolean | undefined; agent?: boolean | undefined; url: string } | undefined,
+  pageUrl: string,
+  pagePrivate?: boolean,
+): { kinFrom?: string; kinPage?: string } {
+  if (!tab || pagePrivate) return {};
+  const t = { id: tab.id, private: !!tab.private, agent: !!tab.agent, url: tab.url };
+  const kinFrom = citedTabOf(t);
+  if (!kinFrom || typeof t.url !== "string" || typeof pageUrl !== "string") return {};
+  const here = pageKey(pageUrl);
+  if (!here || pageKey(t.url) !== here) return {};
+  const kinPage = citedPageOf(t);
+  return kinPage ? { kinFrom, kinPage } : {};
 }

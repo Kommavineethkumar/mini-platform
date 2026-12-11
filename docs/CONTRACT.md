@@ -715,7 +715,7 @@ Standard intents and their `data`:
 | `share.file` | `{path}` (host.fs path) or `{name, mime, base64}` (≤ 2 MB) |
 | `open.url` | `{url, kinFrom?}` (`kinFrom`: Kin, the sender's own entry the link was followed from; the Browser's new tab names it) |
 | `open.file` | `{path, mime?, page?}` |
-| `create.note` | `{text, title?, kinFrom?, kinPage?}` (`kinFrom`: Kin, the sender's own entry the text came from, by id; Notes cites it when the sender is the Browser, § 3.4; `kinPage`: the page that entry showed, origin and path, kept on the `cites` link as `page` under the same conditions) |
+| `create.note` | `{text, title?, kinFrom?, kinPage?}` (`kinFrom`: Kin, the sender's own entry the text came from, by id; Notes cites it when the sender is the Browser, § 3.4; `kinPage`: the page that entry showed, origin and path, kept on the `cites` link as `page` under the same conditions. The Browser sends both from "Save page to Notes", "Save selection to Notes" and the Highlights rail's "Send all highlights to Notes" (that page only, and only while the tab in front still shows it)) |
 | `create.task` | `{title, notes?, due?}` |
 | `ask.agent` | `{prompt, attachments?: [{kind, title, text?, url?}]}` |
 
