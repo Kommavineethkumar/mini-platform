@@ -39,6 +39,7 @@ import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerm
 import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
 import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
+import { UNKNOWN_STORES_ROOM, isStoreAction, readStoresRooms, recordStoreWrite, storesCallStop, storesCustomsNote, storesWords, wallStoresOutput } from "./customs-stores";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -2796,6 +2797,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
       }
     }
+    // Round fifty-three: the same for an item in another app (a Board task, a Capital backlog item, a recipe) that a run wrote
+    // in another Room (walls on other apps' stores, customs-stores.ts): a call that names it by id is not sent at all.
+    if (runRoom && !simulated && !reattach && isStoreAction(action)) {
+      const sstop = storesCallStop(await readStoresRooms(p.store), action, input, runRoom);
+      if (sstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (sstop.room !== UNKNOWN_STORES_ROOM && !customsShown.has(stopKey(sstop))) {
+          customsShown.add(stopKey(sstop));
+          step.customs = sstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${storesCustomsNote(sstop, { refused: true })}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -3046,6 +3066,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           notesKept = [...notesKept, ...wall.stops];
         }
       }
+      // Round fifty-three: items in other apps that a run wrote in another Room are taken out of what those apps return
+      // (counted per Room and app, never their text or ids), and an item this run writes in a Room is recorded as kept there.
+      if (runRoom && !simulated && isStoreAction(action)) {
+        const wall = wallStoresOutput(await readStoresRooms(p.store), action, res.output, runRoom);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+        await recordStoreWrite(p.store, action, input, res.output, runRoom, now());
+      }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
@@ -3119,12 +3149,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         const file = ns.kind === "files";
         const pane = ns.kind === "panes";
         const term = ns.kind === "terminal";
-        content += `\nCustoms: ${term ? terminalCustomsNote(ns) : pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
-        if (ns.room === (term ? UNKNOWN_TERMINAL_ROOM : pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
+        const store = ns.kind === "stores";
+        content += `\nCustoms: ${store ? storesCustomsNote(ns) : term ? terminalCustomsNote(ns) : pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (store ? UNKNOWN_STORES_ROOM : term ? UNKNOWN_TERMINAL_ROOM : pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
         if (!step.customs) {
           customsShown.add(stopKey(ns));
           step.customs = ns;
-        } else customsBorder(ns, term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+        } else customsBorder(ns, store ? `${storesWords(ns)} from ${ns.roomName ?? "another room"}` : term ? `${ns.count === 1 ? "a terminal session" : `${ns.count} terminal sessions`} from ${ns.roomName ?? "another room"}` : pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
