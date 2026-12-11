@@ -1,13 +1,13 @@
-// Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar's island.
+// Appearance: look (and, with the Materials lab, the Material tray), theme, motion, text size (in Accessibility under labs.a11ypreview), the sidebar (layout, colour, transparency, hover, detached windows) and the top bar (its Search entry, Relay chip and Voice button, and its island).
 // Split out of General so each page holds one kind of thing; every row has an id that Settings search jumps to.
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, Checkbox, ErrorNote, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Toggle, fontOptions, formatShortcut, getTextFont, getTextSize, onMotion, onTextFont, onTextSize, reducedMotion, Segmented, Select, setMotion, setTextFont, setTextSize, TEXT_SIZES, type MotionPref, type TextFont, type TextSize, Range } from "@mini/kit";
 import { apps as installedApps, motionPref, themePref, type ThemePref } from "../../state";
 import { switchTheme } from "../../state/themeWipeShell";
 import { reduceTransparency } from "../../state/glass";
 import { chooseIsland } from "../../state/islandChoice";
 import { presenter } from "../../state/islandWire";
-import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency } from "../../state/store";
+import { sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarTint, setSidebarTint, sidebarTransparency, setSidebarTransparency, topbarRelayChip, topbarSearchEntry, topbarVoiceButton } from "../../state/store";
 import { detachedSidebarScope, resetRowShow, rowShow, setDetachedSidebarScope, setRowShow, setSidebarLayout, sidebarLayout, type DetachedSidebarScope } from "../../state/sidebar";
 import { DEFAULT_ROW_SHOW, ROW_PROPS, sameRowShow } from "../../state/rowFacts";
 import { LAYOUTS, type SidebarLayout } from "../../state/sidebarModel";
@@ -147,6 +147,15 @@ export function Appearance(props: PageProps) {
           control={<RowDetails />} />
       </SettingGroup>
       <SettingGroup title="Top bar" id={topBar ? undefined : "island"} sub={topBar ? undefined : NO_TOP_BAR_NOTE}>
+        {/* SET-09: the band's own entries, each shown or hidden at once (kept on this device). */}
+        {topBar && <>
+          <Setting id="topbar-search" title="Search entry" sub={`Shows Search and ${formatShortcut("Mod+K")} in the top bar.`} help={`It opens the same bar as ${formatShortcut("Mod+K")} and the sidebar's search.`}
+            control={<Toggle label="Search entry" on={topbarSearchEntry.value} onChange={(v) => { topbarSearchEntry.value = v; }} />} />
+          <Setting id="topbar-relay" title="Relay chip" sub="Connected Mini Relay sessions at a glance." help="Hidden, Mini Relay is still in the top bar's Controls menu while it runs."
+            control={<Toggle label="Relay chip" on={topbarRelayChip.value} onChange={(v) => { topbarRelayChip.value = v; }} />} />
+          <Setting id="topbar-voice" title="Voice button" sub="Starts Voice from the top bar." help="Hidden, the talk shortcut in Settings › Voice still starts Voice, and the top bar still says when the microphone is in use."
+            control={<Toggle label="Voice button" on={topbarVoiceButton.value} onChange={(v) => { topbarVoiceButton.value = v; }} />} />
+        </>}
         {topBar && <Setting id="island" title="Top-bar island" sub={island.text}
           control={<Button onClick={() => props.navigate("library", { tab: island.kind === "island" ? "installed" : "apps", sub: "" })}>{island.kind === "island" ? "Manage" : "Get Island"}</Button>} />}
       </SettingGroup>
