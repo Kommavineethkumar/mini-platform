@@ -71,7 +71,8 @@ const PRESSES: [file: string, selector: string, value: string][] = [
   ["tokens.css", ".mini-seg > button", "var(--press)"],
   ["tokens.css", ".mini-tabs > button", "var(--press)"],
 ];
-const pressRules = (file: string, sel: string) => (rules[file] ?? []).filter((r) => !r.at && parts(r.sel).some((p) => p.startsWith(`${sel}:active`)));
+// A table row's press reads `tr:not(.sel):active td`: compare it without that exclusion so it is found under `.tbl tbody tr`.
+const pressRules = (file: string, sel: string) => (rules[file] ?? []).filter((r) => !r.at && parts(r.sel).some((p) => p.replace(":not(.sel):active", ":active").startsWith(`${sel}:active`)));
 
 describe("table rows, widget rows, segments, tabs and small controls ease their colours", () => {
   it.each(EASES)("%s: %s eases %s", (file, sel, prop) => {
@@ -79,6 +80,17 @@ describe("table rows, widget rows, segments, tabs and small controls ease their 
     const t = transitionOf(file, sel);
     const layers = t.split(/,(?![^()]*\))/).map((l) => l.trim());
     expect(layers, `${sel} transition: ${t}`).toContain(`${prop} var(--dur-fast) var(--ease)`);
+  });
+});
+
+describe("the select chevron is drawn from the eased property", () => {
+  it("select.inp paints both gradients from var(--select-chev) and the hover rule sets --select-chev", () => {
+    const base = exact("controls.css", "select.inp").map((r) => r.body).join(";");
+    const image = [...base.matchAll(/(?<![-\w])background-image\s*:\s*([^;]+)/g)].map((m) => m[1] ?? "").pop() ?? "";
+    expect(image.match(/var\(--select-chev\)/g)?.length, `background-image: ${image}`).toBe(2);
+    const hover = exact("controls.css", "select.inp:hover:not(:disabled)");
+    expect(hover.length).toBeGreaterThan(0);
+    expect(hover.map((r) => r.body).join(";")).toMatch(/(?<![-\w])--select-chev\s*:/);
   });
 });
 
@@ -99,6 +111,32 @@ describe("rows, segments and tabs show a press", () => {
         expect(r.body).not.toMatch(/transform|translate|scale|width|height|left|top|filter|background-image/);
       }
     }
+  });
+
+  it("a pressed table row keeps the selected fill: the press excludes .sel", () => {
+    const found = pressRules("tokens.css", ".tbl tbody tr");
+    expect(found.length, "an :active rule under .tbl tbody tr").toBeGreaterThan(0);
+    for (const r of found) expect(r.sel, "table-row press selector").toContain(":not(.sel)");
+  });
+
+  it("no press rule for a row, segment, tab or widget row reaches a selected, current or on variant except through :not()", () => {
+    // The controls this task gave a press, and the markers of a selected variant found in kit and shell (.sel, aria-current,
+    // aria-selected, aria-checked, .on, data-on). A press is a colour on the one under the pointer, never on the selected one.
+    const pressed = /(?:^|[\s>])(?:\.row|\.tbl|button\.wv-row|\.wv-act|\.mini-seg|\.mini-tabs)(?![-\w])/;
+    const selected = /\.sel(?![-\w])|\.on(?![-\w])|\[aria-(?:current|selected|checked|pressed)|\[data-on/;
+    const strip = (sel: string) => sel.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, "");
+    const hits: string[] = [];
+    for (const file of ["tokens.css", "widgets.css"]) {
+      for (const r of rules[file] ?? []) {
+        for (const p of parts(r.sel)) {
+          if (p.includes(":active") && pressed.test(p) && selected.test(strip(p))) hits.push(`${file}: ${p}`);
+        }
+      }
+    }
+    expect(hits).toEqual([]);
+    // and the check reads the rules it is meant to: the segment and tab presses exist and exclude the selected one.
+    expect(pressRules("tokens.css", ".mini-seg > button").length).toBeGreaterThan(0);
+    expect(pressRules("tokens.css", ".mini-tabs > button").length).toBeGreaterThan(0);
   });
 
   it("a selected segment lands without a fade, so the pressed colour does not linger over the sliding thumb", () => {
