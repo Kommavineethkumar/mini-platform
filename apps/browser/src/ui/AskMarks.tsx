@@ -2,8 +2,9 @@
 // field does not load the prompts. The rules are in core/askAnchor.ts and core/askBefore.ts; the answers in askWhere.ts and live.ts.
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { answeredAsBefore, askWhereOn, taskAnswersOf } from "../askWhere";
-import { markLabel, markPermissions, permissionIcon } from "../core/askAnchor";
+import { agentNoesOf, answeredAsBefore, askWhereOn, taskAnswersOf } from "../askWhere";
+import { markLabel, markNoun, markPermissions, permissionIcon } from "../core/askAnchor";
+import { agentNoLabel } from "../core/agentNo";
 import { AS_BEFORE_MS, asBeforeFresh, asBeforeLine, asBeforeShort, siteMarkLabel, siteMarks } from "../core/askBefore";
 import { permissionSiteKey, sitePerms } from "../live";
 
@@ -27,7 +28,24 @@ export function TaskMarks({ tabId, tab, onOpen }: { tabId: string; tab?: MarkTab
         </button>
       )}
       {tab && <SiteMarks tab={tab} onOpen={onOpen} />}
+      <AgentNoMarks tabId={tabId} onOpen={onOpen} />
     </>
+  );
+}
+
+/**
+ * Round forty-one (core/agentNo.ts): what the agent said no to on this page, as one struck icon per permission (at most three) in
+ * the address, so a button that did nothing has a visible reason. It opens site information, which says where each one asked
+ * from. It only shows: the agent's no was already sent, and the page asks again next time.
+ */
+function AgentNoMarks({ tabId, onOpen }: { tabId: string; onOpen(el: HTMLElement): void }) {
+  const perms = markPermissions(agentNoesOf(tabId).map((r) => r.permission));
+  if (perms.length === 0) return null;
+  const label = agentNoLabel(perms.map(markNoun));
+  return (
+    <button type="button" class="ask-mark ask-mark-agent" data-agent-no="" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
+      {perms.map((p) => <span key={p} class="ask-mark-p no"><Icon name={permissionIcon(p)} size={12} /></span>)}
+    </button>
   );
 }
 
