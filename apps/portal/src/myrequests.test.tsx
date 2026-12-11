@@ -47,8 +47,8 @@ describe("building the rows", () => {
     ], (id) => (id === "ws_p" ? ["Priya Nair", "Marcus Lee"] : ["Aiko Tanaka"]));
     expect(rows[0]).toMatchObject({ title: "Access to Platform", state: "pending", decider: "Priya Nair or Marcus Lee", note: "No reason needed", withdraw: { kind: "workspace", id: "a1" } });
     expect(rows[1]).toMatchObject({ state: "denied", decider: "", withdraw: undefined });
-    expect(rows[0]!.deciders).toEqual(["Priya Nair", "Marcus Lee"]);
-    expect(rows[1]!.deciders).toEqual([]);
+    expect(rows[0]?.deciders).toEqual(["Priya Nair", "Marcus Lee"]);
+    expect(rows[1]?.deciders).toEqual([]);
   });
   it("offers a follow-up message only to the named deciders of a request that still waits (PTL-18)", () => {
     expect(followUpNames({ state: "pending", deciders: ["Priya Nair", " Priya Nair ", "", "Marcus Lee", "Aiko Tanaka", "Dana Ruiz"] })).toEqual(["Priya Nair", "Marcus Lee", "Aiko Tanaka"]);

@@ -43,7 +43,11 @@ describe("partnerReplies", () => {
 const root = document.createElement("div");
 afterEach(() => { act(() => render(null, root)); root.remove(); fx.list.mockReset(); fx.history.mockReset(); fx.go.mockReset(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
+const button = (label: string) => {
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label);
+  if (!b) throw new Error(`Missing ${label}`);
+  return b;
+};
 
 describe("the sharing record", () => {
   it("shows the partner's comments to the person who shared it, and opens the conversation", async () => {
@@ -54,14 +58,14 @@ describe("the sharing record", () => {
     await settle();
     expect(root.textContent).toContain("it opens until it is revoked");
     expect(fx.history).not.toHaveBeenCalled();
-    await act(async () => { button("Replies")!.click(); });
+    await act(async () => { button("Replies").click(); });
     await settle();
     expect(fx.history).toHaveBeenCalledWith("dm_1");
     expect(fx.target).toEqual({ account: "acct", org: "org" });
     expect(root.textContent).toContain("Looks good. One question on page 2.");
     expect(root.textContent).not.toContain("Snapshot sent");
     expect(fx.closed).toBeGreaterThan(0);
-    await act(async () => { button("Open the conversation")!.click(); });
+    await act(async () => { button("Open the conversation").click(); });
     expect(fx.go).toHaveBeenCalledWith("messages", { conversation: "dm_1" });
   });
 
@@ -72,7 +76,7 @@ describe("the sharing record", () => {
     await act(async () => { render(h(PartnerShares, null), root); });
     await settle();
     expect([...root.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Replies")).toHaveLength(1);
-    await act(async () => { button("Replies")!.click(); });
+    await act(async () => { button("Replies").click(); });
     await settle();
     expect(root.textContent).toContain(`No replies from ${MARA} yet.`);
   });

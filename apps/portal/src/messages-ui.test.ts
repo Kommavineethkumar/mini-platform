@@ -498,7 +498,7 @@ describe("new conversations", () => {
     // PTL-03: it says the mail leaves Acme, and how it travels
     const route = () => dialog().querySelector('[aria-label="Sending outside"]');
     expect(route()?.textContent).toContain("Outside Acme");
-    expect([...route()!.querySelectorAll(".msg-route-stop")].map((e) => e.textContent)).toEqual(["Your portal", "other.example"]);
+    expect([...(route()?.querySelectorAll(".msg-route-stop") ?? [])].map((e) => e.textContent)).toEqual(["Your portal", "other.example"]);
     expect(route()?.textContent).toContain("signed by your portal");
     // a bare address of another portal's bot is fine too; a typo is not
     await type(to(), "bot:zed/helper@other");
@@ -519,8 +519,7 @@ describe("new conversations", () => {
 describe("follow-up from My requests (PTL-18)", () => {
   it("opens a new direct message to the named person, sent only when the person presses Message", async () => {
     await mount(session({ to: "Bea Lund" }));
-    const dialog = document.querySelector('[role="dialog"]')!;
-    expect(dialog.querySelector<HTMLInputElement>("#msg-new-dm")?.value).toBe("Bea Lund");
+    expect(document.querySelector('[role="dialog"]')?.querySelector<HTMLInputElement>("#msg-new-dm")?.value).toBe("Bea Lund");
     expect(world.calls.some((c) => c[0] === "create")).toBe(false);
     await act(async () => button(/^Message$/).click());
     await settle();
@@ -529,9 +528,13 @@ describe("follow-up from My requests (PTL-18)", () => {
 });
 
 describe("sending outside (PTL-03)", () => {
-  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const dialog = () => {
+    const d = document.querySelector('[role="dialog"]');
+    if (!d) throw new Error("No dialog open");
+    return d;
+  };
   const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
-  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)!.click()); };
+  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)?.click()); };
   it("marks a thread with someone on another portal, and says nothing for one inside the org", async () => {
     world.outside = true;
     await mount();
@@ -547,7 +550,8 @@ describe("sending outside (PTL-03)", () => {
     await mount();
     await newOne();
     await kind("Mail");
-    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to")!;
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to");
+    if (!to) throw new Error("No To field");
     await type(to, "Bea Lund");
     await key(to, "Enter");
     expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Bea Lund");

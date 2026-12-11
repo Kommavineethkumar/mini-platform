@@ -30,7 +30,11 @@ const root = document.createElement("div");
 beforeEach(() => { fx.fail = false; document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const refresh = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Refresh"))!;
+const refresh = () => {
+  const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.includes("Refresh"));
+  if (!b) throw new Error("Missing Refresh");
+  return b;
+};
 
 it("says how many entries changed after Refresh, and where read access comes from", async () => {
   fx.trees = [tree([entry("org/a.md", 1), entry("org/b.md", 1)]), tree([entry("org/a.md", 2), entry("org/c.md", 1)])];

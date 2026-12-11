@@ -60,8 +60,9 @@ describe("run desk helpers", () => {
       normDecision(decision({ id: "d3", workOrderId: "order-b", blocked: false, blockedReason: null, escalation: null })),
       normDecision(decision({ id: "d4", workOrderId: "order-c", status: "resolved" })),
     ];
-    expect(isBlocked(list[0]!)).toBe(true);
-    expect(isBlocked(list[2]!)).toBe(false);
+    const [first, , third] = list;
+    expect(first && isBlocked(first)).toBe(true);
+    expect(third && isBlocked(third)).toBe(false);
     expect([...blockedOrderIds(list)].sort()).toEqual(["order-a", "order-z"]);
     expect([...decisionsByOrder(list).keys()].sort()).toEqual(["order-a", "order-b", "order-z"]);
     expect(blockedElsewhere(list, [{ id: "order-a" }, { id: "order-b" }]).map((d) => d.id)).toEqual(["d2"]);
@@ -112,7 +113,7 @@ describe("Run desk", () => {
     expect(() => button("Open run Hidden team run")).toThrow();
     await act(async () => { button("Open run Q4 summary").click(); });
     expect(fx.openView).toHaveBeenCalledTimes(1);
-    expect(fx.openView.mock.calls[0]![0]).toMatchObject({ app: "dev.mini.teamboard", params: { workspace: "ws-fin", task: "t-1" } });
+    expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ app: "dev.mini.teamboard", params: { workspace: "ws-fin", task: "t-1" } });
   });
 
   it("keeps the run desk when the portal has no escalation route", async () => {

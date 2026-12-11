@@ -211,7 +211,7 @@ function FollowUp({ r }: { r: MyRequest }) {
   const names = followUpNames(r);
   if (!names.length || !canOpenSection("messages", s.role, s.isOperator)) return null;
   return (
-    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }} aria-label="Follow up">
+    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
       {names.map((n) => <Button key={n} size="sm" icon="mail" onClick={() => s.go("messages", { to: n })}>Message {n}</Button>)}
     </div>
   );

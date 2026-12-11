@@ -312,7 +312,7 @@ function PartnerReplies({ conversationId, recipient, since }: { conversationId: 
     try { return partnerReplies(await h.history(), recipient, since); } finally { h.close(); }
   }, [s.account, s.org.id, conversationId, recipient, since]);
   return (
-    <div aria-label={`Replies from ${recipient}`} style={{ paddingLeft: "var(--sp-3)", borderLeft: "2px solid var(--hair2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+    <div style={{ paddingLeft: "var(--sp-3)", borderLeft: "2px solid var(--hair2)", display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
       <Async res={res} rows={1} isEmpty={(l) => l.length === 0} empty={<div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No replies from {recipient} yet.</div>}>
         {(list) => (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
