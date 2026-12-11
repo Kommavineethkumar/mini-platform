@@ -301,6 +301,6 @@ article button + button { margin-left: var(--sp-2); }
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :where(:root[data-look]:not([data-contrast="more"])) button:hover:not(:disabled) { background: var(--sel-strong); }
   :where(:root[data-look]:not([data-contrast="more"])) input[type="file"]::file-selector-button:hover { background: var(--sel-strong); }
-  /* The tab bar's own hover tint would dim the selected tab on hover; under a look it keeps its thumb fill. */
-  :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); }
+  /* The tab bar's own hover would dim the selected tab and drop its edge; under a look it keeps its thumb fill and shadow. */
+  :where(:root[data-look]:not([data-contrast="more"])) .sections button[aria-current]:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair)); }
 }

@@ -18,7 +18,8 @@
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
 /* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
-   On the dark track 7% reaches the selected thumb's fill; 4% keeps hover between rest and selected. */
+   In light the tint is darker than the track while the selected thumb is lighter and raised, so the two cannot be confused.
+   On the dark track 7% reaches the selected thumb's fill; 4% keeps hover between rest and selected there. */
 @media not ((forced-colors: active) or (prefers-contrast: more)) {
   :root[data-look]:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 7%, transparent); }
   :root[data-look].dark:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 4%, transparent); }
