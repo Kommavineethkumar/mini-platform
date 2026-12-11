@@ -129,6 +129,22 @@ describe("with the switch on", () => {
     expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
   });
 
+  it("a page whose response now says no-store: Look again says Mini forgot it, and the control goes back to Reload", async () => {
+    await visit(P("Alpha"), P("Bravo"));
+    expect(reloadButton()?.getAttribute("aria-label")).toBe(LOOK_AGAIN_LABEL);
+    afterReload = html(P("Alpha"), P("Charlie"));
+    const sealed = vi.fn(async () => ({ noStore: true, private: false }));
+    reload.mockImplementationOnce(async () => { pageHtml = afterReload; setTimeout(() => L.noteLoaded("t1", page, 0, sealed), 1); });
+    await click(reloadButton() as HTMLButtonElement);
+    await settle();
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(status()).toContain("This page now asks not to be kept, so Mini forgot what it said before.");
+    expect(panel()).toBeNull();
+    expect(marks).toEqual([]);
+    expect(await L.snapshots().read(URL_)).toBeUndefined();
+    expect(reloadButton()?.getAttribute("aria-label")).toBe("Reload");
+  });
+
   it("Look again reloads, then opens the changes and marks them in the page, once", async () => {
     await visit(P("Alpha"), P("Bravo"), `Day return €22, ${filler}`);
     t += DAY * 2;

@@ -538,6 +538,8 @@ export interface Conversation {
   activeBranchId?: string;
   /** The last "Rewind to here" (the checkpoint picker, or Replay in labs), kept so "Undo rewind" works after a reload. */
   replayUndo?: ReplayUndoRecord;
+  /** Replay (labs): the last step-level take-back (Take back this step, Rewind files to here, or through an app), kept so its Undo outlasts the panel and a reload until the next message (core/replay-step-undo.ts). */
+  replayStepUndo?: ReplayStepUndoRecord;
   /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
   fileNotes?: string[];
   /** Context that stays in front of the model across compactions. */
@@ -874,6 +876,42 @@ export interface ReplayUndoRecord {
    * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
    */
   via?: "picker";
+}
+
+/** Where a kept snapshot is: its checkpoint and what it was taken for. Never its text. */
+export interface ReplayStepUndoSnap {
+  checkpointId: string;
+  at: number;
+  action: string;
+  path?: string;
+  id?: string;
+}
+
+/**
+ * What the Undo of Replay's last step-level take-back needs (core/replay-step-undo.ts): kept on the chat until a message
+ * is sent, the branch changes, Undo runs, or the person dismisses it.
+ */
+export interface ReplayStepUndoRecord {
+  id: string;
+  /** "step": Take back this step; "to-step": Rewind files to here; "inverse": a step taken back through its app. */
+  kind: "step" | "to-step" | "inverse";
+  /** `WorldStep.id` of the step pressed on. */
+  stepId: string;
+  /** How the toast names the step, and its turn. */
+  title: string;
+  turn: number;
+  /** Items in the chat when it ran: a message sent since ends Undo. */
+  itemCount: number;
+  /** The branch shown when it ran ("" for the main thread). */
+  branchId: string;
+  /** The snapshots whose after-copies Undo writes again, and the labels the take-back actually put back. */
+  files?: ReplayStepUndoSnap[];
+  changed?: string[];
+  /** Steps taken back through their apps by Rewind files to here, newest first, each with its app's own way back. */
+  apps?: import("./replay-to-step-apps").AppTakeBackDone[];
+  /** A step taken back through its app: the take-back's action and the app's own way back from it. */
+  inverse?: { appName: string; from: string; again: import("./undo-hint").UndoHint };
+  at: number;
 }
 
 export interface BranchInfo {

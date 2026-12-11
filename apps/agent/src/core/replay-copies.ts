@@ -14,6 +14,7 @@
 // when the runs are the ones the person was shown. `undoLetGoAll` puts them all back, or none.
 import { findCheckpointForItem } from "./branch";
 import { replayTurns, snapshotLabel } from "./replay";
+import { stepUndoHolds } from "./replay-step-undo";
 import { byteSize, deleteRefs, snapshotRefs } from "./snapshots";
 import type { Conversation, FileSnapshot, KvStore, RunCheckpoint } from "./types";
 
@@ -112,6 +113,7 @@ function turnOf(conv: Conversation): Map<string, number> {
 /** Why a run's copies must stay: Undo rewind still needs them, or nothing is left to let go. */
 function heldWhy(conv: Conversation, cp: RunCheckpoint): string | undefined {
   if (conv.replayUndo?.runIds.includes(cp.runId)) return "Undo rewind still needs these copies.";
+  if (stepUndoHolds(conv, cp.id)) return "Undo of the last take-back still needs these copies.";
   if (!cp.files.some(hasCopy)) return "Nothing is kept from this run.";
   return undefined;
 }

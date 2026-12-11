@@ -117,8 +117,8 @@ export function tideBeside(src: NoticeSource | undefined, pane: ReturnType<typeo
   if (columns(l).length >= Math.min(3, room)) return { why: `To open ${app.name} beside, close a pane first.` };
   return { app: src.app };
 }
-/** The installed app behind a notice, as Open beside reads it. */
-function besideApp(appId: string): BesideApp | undefined {
+/** The installed app behind a notice, as Open beside reads it (here and on a live toast, frame/tideGoTo.ts). */
+export function besideApp(appId: string): BesideApp | undefined {
   const a = appById.value.get(appId);
   if (!a) return undefined;
   const view = a.manifest.views[0];
