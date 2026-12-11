@@ -29,7 +29,7 @@ import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStep
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
-import { Noticed } from "./Noticed";
+import { AgentSaid, Noticed } from "./Noticed";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { exploreCounts, familySummary, groupSegments, groupSteps, stepFamily, stepsSpan, truncationLabel, type StepGroup } from "./run/model";
 import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
@@ -793,6 +793,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
         </div>
       )}
       {!compact && !live && <Noticed run={run} c={c} />}
+      {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
       {!compact && <Sources sources={run.sources} />}
     </>

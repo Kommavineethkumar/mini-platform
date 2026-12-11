@@ -16,7 +16,7 @@ import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
-import { Noticed } from "./Noticed";
+import { AgentSaid, Noticed } from "./Noticed";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
 import { ERROR_CLASS_WORDS } from "./runHealth";
@@ -344,6 +344,7 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         {run.error && <ErrorNote error={run.error} />}
         {run.status === "stopped" && <HaltedCard run={run} />}
         <Noticed run={run} c={c} />
+        <AgentSaid run={run} c={c} />
 
         <div>
           {tools.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-body)", padding: "var(--sp-2) 0" }}>No actions used{live ? " yet" : ""}.</div> : <div class="steps run-steps" role="group" aria-label={`${tools.length} steps`}><StepList steps={tools} c={c} trace marks={marks} /></div>}

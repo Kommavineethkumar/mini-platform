@@ -1,6 +1,7 @@
 import { LinkButton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import { THRESHOLDS } from "../core/run-health";
+import { REPORT_KIND_WORDS, reportsOf } from "../core/run-health-reports";
 import type { RunNotice } from "../core/run-health-view";
 import type { Run } from "../core/types";
 import type { Controller } from "./controller";
@@ -80,6 +81,43 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
             </>
           )}
           {notice.issueFps.length > 0 && c && <LinkButton onClick={() => c.toggleInspector(true, "issues")}>See it in Issues</LinkButton>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A separate quiet line for what the agent itself flagged (`report_issue`), independent of the Noticed marker. Only for a
+ * finished, top-level run that holds reports, and only while run health is on. The notes are text nodes: Preact escapes them.
+ */
+export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"> | undefined }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => setOpen(false), [run.id]);
+  if (c?.healthOn?.() === false || !FINISHED.includes(run.status) || run.parentRunId) return null;
+  const reports = reportsOf(run);
+  if (reports.length === 0) return null;
+  return (
+    <div class="agent-said" role="note">
+      <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "baseline" }}>
+        <span class="muted">
+          <span aria-hidden="true">◦ </span>
+          The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.
+        </span>
+        <LinkButton tone="muted" expanded={open} onClick={() => setOpen(!open)}>
+          Details
+        </LinkButton>
+      </div>
+      {open && (
+        <div class="muted" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
+          <b style={{ fontWeight: "var(--fw-semibold)" }}>The agent said...</b>
+          <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
+            {reports.map((r) => (
+              <li key={r.stepId}>
+                "{r.note}" ({REPORT_KIND_WORDS[r.kind]})
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>
