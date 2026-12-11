@@ -17,8 +17,8 @@ import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
-  DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
-  textOf, topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
+  DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, removeOps, reorder, shifted, toLocal,
+  textOf, topLevel, validShape, type BoxKind, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { TOOL_ENTRIES, kindName } from "./kinds";
 import { connectorPath } from "./connector";
@@ -27,6 +27,7 @@ import { readPalette } from "./palette";
 import { TEXT_SIZE, draw, type Palette } from "./render";
 import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, placedBounds, within, type Placed } from "./spatial";
 import { useBoardRoom } from "./useBoardRoom";
+import { useEditHistory } from "./useEditHistory";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { handleCursor, rectFrom, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tip, type Tool } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
@@ -404,30 +405,8 @@ export function App() {
   };
   const setTool = (t: Tool) => { toolRef.current = t; setToolState(t); };
 
-  // Every change goes through `transact`, so it is undoable and is written as the room ops of its diff.
-  /** `restore`: the ops may bring shapes back under ids that were deleted (board history), as an undo does. */
-  const commit = (ops: DocOp[], extend = false, restore = false): boolean => {
-    const r = roomRef.current;
-    if (!r || r.readOnly || !ops.length) return false;
-    const before = store.current.doc;
-    const t = transact(before, ops);
-    if (!t.applied.length || !roomFor(before, t.doc)) return false;
-    history.current = record(history.current, t.inverse, extend);
-    write(before, t.doc, t.applied, restore);
-    syncHistory();
-    return true;
-  };
-  const travel = (dir: "undo" | "redo") => {
-    const r = roomRef.current;
-    if (!r || r.readOnly || mode.current.kind !== "idle") return;
-    const before = store.current.doc;
-    const s = stepHistory(history.current, before, dir);
-    if (!s || !roomFor(before, s.doc)) return;
-    history.current = s.history;
-    write(before, s.doc, s.applied, true);
-    setSelection(selRef.current.filter((id) => s.doc.has(id)));
-    syncHistory();
-  };
+  // Every change goes through `commit` (useEditHistory.ts), so it is undoable and is written as the room ops of its diff.
+  const { commit, travel } = useEditHistory({ roomRef, store, mode, selRef, history, write, roomFor, syncHistory, setSelection });
 
   const create = (kind: BoxKind, rect: Rect) => {
     const layout = store.current, { doc, tree } = layout, cap = capacity(doc.size);
