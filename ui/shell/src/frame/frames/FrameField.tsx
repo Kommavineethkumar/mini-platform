@@ -27,8 +27,9 @@ const navRoom = (tier: BandView["tier"]) => (tier === "full" ? 3 * BTN + 2 * GAP
  * frame can place them apart from the address; they always show forward, as the box is the frame's to size. Default: one box, as
  * the band draws it. `tabChip`: false drops the band's tab chip, for a frame that lists the tabs itself (default: the band decides).
  * `collapseBelow`: with `nav` given, a pane narrower than this many px drops Forward and Reload from the navigation box and lists them in More
- * (default 0: never; a frame opts in with `NAV_COLLAPSE_BELOW`). `keepItems`: true fits the page items (the star and the like) as at the "compact" width tier, not the "tight" tier a narrow frame is
- * given, which keeps only "More"; for a frame whose field has the room (default false: the band's own fit).
+ * (default 0: never; a frame opts in with `NAV_COLLAPSE_BELOW`). `keepItems`: true fits the page items (the star and the like) by the room
+ * the field's own box has, as the band does at its "full" width tier, not by the window's tier: under 1000 px the band folds them all
+ * into "More" to leave the island its room (BRW-04), which a frame that draws its own field does not need (default false: the band's own fit).
  * `between`: with `nav` given, the frame's own controls drawn between the navigation box and the field's box, so DOM and Tab order
  * run navigation, frame controls, address (default: nothing).
  * `items`: when given, the page items (the star and the like) draw in a box of their own with this class (and `frame-items`), a sibling
@@ -66,7 +67,7 @@ export function FrameField({ item, fallback, class: cls, variant = "filled", nav
 
   // With the navigation in its own box, the field's box holds only the address and the page items: the pill gets the left share.
   const extra = nav !== undefined && view ? navRoom(view.tier) : 0;
-  const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) }, keepItems ? "compact" : undefined);
+  const measured = useBandFit(view, { left: Math.floor(width * LEFT_SHARE) + extra, right: Math.floor(width * RIGHT_SHARE) }, keepItems ? "full" : undefined);
   const collapsed = nav !== undefined && collapseBelow > 0 && paneW < collapseBelow;
   const fit: BandFit | null = measured && nav !== undefined ? { ...measured, forward: !collapsed, reload: !collapsed } : measured;
 
