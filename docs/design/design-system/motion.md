@@ -69,7 +69,7 @@ must be in its final state. The ways the kit guarantees that:
 | `--dur-layout` | 140 ms | a dialog or sheet arriving, an indicator sliding, a row moving |
 | `--dur-enter` | 170 ms | larger arrivals (onboarding steps, the palette) |
 | `--dur-slow` | 240 ms | a slow settle: the window cross-fade, a count pop |
-| `--t-press` | 90 ms | how fast a pressed control shrinks or darkens; coming back takes `--t-release` (= `--dur-base`) |
+| `--t-press` | 90 ms | how fast a pressed button, icon button or tab (`.btn`, `.ib`, `[role="tab"]`) shrinks or changes colour; coming back takes `--t-release` (= `--dur-base`). Chips, rows and switches ease their press colour over `--dur-fast` or `--dur-base` instead |
 | `--press-scale` | `.97` | the scale a pressed button shrinks to; `1` under reduced and off |
 | `--t-stagger` | 14 ms | the gap between rows that arrive one after another |
 | `--ease` | `cubic-bezier(.2,.8,.2,1)` | arriving and moving: fast start, soft landing |
@@ -142,7 +142,8 @@ tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
 wait. It fades in by opacity over `--dur-fast`, with no travel and no scale, and has no exit fade: it is gone when the pointer
 leaves, a key is pressed, the control is pressed, or the page scrolls or resizes. Under reduced and off it appears with no fade.
 It does not open for touch, for a disabled control, or for a control whose menu is open. Over a native page it hands over to the
-system `title`, because only the system can draw above that page. Apps are separate bundles and keep the `title`.
+system `title`, because only the system can draw above that page. A control reached by keyboard whose tooltip would land on a native
+page gets neither the kit tooltip nor a visible system one (its name is still announced). Apps are separate bundles and keep the `title`.
 
 ## 5. What moves in Mini
 

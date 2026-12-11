@@ -7,12 +7,12 @@ Branch `feat/main-theme-refinement`, worktree `mini-platform-main-theme`, baseli
 Every command below uses these variables, so one paste of this block makes every later block work. Run each `export` on its own line.
 
 ```sh
-cd /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-main-theme
+cd $HOME/Documents/Vinny/projects/mini-platform-main-theme
 export P1=$HOME/.cache/mini-main-theme-p1
 mkdir -p $P1
 export TOOLS=docs/superpowers/plans/2026-12-11-main-theme-p1-tools
 # Chromium headless shell that Playwright installed (neither WebKit nor Chrome is installed here)
-export CHROME_PATH=/Users/vineeth-14679-t/Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell
+export CHROME_PATH=$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell
 ```
 
 `$P1` is under `$HOME/.cache`, not a temp folder, because a reboot wiped the temp scratch folder on 2026-12-11 (baselines, host profile, logs and scripts all went). The gate baselines (`$P1/gate-out-t6`, `$P1/gate-out-phone-t6` are the current ones, see Host and Task 6 fix round 1), the two host profiles (`$P1/profile-gate`, `$P1/profile-shots`) and the logs live in `$P1`. If they are gone: start the gate host (Host section), install the apps with `$TOOLS/install.mjs`, and re-run the baseline slices (Visual gate section) on the current head before comparing anything.
@@ -766,15 +766,14 @@ node docs/superpowers/plans/2026-12-11-main-theme-p1-tools/follow-up-counts.mjs 
 **2. Disabled opacity.**
 
 - Decimal `opacity` in a rule with a disabled selector (the forms `disabledOpacity.test.ts` reads) under `apps/` and `packages/`: 19 rules in 10 apps (same script, `--list` prints each): agent 5, reader 3, remote 2, schedule 2, vault 2, browser, capital, island, portal, teamboard 1 each. Values .35 to .75 (`apps/capital/src/styles.css`: `button:disabled { opacity: .45 }`, a bare element selector). The notes said 25 for a rough one-line grep in Task 8; this is the multi-line aware count.
-- Remaining `KEEPS` in `ui/shell/src/disabledOpacity.test.ts:13`: none (empty array). Not flagged because they are not matched or not controls (Task 8): `engine.tsx:190` (`opacity: grey ? 0.62 : 1`, a tile icon), `Island.tsx:65` (stale title, 0.6), `.sb-pending`, `.zoom-pending`, `focusDim`. `UNDIM` (line 39) accepts `1` and `initial` on any disabled selector: narrow it to the two rules that need it (`.th-use:disabled`, `.mini-lr:disabled`).
+- Remaining `KEEPS` in `ui/shell/src/disabledOpacity.test.ts:13`: none (empty array). Not flagged because they are not matched or not controls (Task 8): `engine.tsx:190` (`opacity: grey ? 0.62 : 1`, a tile icon), `Island.tsx:65` (stale title, 0.6), `.sb-pending`, `.zoom-pending`, `focusDim`.
 - Pack sites left alone (not scanned): `poster/poster.css:184, 190, 239` (`.5`) and `sheet/sheet.css:82` (`.mt-key`, `.32`).
-- Hover or press rules with no disabled exclusion on a control Task 8 touched (not checked one by one): `tokens.css:409` `.ib:hover` (the `:525` rule excludes it, `:409` does not), `parts/toolbar.css:26` `.mini-tb-btn.ib:hover`, `frame/layoutPicker.css:63` `.lp-savebtn:hover`, `frame/quickStyle.css:101` `.qs-btn:hover`, `frame/sidebar/rooms.css:60` `.rm-ghost:hover`, `pages/island/island.css:42` `.isl-btn:hover`, `pages/onboarding/onboarding.css:98` `.onb-check:hover`, `styles.css:320` `.onb-app:hover`, `sidebar.css:88` `.sb-ib:hover` and `:224` `.sb-foot .ib:hover`.
+- Hover or press rules with no disabled exclusion on a control Task 8 touched (not checked one by one): `parts/toolbar.css:26` `.mini-tb-btn.ib:hover`, `frame/layoutPicker.css:63` `.lp-savebtn:hover`, `frame/quickStyle.css:101` `.qs-btn:hover`, `frame/sidebar/rooms.css:60` `.rm-ghost:hover`, `pages/island/island.css:42` `.isl-btn:hover`, `pages/onboarding/onboarding.css:98` `.onb-check:hover`, `styles.css:320` `.onb-app:hover`, `sidebar.css:88` `.sb-ib:hover` and `:224` `.sb-foot .ib:hover`.
 
 **3. Press scale.**
 
 - `scale(<number>)` in an `:active` rule under `apps/` and `packages/`: 2 (island, remote; `.9x` form: `grep -rnE ":active[^{]*\{[^}]*scale\(\.9" apps --include=*.css --exclude-dir=node_modules --exclude-dir=dist`); none uses a token (apps do not read `--press-scale` unless they say so).
 - Pack sites that keep their own press scale, 15 in 6 packs (`grep -rnE ":active[^{]*\{[^}]*scale" ui/shell/src/frame/frames --include=*.css`, minus island's two reduced forms): tint 3 (`.tint-item:active` 178 and `.tint-hit:active` 179 `.985`, `.tint-lead:active` 232 `.96`), wall 1 (`wall.css:85` `.96`), dial 6 (`.dl-hub:active` 42, `.dl-b:active` 91, `.dl-add` 143, `.dl-x` 169, `.dl-side` 190, `.dl-ib` 217: `.94`, `.94`, `.88`, `.82`, `.9`, `.9`), island 1 (`island.css:87` `.is-orb:active i`, `.94`), sheet 2 (`sheet.css:81` and `:157`, `.93`), ruler 2 (`ruler.css:158` `.9` and `:163` `.94`). Not read by the guard (`PACK_DIR` is skipped).
-- Under reduced and off a plain or ghost `.btn` shows no press change (above).
 
 **4. Reduced-motion allowlists** (`ui/kit/src/kitMotion.test.ts:31` and `ui/shell/src/shellMotion.test.ts:14`):
 
@@ -788,21 +787,20 @@ Of the 32 `own` entries 8 are in packs and 24 elsewhere; of the 33 `system` entr
 
 **5. Controls with a `title` that are not `IconButton`, and shortcut call sites.**
 
-- `<button ... title=` in `.tsx` under `ui/shell/src` and `ui/kit/src`, tests excluded: 212 tags in 71 files (`grep -rEn "<button[^>]*title=" ui/shell/src ui/kit/src --include=*.tsx | grep -v '\.test\.' | wc -l`; `grep -rEl ... | wc -l` for the files); 40 of them with class `ib` on the same line. The Task 10 report said about 239 in 82 files with a looser single-line pattern; this is the stricter count. They still use the OS title: `TopBand.tsx` (Controls, the pane-count buttons with the shortcut in the title text, Edit layout), `ToolbarButton` and `IconSwapButton` in the kit, pane headers.
+- `<button ... title=` in `.tsx` under `ui/shell/src` and `ui/kit/src`, tests excluded: 212 tags in 71 files (`grep -rEn "<button[^>]*title=" ui/shell/src ui/kit/src --include=*.tsx | grep -v '\.test\.' | wc -l`; `grep -rEl ... | wc -l` for the files); 40 of them with class `ib` on the same line. The Task 10 report said about 239 in 82 files with a looser single-line pattern; this is the stricter count. They still use the OS title: `TopBand.tsx` (Controls, the status items, the "Arrange and saved layouts" button in `LayoutPicker.tsx`; the pane-count and Edit layout buttons took the kit tooltip in the final wave), `ToolbarButton` and `IconSwapButton` in the kit, pane headers.
 - `<IconButton` in `ui/shell/src` (non-test): 52, none with `shortcut=`. In `apps/`: 245 uses in 82 files, none with `shortcut=`; three put the shortcut in the label and could take the prop: `apps/terminal/src/App.tsx:1054` ("Command history (Ctrl+Alt+R)"), `apps/editor/src/App.tsx:1368` ("Find in files (⇧⌘F)") and `:1369` ("Quick open (⌘P)"). Apps stay on the OS `title` until each calls `setTooltipMode("kit")` (no app does; only the shell and the kit lab do).
 - Four more copies of the `iframe[data-native]` query to fold into `nativePageRects` (`state/tooltipSetup.ts`): `frame/Overlays.tsx`, `frame/TideLine.tsx`, `frame/DeskTab.tsx`, `frame/SeamMark.tsx`.
 
 **6. Items carried from the task sections and the ledger, one line each (de-duplicated).**
 
 *Could be done now, as later small changes*
-- Plain and ghost `.btn` have no press colour, so no press shows under reduced and off: add a colour rule next to `tokens.css:523` (the `.ib` one at `:527` is the model) and a case in `rowStates.test.ts`.
-- Remove the three shell allowlist entries above if the guard stays green; narrow `UNDIM` (`disabledOpacity.test.ts:39`).
-- Disabled exclusion on the hover and press rules listed in section 2; `.ib:hover` at `tokens.css:409` first.
+- Remove the three shell allowlist entries above if the guard stays green.
+- Disabled exclusion on the hover and press rules listed in section 2 (`.ib:hover` is done; the shell ones remain).
 - Lower three more `lint-style` baselines the tool offers for `ui/kit/src/components.tsx` (color 15 -> 12, radius 3 -> 2, shadow 5 -> 2; earlier tasks' gains).
 - Convert the buttons and rows left on a literal: `.ed-scope` (`layoutEdit.css:127`), `frame/sidebar/rooms.css:21`, `.bb-seg` (`browserBand.css:89`), `.rsw-row` (`magnet.css:60`), `.sw-*` buttons (`widgetView.css:27-45`), `.lc-ico` (`launcher.css:41`), `pages/map/index.tsx:108`.
 - `Radio` has no `disabled` prop, so `.mini-radio.disabled` (`tokens.css:561`) is dead and the install flow dims a wrapper (`pages/library/InstallFlow.tsx:101`).
 - Kit `SubNav` rows (`components.tsx:488`) carry an inline `background` that defeats `.row` hover and press; a clickable `Card` has no hover or press rule; `.wv-foot` and `.mini-num-steps` have hover only.
-- Test tightening logged by reviews: `checkRadio.test.tsx` matches property names, not values; `washes.test.ts` reads transitions on root rules only (not the raw-chip `::before`, `.mini-chip-x::before`, `.mini-chip-main`); `a.chip:hover::before` has no `[aria-disabled="true"]` guard; the raw-chip overlay relies on `controls.css` giving raw chips `position: relative` (unpinned); no forced-colours rule for the chip overlays; `pressScale.test.ts` would flag `scale: var(--press-scale) !important` (none exists); `kitMotion.test.ts` has duplicate helpers and redundant blocks; the scan lets an unscoped reduced form excuse a frame-scoped moving rule with the same remainder, and accepts any transition as a reduced form (pre-existing).
+- Test tightening logged by reviews: `washes.test.ts` reads transitions on root rules only (not the raw-chip `::before`, `.mini-chip-x::before`, `.mini-chip-main`); no forced-colours rule for the chip overlays; `pressScale.test.ts` would flag `scale: var(--press-scale) !important` (none exists); `kitMotion.test.ts` has duplicate helpers and redundant blocks; the scan lets an unscoped reduced form excuse a frame-scoped moving rule with the same remainder, and accepts any transition as a reduced form (pre-existing).
 - Tooltip: ids can collide across two kit copies in one document (none today: apps are separate documents); the tooltip draws over the remote hand and the drag ghost (cosmetic).
 - The phone-dark `text-covered` pair on the Dashboard pane header (second and third unstable signatures): find the cause (probably the Quick style sheet still sliding in when the page is measured).
 - The `apps/*` follow-ups (not editable in this plan): `apps/capital/src/styles.css:266` `.cw-view .mini-seg > button:hover:not(:disabled)` outranks the kit press (Capital's segments show none); `apps/sysmon/src/styles.css:83` `.sm .tbl tbody tr:not(.grp):hover td` repaints a hovered selected row; the 109 radius, 19 disabled and 2 press literals in section 1 to 3.
@@ -998,7 +996,7 @@ Result: at full everything moves and fades within the token durations (the thumb
 None of these could be confirmed in the headless host. Run the desktop build of this branch (light and dark each time).
 
 1. **Label sharpness at 13 px while pressed (Task 7, spec D3).** On a Retina display and on a 1x display: Settings > General, hold the mouse on "Edit layout..." and on "Replay"; then hold a sidebar pin and a top-band icon button. The label should stay crisp at 0.97; if it blurs or shimmers, the press scale on small text is the problem (`--press-scale` in `ui/kit/src/tokens.css`).
-2. **Tooltip fallback over a native page (Task 10), on macOS, Windows and Linux.** Open the Browser app (`dev.mini.browser`) in a pane and load any page. Rest the pointer for about a second on the top band's "Hide sidebar", then "Open agent panel", while the page is under them: expect the system tooltip (the label, with the shortcut in brackets) and no kit tooltip, and the page must not flicker or turn into a picture. If the system tooltip only appears after the pointer moves again, say so. Then rest on the sidebar's "Settings" (bottom left) with the page to the right: expect the kit tooltip. Move off and check the system tooltip goes away at once. Known limit: a page that opens under an already open tooltip is not noticed; a button reached by keyboard over a page shows neither on macOS.
+2. **Tooltip fallback over a native page (Task 10), on macOS, Windows and Linux.** Open the Browser app (`dev.mini.browser`) in a pane and load any page. Rest the pointer for about a second on the top band's "2 panes" and "Edit layout" (the two with a shortcut), then "Open agent panel", while the page is under them: expect the system tooltip (the label, with the shortcut in brackets where there is one) and no kit tooltip, and the page must not flicker or turn into a picture. If the system tooltip only appears after the pointer moves again, say so. Then rest on the sidebar's "Settings" (bottom left) with the page to the right: expect the kit tooltip. Move off and check the system tooltip goes away at once. Known limit: a page that opens under an already open tooltip is not noticed; a button reached by keyboard over a page shows neither on macOS.
 3. **Vibrancy and layering in a native window.** With vibrancy on (macOS), hover icon buttons in the sidebar footer and the top band: the tooltip is opaque (`--raised`) and should sit above menus, toasts and the pane; open a menu from an icon button and check no tooltip shows for the button that owns it. Check the pressed and hovered fills read on the vibrant sidebar.
 4. **Root zoom.** Set the shell's zoom (for example 125 percent and 150 percent) and hover an icon button: the tooltip should sit 6 px under it, centred, 8 px in from a window edge, and the press scale should look the same.
 5. **Browser suites.** On a machine with Chrome: `export CHROME_PATH="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"; pnpm --filter @mini/shell test:browser`. The first run is the baseline; record its failures in the notes before judging P1 against it.
@@ -1011,3 +1009,78 @@ None of these could be confirmed in the headless host. Run the desktop build of 
 ### Left running and stopped
 
 Gate host (7431, PID 18333, `$P1/profile-gate`) and the lab (Vite, 5183, PID 25661) are running. The shots host (7432) was started for the walk and shots and stopped (nothing listens there).
+
+## Final fix wave
+
+One wave after the whole-branch review and the Task 11 review. Seven commits (kit and shell code, docs last). Findings file: `.superpowers/sdd/2026-12-11-main-theme-p1-controls-respond/final-findings.md`; report: `final-wave-report.md` beside it.
+
+**A. A disabled icon button or raw chip does not react.** `tokens.css`: `.ib:hover` is now `.ib:hover:where(:not(:disabled, [aria-disabled="true"]))`; the `.ib` fill hover, the `.ib` half of the shared press scale, the `.ib.mini-ib` hover and on-state hover and press, and the raw `button.chip` / `a.chip` `::before` wash rules gained `:where(:not([aria-disabled="true"]))` (specificity unchanged). Guard: `washes.test.ts` "a disabled icon button or raw chip does not react" (every `.ib` and raw-chip hover or press rule excludes `:disabled` and aria-disabled, in `:where`). One existing assertion changed: `states.test.ts` "a raw .chip button gets the same" expects `:not(:disabled):where(:not([aria-disabled="true"])):hover::before` (was `:not(:disabled):hover::before`), the selector text changed on purpose. The Dial pack's `.dl-head :is(.ib, .bb-btn):disabled` rule (`dial.css:234`) is untouched and still applies (`background: none; color: var(--muted)` on a disabled button); the kit hover fill it worked around no longer reaches a disabled button.
+
+**B. Plain and ghost buttons answer a press with a colour.** `tokens.css` after `.btn.danger:active`: `.btn.ghost:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--press) }` (after the ghost hover rule) and `.btn:not(.primary, .danger, .ghost, .mini-linkbtn):active:not(:disabled):where(...) { background-color: color-mix(in srgb, var(--pill), var(--ink) 8%) }`. `--pill` is a colour in all four blocks that set it (`#fff`, `#1a1a1e`, `rgba(255,255,255,.66)`, `rgba(255,255,255,.1)`), so the mix is defined; the shadow is untouched; `.btn`'s own transition already lists `background-color`; the colour is the same at full, reduced and off (only the scale goes). I chose 8 and kept it: it reads clearly in both schemes. The link button is excluded (it has no fill). No forced-colours or contrast rule: `.ib`'s press has none either, and forced colours drop author backgrounds. Guard: `rowStates.test.ts` "plain and ghost buttons answer a press with a colour at every motion level" (4 cases). Docs: `motion.md` and `SPEC.md` no longer say a plain button shows nothing. Packs: no rule in `ui/shell/src/frame/frames/` restyles a `.btn` background; Poster's `.po-field button { background: none }` is lower in specificity than the new rules, so a `.btn` inside a Poster field would show the plain press fill (none does today).
+
+Lab readings (real mouse, held 400 ms; `$P1/fw-b-lab.mjs`, `$P1/fw-b-lab.txt`; identical at full, reduced and off except the transform):
+
+| Button | scheme | rest | hover | press | transform at press (full / reduced, off) | shadow hover = press |
+| --- | --- | --- | --- | --- | --- | --- |
+| plain | light | rgb(255,255,255) | rgb(255,255,255) | rgb(236,236,237) | scale .97 / none | yes |
+| plain | dark | rgb(26,26,30) | rgb(26,26,30) | rgb(44,44,47) | scale .97 / none | yes |
+| ghost | light | transparent | rgba(0,0,0,.035) | rgba(0,0,0,.067) | scale .97 / none | yes |
+| ghost | dark | transparent | rgba(255,255,255,.043) | rgba(255,255,255,.075) | scale .97 / none | yes |
+| primary, danger | both | unchanged by this wave (they press by `filter`) | | | | yes |
+
+**C. Tooltip on the top band and the sidebar, with keycaps.** Seven buttons now use `useTooltip` on the same raw button (classes, handlers, data attributes unchanged; the tip is a portal, so no DOM node moves): the three pane-count buttons (`⌘1`..`⌘3`) and Edit layout (`⇧⌘E`) in `TopBand.tsx`, both "All apps" buttons (`⇧⌘A`) and the "Sidebar layout" menu button (no shortcut) in `Sidebar.tsx`. In native mode the `title` is byte-for-byte what it was (`shortcutTitle` builds the same words); in kit mode there is no `title`, `aria-label` is unchanged and `aria-describedby` points at the tooltip. Guard: `frame/tooltipButtons.ui.test.ts` (7). No existing test changed. Left as they were (the rule "stop after the top band and the sidebar's footer and header when more than eight files would change"; about 25 icon-only buttons in 14 files): the status items `tb-st` (TopBand.tsx, they carry text); `AppButton`, `PendingAppButton` and the rail entries (Sidebar.tsx, drag sources); `Arc.tsx` pin and place-back; `Inbox.tsx` done and snooze; `Journal.tsx` `jr-ib`; `Tape.tsx` `tp-ib`; `Widgets.tsx` `sb-ib`; `Thread.tsx` action buttons (`sb-ib`, with `shortcutTitle`), reset, cell, clear filter; `rows.tsx` `sb-x` (close, snooze, more); `PinnedLayouts.tsx`; `Places.tsx`; `Miniature.tsx`; `Lanes.tsx`; `Rooms.tsx` open-beside; `LayoutPicker.tsx` "Arrange and saved layouts". The nine `IconButton`s in the top band and the sidebar rail and footer were already on the kit tooltip and still pass no `shortcut` (adding one would change their native `title`; "Hide sidebar" has `⌘\`, "Settings" `⌘,`, search `⌘K`: a decision for the owner).
+
+**D1.** `tokens.css`: the raw chip rule (`button.chip:not(.mini-chip), a.chip:not(.mini-chip)`) has `position: relative` next to `isolation`, so the `::before` wash works when `tokens.css` ships alone. Guard: `washes.test.ts` "the raw chip positions itself in tokens.css".
+
+**D2.** `tooltip.tsx`: `useTooltip`'s anchor carries a stable `ref` callback that keeps the element, and the empty-`title` cleanup also runs on `disabled`, so a button never hovered still drops its `title` when it is enabled; disabling it restores the native `title` (already how `anchor.title` worked). A control with its own ref calls `anchor.ref` from it. Guard: `tooltip.test.tsx` two cases (both directions, with and without a shortcut).
+
+**D3.** Kit `Table` sets `data-clickable` on its rows only when `onRowClick` is passed; the row press is `.tbl tbody tr[data-clickable]:not(.sel):active td`; hover is unchanged. No raw `class="tbl"` table in `ui/shell/src`. `rowStates.test.ts` changed: the PRESSES entry and "a pressed table row keeps the selected fill" read `.tbl tbody tr[data-clickable]` (were `.tbl tbody tr`). Guards: `rowStates.test.ts` "a table row presses only when it does something", `tableRows.test.tsx`. Apps with their own `class="tbl"` rows and a click handler lose the row press until they add `data-clickable`: `apps/moldable/src/ui/BasicViews.tsx:87` (rows use `press(...)`); the other raw `.tbl` tables in `apps/portal` and `apps/sysmon` were not checked for row handlers.
+
+**D4.** `pressScale.test.ts` (shell; it scans kit and shell, there is no kit copy): `.btn`, `.ib` and `.sb-pin` must each have an `:active` rule scaling by the token (deleting one fails, shown in the test). `disabledOpacity.test.ts`: `.btn:disabled`, `.ib.mini-ib:disabled`, `.mini-switch:disabled`, `.inp:disabled`, `.mini-check.disabled` must declare `opacity: var(--op-disabled)`; `UNDIM` is now three named rules, not two: `.th-use:disabled`, the forced-colours `.mini-lr` list (`initial`), and `.mk-effort.is-disabled .mk-effort-model.is-unavailable` (`tactile.css:40`, `opacity: 1`, which stops a double dim). `checkRadio.test.tsx`: values (ring, press fill, the 8 and 16 percent mixes) and `Highlight` in forced colours. No allowlist grew.
+
+**E.** E1 `SPEC.md`: the disabled rule says "kit control" and points to the follow-up list (the tests do not cover the shell exceptions). E2 `motion.md`: `--t-press` applies to buttons, icon buttons and tabs; chips, rows and switches use `--dur-fast` or `--dur-base`. E3 `motion.md`: a keyboard-focused control whose tooltip would land on a native page gets neither the kit tooltip nor a visible system one. E4 below. E5: `/Users/<name>` paths in the Setup block (two lines) and ten lines in the seven research copies are `$HOME/...` (the Setup block still works when pasted); the scratch path in `mini-live.md` is `<scratch>/...`. E6: commit `32845a5e6` holds 6 PNG files against the 5-file limit.
+
+**Not added to the follow-up list:** the sheet frame's `!important` on-switch fill. It was fixed in Task 3 fix round 1 (`sheet.css:150-152` are plain rules with no `!important`; `grep -n important` finds none on `.mini-switch`).
+
+### Gate (final wave)
+
+Commands, in order, logs `$P1/fw-*`:
+- `pnpm typecheck`: exit 0. `pnpm --filter @mini/kit test`: 66 files, 1145 tests, all pass. `pnpm --filter @mini/shell test`: 752 files, 8949 pass, 12 skipped, 1 failed (the known `handshake.ui.test.ts`; `importOrder.ui.test.ts` passed in the run).
+- `pnpm lint`: only the four baseline counts (noNonNullAssertion 10664, useTemplate 604, useIterableCallbackReturn 243, clippy chars_next_cmp 1). `pnpm lint:style`: fails only on `apps/agent/src/ui/look.css` (color 16, radius 1, spacing 1, shadow 1, zIndex 2, as at baseline).
+- The five outside commands: dashWrite 28, terminal theme 12, agent bot studio 37, sdk 41, `node --test` exit 0. `test:browser` cannot run on this machine (no Chrome).
+- Rebuild `scripts/build.sh --debug` (`$P1/fw-build.log`), gate host restarted from the new binary, HTTP 200 on 7431.
+- Visual gate, classic light and dark, 1440x900 into `$P1/gate-out-final` against `$P1/gate-out-t11`:
+  `classic-dark-1440x900-default: S2 8 -> 8, S3 172 -> 168, states 128 -> 128`;
+  `classic-light-1440x900-default: S2 9 -> 9, S3 171 -> 175, states 129 -> 129`, `COUNT UP: S3 171 -> 175`, `1 regression(s)`.
+  The rise is the first unstable signature and nothing else: the per-state diff (`$P1/fw-diff.mjs`) shows exactly `palette-none | console-error | Failed to load resource ... # (Not Found)` and `palette-none | console-http | # POST http://host/api/v#/actions/invoke`, 0 -> 2 each in light, and the same pair 2 -> 0 in dark (so dark fell by 4 and light rose by 4); no other signature differs in either cell. Re-running `palette-none` alone (`--surface '^(palette-none)$'`, `$P1/gate-out-final-recheck`) gives one `target-under-24` on `sb-grip` in both schemes and no 404 pair. Not a regression.
+  Phone slice, 390x800, `$P1/gate-out-phone-final` against `$P1/gate-out-phone-t11`: `classic-dark: S2 16 -> 16, S3 8 -> 8`, `classic-light: S2 14 -> 14, S3 8 -> 8`, `no regressions`.
+  B and C change what the gate may see on purpose (a pressed button shows a colour step; a top-band or sidebar button hovered in a state shows a kit tooltip). The per-state diff above lists every signature that differs between the two runs in each cell, and only the 404 pair does, so none of those expected differences produced a finding.
+
+### Host look (final wave)
+
+Shots host (7432, rebuilt binary, `$P1/profile-shots`), real mouse, light and dark, `$P1/fw-host.mjs`, results `$P1/fw-host.json`; the shots host was stopped afterwards (the profile's motion setting is now "Full", set by hand from Settings > Appearance, was the system default).
+- Tooltips, kit mode live: "2 panes" (top band) tooltip text `2 panes` with keycap `⌘2`, no `title`, `aria-label` "2 panes", `aria-describedby` = the tooltip id; "Edit layout" `⇧⌘E`; sidebar "All apps" (in the Day layout, where the apps row shows) `⇧⌘A`; "Sidebar layout" with no keycap. Same in light and dark.
+- Plain (Settings > General, Edit layout... button) and ghost (Settings > Models), full motion: light plain rest rgb(255,255,255), hover same, press rgb(236,236,237), scale .97; ghost rest transparent, hover .035, press .067, scale .97. Dark plain rest rgb(26,26,30), hover same, press rgb(44,44,47), scale .97; ghost hover .043, press .075, scale .97. With Reduced applied in Settings > Appearance (`data-motion="reduced"`): the same colours at press and `transform: none` for both; the shadow is the same hovered and pressed.
+- A disabled icon button hovered: the top band's "2 panes" in a 760 px window (disabled there): rest, hover and press all `rgba(0,0,0,0)`, no transform, opacity .4, light and dark.
+- Tables: Activity (102 rows, all `data-clickable`): td rest transparent, hover .035, press .067 light (dark .043 / .075). The same table with the marker removed by hand (no populated table without `onRowClick` is on screen in this profile): hover .035, press .035 (no change from hover), dark .043 / .043.
+- Screenshots (4 PNG, `docs/superpowers/specs/shots/main-theme-p1/final/`, all looked at): `tooltip-topband-light.png` and `-dark.png`: the pane buttons with "2 panes" and a keycap `⌘2` in a rounded box under the second button, which has its hover fill; `tooltip-sidebar-light.png` and `-dark.png`: the sidebar's pins and the "All apps" grid button with the box "All apps" and keycap `⇧⌘A` under it.
+
+### What was left undone
+
+C beyond the seven buttons (the list above), by the eight-file rule. The `UNDIM` list has three rules (the findings said two). No kit `pressScale.test.ts` exists (the shell's covers the kit). The sheet-frame `!important` item was already fixed.
+
+### Follow-up list, additions
+
+- Walk findings (Task 11): the account button press is the same as hover and unanimated (`all 0s`); the palette row's hover equals its press and neither eases (D4); the search pill, sidebar footer buttons and pins press in the same colour as hover; the collapsed rail's hover and press are not separable in the harness (it expands under the pointer).
+- `.ed-num` is dimmed through `.off` (`layoutEdit.css:168`), not `:disabled`.
+- The selected segment's 70 ms press fade under reduced motion (the reduced form sets `--dur-fast` on every `[role="tab"]`); not investigated.
+- Apps whose own `class="tbl"` rows take a click (`apps/moldable/src/ui/BasicViews.tsx:87`) show no row press until they add `data-clickable`.
+- Pack: Poster's `.po-field button { background: none }` is outranked by the new plain press for a `.btn` inside a Poster field (none today).
+- Decision for the owner: pass `shortcut` to the nine `IconButton`s that already use the kit tooltip ("Hide sidebar" `⌘\`, search `⌘K`, "Settings" `⌘,`): it also changes their native `title`.
+- The other icon-only buttons in the top band and the sidebar (list under C).
+
+### For the owner to check in the desktop app (additions)
+
+11. Press a plain button with Reduce Motion on (Settings > Appearance > Motion > Reduced): it should change colour and not shrink.
+12. Rest the pointer on a top-band button with a shortcut ("2 panes", "Edit layout") and look for keycaps in the tooltip; on the sidebar rail or in a layout with the apps row, "All apps" shows `⇧⌘A`.
+13. Hover a disabled icon button (shrink the window until "2 panes" or "3 panes" is disabled): nothing should change.
