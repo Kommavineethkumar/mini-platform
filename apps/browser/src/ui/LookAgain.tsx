@@ -15,7 +15,8 @@
 // Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
 // panel's list too. Removed paragraphs are not on the page, so they are never marked. Marks kept from an earlier look
 // (src/lookAgainMarks.ts `startKeptMarks`) come back quietly: the controls say "3 marked", none is current, and Next or
-// Previous goes to the first or last change not seen yet.
+// Previous goes to the first or last change not seen yet. On a page whose only changes are removals they say "2 not seen" instead,
+// since nothing is drawn there.
 //
 // Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
@@ -47,12 +48,12 @@ import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import { NEW_LINE, NO_CURRENT_LINE, beforeOf, beforeSaid, beforeText } from "../core/lookAgainBefore";
 import { sawRewrote, showBefore, toggleBefore } from "../lookAgainBefore";
-import { REMOVED_KEY, gapStepLine, hasStops, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
+import { REMOVED_KEY, gapStepLine, hasStops, keptGapsLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
 import {
   acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
-import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
+import { clearMarks, showMarks, stepMarks, unseenGapsOf } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
 
@@ -165,7 +166,10 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
   const cur = marks.quiet || gap ? undefined : marks.passages[marks.index];
   const removed = gap ? note.entries[gap.entry] : undefined;
   const before = showBefore.value && cur ? beforeSaid(beforeOf(note.entries, cur.entry, note.replaces)) : "";
-  const said = marks.busy ? "" : marks.quiet ? keptLine(marks.passages.length)
+  // Kept from an earlier look on a page whose only changes are removals: nothing is drawn, so the controls count what is not seen.
+  const quietGaps = marks.quiet && !marks.passages.length ? unseenGapsOf(note, marks.gaps) : 0;
+  const quietLine = quietGaps ? keptGapsLine(quietGaps) : keptLine(marks.passages.length);
+  const said = marks.busy ? "" : marks.quiet ? quietLine
     : removed ? `${gapStepLine(removed.text, at, n)} ${whereLine(gap?.near)}`.trim()
     : cur ? stepLine(cur, at, n) + before : "";
   // Passages that could not be found on the page (removed paragraphs are stops of their own and never counted here).
@@ -178,8 +182,8 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
       }}>
       <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
-      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(marks.passages.length) : undefined}>
-        {marks.busy && !said ? "Marking…" : marks.quiet ? `${marks.passages.length} marked` : `${at + 1} of ${n}`}
+      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? quietLine : undefined}>
+        {marks.busy && !said ? "Marking…" : marks.quiet ? (quietGaps ? `${quietGaps} not seen` : `${marks.passages.length} marked`) : `${at + 1} of ${n}`}
       </span>
       <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
       <IconButton icon="history" label="Show what it said before" pressed={showBefore.value}

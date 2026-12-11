@@ -95,6 +95,23 @@ export function unseenStopIndex(stops: readonly Stop[], unseen: (entry: number) 
   return d === 1 ? 0 : n - 1;
 }
 
+/**
+ * How many removal stops are not seen yet: `ids` are the change ids of the note's entries (core/lookAgainSeen.ts `changeIds`),
+ * `seenIds` the ones the person has seen.
+ */
+export function unseenGapCount(gaps: readonly GapStop[] | undefined, ids: readonly (string | undefined)[], seenIds: readonly string[] = []): number {
+  if (!gaps?.length) return 0;
+  const seen = new Set(seenIds);
+  return gaps.filter((g) => { const id = ids[g.entry]; return !!id && !seen.has(id); }).length;
+}
+
+/** What quietly kept removal stops say (a page whose only changes are removals, so nothing is marked in it). */
+export function keptGapsLine(n: number): string {
+  return n === 1
+    ? "1 removed paragraph hasn’t been seen yet. Next change shows where it was."
+    : `${n} removed paragraphs haven’t been seen yet. Next change shows where they were.`;
+}
+
 /** The words before a removed paragraph's text, in Mini's own controls. */
 export const REMOVED_KEY = "Removed here:";
 /** Where it stood, in words: "It came after “…”." or "It came before “…”."; empty with no neighbour. */
