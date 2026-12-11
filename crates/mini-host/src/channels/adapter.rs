@@ -74,8 +74,8 @@ impl AttachmentKind {
 /// A file that came with a message: what the platform says about it, not its bytes.
 ///
 /// Every field was chosen by the sender or their app, and none of it is trusted: `name` is never a path.
-/// The bytes are not fetched: the agent takes no files (DECISIONS.md D62), so the bridge only says so.
-/// [`ChannelAdapter::fetch`] is how they will be.
+/// The bytes are fetched only for a connected sender, through [`ChannelAdapter::fetch`], under the
+/// agent's caps (DECISIONS.md D64).
 ///
 /// Build it with `..Default::default()`, so a field added later does not break the adapter.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -359,7 +359,7 @@ pub trait ChannelAdapter: Send + Sync {
     /// before downloading, stop reading the body once it passes `max_bytes`, and keep the credential and any
     /// address that carries it out of every error. `attachment` came from a sender: nothing in it is trusted.
     ///
-    /// Nothing in the host calls this yet (DECISIONS.md D62): it is the seam files will come through.
+    /// The bridge calls this for a connected sender's files only (DECISIONS.md D64).
     fn fetch<'a>(&'a self, _token: &'a str, _attachment: &'a Attachment, _max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
         Box::pin(async move { Err(ChannelError::Transient(format!("{} files cannot be fetched: not supported", self.name()))) })
     }
