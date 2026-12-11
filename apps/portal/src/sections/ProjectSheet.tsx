@@ -1,5 +1,6 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -18,6 +19,9 @@ import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { Progress, openBoard } from "./Projects";
 import type { Milestone, OrgTask, ProjectHealth, ProjectStatus, ProjectUpdate } from "../types";
+
+/** A row of the project sheet's facts list (`KV`): its key and what shows beside it. */
+type KvRow = [string, ComponentChildren];
 
 type Tab = "home" | "overview" | "updates" | "milestones" | "search" | "access";
 const TABS: readonly Tab[] = ["home", "overview", "updates", "milestones", "search"];
@@ -86,9 +90,9 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
         ...(countsKnown ? [
           ["Open", <span class="num">{row.open}</span>],
           ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
-        ] as [string, any][] : []),
+        ] as KvRow[] : []),
         ...(tasks !== undefined ? [
-          ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, any]] : []),
+          ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as KvRow] : []),
           ["Assigned to you", <span class="num">{row.mineOpen}</span>] as [string, any],
         ] : []),
         ...(row.blocked ? [["Blocked", <span class="num">{row.blocked}</span>] as [string, any]] : []),
