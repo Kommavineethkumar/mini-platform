@@ -510,11 +510,38 @@ export function themePackCss(pack: ThemePack): string {
     const sys = systemAccentBound(p, mode);
     if (sys !== null) rules.push(`${root}{${decl({ [mode === "light" ? "accent-mark-max" : "accent-mark-min"]: String(sys) })}}`);
   }
+  rules.push(...lookCss(pack, on));
   // The pack’s own rules last, rebuilt from part names (state/packStyle.ts). Checked when the pack was read; a pack whose
   // text no longer passes (the dialect narrowed since it was saved) keeps its colours and loses its rules.
   const own = pack.style ? sanitizePackStyle(pack.style, styleScope(pack.id)) : null;
   if (own?.ok) rules.push(own.css);
   return rules.join("\n");
+}
+
+/**
+ * The look's variables (spec 5.3): a rule per mode with no `:not()`, then one shared reset that sets every name to `initial` for
+ * Increase contrast (chosen in Mini, then asked for by the system), so `var(--c-x, <literal>)` falls to the kit's own drawing.
+ * The reset rules have the base rules' specificity (0,3,0) and come after them, which is why they win. A pack with no look adds nothing.
+ */
+function lookCss(pack: ThemePack, on: string): string[] {
+  const vars = (mode: PackMode) => compileLook(pack.look, lookTokens(pack[mode]), { target: "css" }).c;
+  const light = vars("light"), dark = vars("dark");
+  const names = [...new Set([...Object.keys(light), ...Object.keys(dark)])];
+  if (names.length === 0) return [];
+  const set = (c: Record<string, string>) => names.filter((n) => hasOwn(c, n)).map((n) => `--c-${n}:${c[n]}`).join(";");
+  const reset = names.map((n) => `--c-${n}:initial`).join(";");
+  return [
+    `:root:not(.dark)${on}{${set(light)}}`,
+    `:root.dark${on}{${set(dark)}}`,
+    `:root${on}[data-contrast="more"]{${reset}}`,
+    `@media (prefers-contrast: more){:root${on}:not([data-contrast="more"]){${reset}}}`,
+  ];
+}
+
+/** The value of `data-look` for a pack: its marks joined by a space, "" for variables with no mark, null for no look at all. Marks do not depend on the mode. */
+function lookMark(pack: ThemePack): string | null {
+  const l = packLook(pack, "light");
+  return l.m.length === 0 && Object.keys(l.c).length === 0 ? null : l.m.join(" ");
 }
 
 export const PACK_STYLE_ID = "mini-theme-pack";
@@ -527,7 +554,7 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
+  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", "data-look", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
   rememberBoot(pack, root, style);
@@ -538,7 +565,7 @@ export const PACK_BOOT_LS = "mini.packBoot";
 function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
   if (typeof root.getAttribute !== "function") return; // a stubbed DOM
   const attrs: Record<string, string> = {};
-  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
+  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", "data-look", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
   try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
@@ -561,6 +588,9 @@ export function paintPack(pack: ThemePack, root: HTMLElement, style: HTMLElement
   mark("data-pack-working", pack.layout.working, "pill");
   mark("data-pack-narrow", pack.layout.narrow, "drawer");
   root.setAttribute("data-frame", pack.frame);
+  const look = lookMark(pack);
+  if (look === null) root.removeAttribute("data-look");
+  else root.setAttribute("data-look", look);
   const marks = frameOptionAttrs(pack.options, FRAME_OPTIONS[pack.frame]);
   for (const a of wrote) if (!(a in marks)) root.removeAttribute(a);
   // A mark the page was loaded with (index.html writes the pack's marks before the bundle runs) is not in `wrote`.
