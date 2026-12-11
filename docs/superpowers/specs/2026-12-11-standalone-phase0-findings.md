@@ -45,6 +45,54 @@ Each section follows this shape:
   (`dispatch.rs:911`), which is where a provider is chosen for an action id and where a dormant provider would
   be found.
 
+## 2. Do Browser's agent actions run without the Browser ever being shown?
+
+- Method: the desktop app (`target/debug/mini`, a debug build of this branch) on a scratch profile with only
+  Browser and Agent installed, and the Browser view never opened. Actions were sent to
+  `POST /api/v1/actions/invoke` with the shell token from the profile's `runtime.json`, and the screen was
+  captured after each one. The driver script lived in a temp folder and is not in the repository.
+- Result (run): every action ran, and no capture showed the Browser view.
+
+  | Action | Result |
+  |---|---|
+  | `browser.open.v1` with `https://example.com` | 200. A tab opened and loaded "Example Domain" |
+  | `browser.tabs.list.v1` | 200. Lists the tab |
+  | `browser.navigate.v1` | 200 in about 0.7 s |
+  | `browser.read.v1` | 200. Returns the page text |
+  | `browser.snapshot.v1` | 200. Returns the outline with element refs |
+  | `browser.click.v1` on the "Learn more" link's ref | 200 in about 1.2 s. The tab moved to `iana.org/help/example-domains` |
+
+  Opening Browser afterwards showed the tabs those actions had made.
+- Result (run), two refusals:
+  - The very first `browser.open.v1`, sent right after the install finished, came back 404 `not_found`: "This
+    view does not handle browser.open.v1." The same call seconds later returned 200. In six restarts of the
+    desktop, with the first call sent 5 s after the host answered (three `open`, three `navigate`), all six
+    returned 200. So there is a short window in which the hidden view is mounted but has not yet registered its
+    handlers. Its length was not measured, and no call was sent sooner than 5 s after a restart.
+  - `browser.read.v1` and `browser.snapshot.v1` before any navigate came back 404: "No agent tab is open yet.
+    Call browser.navigate.v1 first." That is the app's own answer and is correct.
+- Result (read): why it works, and the size of the seam.
+  - `apps/browser/manifest.json` declares 31 actions (the plan says 28; main has added three). 21 declare
+    `"handler": "ui"`, so they run in the Browser's view. The shell mounts that view hidden when an action needs
+    it (`ui/shell/src/frame/uiInvoke.ts`).
+  - `apps/browser/src/agent.ts` imports 12 modules (lines 4-16). None of them, directly or one level down,
+    imports anything under `apps/browser/src/ui/`. There is no seam to cut.
+  - Sorted by what they do, 26 of the 31 are things another app may sensibly ask for. Five only mean something
+    inside the Browser's own view: `browser.tab.new.v1`, `browser.reader.toggle.v1`, `browser.widget.tabs.v1`,
+    `browser.widget.recent.v1` and `browser.snooze.wake.v1`.
+- Not checked: `browser.screenshot.v1`. A page capture through `host.webview/capture` failed in this debug build
+  (section 3), so the screenshot action may fail the same way outside a packaged app.
+- Decision: go with change — Browser's actions already run with its view never shown, so phase 1 needs no
+  separate headless entry and no refactor of `agent.ts`. The change: a call that arrives before the hidden view
+  has registered its handlers gets a 404, and the host should wait for the view or retry once.
+- Changes to the spec: section 6 "Capability and UI sharing", "Running actions", add: "Run in phase 0 (findings,
+  section 2): with the Browser view never shown, open, navigate, read, snapshot and click all ran through the
+  hidden mount. A call that arrives before the hidden view has registered its handlers is answered 404; the host
+  waits for the view or retries once." In "Risks and open items", the item "whether the Browser's agent action
+  handlers are available without rendering its main UI" moves to "Constraints found in the code" as verified.
+  In the phase 0 spike list, "The Browser action set and the size of the `pages.ts` seam" is answered: 26 of 31
+  actions, and no seam.
+
 ## 5. What breaks when Browser, Agent or Canvas is the only app installed?
 
 Status: script half done. The on-screen half (plan step 4: open each app in a desktop build on the alone profile
