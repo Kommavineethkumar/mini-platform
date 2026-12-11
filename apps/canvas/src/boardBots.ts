@@ -9,7 +9,7 @@
 import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
 import { kindName } from "./kinds";
-import { isConnector, type BoxKind, type Fill, type Rect, type Shape, type ShapeId, type Tree } from "./model";
+import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
 export const LABS_TAG_BOTS = "labsTagBots";
@@ -175,7 +175,7 @@ export interface MentionContext {
 }
 
 /** One shape in the frame as the bot reads it: where it sits inside the frame, its size, and its text. */
-export interface BoardShape { kind: BoxKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; rot?: number; pinned?: true }
+export interface BoardShape { kind: BoxKind | OpaqueKind; x: number; y: number; w: number; h: number; text?: string; fill?: Fill; rot?: number; pinned?: true }
 /** The frame a thread is on, as the bot reads it: its shapes top to bottom, and which one the comment is pinned to. */
 export interface BoardView { size: { w: number; h: number }; shapes: BoardShape[]; more?: number; pinned?: string }
 
@@ -195,11 +195,14 @@ export function frameBoard(layout: { doc: ReadonlyMap<ShapeId, Shape>; tree: Pic
     const sh = layout.doc.get(id), b = layout.bounds(id);
     // A connector is a line between two of these shapes, not a thing at a place: the bot's view leaves it out.
     if (!sh || !b || isConnector(sh)) continue;
-    const text = sh.text?.replace(/\s+/g, " ").trim();
-    const rot = Math.round((sh.rot * 180) / Math.PI);
+    // A kind this build does not know keeps its place and size; its text, fill and turn are read only when they are
+    // what a known shape would store.
+    const text = textOf(sh)?.replace(/\s+/g, " ").trim();
+    const rot = typeof sh.rot === "number" && Number.isFinite(sh.rot) ? Math.round((sh.rot * 180) / Math.PI) : 0;
+    const fill = (FILLS as readonly unknown[]).includes(sh.fill) ? (sh.fill as Fill) : "none";
     rows.push({ id, s: {
       kind: sh.kind, x: Math.round(b.x - fb.x), y: Math.round(b.y - fb.y), w: Math.round(b.w), h: Math.round(b.h),
-      ...(text ? { text: clip(text, BOARD_TEXT) } : {}), ...(sh.fill !== "none" ? { fill: sh.fill } : {}), ...(rot ? { rot } : {}),
+      ...(text ? { text: clip(text, BOARD_TEXT) } : {}), ...(fill !== "none" ? { fill } : {}), ...(rot ? { rot } : {}),
       ...(id === pinned ? { pinned: true as const } : {}),
     } });
   }

@@ -1,7 +1,7 @@
 // A board can hold a kind this build has never heard of. Until the model keeps such shapes, the
 // inputs here are hand-built and cast: what each consumer says about one must still be a name.
 import { describe, expect, it } from "vitest";
-import { shapeDetails, shapeLabel, targetPhrase } from "../src/annotate";
+import { shapeDetails, shapeLabel, target, targetPhrase } from "../src/annotate";
 import { frameBoard } from "../src/boardBots";
 import type { Shape, ShapeId, ShapeKind } from "../src/model";
 import { shapeName } from "../src/review";
@@ -38,5 +38,38 @@ describe("consumers that name a shape's kind", () => {
     expect(shapeLabel(unk({ kind: "toString" }))).toBe("toString");
     expect(targetPhrase({ label: "Launch", kind: "constructor" as ShapeKind })).toBe('the "Launch" shape');
     expect(shapeName(unk({ kind: "toString" }))).toBe("toString");
+  });
+});
+
+describe("consumers handed an element whose fields are not what a known kind stores", () => {
+  const bounds = { x: 1.4, y: 2.6, w: 30, h: 40 };
+
+  it("annotate reads no text from an unknown kind, whatever its text field holds", () => {
+    expect(shapeLabel(unk({ text: 42 }))).toBe("sparkle");
+    expect(shapeLabel(unk({ text: "Launch" }))).toBe("sparkle");
+    const t = target("a:1" as ShapeId, unk({ text: 42 }), bounds);
+    expect(t.text).toBeUndefined();
+    expect(t.label).toBe("sparkle");
+    expect(t.rect).toEqual({ x: 1, y: 3, w: 30, h: 40 });
+  });
+
+  it("review names an unknown kind even when it is called text-like things", () => {
+    expect(shapeName(unk({ text: 42 }))).toBe("sparkle");
+    expect(shapeName(unk({ text: ["a"] }))).toBe("sparkle");
+  });
+
+  it("frameBoard shows an unknown kind as a box with no text, fill or turn it cannot vouch for", () => {
+    const F = "f:1" as ShapeId, U = "u:1" as ShapeId;
+    const doc = new Map<ShapeId, Shape>([
+      [F, { kind: "frame", x: 0, y: 0, w: 400, h: 300, rot: 0, fill: "neutral", stroke: "neutral", parent: { id: "root", pos: "a" } } as Shape],
+      [U, { kind: "sparkle", x: 10, y: 20, w: 50, h: 40, rot: "half", fill: "plaid", text: 42, parent: { id: F, pos: "a" } } as unknown as Shape],
+    ]);
+    const layout = {
+      doc, tree: { children: new Map([[F, [U]]]) },
+      bounds: (id: ShapeId) => (id === F ? { x: 0, y: 0, w: 400, h: 300 } : { x: 10, y: 20, w: 50, h: 40 }),
+    };
+    const view = frameBoard(layout, F, U);
+    expect(view?.shapes).toEqual([{ kind: "sparkle", x: 10, y: 20, w: 50, h: 40, pinned: true }]);
+    expect(view?.pinned).toBe("sparkle");
   });
 });
