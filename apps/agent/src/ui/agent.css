@@ -405,7 +405,7 @@ button.bot-working-open:hover { background: var(--wash); }
 /* After the rule it narrows: written before it, this lost to it and a narrow page kept two half-width cards. */
 @media (max-width: 720px) { .bots-roster { grid-template-columns: minmax(0, 1fr); } }
 .bots-card { display: flex; min-width: 0; }
-.bots-card-open { flex: 1; display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--sp-3); border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.bots-card-open { flex: 1; display: flex; align-items: flex-start; gap: var(--sp-3); min-width: 0; padding: var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .bots-card-open:hover { background: var(--hover); }
 .bots-card-text { display: grid; gap: var(--sp-05); min-width: 0; overflow-wrap: anywhere; }
 .bots-card-name { font-size: var(--fs-title); font-weight: 650; color: var(--ink); }
@@ -749,8 +749,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .bs-dot.warn { background: var(--warn-ink); }
 .bs-dot.danger { background: var(--danger); }
 .bs-templates { display: flex; flex-direction: column; gap: var(--sp-05); }
-.bs-tpl { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 3px var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); text-align: left; }
-.bs-tpl:hover { background: var(--hover); color: var(--ink); }
+.bs-tpl { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 3px var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); text-align: left; }
+.bs-tpl:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .bs-tpl[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bs-main { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
 /* The strip and the save bar stay put while the tab scrolls under them, so they stand on the sheet's own ground:

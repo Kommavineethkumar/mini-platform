@@ -40,8 +40,8 @@
 
 /* Link cards: the site and, when known, the title. Nothing is fetched. */
 .st-cards { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.st-card { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--card-shadow); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur-fast) var(--ease); }
-.st-card:hover { box-shadow: var(--hover-shadow); }
+.st-card { display: inline-flex; align-items: center; gap: var(--sp-2); max-width: 320px; min-height: var(--hit-sm); padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); text-decoration: none; transition: box-shadow var(--dur-fast) var(--ease); }
+.st-card:hover { box-shadow: var(--c-card-sh, var(--hover-shadow)); }
 .st-card > svg { flex: none; color: var(--muted); }
 .st-card-text { min-width: 0; display: flex; flex-direction: column; }
 .st-card-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

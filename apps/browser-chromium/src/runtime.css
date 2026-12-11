@@ -19,5 +19,5 @@ body { margin: 0; font-family: var(--font); }
 .runtime-profiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-3); }
 .runtime-profile { background: var(--fill); box-shadow: 0 0 0 1px var(--hair); border-radius: var(--r-lg); padding: var(--sp-35); }.runtime-profile strong { font-size: var(--fs-lead); font-weight: var(--fw-medium); }
 .runtime-remove { background: transparent; box-shadow: 0 0 0 1px var(--hair); }
-@media (prefers-contrast: more) { .runtime-card, .runtime-profile, .runtime-remove { box-shadow: 0 0 0 1px var(--hair3); } }
+@media (prefers-contrast: more) { .runtime-card { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair3)); } .runtime-profile, .runtime-remove { box-shadow: 0 0 0 1px var(--hair3); } }
 @media (forced-colors: active) { .runtime-card, .runtime-profile { border: 1px solid CanvasText; } }

@@ -69,8 +69,8 @@ ol.bsx-list { counter-reset: none; }
 @media (max-width: 720px) { .bsx-archetypes { grid-template-columns: 1fr; } }
 @media (forced-colors: active) { .bsx-archetype, .bsx-case, .bsx-plan-row, .bsx-mem-row, .bsx-ledger-row { border: 1px solid CanvasText; } }
 @media (prefers-reduced-motion: reduce) { .bsx-fleet-row, .bsx-more { transition: none; } }
-.bsx-home { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 3px var(--sp-15); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: pointer; }
-.bsx-home:hover { background: var(--hover); color: var(--ink); }
+.bsx-home { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: 30px; padding: 3px var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: pointer; }
+.bsx-home:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .bsx-home[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
 .bsx-home:focus-visible { outline: 2px solid var(--agent); outline-offset: 1px; }
 
