@@ -385,6 +385,65 @@ describe("a bad stored element does not block stamping", () => {
   });
 });
 
+describe("validators cover everything the engine dereferences", () => {
+  const badRows: Array<[string, unknown]> = [
+    ["no hits", { ...row(3), hits: undefined }],
+    ["string hits", { ...row(4), hits: "finished_clean" }],
+    ["null in hits", { ...row(5), hits: [null] }],
+    ["hit without id", { ...row(6), hits: [{ key: "k" }] }],
+    ["numeric errTools", { ...row(7), errTools: 7 }],
+  ];
+  const badIssues: Array<[string, unknown]> = [
+    ["no runIds", openIssue({ runIds: undefined as never })],
+    ["string runIds", openIssue({ runIds: "x1" as never })],
+    ["null runIds", openIssue({ runIds: null as never })],
+  ];
+
+  it("keeps only well-formed rows, and a new run of the same subject still stamps", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: [row(1), ...badRows.map(([, r]) => r), row(2, { errTools: ["web.fetch"] })] });
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1", "old2"]);
+    const r = run("r1", "b1", { startedAt: 5000, status: "error", steps: [errorStep("web.fetch")] as never });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 6000 })).toBe("stamped");
+  });
+
+  it.each(badIssues)("drops an Issue with %s, and a run that hits its subject still stamps", async (_name, bad) => {
+    const { kv, store } = await setup();
+    const good = openIssue({ fp: "bot:b1|slow_run|", signal: "slow_run" });
+    delete good.key;
+    await kv.set(ISSUES_KEY, { v: 1, issues: [bad, good] });
+    expect((await readIssues(kv)).issues).toEqual([good]);
+    const r = failedRun("r1", 5000);
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 6000 })).toBe("stamped");
+  });
+
+  it("still accepts what the code writes: an empty hits array and an empty run-id list", async () => {
+    const { kv } = await setup();
+    const empty = openIssue({ fp: "bot:b1|slow_run|", signal: "slow_run", runIds: [] });
+    await kv.set(RING_KEY, { v: 1, rows: [row(1, { hits: [] })] });
+    await kv.set(ISSUES_KEY, { v: 1, issues: [empty] });
+    expect((await readRing(kv)).rows).toHaveLength(1);
+    expect((await readIssues(kv)).issues).toEqual([empty]);
+  });
+
+  it("keeps the ring row and the Issue that stampRun wrote", async () => {
+    const kv = new MemoryKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } } as unknown as Conversation);
+    const r = run("r1", "b1", { status: "error", steps: [errorStep("web.fetch")] as never });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    const written = kv.data.get(RING_KEY) as { rows: Array<{ errTools?: string[] }> };
+    expect(written.rows[0]?.errTools).toEqual(["web.fetch"]);
+    expect((await readRing(kv)).rows).toEqual(written.rows);
+    const issues = (kv.data.get(ISSUES_KEY) as { issues: Issue[] }).issues;
+    expect(issues.length).toBeGreaterThan(0);
+    expect((await readIssues(kv)).issues).toEqual(issues);
+  });
+});
+
 describe("readRing and readIssues never reject", () => {
   const rejecting = { get: async () => { throw new Error("kv down"); }, set: async () => undefined };
 

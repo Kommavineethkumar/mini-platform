@@ -22,9 +22,13 @@ const LIVE_MS = 30_000;
 const BACKFILL_LIMIT = 200;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+// A validator requires everything the engine dereferences: `hits` (each element's `id`), `errTools` when present, `runIds`.
 const isRow = (v: unknown): v is RingRow =>
-  isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number";
-const isIssue = (v: unknown): v is Issue => isObject(v) && typeof v.fp === "string" && typeof v.state === "string";
+  isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number" &&
+  Array.isArray(v.hits) && v.hits.every((h) => isObject(h) && typeof h.id === "string") &&
+  (v.errTools === undefined || Array.isArray(v.errTools));
+const isIssue = (v: unknown): v is Issue =>
+  isObject(v) && typeof v.fp === "string" && typeof v.state === "string" && Array.isArray(v.runIds);
 
 // A stored element of the wrong shape is dropped, so one bad value cannot make every later stamp fail.
 const ringOf = (v: unknown): Ring => {
