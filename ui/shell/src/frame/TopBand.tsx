@@ -17,6 +17,7 @@ import { appCommand } from "./appCommand";
 import { TopbarActions } from "./TopbarActions";
 import { TopbarInbox } from "./Inbox";
 import { OfflineChip } from "./OfflineChip";
+import { AppUpdateBand } from "./AppUpdateBand";
 import { BandLeft, BandRight, useBandFit, useBandRooms } from "./BrowserBand";
 import { bandHidesLayouts, bandView, wireToolbar } from "../state/toolbar";
 import { strip as topbarStrip } from "../state/topbarActions";
@@ -316,6 +317,7 @@ export function TopBand() {
       )}
       {!focusMode && <TopbarWidgets visible={windowVisible && !covered && !voiceUp} />}
       <TopbarInbox />
+      <AppUpdateBand />
       {!relayIdle && relayChip && <RelayIndicator load={relay} />}
       {/* Recipes by doing (labs.recdo): the recording pill, here because no page ever covers the top bar. */}
       <RecdoPill />
