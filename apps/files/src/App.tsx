@@ -438,9 +438,25 @@ export function App() {
     if (restoreFlight.current) return;
     restoreFlight.current = true;
     setRestoring(true);
-    try { await api.restore(target.id, review); setRestoreTarget(null); await openFile(target.path, true); await loadCheckpointList(target.path); mini.ui.toast("Checkpoint restored"); }
-    catch (e) { restoreComparison.current = null; setRestoreTarget(null); setDiffText(""); setError(explain(e)); }
-    finally { restoreFlight.current = false; setRestoring(false); }
+    const workspace = mini.context?.workspace, view = previewRequest.current, list = checkpointListRequest.current;
+    const current = (expectedView: number, expectedList: number) => mounted.current && workspace === mini.context?.workspace
+      && previewRequest.current === expectedView && checkpointListRequest.current === expectedList && !activeRestoreTarget.current;
+    const closeSpentConfirmation = () => { if (mounted.current && !activeRestoreTarget.current) setRestoreTarget(null); };
+    try {
+      await api.restore(target.id, review);
+      closeSpentConfirmation();
+      if (!current(view, list)) return;
+      await openFile(target.path, true);
+      if (!current(view + 1, list)) return;
+      await loadCheckpointList(target.path, () => current(view + 1, list + 1));
+      if (current(view + 1, list + 1)) mini.ui.toast("Checkpoint restored");
+    } catch (e) {
+      closeSpentConfirmation();
+      if (current(view, list)) { restoreComparison.current = null; setDiffText(""); setError(explain(e)); }
+    } finally {
+      restoreFlight.current = false;
+      if (mounted.current) setRestoring(false);
+    }
   };
   const confirmRestore = (target: RestoreChoice) => {
     if (activeRestoreTarget.current !== target || restoreFlight.current) return;
