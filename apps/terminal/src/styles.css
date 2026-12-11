@@ -143,7 +143,7 @@ body { overflow: hidden; }
   text-align: left;
   border: 0;
   border-radius: var(--c-row-r, var(--r-sm));
-  background-color: transparent;
+  background: transparent;
   padding: 7px var(--sp-2);
   margin-bottom: 1px;
   color: var(--ink);

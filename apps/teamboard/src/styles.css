@@ -97,7 +97,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .panel-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--sp-15) var(--sp-25); }
 .panel .sec { padding: var(--sp-25) var(--sp-15) var(--sp-1); }
 .panel-skel { display: flex; flex-direction: column; gap: var(--sp-35); padding: var(--sp-25) var(--sp-25); }
-.mine { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; text-align: left; border: 0; background-color: transparent; border-radius: var(--c-row-r, var(--r-sm)); padding: var(--sp-15) var(--sp-2); color: var(--ink); }
+.mine { display: flex; align-items: center; gap: var(--sp-2); width: 100%; box-sizing: border-box; text-align: left; border: 0; background: transparent; border-radius: var(--c-row-r, var(--r-sm)); padding: var(--sp-15) var(--sp-2); color: var(--ink); }
 .mine:hover { background: var(--c-row-hov-c, var(--hover)); }
 .mine > svg { color: var(--faint); flex: none; }
 .mine-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
@@ -183,7 +183,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .bs-list li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-md)); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); min-height: 36px; box-sizing: border-box; }
 .bs-list li.off .n { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
 .bs-ico { color: var(--muted); display: inline-flex; flex: none; width: 20px; }
-.bs-name { flex: 1; min-width: 0; text-align: left; border: 0; background-color: transparent; color: var(--ink); font: inherit; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
+.bs-name { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: var(--ink); font: inherit; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); display: flex; flex-direction: column; gap: 1px; cursor: pointer; }
 .bs-name:hover { background: var(--c-row-hov-c, var(--hover)); }
 .bs-name .n { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bs-name .m { font-size: 11.5px; color: var(--muted); }
@@ -303,7 +303,7 @@ ul.plain { margin: 0; padding-left: 18px; font-size: var(--fs-body); display: fl
 .ms-name { font-weight: var(--fw-medium); font-size: var(--fs-body); }
 .ms-meta { font-size: var(--fs-sm); }
 .ms-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.ms-task { display: block; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background-color: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; overflow-wrap: anywhere; }
+.ms-task { display: block; width: 100%; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: left; overflow-wrap: anywhere; }
 .ms-task:hover { background: var(--c-row-hov-c, var(--hover)); }
 .ms-task.done { color: var(--muted); text-decoration: line-through; }
 

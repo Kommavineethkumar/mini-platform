@@ -123,7 +123,7 @@
   margin: 0;
   padding: var(--sp-1) var(--sp-15);
   border-radius: var(--c-row-r, var(--r-sm));
-  background-color: transparent;
+  background: transparent;
   color: var(--ink);
   font: inherit;
   text-align: left;
