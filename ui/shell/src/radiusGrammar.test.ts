@@ -31,6 +31,21 @@ const GRAMMAR: [file: string, selector: string, token: string][] = [
   ["shell/sidebar.css", ".sb-pin", "--r-lg"],
   ["shell/sidebar.css", ".app-btn.sb-pin", "--r-lg"],
   ["kit/tokens.css", ".mi", "--r-xs"],
+  // Fix round 1: the rail's app button is a tile; the rest are buttons, inputs and a row from files the first round did not open.
+  ["shell/sidebar.css", ".sidebar.rail .app-btn", "--r-lg"],
+  ["shell/sidebar.css", ".sb-pilerow", "--r-md"],
+  ["shell/sidebar.css", ".acct-btn", "--r-md"],
+  ["shell/sidebar.css", ".sidebar .sb-inbox-open", "--r-md"],
+  ["shell/frame/sidebar/inbox-sites.css", ".sb-inbox-row", "--r-md"],
+  ["shell/frame/layoutPicker.css", ".lp-input", "--r-md"],
+  ["shell/frame/layoutPicker.css", ".lp-savebtn", "--r-md"],
+  ["shell/frame/AutoLook.css", ".al-btn", "--r-md"],
+  ["shell/frame/AutoLook.css", ".al-in", "--r-md"],
+  ["shell/frame/shareLayout.css", ".sl-btn", "--r-md"],
+  ["shell/frame/shareLayout.css", ".sl-opt", "--r-md"],
+  ["shell/frame/quickStyle.css", ".qs-input", "--r-md"],
+  ["shell/frame/quickStyle.css", ".qs-btn", "--r-md"],
+  ["shell/frame/layoutEdit/layoutEdit.css", ".ed-btn", "--r-md"],
 ];
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();

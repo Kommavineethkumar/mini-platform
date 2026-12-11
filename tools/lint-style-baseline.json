@@ -524,7 +524,6 @@
       "zIndex": 2
     },
     "ui/shell/src/frame/AutoLook.css": {
-      "radius": 2,
       "spacing": 2
     },
     "ui/shell/src/frame/Island.tsx": {
@@ -653,13 +652,12 @@
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
       "fontSize": 21,
-      "radius": 22,
+      "radius": 21,
       "spacing": 22,
       "shadow": 12,
       "zIndex": 5
     },
     "ui/shell/src/frame/layoutPicker.css": {
-      "radius": 2,
       "spacing": 5
     },
     "ui/shell/src/frame/liquid.css": {
@@ -690,14 +688,13 @@
     },
     "ui/shell/src/frame/quickStyle.css": {
       "color": 18,
-      "radius": 4,
+      "radius": 2,
       "spacing": 5,
       "shadow": 6,
       "zIndex": 1
     },
     "ui/shell/src/frame/shareLayout.css": {
       "color": 2,
-      "radius": 2,
       "spacing": 1,
       "shadow": 1,
       "zIndex": 1
@@ -713,7 +710,6 @@
     },
     "ui/shell/src/frame/sidebar/inbox-sites.css": {
       "fontSize": 2,
-      "radius": 1,
       "spacing": 4
     },
     "ui/shell/src/frame/sidebar/thread.css": {
@@ -854,7 +850,7 @@
     "ui/shell/src/sidebar.css": {
       "color": 7,
       "fontSize": 36,
-      "radius": 10,
+      "radius": 6,
       "spacing": 29,
       "shadow": 10,
       "zIndex": 10
