@@ -146,3 +146,41 @@ fn a_host_that_is_not_in_developer_mode_ends_the_command_with_its_reason() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("Start the host with --dev"));
     assert!(out.stdout.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn build_output_is_reported_beside_the_links_and_the_build_ends_with_the_command() {
+    let (profile, server) = host(1, "200 OK", json!({ "ok": true }));
+    let app = app_folder();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mini"))
+        .args(["app", "dev", "--json", "--build", "echo 'error TS2304: Cannot find name x' 1>&2; exec sleep 600", "--profile"])
+        .arg(profile.path())
+        .arg(app.path())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut events = Vec::new();
+    while !(events.iter().any(|e: &Value| e["event"] == "linked") && events.iter().any(|e: &Value| e["event"] == "build")) {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap() == 0 {
+            break;
+        }
+        events.push(serde_json::from_str(&line).unwrap());
+    }
+    server.join().unwrap();
+    let build = events.iter().find(|e| e["event"] == "build").expect("a build event");
+    assert_eq!(build["line"], "error TS2304: Cannot find name x");
+    // Ending the watch must take the build command with it: closing the output ends the process.
+    drop(reader);
+    std::fs::write(app.path().join("index.html"), "<p>changed, and longer</p>").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while child.try_wait().unwrap().is_none() {
+        if Instant::now() > deadline {
+            let _ = child.kill();
+            panic!("mini app dev kept running after its output was closed");
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}

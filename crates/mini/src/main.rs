@@ -29,6 +29,7 @@
 
 mod agentcmd;
 mod appdev;
+mod appdev_build;
 mod appdev_watch;
 mod datacmd;
 mod doctor;
@@ -995,14 +996,17 @@ fn app_schema(mut p: lexopt::Parser) -> Result<()> {
 }
 
 /// `mini app dev`: link the folder into the running developer host and link it again after every settled save.
-/// `--json` prints one JSON object per line so an editor or a coding agent can follow along.
+/// `--json` prints one JSON object per line so an editor or a coding agent can follow along. `--build <command>` also runs the
+/// author's build (for example `pnpm build --watch`) in the folder and reports what it prints.
 fn app_dev(mut p: lexopt::Parser) -> Result<()> {
     let mut folder: Option<PathBuf> = None;
     let mut profile = None;
     let mut json_out = false;
+    let mut build: Option<String> = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("json") => json_out = true,
+            Long("build") => build = Some(p.value()?.string()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Value(v) if folder.is_none() => folder = Some(v.into()),
             other => return Err(other.unexpected().into()),
@@ -1019,12 +1023,14 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         Ok(())
     };
     // A failed write means whoever was reading the output has gone (Rust ignores SIGPIPE), so the watch ends.
-    let emit = |event: &appdev_watch::Event| {
+    let emit = Arc::new(move |event: &appdev_watch::Event| {
         let line = if json_out { event.to_json().to_string() } else { event.text() };
         let mut out = std::io::stdout().lock();
         writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
-    };
-    appdev_watch::watch(&folder, Duration::from_millis(400), link, emit, || false)
+    });
+    // Held until the watch ends: dropping it stops the build command.
+    let _build = build.map(|command| appdev_build::Build::start(&folder, &command, Arc::clone(&emit))).transpose()?;
+    appdev_watch::watch(&folder, Duration::from_millis(400), link, |event| emit(event), || false)
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {

@@ -29,41 +29,83 @@ type Snapshot = BTreeMap<PathBuf, (SystemTime, u64)>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// The folder passed the install check and the host linked it. `first` is true for the link made at start.
-    Linked { id: String, version: String, root: PathBuf, first: bool },
+    Linked {
+        id: String,
+        version: String,
+        root: PathBuf,
+        first: bool,
+    },
     /// Files changed since the last link (paths relative to the folder).
     Changed { files: Vec<String> },
     /// The folder does not pass the install check, so nothing was linked; the host keeps the last good link.
     Invalid { errors: Vec<String> },
     /// The folder passed the check but the host refused the link.
     Refused { message: String },
+    /// One line the `--build` command printed.
+    Build { line: String },
+    /// The `--build` command is gone (finished, failed or stopped). Linking carries on.
+    BuildEnded { message: String },
 }
 
 impl Event {
     pub fn to_json(&self) -> Value {
         match self {
-            Event::Linked { id, version, root, first } => json!({ "event": if *first { "linked" } else { "relinked" }, "id": id, "version": version, "root": root.display().to_string() }),
+            Event::Linked {
+                id,
+                version,
+                root,
+                first,
+            } => {
+                json!({ "event": if *first { "linked" } else { "relinked" }, "id": id, "version": version, "root": root.display().to_string() })
+            }
             Event::Changed { files } => json!({ "event": "changed", "files": files }),
             Event::Invalid { errors } => json!({ "event": "invalid", "errors": errors }),
             Event::Refused { message } => json!({ "event": "refused", "message": message }),
+            Event::Build { line } => json!({ "event": "build", "line": line }),
+            Event::BuildEnded { message } => json!({ "event": "build-ended", "message": message }),
         }
     }
 
     pub fn text(&self) -> String {
         match self {
-            Event::Linked { id, version, root, first: true } => format!("Linked {id} {version} from {}. Watching for changes; press Ctrl+C to stop.", root.display()),
-            Event::Linked { id, version, first: false, .. } => format!("Linked {id} {version} again. Reopen its view to see the change."),
+            Event::Linked {
+                id,
+                version,
+                root,
+                first: true,
+            } => format!(
+                "Linked {id} {version} from {}. Watching for changes; press Ctrl+C to stop.",
+                root.display()
+            ),
+            Event::Linked {
+                id,
+                version,
+                first: false,
+                ..
+            } => format!("Linked {id} {version} again. Its open view reloads."),
             Event::Changed { files } => {
-                let named = files.iter().take(NAMED_FILES).cloned().collect::<Vec<_>>().join(", ");
+                let named = files
+                    .iter()
+                    .take(NAMED_FILES)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 match files.len().saturating_sub(NAMED_FILES) {
                     0 => format!("Changed: {named}"),
                     more => format!("Changed: {named} and {more} more"),
                 }
             }
             Event::Invalid { errors } => {
-                let lines = errors.iter().map(|e| format!("error: {e}")).collect::<Vec<_>>().join("\n");
+                let lines = errors
+                    .iter()
+                    .map(|e| format!("error: {e}"))
+                    .collect::<Vec<_>>()
+                    .join("\n");
                 format!("{lines}\nNot linked. Fix this and save; still watching.")
             }
             Event::Refused { message } => format!("error: {message}\nNot linked; still watching."),
+            Event::Build { line } => format!("build: {line}"),
+            Event::BuildEnded { message } => message.clone(),
         }
     }
 }
@@ -73,14 +115,18 @@ fn snapshot(root: &Path) -> Snapshot {
     let mut out = Snapshot::new();
     let mut pending = vec![root.to_path_buf()];
     while let Some(dir) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
             if name.starts_with('.') || name.ends_with(".minipkg") {
                 continue;
             }
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             if kind.is_dir() {
                 if !IGNORED_DIRS.contains(&name.as_ref()) {
                     pending.push(entry.path());
@@ -101,7 +147,12 @@ fn changed_files(root: &Path, before: &Snapshot, after: &Snapshot) -> Vec<String
         .keys()
         .chain(after.keys())
         .filter(|path| before.get(*path) != after.get(*path))
-        .map(|path| path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/"))
+        .map(|path| {
+            path.strip_prefix(root)
+                .unwrap_or(path)
+                .to_string_lossy()
+                .replace('\\', "/")
+        })
         .collect();
     files.sort();
     files.dedup();
@@ -116,22 +167,45 @@ where
 {
     let report = match appdev::check(folder) {
         Ok(report) => report,
-        Err(e) => return Event::Invalid { errors: vec![e.to_string()] },
+        Err(e) => {
+            return Event::Invalid {
+                errors: vec![e.to_string()],
+            }
+        }
     };
     if !report.ok() {
-        return Event::Invalid { errors: report.errors.into_iter().map(|(_, message)| message).collect() };
+        return Event::Invalid {
+            errors: report
+                .errors
+                .into_iter()
+                .map(|(_, message)| message)
+                .collect(),
+        };
     }
     let root = appdev::package_root(folder);
     match link(&root) {
-        Ok(()) => Event::Linked { id: report.id.unwrap_or_default(), version: report.version.unwrap_or_default(), root, first },
-        Err(e) => Event::Refused { message: e.to_string() },
+        Ok(()) => Event::Linked {
+            id: report.id.unwrap_or_default(),
+            version: report.version.unwrap_or_default(),
+            root,
+            first,
+        },
+        Err(e) => Event::Refused {
+            message: e.to_string(),
+        },
     }
 }
 
 /// Link `folder`, then link it again after every settled change until `stop` says so. The first link must succeed:
 /// when the host refuses it (it is not in developer mode, say) this returns that reason instead of watching.
 /// `emit` returns false when nobody is reading any more (a closed pipe); the watch then ends instead of linking forever.
-pub fn watch<L, E, S>(folder: &Path, interval: Duration, mut link: L, mut emit: E, mut stop: S) -> Result<()>
+pub fn watch<L, E, S>(
+    folder: &Path,
+    interval: Duration,
+    mut link: L,
+    mut emit: E,
+    mut stop: S,
+) -> Result<()>
 where
     L: FnMut(&Path) -> Result<()>,
     E: FnMut(&Event) -> bool,
@@ -193,13 +267,26 @@ mod tests {
     }
 
     /// Run the watcher on a thread-free script: `act` runs once per poll with the poll number, the watch ends when it returns true.
-    fn run(folder: &Path, link: impl FnMut(&Path) -> Result<()>, mut act: impl FnMut(u32) -> bool) -> (Result<()>, Vec<Event>) {
+    fn run(
+        folder: &Path,
+        link: impl FnMut(&Path) -> Result<()>,
+        mut act: impl FnMut(u32) -> bool,
+    ) -> (Result<()>, Vec<Event>) {
         let events = RefCell::new(Vec::new());
         let polls = Cell::new(0);
-        let result = watch(folder, TICK, link, |e| { events.borrow_mut().push(e.clone()); true }, || {
-            polls.set(polls.get() + 1);
-            act(polls.get())
-        });
+        let result = watch(
+            folder,
+            TICK,
+            link,
+            |e| {
+                events.borrow_mut().push(e.clone());
+                true
+            },
+            || {
+                polls.set(polls.get() + 1);
+                act(polls.get())
+            },
+        );
         (result, events.into_inner())
     }
 
@@ -207,42 +294,86 @@ mod tests {
     fn links_at_start_and_again_after_a_change() {
         let dir = app_folder("1.0.0");
         let linked = RefCell::new(Vec::new());
-        let (result, events) = run(dir.path(), |root| { linked.borrow_mut().push(root.to_path_buf()); Ok(()) }, |poll| {
-            if poll == 2 {
-                std::fs::write(dir.path().join("manifest.json"), manifest("1.0.1")).unwrap();
-            }
-            poll > 3
-        });
+        let (result, events) = run(
+            dir.path(),
+            |root| {
+                linked.borrow_mut().push(root.to_path_buf());
+                Ok(())
+            },
+            |poll| {
+                if poll == 2 {
+                    std::fs::write(dir.path().join("manifest.json"), manifest("1.0.1")).unwrap();
+                }
+                poll > 3
+            },
+        );
         result.unwrap();
-        assert_eq!(linked.borrow().len(), 2, "linked once at start and once after the edit");
-        assert!(matches!(&events[0], Event::Linked { version, first: true, .. } if version == "1.0.0"));
-        assert_eq!(events[1], Event::Changed { files: vec!["manifest.json".into()] });
-        assert!(matches!(&events[2], Event::Linked { version, first: false, .. } if version == "1.0.1"));
+        assert_eq!(
+            linked.borrow().len(),
+            2,
+            "linked once at start and once after the edit"
+        );
+        assert!(
+            matches!(&events[0], Event::Linked { version, first: true, .. } if version == "1.0.0")
+        );
+        assert_eq!(
+            events[1],
+            Event::Changed {
+                files: vec!["manifest.json".into()]
+            }
+        );
+        assert!(
+            matches!(&events[2], Event::Linked { version, first: false, .. } if version == "1.0.1")
+        );
     }
 
     #[test]
     fn a_broken_manifest_is_reported_and_not_linked_then_recovers() {
         let dir = app_folder("1.0.0");
         let links = Cell::new(0);
-        let (result, events) = run(dir.path(), |_| { links.set(links.get() + 1); Ok(()) }, |poll| {
-            match poll {
-                2 => std::fs::write(dir.path().join("manifest.json"), "{ nope").unwrap(),
-                5 => std::fs::write(dir.path().join("manifest.json"), manifest("1.0.2")).unwrap(),
-                _ => {}
-            }
-            poll > 7
-        });
+        let (result, events) = run(
+            dir.path(),
+            |_| {
+                links.set(links.get() + 1);
+                Ok(())
+            },
+            |poll| {
+                match poll {
+                    2 => std::fs::write(dir.path().join("manifest.json"), "{ nope").unwrap(),
+                    5 => {
+                        std::fs::write(dir.path().join("manifest.json"), manifest("1.0.2")).unwrap()
+                    }
+                    _ => {}
+                }
+                poll > 7
+            },
+        );
         result.unwrap();
-        assert!(events.iter().any(|e| matches!(e, Event::Invalid { errors } if !errors.is_empty())));
-        assert_eq!(links.get(), 2, "the broken save is not linked; the fixed one is");
-        assert!(matches!(events.last(), Some(Event::Linked { version, first: false, .. }) if version == "1.0.2"));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Invalid { errors } if !errors.is_empty())));
+        assert_eq!(
+            links.get(),
+            2,
+            "the broken save is not linked; the fixed one is"
+        );
+        assert!(
+            matches!(events.last(), Some(Event::Linked { version, first: false, .. }) if version == "1.0.2")
+        );
     }
 
     #[test]
     fn a_host_that_refuses_the_first_link_stops_the_watch_with_its_reason() {
         let dir = app_folder("1.0.0");
-        let (result, events) = run(dir.path(), |_| bail!("Start the host with --dev to link app folders."), |_| true);
-        assert_eq!(result.unwrap_err().to_string(), "Start the host with --dev to link app folders.");
+        let (result, events) = run(
+            dir.path(),
+            |_| bail!("Start the host with --dev to link app folders."),
+            |_| true,
+        );
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            "Start the host with --dev to link app folders."
+        );
         assert!(events.is_empty());
     }
 
@@ -250,17 +381,28 @@ mod tests {
     fn a_refusal_after_the_first_link_is_reported_and_the_watch_continues() {
         let dir = app_folder("1.0.0");
         let links = Cell::new(0);
-        let (result, events) = run(dir.path(), |_| {
-            links.set(links.get() + 1);
-            if links.get() == 1 { Ok(()) } else { bail!("The host said no.") }
-        }, |poll| {
-            if poll == 2 {
-                std::fs::write(dir.path().join("index.html"), "<p>changed, longer</p>").unwrap();
-            }
-            poll > 3
-        });
+        let (result, events) = run(
+            dir.path(),
+            |_| {
+                links.set(links.get() + 1);
+                if links.get() == 1 {
+                    Ok(())
+                } else {
+                    bail!("The host said no.")
+                }
+            },
+            |poll| {
+                if poll == 2 {
+                    std::fs::write(dir.path().join("index.html"), "<p>changed, longer</p>")
+                        .unwrap();
+                }
+                poll > 3
+            },
+        );
         result.unwrap();
-        assert!(matches!(events.last(), Some(Event::Refused { message }) if message == "The host said no."));
+        assert!(
+            matches!(events.last(), Some(Event::Refused { message }) if message == "The host said no.")
+        );
     }
 
     #[test]
@@ -272,14 +414,24 @@ mod tests {
         let result = watch(
             dir.path(),
             TICK,
-            |_| { links.set(links.get() + 1); Ok(()) },
-            |_| { emitted.set(emitted.get() + 1); emitted.get() < 2 },
+            |_| {
+                links.set(links.get() + 1);
+                Ok(())
+            },
+            |_| {
+                emitted.set(emitted.get() + 1);
+                emitted.get() < 2
+            },
             || {
                 polls.set(polls.get() + 1);
                 if polls.get() == 2 {
-                    std::fs::write(dir.path().join("index.html"), "<p>changed, longer</p>").unwrap();
+                    std::fs::write(dir.path().join("index.html"), "<p>changed, longer</p>")
+                        .unwrap();
                 }
-                assert!(polls.get() < 20, "the watch kept polling after the output closed");
+                assert!(
+                    polls.get() < 20,
+                    "the watch kept polling after the output closed"
+                );
                 false
             },
         );
@@ -299,40 +451,103 @@ mod tests {
         std::fs::write(dir.path().join("dist/manifest.json"), manifest("1.0.0")).unwrap();
         std::fs::write(dir.path().join("dist/index.html"), "<p>hi</p>").unwrap();
         let links = Cell::new(0);
-        let (result, events) = run(dir.path(), |_| { links.set(links.get() + 1); Ok(()) }, |poll| {
-            match poll {
-                2 => std::fs::write(dir.path().join("src/main.tsx"), "edited source").unwrap(),
-                8 => std::fs::write(dir.path().join("dist/index.html"), "<p>rebuilt, longer</p>").unwrap(),
-                _ => {}
-            }
-            poll > 10
-        });
+        let (result, events) = run(
+            dir.path(),
+            |_| {
+                links.set(links.get() + 1);
+                Ok(())
+            },
+            |poll| {
+                match poll {
+                    2 => std::fs::write(dir.path().join("src/main.tsx"), "edited source").unwrap(),
+                    8 => {
+                        std::fs::write(dir.path().join("dist/index.html"), "<p>rebuilt, longer</p>")
+                            .unwrap()
+                    }
+                    _ => {}
+                }
+                poll > 10
+            },
+        );
         result.unwrap();
-        assert_eq!(links.get(), 2, "linked at start and once after the rebuild, not after the source save");
-        assert!(events.iter().all(|e| !matches!(e, Event::Changed { files } if files.iter().any(|f| f.starts_with("src")))));
-        assert!(events.iter().any(|e| matches!(e, Event::Changed { files } if files == &["index.html"])));
+        assert_eq!(
+            links.get(),
+            2,
+            "linked at start and once after the rebuild, not after the source save"
+        );
+        assert!(events.iter().all(
+            |e| !matches!(e, Event::Changed { files } if files.iter().any(|f| f.starts_with("src")))
+        ));
+        assert!(events
+            .iter()
+            .any(|e| matches!(e, Event::Changed { files } if files == &["index.html"])));
     }
 
     #[test]
     fn snapshots_skip_hidden_files_tool_folders_and_packages() {
         let dir = app_folder("1.0.0");
-        for skipped in ["node_modules/x.js", "target/y.o", ".git/HEAD", "out.minipkg"] {
+        for skipped in [
+            "node_modules/x.js",
+            "target/y.o",
+            ".git/HEAD",
+            "out.minipkg",
+        ] {
             let path = dir.path().join(skipped);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, "x").unwrap();
         }
-        let names: Vec<String> = snapshot(dir.path()).keys().map(|p| p.strip_prefix(dir.path()).unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = snapshot(dir.path())
+            .keys()
+            .map(|p| {
+                p.strip_prefix(dir.path())
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
         assert_eq!(names, ["index.html", "manifest.json"]);
     }
 
     #[test]
     fn events_read_as_plain_sentences_and_as_json() {
-        let many = Event::Changed { files: (1..=5).map(|n| format!("f{n}")).collect() };
+        let many = Event::Changed {
+            files: (1..=5).map(|n| format!("f{n}")).collect(),
+        };
         assert_eq!(many.text(), "Changed: f1, f2, f3 and 2 more");
-        let invalid = Event::Invalid { errors: vec!["manifest.json is not valid".into()] };
-        assert_eq!(invalid.text(), "error: manifest.json is not valid\nNot linked. Fix this and save; still watching.");
+        let invalid = Event::Invalid {
+            errors: vec!["manifest.json is not valid".into()],
+        };
+        assert_eq!(
+            invalid.text(),
+            "error: manifest.json is not valid\nNot linked. Fix this and save; still watching."
+        );
         assert_eq!(invalid.to_json()["event"], "invalid");
-        let again = Event::Linked { id: "a.b.c".into(), version: "2.0.0".into(), root: PathBuf::from("/x"), first: false };
-        assert_eq!(again.to_json(), json!({ "event": "relinked", "id": "a.b.c", "version": "2.0.0", "root": "/x" }));
+        let again = Event::Linked {
+            id: "a.b.c".into(),
+            version: "2.0.0".into(),
+            root: PathBuf::from("/x"),
+            first: false,
+        };
+        assert_eq!(
+            again.to_json(),
+            json!({ "event": "relinked", "id": "a.b.c", "version": "2.0.0", "root": "/x" })
+        );
+    }
+
+    #[test]
+    fn build_events_read_as_plain_lines_and_as_json() {
+        let line = Event::Build {
+            line: "error TS2304: nope".into(),
+        };
+        assert_eq!(line.text(), "build: error TS2304: nope");
+        assert_eq!(
+            line.to_json(),
+            json!({ "event": "build", "line": "error TS2304: nope" })
+        );
+        let end = Event::BuildEnded {
+            message: "The build command finished.".into(),
+        };
+        assert_eq!(end.text(), "The build command finished.");
+        assert_eq!(end.to_json()["event"], "build-ended");
     }
 }
