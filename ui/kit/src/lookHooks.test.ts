@@ -96,6 +96,8 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [7, ".mini-seg [data-fallback]", "box-shadow", "thumb-sh", "var(--pill-shadow)"],
   [8, ".mini-lr", "border-radius", "row-r", "var(--r-sm)"],
   [8, ".mini-lr-main", "border-radius", "row-r", "var(--r-sm)"],
+  [8, ".row", "border-radius", "row-r", "var(--r-sm)"],
+  [9, ".row:hover", "background", "row-hov-c", "var(--hover)"],
   [9, ".mini-lr[data-interactive]:hover", "background", "row-hov-c", "var(--hover)"],
   [10, ".mini-lr[data-selected]", "background", "row-sel-c", "var(--sel)"],
   [10, ".mini-lr[data-selected][data-interactive]:hover", "background", "row-sel-c", "var(--sel-strong)"],
