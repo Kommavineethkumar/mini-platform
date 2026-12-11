@@ -9,7 +9,8 @@ import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
-import { activate, closeTab, newTab } from "../tabActions";
+import { activate, newTab } from "../tabActions";
+import { closeTabWithUndo } from "../closeUndo";
 import { Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
@@ -66,7 +67,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
         e.preventDefault();
         if (!e.repeat) void activate(t.id);
       }}
-      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
+      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTabWithUndo(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
       {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
@@ -74,7 +75,7 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

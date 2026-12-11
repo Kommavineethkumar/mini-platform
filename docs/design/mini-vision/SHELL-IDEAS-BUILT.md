@@ -5447,3 +5447,91 @@ entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
 - Left: PDFs the page engine shows inline never become downloads; handing those over needs the host to see the response type.
 
 - Not looked at in a running Mini window.
+
+## Flow TAB-03: Undo when a tab closes (`sidebar.html#flow=TAB-03`; on by default, no Labs entry)
+
+- What was there on main: closing a tab from the strip, ⌘W or the sidebar dropped it into the Browser's closed ring (20 kept;
+  private, agent and blank tabs never recorded) and ⇧⌘T brought the newest back. Nothing said a tab had closed and there was
+  no Undo.
+- Built: in the Browser, ⌘W, the strip's ×, middle-click and the refused-frame "Close tab" say "Closed “Title”." with Undo
+  for 10 seconds (`closeTabWithUndo`). Undo reopens that very tab from the ring (not merely the newest), with its address,
+  title, group (recreated if gone), pin, profile and scroll, through the same `reopenClosed` that ⇧⌘T uses. In the shell, a
+  sidebar row's ×, its menu's Close and the Inbox's Done get the same toast: the Browser's answer to `sidebar.close` now
+  carries `undo: "undoClose"`, and the toast's Undo sends `sidebar.action {action: "undoClose", id}` (the pattern
+  `undoPlace` already uses). A private or redacted tab gets no toast. An Undo that can no longer be done (the tab is already
+  back, or left the ring) is said as an error (`toastError` in the Browser; a `conflict` answer in the shell).
+- On by default: the shell and the Browser already had everything it needs; no Rust host change, nothing new leaves the
+  device, nothing new for the agent.
+- Code: apps/browser/src/closeUndo.ts, tabActions.ts (`closeTab` returns whether it was recorded, `undoCloseTab`,
+  `UNDO_CLOSE_ACTION`), sidebar.ts (`undo` on close, `undoClose` action), ui/Main.tsx, ui/TabStrip.tsx, duplicate.ts;
+  ui/shell/src/frame/sidebar/closeUndo.ts, sidebar/rows.tsx, Inbox.tsx, frames/actions.tsx.
+- Tests: apps/browser/src/ui/Main.closeUndo.test.ts, apps/browser/src/sidebar.test.ts (undo of a close),
+  ui/shell/src/frame/sidebar/closeUndo.ui.test.ts.
+- Left: closing several tabs at once (a group, "Close others") still has no Undo. Not looked at in a running Mini window.
+
+## Flow SHL-07: the Agent as the sidebar panel (`shell.html#flow=SHL-07`; on by default, no Labs entry)
+
+- What was there on main: the Agent's `panel` view (slot `sidebar-panel`) could be dragged or moved to the side panel, but
+  the band's Agent button always opened the Agent as a pane.
+- Built: the band's Agent button (and the frame menu's) opens the Agent as the single sidebar panel when the sidebar shows in
+  full (not the rail, a sheet, a detached or locked sidebar, nor a runtime window) and no other app holds the panel; otherwise
+  as a pane, as before. It reads "Close agent panel" while the Agent is in either place, and a second press closes it there
+  (`agentPanelStep`, `agentPanelOpen`). The sidebar reports whether it has room (`sidePanelRoom`).
+- On by default: a shell-only placement choice; no Rust host change, nothing sent, nothing new for the agent.
+- Code: ui/shell/src/state/agentPanel.ts, state/store.ts (`toggleAgentPanel`, `agentPanelOpen`), frame/Sidebar.tsx,
+  frame/TopBand.tsx, frame/FrameMenu.tsx.
+- Tests: ui/shell/src/state/agentPanel.test.ts, ui/shell/src/frame/agentPanel.ui.test.ts.
+- Left: the mock's "current task" summary at the top of the panel belongs to the Agent app's own view. Not looked at in a
+  running Mini window.
+
+## Flow SHL-32: ask before closing the window quits Mini with work running (`shell.html#flow=SHL-32`; on by default, no Labs entry)
+
+- What was there on main: the Rust host decides what closing the main window does (hide when background Mini is on, allowed
+  and its icon shows, or pop-outs remain; else quit). Quitting from the menu already asked first when work was running
+  (SRC-13); closing the last window did not.
+- Built: Mini's own close controls on the main window (the Windows caption ×, ⇧⌘W, the Close window command, the sidebar
+  menu's Close window, the window switcher's close) first read `GET /api/v1/background` and, when closing would quit Mini
+  (`closeQuits`) and work is running (`runningWorkFrom`, as SRC-13), ask "Close Mini?" ("Closing this window quits Mini. One
+  thing is still running, and quitting stops it.") listing that work, with "Close anyway". When it hides instead, or the
+  answer is unknown within 1.5 s, or nothing runs, it closes at once as before. Runtime windows close as before.
+- On by default: it only reads a setting the shell already reads and asks in the shell; no Rust host change, nothing sent,
+  nothing new for the agent.
+- Code: ui/shell/src/state/closeAsk.ts, frame/closeWindow.ts (lazily loaded), frame/closeMain.ts, frame/Frame.tsx,
+  frame/WindowCaption.tsx, frame/Sidebar.tsx, frame/RuntimeSwitcher.tsx, state/commands.ts.
+- Tests: ui/shell/src/state/closeAsk.test.ts, ui/shell/src/frame/closeWindow.ui.test.ts.
+- Left: the OS's own close (macOS red button, Alt+F4, a native title bar's ×) goes straight to the Rust host, which would
+  need to ask the shell first; not built (no Rust changes in this lane). Not looked at in a running Mini window.
+
+## Flow SHL-02: a Mini update icon in the top band (`shell.html#flow=SHL-02`; on by default, no Labs entry)
+
+- What was there on main: the host checks for a newer Mini on a schedule; the shell showed it as a toast and in Settings ›
+  About, with per-app update marks in the sidebar, but nothing in the band.
+- Built: while a newer Mini is known (`appUpdate.available`), the band's right side shows one update icon, "Mini 1.5.0 is
+  available. Open About", which opens Settings › About where the release link is. It goes away once the status says none.
+- On by default: it reads a status the shell already holds; no Rust host change, nothing new fetched or sent, nothing for
+  the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx, frame/TopBand.tsx.
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: the band's collapse order and the focus/pressed styling still differ from the mock. Not looked at in a running Mini
+  window.
+
+## Flow SHL-15: Rename a pinned layout from the sidebar (`shell.html#flow=SHL-15`; on by default, no Labs entry)
+
+- What was there on main: Rename only in the band's layout picker; the sidebar's pinned-layout menu had Apply, Update, Unpin
+  and Delete.
+- Built: the full sidebar's pinned-layout menu has Rename…, which turns the row into the picker's own name field
+  (`RenameField`, now exported): Enter saves, Escape keeps the old name, an empty or taken name is refused under the field;
+  leaving it puts focus back on that row's ⋯ button. The rail has no room for a field, so its menu has no Rename.
+- On by default: same storage and checks as the picker's Rename; no Rust host change, nothing sent, nothing for the agent.
+- Code: ui/shell/src/frame/sidebar/PinnedLayouts.tsx, frame/LayoutPicker.tsx.
+- Tests: ui/shell/src/frame/layoutNames.ui.test.ts ("Rename from the sidebar").
+- Left: the "Install … first?" step when a layout needs a missing app (needs the install review flow wired into apply).
+
+## Flows checked and left: SHL-01, SHL-19, SHL-25, SHL-33, SHL-34, TAB-08, TAB-14
+
+- TAB-08, TAB-14, SHL-25 and SHL-19 were already built on main (sections above); their BUILD.md rows were stale and now say so.
+- SHL-01 Snap Layouts on Maximize needs the Rust host to answer the Windows hit-test: not built.
+- SHL-33 keeps Cmd+Shift+\ for Focus mode (moving it is a product call); splitting from the Browser works by Ctrl/Cmd+Alt+\,
+  the row menu and the Omnibox.
+- SHL-34 ⌘N new window is not built: the Browser keeps one active tab for all windows, so a second Browser window would mirror
+  the first until it has per-window state.

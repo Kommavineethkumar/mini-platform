@@ -40,6 +40,7 @@ import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
 import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { agentPanelStep, agentShown, sidePanelRoom } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
 import { CLAIM_GRACE_MS, ReviewTracker, type PendingReview } from "./installReviews";
@@ -1167,13 +1168,20 @@ export function openBeside(id: string) {
   const it = findItem(layout.value, id);
   if (it) openView({ appId: it.appId, viewId: it.viewId, placement: "beside", newInstance: true, params: it.params });
 }
+/**
+ * The Agent button (flow SHL-07): open the Agent's panel view as the sidebar panel when the sidebar shows in full and the
+ * panel is free, else as a pane beside what is open; pressed again, close it wherever it is (state/agentPanel.ts).
+ */
 export function toggleAgentPanel() {
   const ag = agentApp.value;
   if (!ag) { toast("Install an agent app to use the side panel.", { icon: "agent" }); return; }
-  const open = layout.value.items.find((i) => i.appId === ag.id && i.slot === "pane");
-  if (open) closeView(open.id);
+  const step = agentPanelStep(layout.value, { id: ag.id, views: ag.manifest.views }, !isRuntimeWindow && sidePanelRoom.peek());
+  if (step.kind === "close") closeView(step.id);
+  else if (step.kind === "side") openView({ appId: ag.id, viewId: step.viewId, slot: "sidebar-panel" });
   else openView({ appId: ag.id, slot: "pane", placement: "beside" });
 }
+/** The Agent is on screen, in the sidebar panel or a column: the band's button reads it (pressed, "Close agent panel"). */
+export const agentPanelOpen = computed(() => { const ag = agentApp.value; return !!ag && agentShown(layout.value, ag.id); });
 export function setSidePanel(id: string) {
   const it = findItem(layout.value, id);
   if (!it) return;

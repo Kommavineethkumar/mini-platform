@@ -60,7 +60,7 @@ import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
 import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { installMenus } from "../state/menus";
 import { notifyView } from "./appCommand";
 import { lassoPrefs } from "../state/lasso";
@@ -282,7 +282,7 @@ function useGlobalKeys() {
       // Not Backquote: ⌘` and ⌘~ cycle the app's windows on macOS and must stay the system's.
       else if ((k === "m" || k === "M") && e.shiftKey) { stop(); toggleRuntimeSwitcher(); }
       else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); if (k !== "1") fastUse("split"); }
-      else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
+      else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeMainWindow(); }
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
     window.addEventListener("keydown", onKey);

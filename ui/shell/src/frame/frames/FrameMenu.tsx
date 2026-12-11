@@ -7,10 +7,9 @@
 import type { ComponentChildren, JSX } from "preact";
 import { useState } from "preact/hooks";
 import { formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
-import { columns } from "../../state/layout";
 import { editShortcut, isEditing, toggleEditMode } from "../../state/layoutEdit";
 import { openOnStage } from "../../state/stageMode";
-import { activeLabel, agentApp, focused, layout, maxPanes, openCore, setMode, tearOff, toggleAgentPanel } from "../../state/store";
+import { activeLabel, agentPanelOpen, focused, layout, maxPanes, openCore, setMode, tearOff, toggleAgentPanel } from "../../state/store";
 import { LayoutPicker } from "../LayoutPicker";
 import { WorkspaceMenu } from "../sidebar/WorkspaceMenu";
 
@@ -35,8 +34,7 @@ export function anchorOf(r: { left: number; right: number; top: number; bottom: 
 
 /** Whether the agent app's view is on the stage now, as the top bar's agent button reads it. */
 function agentOpen(): boolean {
-  const ag = agentApp.value;
-  return !!ag && columns(layout.value).some((c) => c.appId === ag.id);
+  return agentPanelOpen.value;
 }
 
 function MenuBody({ omit, close, to }: { omit: ReadonlySet<FrameMenuEntry>; close: () => void; to: (kind: "workspace" | "arrange") => void }) {
