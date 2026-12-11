@@ -329,7 +329,7 @@ describe("tool ids in a stamp are declared ids only", () => {
     expect(errs(id)).toEqual({ [id]: 1 });
     expect(looped(id)).toBe(id);
   });
-  it.each(["files.read", "Files.Read.v1", "files read.v1", "files.read.v1.extra words", "todo", "x".repeat(70) + ".a.v1", "mcp..x", "mcp.srv.tool name"])("refuses an undeclared shape: %s", (id) => {
+  it.each(["files.read", "Files.Read.v1", "files read.v1", "files.read.v1.extra words", "todo", `${"x".repeat(70)}.a.v1`, "mcp..x", "mcp.srv.tool name"])("refuses an undeclared shape: %s", (id) => {
     expect(errs(id)).toEqual({ unknown: 1 });
   });
   it("keys a loop by the same rule", () => {
