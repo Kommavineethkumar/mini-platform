@@ -121,7 +121,11 @@ export function useBoardRoom(host: BoardRoomHost): BoardRoomApi {
     const off = c?.onScope((s) => {
       if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
     });
-    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; const f = hostRef.current.frameReq.current; if (f) unraf(f); };
+    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null;
+      // A cancelled frame must not stay booked: the draw loop asks for a new one only when none is pending.
+      const req = hostRef.current.frameReq;
+      if (req.current) { unraf(req.current); req.current = 0; }
+    };
   }, [copyBoard]);
 
   return { roomRef, legacy, converting, historyLen, syncHistory, write, reread, convert, roomFor };

@@ -157,4 +157,11 @@ describe("useBoardRoom", () => {
     expect(room.close).toHaveBeenCalledTimes(1);
     expect(api.roomRef.current).toBeNull();
   });
+
+  it("a frame cancelled on the way out is no longer booked, so the next change can ask for one", async () => {
+    await mount();
+    host.frameReq.current = 7;
+    act(() => render(null, el));
+    expect(host.frameReq.current).toBe(0);
+  });
 });
