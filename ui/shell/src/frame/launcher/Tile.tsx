@@ -1,12 +1,16 @@
 // One app in the launcher: the tile that opens it, its update button, the arrange button and the pin toggle, and (while
 // arranging) the inline arrange bar. In the Pinned group the same markup is drawn as an icon tile (launcher.css).
-import { AppIcon, Chip, Icon } from "@mini/kit";
+import { AppIcon, Chip, Icon, formatShortcut } from "@mini/kit";
 import { api } from "../../api/client";
 import type { LauncherApp } from "../../state/launcherModel";
 import type { ArrangeOption, ArrangeTarget } from "../../state/launcherArrange";
 import { categoryIcon, togglePin, type LauncherGroupId } from "../../state/launcher";
 import { UpdateButton } from "../UpdateButton";
 import { ArrangeBar } from "./ArrangeBar";
+
+const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+/** The number key as aria-keyshortcuts writes it: Meta+1 on macOS, Control+1 elsewhere. */
+const keyName = (digit: number) => `${isMac ? "Meta" : "Control"}+${digit}`;
 
 /** The DOM id of an app's tile (the combobox points at the one Return opens). */
 export const launcherOptionId = (appId: string) => `lc-opt-${appId.replace(/[^\w.-]/g, "_")}`;
@@ -23,13 +27,15 @@ export interface TileProps {
   lift?: { dx: number; dy: number };
   /** A dragged pin would land before or after this tile. */
   gap?: "before" | "after";
+  /** The number key that opens this tile, 1 to 9 (flow LIB-17), shown as ⌘1 or Ctrl+1. */
+  digit?: number;
   onOpen(row: LauncherApp): void;
   onArrange(row: LauncherApp, target: ArrangeTarget): void;
   onToggleArrange(row: LauncherApp, group: LauncherGroupId): void;
   onDragStart(row: LauncherApp, group: LauncherGroupId, e: PointerEvent): void;
 }
 
-export function Tile({ row, group, index, arranging, options, lift, gap, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
+export function Tile({ row, group, index, arranging, options, lift, gap, digit, onOpen, onArrange, onToggleArrange, onDragStart }: TileProps) {
   const { app, pinned } = row;
   const name = app.manifest.name;
   const what = app.manifest.description ?? app.manifest.category ?? "";
@@ -38,7 +44,7 @@ export function Tile({ row, group, index, arranging, options, lift, gap, onOpen,
       <div class="lc-row" data-app={app.id} data-index={index} data-lift={lift ? "" : undefined} data-gap={gap} data-arranging={arranging ? "" : undefined}
         style={lift ? { transform: `translate(${lift.dx}px, ${lift.dy}px) scale(1.04)` } : undefined}>
         <button type="button" class="lc-open" id={launcherOptionId(app.id)} onClick={() => onOpen(row)} onPointerDown={(e) => onDragStart(row, group, e as unknown as PointerEvent)}
-          aria-keyshortcuts={group === "pinned" ? "Alt+Enter Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : "Alt+Enter"}
+          aria-keyshortcuts={`${digit ? `${keyName(digit)} ` : ""}${group === "pinned" ? "Alt+Enter Alt+Shift+ArrowLeft Alt+Shift+ArrowRight" : "Alt+Enter"}`}
           title={`${name}\n${row.badges.map((b) => b.label).join(" · ")}${row.required ? "\nRequired by your organisation" : ""}`}>
           <span class="lc-ico" aria-hidden="true"><AppIcon src={api.iconUrl(app.id)} size={group === "pinned" ? 44 : 28} fallback={categoryIcon(app)} /></span>
           <span class="lc-t">
@@ -50,6 +56,7 @@ export function Tile({ row, group, index, arranging, options, lift, gap, onOpen,
             {row.badges.length > 2 && <Chip size="sm" class="lc-badge" title={row.badges.slice(2).map((b) => b.label).join(", ")}>+{row.badges.length - 2}</Chip>}
             {row.required && <Chip size="sm" tone="warn" class="lc-badge">Required</Chip>}
           </span>
+          {digit && <kbd class="lc-num" aria-hidden="true">{formatShortcut(`Mod+${digit}`)}</kbd>}
         </button>
         <UpdateButton appId={app.id} class="lc-upd" />
         <button type="button" class="lc-arr" aria-expanded={arranging} aria-label={`Choose where to open ${name}`} title="Open as… (Alt+Return)" onClick={() => onToggleArrange(row, group)}>

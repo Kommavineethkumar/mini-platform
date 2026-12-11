@@ -85,6 +85,9 @@
 .lc-badges .lc-badge { min-width: 0; }
 .lc-badge-off { opacity: var(--op-soft); }
 .lc-upd { margin-right: var(--sp-15); }
+/* Flow LIB-17: the number key that opens a tile (⌘1 to ⌘9), quiet beside the badges; on a pinned tile, in its top corner. */
+.lc-num { flex: none; font: inherit; font-size: var(--fs-micro); color: var(--muted); font-variant-numeric: tabular-nums; padding: 0 var(--sp-1); border-radius: var(--r-xs); border: 1px solid var(--hair); line-height: 1.5; }
+.lc-grid[data-group="pinned"] .lc-num { position: absolute; top: var(--sp-1); left: var(--sp-1); }
 /* Phones and narrow windows: the launcher fits the visible screen (notch, home indicator and keyboard included). */
 @media (max-width: 720px) {
   .lc-panel { --lc-top: max(calc(var(--safe-top) + 8px), var(--traffic-clear)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--lc-top) - 8px - var(--bottom-inset)); }

@@ -2,7 +2,7 @@
 // hears a change at once (the host pushes saved settings to it), and Voice's own view shows the same values.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Kbd, ProgressLine, Select, Toggle } from "@mini/kit";
-import { DEFAULT_SHORTCUT, detectPlatform, judge, recordKey, serialize, shortcutLabel } from "@mini/sdk/shortcut";
+import { DEFAULT_SHORTCUT, detectPlatform, judge, platformLabels, recordKey, savedShortcutLine, serialize, shortcutLabel } from "@mini/sdk/shortcut";
 import { api } from "../../api/client";
 import { launchable } from "../../state/store";
 import { listInputs, openLevelMeter } from "../../frame/micCapture";
@@ -15,10 +15,16 @@ import { HEARD_NEEDS_LOCAL, MIC_TEST_KEPT, MIC_TEST_MS, MIC_TEST_TICK_MS, levelP
 
 const SAMPLE = "This is how Mini will sound.";
 
-/** Records a shortcut: press the keys you want, then the key itself (the physical key, so it does not move with the layout). */
-function ShortcutField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+/**
+ * Records a shortcut: press the keys you want, then the key itself (the physical key, so it does not move with the layout). Flow
+ * VOI-08 (settings.html#flow=VOI-08): the new chord is not kept on the key press; it shows how macOS, Windows and Linux say it, and
+ * Save keeps it (`onSave` resolves true once it is saved, and the page says how to try it). Cancel or Esc keeps the old one.
+ */
+export function ShortcutField({ value, onSave, onReset }: { value: string; onSave: (v: string) => Promise<boolean>; onReset: () => void }) {
   const platform = detectPlatform();
   const [rec, setRec] = useState(false);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   useEffect(() => {
     if (!rec) return;
@@ -31,16 +37,39 @@ function ShortcutField({ value, onChange }: { value: string; onChange: (v: strin
       if (!v.ok) { setNote(v.reason); return; }
       setNote(v.warn ?? "");
       setRec(false);
-      onChange(serialize(p));
+      setDraft(serialize(p));
     };
     window.addEventListener("keydown", down, true);
     return () => window.removeEventListener("keydown", down, true);
   }, [rec]);
+  const cancel = () => { setDraft(null); setNote(""); };
+  const save = async () => {
+    if (!draft || busy) return;
+    setBusy(true);
+    try { if (await onSave(draft)) { setDraft(null); setNote(""); } } finally { setBusy(false); }
+  };
+  const reads = draft ? platformLabels(draft) : null;
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
-      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(value, platform)}</Kbd>}
-      <Button size="sm" onClick={() => { setNote(""); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
-      {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onChange(DEFAULT_SHORTCUT); }}>Reset</Button>}
+    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}
+      onKeyDown={draft ? (e) => { if (e.key === "Escape") { e.stopPropagation(); cancel(); } } : undefined}>
+      {rec ? <span class="muted" role="status" aria-live="polite">Press the keys… Esc cancels</span> : <Kbd>{shortcutLabel(draft ?? value, platform)}</Kbd>}
+      {draft ? (
+        <>
+          <Button size="sm" kind="primary" disabled={busy} onClick={() => void save()}>Save</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={cancel}>Cancel</Button>
+        </>
+      ) : (
+        <>
+          <Button size="sm" onClick={() => { setNote(""); setRec((r) => !r); }}>{rec ? "Cancel" : "Change"}</Button>
+          {value !== DEFAULT_SHORTCUT && !rec && <Button size="sm" kind="ghost" onClick={() => { setNote(""); onReset(); }}>Reset</Button>}
+        </>
+      )}
+      {reads && (
+        <div role="group" aria-label="How each platform says it" style={{ flexBasis: "100%", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "var(--sp-1)" }}>
+          <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>How each platform says it. Save keeps these keys; your old shortcut stays until then.</span>
+          {reads.map((r) => <span key={r.platform} style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{r.name}</span><Kbd>{r.label}</Kbd></span>)}
+        </div>
+      )}
       {note && <span class="muted" role="status" style={{ flexBasis: "100%", textAlign: "right", fontSize: "var(--fs-sm)" }}>{note}</span>}
     </div>
   );
@@ -121,13 +150,21 @@ export function VoiceSettings(props: PageProps) {
     return () => synth.removeEventListener?.("voiceschanged", read);
   }, []);
   const prefs = readVoicePrefs(load.data);
-  const save = (patch: Partial<VoicePrefs>) => void act.run(async () => {
+  const write = (patch: Partial<VoicePrefs>) => act.run(async () => {
     // Read the app's latest settings first, so a change made in Voice's own view meanwhile is not lost.
     const cur = await api.settings(VOICE_APP_ID).catch(() => load.data ?? {});
     const next = mergeVoiceSettings(cur, patch);
     await api.saveSettings(VOICE_APP_ID, next);
     load.set(next);
+    return true as const;
   });
+  const save = (patch: Partial<VoicePrefs>) => void write(patch);
+  /** Flow VOI-08: Save on a new talk shortcut, then the line that says how to try it. A failed save says why below and keeps it offered. */
+  const saveShortcut = async (shortcut: string) => {
+    if (shortcut !== prefs.shortcut && (await write({ shortcut })) !== true) return false;
+    props.toast(savedShortcutLine(shortcut));
+    return true;
+  };
   const preview = () => {
     if (!synth) return;
     synth.cancel();
@@ -157,7 +194,7 @@ export function VoiceSettings(props: PageProps) {
       <SectionHead title="Voice" sub="Talk to Mini and hear it answer" />
       <SettingGroup title="Listening">
         <Setting id="voice-shortcut" title="Talk shortcut" sub="Hold to talk, let go to send." help="A quick press keeps listening. It works wherever Mini has the keyboard; on the desktop it works from other apps too."
-          control={<ShortcutField value={prefs.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
+          control={<ShortcutField value={prefs.shortcut} onSave={saveShortcut} onReset={() => save({ shortcut: DEFAULT_SHORTCUT })} />} />
         <Setting id="voice-input" title="Input device" sub="The microphone to record from."
           control={<Select ariaLabel="Input device" width={220} value={prefs.inputDevice} options={inputOptions} onChange={(inputDevice) => save({ inputDevice })} />} />
         <MicTest deviceId={prefs.inputDevice} lang={micTestLanguage(load.data, typeof navigator === "undefined" ? undefined : navigator.language)} />

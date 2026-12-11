@@ -1,0 +1,57 @@
+// @vitest-environment happy-dom
+// Flow VOI-08 (settings.html#flow=VOI-08), Settings › Voice › Talk shortcut: a recorded chord shows how macOS, Windows and Linux
+// say it and is kept only on Save; Cancel and Esc keep the old one; a save that fails keeps the chord offered.
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { ShortcutField } from "./Voice";
+
+let root: HTMLElement;
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+afterEach(() => { act(() => render(null, root)); root.remove(); });
+const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === name) as HTMLButtonElement | undefined;
+const press = (init: KeyboardEventInit) => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { cancelable: true, ...init })); });
+const preview = () => root.querySelector('[role="group"][aria-label="How each platform says it"]');
+const settle = () => act(async () => { for (let i = 0; i < 3; i++) await new Promise((r) => setTimeout(r, 0)); });
+
+it("previews the chord on each platform and saves only on Save", async () => {
+  const onSave = vi.fn(async () => true);
+  act(() => render(h(ShortcutField, { value: "Shift+Super+Space", onSave, onReset: () => {} }), root));
+  act(() => { button("Change")!.click(); });
+  press({ key: "M", code: "KeyM", ctrlKey: true, altKey: true });
+  expect(onSave).not.toHaveBeenCalled();
+  expect(preview()!.textContent).toContain("macOS⌃⌥M");
+  expect(preview()!.textContent).toContain("WindowsCtrl+Alt+M");
+  expect(preview()!.textContent).toContain("LinuxCtrl+Alt+M");
+  await act(async () => { button("Save")!.click(); });
+  await settle();
+  expect(onSave).toHaveBeenCalledWith("Ctrl+Alt+KeyM");
+  expect(preview()).toBeNull();
+  expect(button("Change")).toBeDefined();
+});
+
+it("Cancel and Esc keep the old shortcut", async () => {
+  const onSave = vi.fn(async () => true);
+  act(() => render(h(ShortcutField, { value: "Shift+Super+Space", onSave, onReset: () => {} }), root));
+  act(() => { button("Change")!.click(); });
+  press({ key: "F8", code: "F8" });
+  act(() => { button("Cancel")!.click(); });
+  expect(preview()).toBeNull();
+  act(() => { button("Change")!.click(); });
+  press({ key: "F8", code: "F8" });
+  act(() => { button("Save")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(preview()).toBeNull();
+  expect(onSave).not.toHaveBeenCalled();
+});
+
+it("a save that fails keeps the chord on offer", async () => {
+  const onSave = vi.fn(async () => false);
+  act(() => render(h(ShortcutField, { value: "Shift+Super+Space", onSave, onReset: () => {} }), root));
+  act(() => { button("Change")!.click(); });
+  press({ key: "F8", code: "F8" });
+  await act(async () => { button("Save")!.click(); });
+  await settle();
+  expect(onSave).toHaveBeenCalledWith("F8");
+  expect(preview()).not.toBeNull();
+  expect(button("Save")!.disabled).toBe(false);
+});
