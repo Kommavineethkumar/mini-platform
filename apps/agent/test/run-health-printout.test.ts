@@ -40,19 +40,19 @@ async function seed(store: AgentStore, runs: Run[]) {
 describe("buildPrintout", () => {
   it("counts rule hits across stamped runs", async () => {
     const { kv, store } = await setup();
-    await seed(store, Array.from({ length: 6 }, (_, i) => run(`r${i}`, 1000 + i * 10, i < 4 ? { steps: errorSteps("web.fetch", 3) as never } : {})));
+    await seed(store, Array.from({ length: 6 }, (_, i) => run(`r${i}`, 1000 + i * 10, i < 4 ? { steps: errorSteps("web.fetch.v1", 3) as never } : {})));
     const p = await buildPrintout(store, kv, { limit: 200, now: NOW });
     expect(p.considered).toBe(6);
     const rule = p.rules.find((r) => r.id === "repeated_tool_error");
     expect(rule).toMatchObject({ id: "repeated_tool_error", level: "bad", runs: 4 });
     expect(rule?.sample.length).toBeLessThanOrEqual(5);
-    expect(rule?.sample[0]).toMatchObject({ subject: "bot:b1", key: "web.fetch" });
+    expect(rule?.sample[0]).toMatchObject({ subject: "bot:b1", key: "web.fetch.v1" });
     expect(p.generatedAt).toBe(5_000_000);
   });
 
   it("caps the sample at 5 entries per rule", async () => {
     const { kv, store } = await setup();
-    await seed(store, Array.from({ length: 8 }, (_, i) => run(`r${i}`, 1000 + i * 10, { steps: errorSteps("web.fetch", 3) as never })));
+    await seed(store, Array.from({ length: 8 }, (_, i) => run(`r${i}`, 1000 + i * 10, { steps: errorSteps("web.fetch.v1", 3) as never })));
     const p = await buildPrintout(store, kv, { now: NOW });
     expect(p.rules.find((r) => r.id === "repeated_tool_error")).toMatchObject({ runs: 8 });
     expect(p.rules.find((r) => r.id === "repeated_tool_error")?.sample).toHaveLength(5);
@@ -92,7 +92,7 @@ describe("buildPrintout", () => {
   it("does not count a hit on a run with another bad hit as clean-looking", async () => {
     const { kv, store } = await setup();
     // Each spiky run also fails a tool three times, so it is not clean-looking for cost_spike.
-    await seed(store, [...cheap(8), ...spiky(7).map((r) => ({ ...r, steps: errorSteps("web.fetch", 3) as never }))]);
+    await seed(store, [...cheap(8), ...spiky(7).map((r) => ({ ...r, steps: errorSteps("web.fetch.v1", 3) as never }))]);
     const p = await buildPrintout(store, kv, { now: NOW });
     expect(p.rules.find((r) => r.id === "cost_spike")?.runs).toBe(7);
     expect(p.flagged.find((f) => f.id === "cost_spike")).toBeUndefined();
@@ -107,7 +107,7 @@ describe("buildPrintout", () => {
   it("contains no free text", async () => {
     const { kv, store } = await setup();
     const r = run("r1", 1000, {
-      status: "error", error: SECRET, steps: errorSteps("web.fetch", 3) as never,
+      status: "error", error: SECRET, steps: errorSteps("web.fetch.v1", 3) as never,
       segments: [{ type: "text", text: SECRET }] as never, attempts: [{ errorClass: "rate_limit", message: SECRET }] as never,
     } as Partial<Run>);
     await seed(store, [r]);
@@ -150,17 +150,18 @@ describe("buildPrintout", () => {
 
   it("gives the same counts when called twice", async () => {
     const { kv, store } = await setup();
-    await seed(store, [...Array.from({ length: 6 }, (_, i) => run(`r${i}`, 1000 + i * 10, { steps: errorSteps("web.fetch", 3) as never })), run("w1", 1100, { status: "waiting" as never })]);
+    await seed(store, [...Array.from({ length: 6 }, (_, i) => run(`r${i}`, 1000 + i * 10, { steps: errorSteps("web.fetch.v1", 3) as never })), run("w1", 1100, { status: "waiting" as never })]);
     const a = await buildPrintout(store, kv, { now: NOW });
     const b = await buildPrintout(store, kv, { now: NOW });
     expect(b).toEqual(a);
   });
 
   it("lists open Issues with exactly the named fields", async () => {
-    const { kv, store } = await setup(bot({ botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } }));
-    await seed(store, [run("r1", 1000)]);
+    const { kv, store } = await setup();
+    // Two failed runs out of two: the run_failed Issue opens (2 of the last 5).
+    await seed(store, [run("r1", 1000, { status: "error" }), run("r2", 1010, { status: "error" })]);
     const p = await buildPrintout(store, kv, { now: NOW });
-    expect(p.openIssues).toEqual([{ fp: "bot:b1|circuit_opened|", state: "open", count: 1 }]);
+    expect(p.openIssues).toEqual([{ fp: "bot:b1|run_failed|unknown", state: "open", count: 2 }]);
   });
 
   it("prints an empty store", async () => {

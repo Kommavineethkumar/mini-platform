@@ -36,10 +36,15 @@ const stampOf = (kv: MemoryKv, runId: string): RunStamp => {
 
 const row = (i: number, o: Partial<RingRow> = {}): RingRow => ({ runId: `old${i}`, subject: "bot:b1", startedAt: i, status: "done", hits: [{ id: "finished_clean" }], ...o });
 
+/** A declared action id, the shape a stamp keeps. */
+const TOOL = "web.fetch.v1";
+/** Two earlier runs of the bot errored in TOOL, so one more error in it is a tool broken across runs: an Issue opens at once. */
+const seedBrokenTool = (kv: MemoryKv) => kv.set(RING_KEY, { v: 1, rows: [row(1, { errTools: [TOOL] }), row(2, { errTools: [TOOL] })] });
+
 describe("stampRun", () => {
   it("stamps a run and writes the stamp, ring row and no free text", async () => {
     const { kv, store } = await setup();
-    const r = run("r1", "b1", { steps: [errorStep("web.fetch")] as never, segments: [{ type: "text", text: SECRET }] as never });
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never, segments: [{ type: "text", text: SECRET }] as never });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r)).toBe("stamped");
     const stamp = stampOf(kv, "r1");
@@ -53,9 +58,9 @@ describe("stampRun", () => {
 
   it("stamping the same run twice leaves one stamp and one ring row", async () => {
     const { kv, store } = await setup();
-    // A circuit opening opens an Issue at once, so the book has something to leave unchanged.
-    await store.saveConversation({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } } as unknown as Conversation);
-    const r = run("r1", "b1");
+    // A tool broken across runs opens an Issue at once, so the book has something to leave unchanged.
+    await seedBrokenTool(kv);
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never });
     await store.saveRun(r);
     const now = () => 2500;
     expect(await stampRun(store, kv, r, { now })).toBe("stamped");
@@ -64,7 +69,8 @@ describe("stampRun", () => {
     expect(firstBook.issues.length).toBeGreaterThan(0);
     expect(await stampRun(store, kv, r, { now })).toBe("stamped");
     expect(stampOf(kv, "r1")).toEqual(firstStamp);
-    expect((await readRing(kv)).rows).toHaveLength(1);
+    // The two seeded rows plus exactly one row for this run.
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1", "old2", "r1"]);
     expect(await readIssues(kv)).toEqual(firstBook);
     expect(firstBook.issues[0]?.count).toBe(1);
   });
@@ -153,9 +159,9 @@ describe("stampRun", () => {
 
   it("reads only the same subject's earlier rows for the rules", async () => {
     const { kv, store } = await setup();
-    // Three earlier runs of this bot errored in "web.fetch": the fourth with that error is a broken tool across runs.
-    await kv.set(RING_KEY, { v: 1, rows: [row(1, { errTools: ["web.fetch"] }), row(2, { errTools: ["web.fetch"] }), row(3, { subject: "chats", errTools: ["web.fetch"] })] });
-    const r = run("r1", "b1", { startedAt: 5000, steps: [errorStep("web.fetch")] as never });
+    // Three earlier runs of this bot errored in TOOL: the fourth with that error is a broken tool across runs.
+    await kv.set(RING_KEY, { v: 1, rows: [row(1, { errTools: [TOOL] }), row(2, { errTools: [TOOL] }), row(3, { subject: "chats", errTools: [TOOL] })] });
+    const r = run("r1", "b1", { startedAt: 5000, steps: [errorStep(TOOL)] as never });
     await store.saveRun(r);
     await stampRun(store, kv, r);
     // Two bot rows plus this run is 3 of 5: it fires; the other subject's row did not count.
@@ -293,13 +299,19 @@ describe("stampRun judges a run against the runs before it", () => {
 });
 
 describe("stampRun writes the stamp last", () => {
-  const circuitConv = () => ({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } }) as unknown as Conversation;
+  // Each store holds the bot and a tool broken across runs, so stamping r1 opens an Issue at once.
+  const brokenToolStore = async (kv: FlakyKv) => {
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await seedBrokenTool(kv);
+    return store;
+  };
+  const brokenRun = () => run("r1", "b1", { steps: [errorStep(TOOL)] as never });
 
   it("an Issue write that throws leaves no stamp, and a later backfill records the hit once", async () => {
     const kv = new FlakyKv();
-    const store = new AgentStore(kv);
-    await store.saveConversation(circuitConv());
-    const r = run("r1", "b1");
+    const store = await brokenToolStore(kv);
+    const r = brokenRun();
     await store.saveRun(r);
     kv.failOn = (key) => key === ISSUES_KEY;
     expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
@@ -313,15 +325,13 @@ describe("stampRun writes the stamp last", () => {
 
   it("a stamp write that throws after the Issue write is repaired by stamping again", async () => {
     const reference = new FlakyKv();
-    const refStore = new AgentStore(reference);
-    await refStore.saveConversation(circuitConv());
-    const r = run("r1", "b1");
+    const refStore = await brokenToolStore(reference);
+    const r = brokenRun();
     await refStore.saveRun(r);
     expect(await stampRun(refStore, reference, r, { now: () => 2500 })).toBe("stamped");
 
     const kv = new FlakyKv();
-    const store = new AgentStore(kv);
-    await store.saveConversation(circuitConv());
+    const store = await brokenToolStore(kv);
     await store.saveRun(r);
     kv.failOn = (key) => key.startsWith("runstamp:");
     expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
@@ -374,14 +384,15 @@ describe("a bad stored element does not block stamping", () => {
   it("drops non-Issue elements from the Issue book", async () => {
     const kv = new MemoryKv();
     const store = new AgentStore(kv);
-    await store.saveConversation({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } } as unknown as Conversation);
+    await store.saveConversation(bot("b1"));
+    await seedBrokenTool(kv);
     await kv.set(ISSUES_KEY, { v: 1, issues: [null, 3, { fp: "x" }, openIssue({ lastSeenAt: 2400 })] });
     expect((await readIssues(kv)).issues.map((i) => i.signal)).toEqual(["run_failed"]);
-    const r = run("r1", "b1");
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
     const stored =(kv.data.get(ISSUES_KEY) as { issues: Issue[] }).issues;
-    expect(stored.map((i) => i.signal).sort()).toEqual(["circuit_opened", "run_failed"]);
+    expect(stored.map((i) => i.signal).sort()).toEqual(["broken_tool_across_runs", "run_failed"]);
   });
 });
 
@@ -401,9 +412,9 @@ describe("validators cover everything the engine dereferences", () => {
 
   it("keeps only well-formed rows, and a new run of the same subject still stamps", async () => {
     const { kv, store } = await setup();
-    await kv.set(RING_KEY, { v: 1, rows: [row(1), ...badRows.map(([, r]) => r), row(2, { errTools: ["web.fetch"] })] });
+    await kv.set(RING_KEY, { v: 1, rows: [row(1), ...badRows.map(([, r]) => r), row(2, { errTools: [TOOL] })] });
     expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1", "old2"]);
-    const r = run("r1", "b1", { startedAt: 5000, status: "error", steps: [errorStep("web.fetch")] as never });
+    const r = run("r1", "b1", { startedAt: 5000, status: "error", steps: [errorStep(TOOL)] as never });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r, { now: () => 6000 })).toBe("stamped");
   });
@@ -431,12 +442,13 @@ describe("validators cover everything the engine dereferences", () => {
   it("keeps the ring row and the Issue that stampRun wrote", async () => {
     const kv = new MemoryKv();
     const store = new AgentStore(kv);
-    await store.saveConversation({ ...bot("b1"), botHealth: { runs: 1, failures: 1, circuitOpen: true, circuitOpenedAt: 1500 } } as unknown as Conversation);
-    const r = run("r1", "b1", { status: "error", steps: [errorStep("web.fetch")] as never });
+    await store.saveConversation(bot("b1"));
+    await seedBrokenTool(kv);
+    const r = run("r1", "b1", { status: "error", steps: [errorStep(TOOL)] as never });
     await store.saveRun(r);
     expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
-    const written = kv.data.get(RING_KEY) as { rows: Array<{ errTools?: string[] }> };
-    expect(written.rows[0]?.errTools).toEqual(["web.fetch"]);
+    const written = kv.data.get(RING_KEY) as { rows: Array<{ runId: string; errTools?: string[] }> };
+    expect(written.rows.find((x) => x.runId === "r1")?.errTools).toEqual([TOOL]);
     expect((await readRing(kv)).rows).toEqual(written.rows);
     const issues = (kv.data.get(ISSUES_KEY) as { issues: Issue[] }).issues;
     expect(issues.length).toBeGreaterThan(0);
