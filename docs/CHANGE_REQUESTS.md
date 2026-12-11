@@ -267,3 +267,15 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** agent-app (run health).
 - **Needs:** Host routing: a `task` field for background model calls (`ROUTING_TASKS` / `CompleteRequest`) so the cheap judged-signal model can be chosen. Needed from stage 5; not stage 1.
 - **Status:** open
+
+## run-health-RH4 — host: declared top-bar activity with its own event data, or read do-not-disturb
+
+- **From:** agent-app (run health).
+- **Needs:** Host: let a worker fire a declared top-bar activity with its own event data (so an alert can name the bot and carry a count), and/or let a worker read `dnd.enabled`/`dnd.until`. Today an alert is a fired disabled schedule entry whose event carries only `{ id, status, at }`, and `notify/activity` is not gated by do-not-disturb.
+- **Status:** open
+
+## run-health-RH5 — shell: bot-health flag for sidebar rows
+
+- **From:** agent-app (run health).
+- **Needs:** Shell: a bot-health flag for sidebar rows (spec call 10), separate from `unread`. Today the agent only sets the shared words as the row's subtitle.
+- **Status:** open

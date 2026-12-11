@@ -155,9 +155,12 @@ An Issue opens when a soft `bad` signal occurs in 2 of the scope's last 5 runs, 
 
 - **Default: off** as a plain Agent setting (author's call; see Calls made). A plain setting avoids the cross-lane `ui/shell/src/state/labs.ts` change; a Labs row (precedents `labsNightCrew`, `labsWakeLater`, `manifest.json:3407,3435`, `labs.ts:801-848`) is the alternative. Graduate to default-on after one release if false-alarm data is clean.
 - **Channel:** the island "needs" state, so host do-not-disturb and native rules apply. Path: `loop.ts:1141-1143` (`island` helper), `loop.ts:1567`, `platform/worker.ts:149-150` into `ctx.cap("notify","island",...)`. The island is the only built-in default push; a circuit opening and dead letters emit nothing today. User command hooks (`hook-config.ts`, Stop/Notification) are a separate opt-in channel and never see those events. First-party notifications are not exempt: under DND (`dnd.enabled/until`) or system DND only `urgent` passes, and island text here is not urgent, so DND wins (`docs/CONTRACT.md:804,835`). Native banners are off by default, limited to 6 an hour per app, and show a neutral `glance` line unless Show details is on. User hooks are not exempt either; they simply never see these events.
+- Amended 2026-12-12 (stage 4): the channel is a declared top-bar activity (`topbar.activities`, priority `high`, never `urgent`) fired through a disabled `rh.alert.*` schedule entry (`schedule/run`, then the entry is removed), not the island "needs" path named above. Why: the host's do-not-disturb gate covers declared activities and native banners (`delivery.rs`, `proactive.rs`) and does not cover `notify/*`, so the island path would not have been silent. A drop under do-not-disturb is still not retried or queued.
 - **Triggers (deterministic only):** circuit opened; dead letter exhausted; an unattended run failed. Never judged hits. Never foreground chats.
 - **Throttle:** one per issue per 6 h; one per bot per hour; at most 3-5 per hour per device; coalesced into "N things need a look".
+- Amended 2026-12-12 (stage 4): the per-issue, per-bot and per-device limits are unchanged; "coalesced into 'N things need a look'" becomes: several things at once are one alert reading "Several things need a look", because a schedule event carries only `{ id, status, at }` and a declared text cannot hold a count.
 - **Text:** closed templates, no run text.
+- Amended 2026-12-12 (stage 4): the text is closed templates, no run text, and no bot name and no count until the host lets a worker pass event data (CR RH4).
 - **Consent text:** the manifest `notify` reason, "Show progress in the island." (`manifest.json:3123-3125`), must be widened to cover this.
 
 ### 6. Version and cost stamps
@@ -223,7 +226,10 @@ User-triggered, shows a cost estimate, uses the background model. For a **bot**,
 | Run health (rule signals, Noticed marker, Issues) | on | chats and bots; a kill setting plus "Clear run health data" |
 | Let Mini read finished runs with a cheaper model | **off** | judged, custom, Diagnose; has "Preview a digest" |
 | Failure alerts | **off** | circuit, dead letter, unattended failure |
+| Let chats report problems (reportIssueChats) | **off** | chats only; bots have report_issue whenever Run health is on |
 | Share health counts with my team | **off** | portal only; also needs org policy |
+
+Amended 2026-12-12 (stage 4): this is the fifth switch; Run health turned off removes report_issue and the display.
 
 Rule signals are on by default so chat users get them without a Labs flag. The one spend switch is what makes rollback simple: turning it off stops all model calls.
 
@@ -300,6 +306,7 @@ Three disagreeing health vocabularies today (`ui/bots/Fleet.tsx` `fleetTone` :20
  Island:  "Daily digest bot paused after 3 failures."   (closed text, no run content)
  Island:  "3 things need a look."
 ```
+Alerts, if on (texts as amended in section 5: no bot name and no count, "Several things need a look").
 Edit flow: "Check this change" shows an estimate, then:
 ```
  5 past inputs     before   after
@@ -408,6 +415,7 @@ Each is the author's call, reason given, and easy to overturn.
 21. **A bot Diagnose digest includes the bot's current `instructions` text** (needed to write a find/replace patch). "Preview a digest" shows the exact payload. Reason: a patch cannot be written blind.
 22. **`report_issue` is on for bots by default and off for chats** (research §5.3 and §6).
 23. **Alerts: DND is not retried or queued.** The OS banner text is `glance` level unless Show details is on. Reason: matches `CONTRACT.md:804,835`, where the island "needs" state is skipped under DND unless `urgent`, and the island text here is not urgent.
+    Amended 2026-12-12 (stage 4): the channel is the declared top-bar activity, whose `high` priority is what lets do-not-disturb win; a do-not-disturb drop is still not retried or queued.
 
 ## Left to the builder
 

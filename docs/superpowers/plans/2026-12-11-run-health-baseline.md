@@ -231,3 +231,58 @@ None of these is a rule threshold.
 - The dev mock (`ui/mock/agent.js`) was not opened in a browser.
 - `tools/gate.sh` and its cargo test were not run (only `pnpm lint`, Biome plus the Clippy ratchet).
 - Other packages' test suites.
+
+## Stage 4
+
+`report_issue` self-report ("The agent said..." in the run's details); the stage 3 carry-in fixes.
+
+### Base and head
+
+- Base: `a834af93879fe9d314684a6cad94b72e23b92e78` (end of stage 3 and the plan's own docs commit `f741a4b96`).
+- 19 commits in `a834af938..HEAD` before this docs commit; the largest touches 5 files.
+
+### Shipped (commit short-sha, from `git log --format='%h %s' a834af938..HEAD`)
+
+- Plan: `f741a4b96`.
+- Carry-in (stage 3): declared alerts as top-bar activities and the self-report switch `384bc6ce9`, `63f493f50` (manifest 1.17.0); catalog rebuild `236c5b948`; alerts through the host's do-not-disturb gate `10e88a497`; the dropped alert text path `f500ee7d0`; Clear run health data clears alert state `f1162048f`; deleting a bot deletes its alert state `fe79c63d7`; version strip cannot throw and is hidden while Run health is off `857dd0407`; backfill backoff and look margin `11f5995d7`; shared bot-circuit words `e02df6080`.
+- `report_issue`: pure core `4c981436f`; tool schema, registration and prompt line `503367215`; closed summary words `544dc5d55`; loop handling (gated, capped, local) `4ed8df926`; platform self-report scope `aefb73224`; "The agent said..." in the details `399ba2f00`; gates `8aa8cd253`; catalog rebuild `cac519b0d`.
+
+### Results (run from the tree above, before this docs commit)
+
+| Command | Exit | Result |
+|---|---|---|
+| `pnpm --filter @mini-app/agent typecheck` | 0 | no errors |
+| `pnpm --filter @mini-app/agent test` | 0 | Test Files 369 passed, 7 skipped (376); Tests 5467 passed, 63 skipped (5530); 0 failed |
+| `pnpm --filter @mini-app/recipes test` | 0 | Test Files 24 passed; Tests 201 passed |
+| `pnpm --filter @mini-app/recipes typecheck` | 0 | no errors |
+| `pnpm lint:style` | 0 | 216 files with literals; color 757, fontSize 655, radius 190, spacing 791, shadow 228, zIndex 191, duration 190; ok (identical to stage 3) |
+| `CARGO_TARGET_DIR=/private/tmp/run-health-target pnpm lint` | 0 | biome 15616 diagnostics in 82 rules; clippy 77 in 33 lints; lint-ratchet ok (identical to stage 3) |
+
+- Agent tests before (stage 3 end): 361 files, 5348 passed. After: 369 files, 5467 passed, 63 skipped. Not worse than baseline.
+- `tools/lint-baseline.json` is unchanged by this stage.
+
+### Constants
+
+- Added: `reportsPerRun 3`, `reportNoteChars 280`, `lookMarginMs 5 000`.
+- Removed: `alertTitleChars`, `alertShowMs` (the declared activities replace the text path).
+- None is a rule threshold.
+- Measured token cost: the `report_issue` tool spec is 159 tokens (bound 200); its prompt line is 65 tokens (bound 80).
+
+### Storage and manifest
+
+- New KV keys: none. Standing schedule entries: none (an alert sets, runs and removes one `rh.alert.*` entry).
+- Manifest: `topbar.activities`, the `reportIssueChats` setting, version `1.17.0`, descriptions.
+- Catalog: `packages/catalog.json` was rebuilt; 24 non-agent entries had drifted from the branch point and were restored to their `522af5a80` values (1 already equal); the diff against `522af5a80` touches only the agent entry.
+
+### Rulings
+
+The rulings are those in the stage plan (Rulings 1-25), applied as written; the spec is amended in place for Rulings 1 (channel, throttle, text, decision 23, section 12). Change requests RH4 (host: declared activity with event data, or read do-not-disturb) and RH5 (shell: bot-health flag for sidebar rows) are added to `docs/CHANGE_REQUESTS.md`, both open.
+
+### Not run
+
+- A real-host check that the declared alert is dropped under do-not-disturb (only the TS twin of the host engine ran) and that a native banner shows the neutral line.
+- A real-binary end-to-end of an alert.
+- The dev mock (`ui/mock/agent.js`) opened in a browser.
+- `tools/gate.sh` and its cargo test.
+- The stage 1 printout on real data.
+- Other packages' suites.
