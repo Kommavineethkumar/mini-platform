@@ -103,7 +103,7 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
     setPhase("measuring");
   };
   const request = (el: HTMLElement, now: boolean) => {
-    if (mode !== "kit" || disabled || r.hushed) return;
+    if (mode !== "kit" || disabled || r.hushed || el.getAttribute("aria-expanded") === "true") return;
     window.clearTimeout(r.timer);
     if (pending && pending !== r.slot) pending.close();
     if (r.onKey) window.addEventListener("keydown", r.onKey, true);

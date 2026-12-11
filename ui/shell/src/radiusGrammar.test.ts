@@ -46,6 +46,9 @@ const GRAMMAR: [file: string, selector: string, token: string][] = [
   ["shell/frame/quickStyle.css", ".qs-input", "--r-md"],
   ["shell/frame/quickStyle.css", ".qs-btn", "--r-md"],
   ["shell/frame/layoutEdit/layoutEdit.css", ".ed-btn", "--r-md"],
+  // Review carry-over: the editor's 28 px icon button and the scope bar's buttons are buttons.
+  ["shell/frame/layoutEdit/layoutEdit.css", ".ed-ib", "--r-md"],
+  ["shell/frame/layoutEdit/layoutEdit.css", ".ed-scopebar button", "--r-md"],
 ];
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();

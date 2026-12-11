@@ -652,7 +652,7 @@
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
       "fontSize": 21,
-      "radius": 21,
+      "radius": 19,
       "spacing": 22,
       "shadow": 12,
       "zIndex": 5

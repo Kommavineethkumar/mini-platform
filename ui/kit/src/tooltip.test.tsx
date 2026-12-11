@@ -335,6 +335,30 @@ describe("over a native page (obstacles)", () => {
     expect(document.querySelector(".mini-tooltip")).not.toBeNull();
     expect(btn("Add").hasAttribute("title")).toBe(false);
   });
+  it("a control that owns an open menu gets no hidden bubble and no title, whether or not an obstacle is under the box", () => {
+    stage();
+    for (const obstacle of [rect(0, 60, 1000, 700), rect(0, 400, 1000, 300)]) {
+      setTooltipObstacles(() => [obstacle]);
+      act(() => { render(<IconButton icon="plus" label="Menu" expanded />, root); });
+      const b = btn("Menu");
+      expect(b.getAttribute("aria-expanded")).toBe("true");
+      enter(b);
+      expect(document.querySelector(".mini-tooltip")).toBeNull();
+      expect(b.hasAttribute("title")).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      wait(TOOLTIP_REST_MS * 2);
+      expect(document.querySelector(".mini-tooltip")).toBeNull();
+      expect(b.hasAttribute("title")).toBe(false);
+      focusVisible(true);
+      focusIn(b);
+      expect(document.querySelector(".mini-tooltip")).toBeNull();
+      expect(b.hasAttribute("title")).toBe(false);
+      leave(b);
+      act(() => { b.blur(); render(null, root); });
+      vi.restoreAllMocks();
+      stage();
+    }
+  });
   it("asks for the obstacles at most twice per hover: when the pointer arrives and when it is about to show, never on a timer or a move", () => {
     stage();
     const get = vi.fn(() => []);
@@ -476,11 +500,14 @@ describe("any key closes it", () => {
     expect(tip()).not.toBeNull();
   });
   it("keeps exactly one keydown listener while open", () => {
-    const add = vi.spyOn(window, "addEventListener");
+    // Spy before anything mounts, on the window and on elements, so a listener on the button or anywhere else is counted too.
+    const onWindow = vi.spyOn(window, "addEventListener");
+    const onAny = vi.spyOn(HTMLElement.prototype, "addEventListener");
     open();
-    expect(add.mock.calls.filter(([type]) => type === "keydown").length).toBe(1);
-    const onButton = vi.spyOn(btn("Add"), "addEventListener");
-    expect(onButton).not.toHaveBeenCalled();
+    const keydowns = (spy: typeof onWindow) => spy.mock.calls.filter(([type]) => type === "keydown").length;
+    expect(keydowns(onWindow)).toBe(1);
+    expect(onAny.mock.calls.length).toBeGreaterThan(0); // the spy sees the button's own pointer and focus listeners
+    expect(keydowns(onAny)).toBe(0);
   });
   it("a key closes a hidden-mounted bubble and a pending rest, and the title that stands in for it", () => {
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
@@ -567,5 +594,27 @@ describe("source and styles", () => {
   it("stays opaque: its surface is the raised colour, not a material", () => {
     expect(css).toMatch(/background:\s*var\(--raised\)/);
     expect(css).not.toMatch(/--mat-|backdrop/);
+  });
+});
+
+describe("Tab", () => {
+  it("moving focus from one icon button to the next closes the first tooltip, opens the second, and the Tab keydown is untouched", () => {
+    mount();
+    focusVisible(true);
+    focusIn(btn("Add"));
+    expect(tips().length).toBe(1);
+    expect(tip()?.textContent).toContain("Add");
+    const seen = vi.fn();
+    document.addEventListener("keydown", seen);
+    const ev = key(btn("Add"), "Tab");
+    document.removeEventListener("keydown", seen);
+    // The key closes the first tooltip; the browser then moves focus.
+    expect(tips().length).toBe(0);
+    act(() => { btn("Add").blur(); });
+    focusIn(btn("Close"));
+    expect(tips().length).toBe(1);
+    expect(tip()?.textContent).toContain("Close");
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(ev.defaultPrevented).toBe(false);
   });
 });
