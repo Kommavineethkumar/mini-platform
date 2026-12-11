@@ -215,6 +215,34 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(v.remove).toHaveBeenCalledWith("k1");
   });
 
+  it("waits for one bot removal and leaves it retryable if the board refuses", async () => {
+    let finish!: () => void;
+    let refused = false;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const remove = vi.fn(async () => {
+      await pending;
+      if (refused) throw new Error("Fixture refused removal.");
+    });
+    const v = view({ remove });
+    const el = mount(v);
+    const removeButton = must(el.querySelector<HTMLButtonElement>('[aria-label="Remove Reviewer from this board"]'));
+    try {
+      await act(() => { removeButton.click(); removeButton.click(); });
+      expect(remove).toHaveBeenCalledExactlyOnceWith("k1");
+      expect(removeButton.disabled).toBe(true);
+      refused = true;
+    } finally {
+      await act(async () => { finish(); await pending; });
+    }
+    expect(el.textContent).toContain("Fixture refused removal.");
+    expect(el.textContent).toContain("@Reviewer");
+    expect(removeButton.disabled).toBe(false);
+    refused = false;
+    await act(async () => { removeButton.click(); });
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(el.textContent).not.toContain("Fixture refused removal.");
+  });
+
   it("adds the current bot and purpose once, preserving them when the board refuses", async () => {
     let refuse!: (message: string) => void;
     const held = new Promise<string>(resolve => { refuse = resolve; });
