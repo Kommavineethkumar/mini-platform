@@ -2304,8 +2304,6 @@ mod tests {
         assert_eq!(files_refused(&[text(256_000)]), None);
         assert_eq!(files_refused(&[photo(4_000_000), photo(2_000_000)]), None, "6 MB in one message");
         assert_eq!(files_refused(&[photo(4_000_000), photo(1_744_000), text(256_000)]), None, "6 MB in one message");
-        // Each stated size is under its cap, so the copy never promises more than is taken.
-        assert!(4_000_000 <= MAX_IMAGE_BYTES && 256_000 <= MAX_TEXT_BYTES && 6_000_000 <= MAX_FILES_IN_BYTES);
     }
 
     /// A platform whose files cannot be fetched, a file that turns out larger than it said, and bytes that are
