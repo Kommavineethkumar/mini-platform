@@ -613,19 +613,35 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
+  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); forgetBoot(PACK_BOOT_LS, PACK_BOOT_V2_LS); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
   rememberBoot(pack, root, style);
 }
 
-/** localStorage key of the last pack drawn: its sheet and marks, for index.html to put on the page before the first paint. */
+/**
+ * localStorage key of the last format 1 pack drawn: its sheet and marks, for index.html to put on the page before the first paint.
+ * A shell from before format 2 reads exactly this key (it paints `{ id, css, attrs }` when `id` is the chosen pack's id, before
+ * it finds out it cannot read a format 2 pack and falls back), so nothing of a format 2 pack may ever be written here.
+ */
 export const PACK_BOOT_LS = "mini.packBoot";
+/** The same memory for a format 2 pack, under a key no earlier shell reads, so a rollback never paints its colours (spec 5.4). */
+export const PACK_BOOT_V2_LS = "mini.packBoot.v2";
+function forgetBoot(...keys: string[]): void {
+  for (const k of keys) { try { localStorage.removeItem(k); } catch { /* private mode */ } }
+}
+/**
+ * Keep the pack just drawn for the next launch: under `mini.packBoot.v2` when it is format 2, under `mini.packBoot` when it is
+ * format 1. The other key is cleared, so a copy a build from before the split wrote for a format 2 pack (that key, the pack's
+ * id, its sheet) is gone after the first launch of this one, and an old copy of a format 1 pack does not outlive its choice.
+ */
 function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
   if (typeof root.getAttribute !== "function") return; // a stubbed DOM
   const attrs: Record<string, string> = {};
   for (const a of [...ROOT_MARKS, ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
-  try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
+  const [keep, drop] = pack.format === 2 ? [PACK_BOOT_V2_LS, PACK_BOOT_LS] : [PACK_BOOT_LS, PACK_BOOT_V2_LS];
+  forgetBoot(drop);
+  try { localStorage.setItem(keep, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
 /**
