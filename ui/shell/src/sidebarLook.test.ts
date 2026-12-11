@@ -14,10 +14,11 @@ const squash = (s: string) => s.replace(/\s+/g, " ").replace(/\s*([{};])\s*/g, "
 const sidebar = strip(readFileSync(join(SRC, "sidebar.css"), "utf8"));
 const styles = strip(readFileSync(join(SRC, "styles.css"), "utf8"));
 
-/** The branch's merge-base with origin/main, which is where the "today" literals live; LOOK_ADOPTION_BASE overrides it (as in tools/check-look-adoption.mjs). */
+/** The commit the spec cites, where the "today" literals live (pinned, so a moving origin/main cannot change it); LOOK_ADOPTION_BASE overrides it (as in tools/check-look-adoption.mjs). */
+const PINNED_BASE = "a0354c4bd";
 function baseText(rel: string): string {
   const run = (...a: string[]) => execFileSync("git", a, { cwd: REPO, encoding: "utf8", maxBuffer: 64 << 20 }).trim();
-  const base = process.env.LOOK_ADOPTION_BASE ?? run("merge-base", "origin/main", "HEAD");
+  const base = process.env.LOOK_ADOPTION_BASE ?? PINNED_BASE;
   return strip(run("show", `${base}:${rel}`));
 }
 
@@ -84,16 +85,19 @@ describe("sidebar rules read the look", () => {
     expect(reads(styles).sort()).toEqual(["--c-tab-sel-c", "--c-tab-sel-c"]);
   });
 
+  const SPLIT_PLAIN = SPLIT.replace("var(--c-row-sel-c, var(--sb-sel))", "var(--sb-sel)");
+  /** Same normaliser for both sides: fallbacks restored, and the split inactive rule merged back when present. */
+  const normalise = (rel: string, text: string): string => {
+    const flat = squash(dropHooks(text));
+    if (!rel.endsWith("sidebar.css") || !flat.includes(SPLIT_PLAIN)) return flat;
+    return flat.replace(SPLIT_PLAIN, "").replace(SHARED_HEAD, ORIGINAL_HEAD);
+  };
+
   for (const [rel, text] of [["ui/shell/src/sidebar.css", sidebar], ["ui/shell/src/styles.css", styles]] as const) {
     it(`${rel}: with the fallbacks restored it is the base file, apart from the split inactive rule`, () => {
-      let now = squash(dropHooks(text));
-      if (rel.endsWith("sidebar.css")) {
-        const flatNow = squash(dropHooks(text));
-        const splitPlain = SPLIT.replace("var(--c-row-sel-c, var(--sb-sel))", "var(--sb-sel)");
-        expect(flatNow).toContain(splitPlain);
-        now = flatNow.replace(splitPlain, "").replace(SHARED_HEAD, ORIGINAL_HEAD);
-      }
-      expect(now).toBe(squash(baseText(rel)));
+      const now = normalise(rel, text);
+      if (rel.endsWith("sidebar.css")) expect(squash(dropHooks(text))).toContain(SPLIT_PLAIN);
+      expect(now).toBe(normalise(rel, baseText(rel)));
     });
   }
 
