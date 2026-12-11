@@ -11,8 +11,8 @@ import { BotFace } from "./BotFace";
 import { deadLetterEvidence, sameDeadLetterEvidence, type DeadLetterEvidence, type IdempotencyEntry, type IdempotencyRecovery } from "../core/bot-engine";
 import type { ReconcileLogEntry } from "../core/store";
 import type { BotWake } from "../core/bot-wakes";
-import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, ConversationSummary, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
-import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotConfig, type ScheduleDraft } from "./bot";
+import type { BotHandoffRule, BotTrigger, BotTriggerKind, Conversation, DeadLetterEntry, Mode, RunSummary, Thinking } from "../core/types";
+import { ALL_BLUEPRINTS, MODE_CHOICES, accessLine, botHealth, botStanding, configOf, lockChecks, quietLine, reconcileLine, recoveryView, scheduleFromDraft, stampText, whenText, type BotActivitySource, type BotActivityView, type BotConfig, type BotTone, type ScheduleDraft } from "./bot";
 import { dur, kTokens, openRun, openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import type { RetryOutcome } from "./controllerBots";
@@ -178,16 +178,9 @@ function BotState({ c, conv, running }: { c: Controller; conv: Conversation; run
 
 // ---------------------------------------------------------------- the Studio: every bot, and the picked bot's tabs
 
-type Tone = "ok" | "warn" | "danger";
-
-/** A bot's health in one word and colour: paused after failures or failed, working or waiting, or healthy. */
-export function botHealthTone(s: Pick<UiState, "sessions" | "runs">, b: Pick<ConversationSummary, "id" | "lastStatus" | "botHealth">): { tone: Tone; label: string } {
-  if (b.botHealth?.circuitOpen) return { tone: "danger", label: "Paused after repeated failures" };
-  if (b.lastStatus === "error") return { tone: "danger", label: "Last run failed" };
-  const sess = s.sessions[b.id];
-  if (sess?.waiting || b.lastStatus === "waiting") return { tone: "warn", label: "Waiting" };
-  if (sess?.running || b.lastStatus === "running") return { tone: "warn", label: "Running" };
-  return { tone: "ok", label: "Healthy" };
+/** A bot's health in the one set of words and colours every surface uses (the chat header, Fleet, the Inspector). */
+export function botHealthTone(s: BotActivityView, b: BotActivitySource): { tone: BotTone; label: string } {
+  return botHealth(botStanding(s, b));
 }
 
 const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
@@ -249,7 +242,7 @@ function HealthCard({ conv }: { conv: Conversation }) {
   const rate = h && h.totalRuns > 0 ? `${Math.round((h.successRuns / h.totalRuns) * 100)}%` : "—";
   const fails = h?.consecutiveFailures ?? 0;
   const quiet = quietLine(conv.quietChecks);
-  const stats: [string, string, Tone?][] = [
+  const stats: [string, string, BotTone?][] = [
     ["Total runs", String(h?.totalRuns ?? 0)],
     ["Success rate", rate],
     ["Total tokens", kTokens(h?.totalTokens ?? 0)],

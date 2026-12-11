@@ -1,8 +1,14 @@
+// @vitest-environment happy-dom
+import { render } from "preact";
+import { act } from "preact/test-utils";
 import { describe, expect, it } from "vitest";
 import type { BotRuntimeState } from "../src/core/bot-engine";
 import type { BotStandingWhy } from "../src/ui/bot";
 import { STANDING_TONES, TILE_WORDS, botHealth, botStanding, runtimeStanding } from "../src/ui/bot";
 import { fleetStats, fleetTone } from "../src/ui/bots/Fleet";
+import { botHealthTone } from "../src/ui/BotStudio";
+import type { Controller, UiState } from "../src/ui/controller";
+import { Inspector } from "../src/ui/Inspector";
 
 const rt = (o: Partial<BotRuntimeState> = {}): BotRuntimeState => ({
   id: "b1", title: "Scout", role: "", mode: "ask", enabled: true, paused: false, circuitState: "closed", consecutiveFailures: 0,
@@ -45,5 +51,32 @@ describe("one health vocabulary", () => {
     const labels = fleetStats([rt()]).map((t) => t[0]);
     expect(labels).toEqual(["Bots", "Running by themselves", TILE_WORDS.onDemand, TILE_WORDS["triggers-off"], TILE_WORDS.circuit, TILE_WORDS.retry]);
     expect(TILE_WORDS).toEqual({ circuit: "Stopped after failures", retry: "Failed runs waiting", "triggers-off": "Paused", onDemand: "On demand" });
+  });
+});
+
+describe("Bot Studio and the Inspector say the same words", () => {
+  it.each(STATES)("Studio's bot list says $name in the shared words", (st) => {
+    expect(botHealthTone(view(pending(st.dead)), st.source as never)).toEqual({ tone: st.tone, label: st.label });
+  });
+  it("Studio says what a bot that is working or waiting is doing, as the chat header does", () => {
+    const s = { sessions: {}, runs: {}, deadLetters: [] } as never;
+    expect(botHealthTone(s, row({ lastStatus: "running" }) as never)).toEqual({ tone: "warn", label: "Working" });
+    expect(botHealthTone(s, row({ lastStatus: "waiting" }) as never)).toEqual({ tone: "warn", label: "Needs you" });
+    expect(botHealthTone(s, row({ lastStatus: undefined, freshAt: undefined }) as never)).toEqual({ tone: "", label: "No runs yet" });
+  });
+  it.each(STATES)("the Inspector's Bot tab pill says $name in the shared words", async (st) => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const conv = { title: "Scout", createdAt: 1, updatedAt: 1, history: [], items: [], bot: true, ...st.source };
+    const s = { inspectorOpen: true, inspectorTab: "bot", conv, session: { running: false }, sessions: {}, runs: {}, deadLetters: pending(st.dead) } as unknown as UiState;
+    const c = { todoItems: () => [], canPreviewTaskGraphProgress: () => false } as unknown as Controller;
+    try {
+      await act(() => render(<Inspector c={c} s={s} />, root));
+      expect(root.querySelector("b")?.nextElementSibling?.textContent).toBe(st.label);
+      expect(root.textContent).not.toContain("Stopped itself");
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
   });
 });

@@ -14,6 +14,7 @@ import { TodoList, dur, kTokens, openInEditor, openRun } from "./common";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, GoalModelReview, InspectorTab, UiState } from "./controller";
 import { BotFace } from "./BotFace";
+import { botHealth, botStanding } from "./bot";
 import { ChangesPane } from "./ChangesPane";
 import { DiffView } from "./DiffView";
 import { TimelinePane } from "./TimelinePane";
@@ -487,13 +488,14 @@ function ContextTab({ c, s, conv }: { c: Controller; s: UiState; conv?: Conversa
 
 function BotTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
   const h = conv.botHealth;
+  const health = botHealth(botStanding(s, conv));
   const fail = (e: unknown) => c.set({ error: errText(e) });
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
         <BotFace s={s} bot={conv} size="md" />
         <b style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{conv.title}</b>
-        <Pill kind={h?.circuitOpen ? "danger" : "ok"}>{h?.circuitOpen ? "Stopped itself" : "Healthy"}</Pill>
+        <Pill kind={health.tone || "neutral"}>{health.label}</Pill>
       </div>
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{conv.botRole || "Assistant"}</div>
       {h ? (
