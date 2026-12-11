@@ -13,7 +13,7 @@ import { FakePlatform, done, opts, text } from "./fake";
 
 const NOW = 5_000_000;
 
-type Harness = { platform: AgentPlatform; kv: Map<string, unknown>; setting: (value: unknown) => void; failWrites: () => void };
+type Harness = { platform: AgentPlatform; kv: Map<string, unknown>; setting: (value: unknown) => void; reportChats: (value: unknown) => void; failWrites: () => void };
 
 /** The host's `storage.kv` capability over a map, the way both platforms reach their store. */
 function hostKv() {
@@ -44,6 +44,7 @@ function workerHarness(): Harness {
   return {
     platform: createWorkerPlatform(ctx as never), kv: host.kv, failWrites: host.break,
     setting: (value) => { if (value === undefined) delete settings.runHealth; else settings.runHealth = value; },
+    reportChats: (value) => { if (value === undefined) delete settings.reportIssueChats; else settings.reportIssueChats = value; },
   };
 }
 
@@ -62,6 +63,7 @@ function uiHarness(): Harness {
     platform: createUiPlatform({ mini, token: "tok", hostUrl: "http://host/", onEvent: () => {}, onBudget: async () => "stop" }),
     kv: host.kv, failWrites: host.break,
     setting: (value) => { if (value === undefined) delete settings.runHealth; else settings.runHealth = value; },
+    reportChats: (value) => { if (value === undefined) delete settings.reportIssueChats; else settings.reportIssueChats = value; },
   };
 }
 
@@ -89,6 +91,28 @@ describe.each([["worker", workerHarness], ["view", uiHarness]])("the %s platform
     h.failWrites();
     expect(await h.platform.runHealthSetting?.()).toBe(false);
     expect(h.kv.has(FLOOR_KEY)).toBe(false);
+  });
+});
+
+describe.each([["worker", workerHarness], ["view", uiHarness]])("the %s platform's selfReportScope", (_name, build) => {
+  it.each([
+    ["nothing set", undefined, undefined, "bots"],
+    ["chats on", undefined, true, "all"],
+    ["run health off", false, undefined, "off"],
+    ["run health off, chats on", false, true, "off"],
+    ["chats given as a string", undefined, "yes", "bots"],
+  ])("resolves %s", async (_label, runHealth, chats, expected) => {
+    const h = build();
+    h.setting(runHealth);
+    h.reportChats(chats);
+    expect(await h.platform.selfReportScope?.()).toBe(expected);
+  });
+
+  it("reads the settings lazily, at each call", async () => {
+    const h = build();
+    expect(await h.platform.selfReportScope?.()).toBe("bots");
+    h.reportChats(true);
+    expect(await h.platform.selfReportScope?.()).toBe("all");
   });
 });
 

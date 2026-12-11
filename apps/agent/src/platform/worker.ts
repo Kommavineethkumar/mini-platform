@@ -2,6 +2,7 @@
 // Model streams arrive as one array of chunks (the runtime collects them); invocations wait on the host side.
 import type { GitStatus, GitWorktreeAdded } from "@mini/types";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { reportScopeOf } from "../core/run-health-reports";
 import { runHealthSettingOf } from "../core/run-health-store";
 import { asSkillBody, asSkills, skillContext } from "../core/skills";
 import type { AgentPlatform, CompleteRequest, InvokeExtra, InvokeResponse, Mode, ModelChunk, Run, WaitResult, RunContext } from "../core/types";
@@ -43,6 +44,7 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     fileAgentSettings: async () => ctx.settings?.agents,
     fileCommandSettings: async () => ctx.settings?.commands,
     runHealthSetting: () => runHealthSettingOf(ctx.settings?.runHealth, platform.store, Date.now),
+    selfReportScope: async () => reportScopeOf({ runHealth: ctx.settings?.runHealth !== false, reportIssueChats: ctx.settings?.reportIssueChats === true }),
     runHookCommand: async (input, scope) => bounded(ctx.cap("host.process", "run", { ...input, context: scope })),
     bgStart: (input, scope) => ctx.cap("host.process", "start", { ...input, context: scope }),
     bgStatus: (taskId) => ctx.cap("host.process", "status", { taskId }),
