@@ -6,7 +6,10 @@ import type { ActionInfo, BotHandoffRule, BotIdentity, BotPersonaPreset, BotTrig
 import type { BotRuntimeState } from "../core/bot-engine";
 import type { ClaimReconcile, ReconcileLogEntry } from "../core/store";
 import { handedGoing } from "./bots/startedWork";
+import { botStateLine, type BotStandingWhy } from "../core/bot-standing-words";
 import type { UiState } from "./uiState";
+
+export { botStateLine, failedRunsWait, failuresInARow, type BotStandingWhy } from "../core/bot-standing-words";
 
 /** What a person sets when making or editing a bot. */
 export interface BotConfig {
@@ -134,20 +137,6 @@ export type BotActivitySource = Pick<ConversationSummary, "id" | "lastStatus" | 
   botTriggers?: readonly Pick<BotTrigger, "enabled">[];
 };
 
-/**
- * Why a bot is in the state its avatar draws: the finer reason its chat puts into words. Needs you: `answer` (it asked
- * a question), `approval` (an action waits for a yes), `budget`, `held` (the person paused it), `needs-you` (it waits
- * somewhere this view cannot see). Going: `thinking`, `step` (on a tool, named in `activity`), `working` (going
- * somewhere else). `elsewhere` (its own turn is over and `count` pieces of work it handed on are going). Trouble: `circuit`, `retry` (`count` failed runs wait), `failed`. Off: `archived`, `triggers-off`.
- * At rest: `ready`, or `new` for a bot that has never run.
- */
-export type BotStandingWhy =
-  | "answer" | "approval" | "budget" | "held" | "needs-you"
-  | "thinking" | "step" | "working" | "elsewhere"
-  | "circuit" | "retry" | "failed"
-  | "archived" | "triggers-off"
-  | "ready" | "new";
-
 /** A bot's state and the reason for it. */
 export interface BotStanding {
   state: BotAvatarState;
@@ -210,36 +199,6 @@ export function botStanding(s: BotActivityView, conv: BotActivitySource, now = D
 /** The one state a bot's avatar draws (`botStanding`, without the reason). */
 export function botActivity(s: BotActivityView, conv: BotActivitySource): BotAvatarState {
   return botStanding(s, conv).state;
-}
-
-const STANDING_WORDS: Record<Exclude<BotStandingWhy, "step" | "retry" | "elsewhere">, string> = {
-  answer: "Needs your answer",
-  approval: "Needs your approval",
-  budget: "Reached its budget",
-  held: "Paused by you",
-  "needs-you": "Needs you",
-  thinking: "Thinking",
-  working: "Working",
-  circuit: "Stopped after repeated failures",
-  failed: "Last run failed",
-  archived: "Archived",
-  "triggers-off": "Paused: its triggers are off",
-  ready: "Ready",
-  new: "No runs yet",
-};
-
-/** A bot's state in words: the line under its name in its chat, and the text beside its avatar while it works. */
-export function botStateLine(st: BotStanding): string {
-  if (st.why === "step") return st.activity ? `Working: ${st.activity}` : STANDING_WORDS.working;
-  if (st.why === "retry") {
-    const n = st.count ?? 1;
-    return `${n} failed ${n === 1 ? "run waits" : "runs wait"} for a retry`;
-  }
-  if (st.why === "elsewhere") {
-    const n = st.count ?? 1;
-    return `${n} ${n === 1 ? "task" : "tasks"} running`;
-  }
-  return STANDING_WORDS[st.why];
 }
 
 /** The colour a bot's standing is said in. "" is neutral. */

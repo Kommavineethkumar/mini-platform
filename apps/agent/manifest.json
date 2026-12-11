@@ -3060,7 +3060,7 @@
             "title": "Inbox triage",
             "subtitle": "Asks first · 2 triggers",
             "icon": "agent",
-            "badge": "Circuit open",
+            "badge": "Stopped after repeated failures",
             "tint": "danger"
           },
           {
