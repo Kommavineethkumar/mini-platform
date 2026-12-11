@@ -12,8 +12,8 @@ import { apps, contexts } from "../state/store";
 import { AutoLookSection } from "./AutoLook";
 
 let root: HTMLDivElement;
-const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s)!;
-const btn = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text)!;
+const q = <T extends HTMLElement = HTMLElement>(s: string): T => { const el = root.querySelector<T>(s); if (!el) throw new Error(`missing ${s}`); return el; };
+const btn = (text: string): HTMLButtonElement => { const b = [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === text || x.getAttribute("aria-label") === text); if (!b) throw new Error(`missing ${text}`); return b; };
 const input = (el: HTMLSelectElement, v: string) => act(() => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); });
 const submit = () => act(() => { q<HTMLFormElement>('form[aria-label="New rule"]').dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "user" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;

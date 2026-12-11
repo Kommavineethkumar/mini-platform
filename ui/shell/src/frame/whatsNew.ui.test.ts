@@ -9,6 +9,8 @@ import { TOAST_AFTER_MS, WhatsNewMount } from "./WhatsNew";
 import { apps, resumeInfo, resumeStripEnabled, toasts } from "../state/store";
 import { sidebarEntries } from "../state/sidebar";
 import { resetWhatsNewForTests, whatsNew } from "../state/whatsNew";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const BR = "dev.mini.browser";
 const app = (id: string, name: string) => ({ id, enabled: true, version: "1.0.0", scope: { kind: "user" }, manifest: { name, category: "productivity", capabilities: [], entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
@@ -28,7 +30,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove(); vi.useRealTimers(); vi.unstubAllGlobals();
   resumeInfo.value = null; sidebarEntries.value = []; apps.value = []; toasts.value = []; resetWhatsNewForTests();
-  document.querySelectorAll(".mini-dialog").forEach((d) => d.remove());
+  for (const d of document.querySelectorAll(".mini-dialog")) d.remove();
 });
 
 describe("the restored-session strip", () => {
@@ -44,12 +46,12 @@ describe("the restored-session strip", () => {
     act(() => render(h("div", {}, h(ResumeStrip, {}), h(WhatsNewMount, {})), root));
     const open = btn(root, "What’s new in 1.4.2");
     expect(open).toBeTruthy();
-    act(() => open!.click());
+    act(() => must(open, "What’s new").click());
     const dlg = document.querySelector<HTMLElement>(".mini-dialog");
     expect(dlg?.textContent).toContain("What’s new in Mini 1.4.2");
     expect(dlg?.textContent).toContain("Updated from 1.4.1");
     expect(dlg?.textContent).toContain("Notes 2.6.0 → 2.7.0");
-    act(() => btn(dlg!, "Got it")!.click());
+    act(() => must(btn(must(dlg, "dialog"), "Got it"), "Got it").click());
     expect(whatsNew.value).toBeNull();
     expect(document.querySelector(".mini-dialog")).toBeNull();
     expect(btn(root, "What’s new in 1.4.2")).toBeUndefined();

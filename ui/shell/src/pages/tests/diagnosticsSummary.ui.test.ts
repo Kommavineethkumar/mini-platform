@@ -8,7 +8,9 @@ import { act } from "preact/test-utils";
 import { api, type HostStatus } from "../../api/client";
 import { apps, layout } from "../../state/store";
 import { HostShellSummary, LIVE_MS } from "../settings/DiagnosticsSummary";
-import { diagnosticsReport, diagnosticsSummary, engineFamily, plain, uptimeText } from "../settings/diagnosticsSummary";
+import { diagnosticsReport, diagnosticsSummary, engineFamily, plain, uptimeText } from "../settings/diagnosticsReport";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const ST: HostStatus = { version: "1.4.2", role: "desktop", profile: "vinny-personal", uptimeMs: 2 * 3600_000 + 5 * 60_000, relaySession: "rs_123", portals: [{ id: "p1", url: "https://acme.example/portal", status: "connected" }], api: "v1", dev: false };
 const app = (id: string, o: Record<string, unknown> = {}) => ({ id, version: "1.0.0", enabled: true, source: "local", scope: { kind: "user" }, manifest: { name: id, category: "x", capabilities: [], views: [] }, ...o }) as never;
@@ -71,7 +73,7 @@ describe("the page part", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
     await act(async () => { render(h(HostShellSummary, { toast }), root); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const box = root.querySelector<HTMLElement>('[data-testid="diagnostics-summary"]')!;
+    const box = must(root.querySelector<HTMLElement>('[data-testid="diagnostics-summary"]'), "summary");
     expect(box.textContent).toContain("Mini 1.4.2");
     expect(box.textContent).toContain("1 pane · 0 app frames");
     expect(box.textContent).toContain("1 on of 2 installed");
@@ -79,11 +81,11 @@ describe("the page part", () => {
     const calls = status.mock.calls.length;
     await act(async () => { vi.advanceTimersByTime(LIVE_MS + 10); await Promise.resolve(); });
     expect(status.mock.calls.length).toBeGreaterThan(calls);
-    const copy = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Copy diagnostics"))!;
+    const copy = must([...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Copy diagnostics")), "Copy diagnostics");
     await act(async () => { copy.click(); await Promise.resolve(); });
     expect(write).toHaveBeenCalledTimes(1);
-    expect(write.mock.calls[0]![0]).toContain("Mini diagnostics");
-    expect(write.mock.calls[0]![0]).not.toContain("vinny-personal");
+    expect(write.mock.calls[0]?.[0]).toContain("Mini diagnostics");
+    expect(write.mock.calls[0]?.[0]).not.toContain("vinny-personal");
     expect(toast).toHaveBeenCalledWith(expect.stringContaining("Diagnostics copied"));
   });
   it("says so in the failure tone when the clipboard refuses", async () => {
@@ -92,7 +94,7 @@ describe("the page part", () => {
     await act(async () => { render(h(HostShellSummary, { toast }), root); });
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(root.textContent).toContain("Not answering");
-    const copy = [...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Copy diagnostics"))!;
+    const copy = must([...root.querySelectorAll("button")].find((b) => b.textContent?.includes("Copy diagnostics")), "Copy diagnostics");
     await act(async () => { copy.click(); await Promise.resolve(); await Promise.resolve(); });
     expect(toast).toHaveBeenCalledWith(expect.stringContaining("could not copy"), undefined, "error");
   });

@@ -5120,7 +5120,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   5 seconds while the page is open, "Not answering" when it fails) and this window's panes, app frames, apps on, script heap (where
   the engine reports it) and engine. Copy diagnostics copies a plain report of versions, counts and settings flags; never a path,
   address, profile, workspace or account name. A refused clipboard gets an error toast.
-- Code: ui/shell/src/pages/settings/diagnosticsSummary.ts (pure lines and report), DiagnosticsSummary.tsx, Diagnostics.tsx; search
+- Code: ui/shell/src/pages/settings/diagnosticsReport.ts (pure lines and report), DiagnosticsSummary.tsx, Diagnostics.tsx; search
   words in pages/settings/search.ts.
 - Tests: pages/tests/diagnosticsSummary.ui.test.ts; settings/search.test.ts.
 - Left: host CPU and memory (the shell has no route for them; System Monitor reads them through its own capability).
@@ -5131,7 +5131,7 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   verified · asks for N permissions" and the permissions it asks for; Review and install then runs the usual install review with the
   package's bytes. A typed path is previewed with the host's existing package preview first (an older host without it goes straight
   to the review, as before). Nothing installs before the review.
-- Code: ui/shell/src/pages/settings/packageDrop.ts (reading, checks, preview), PackageDrop.tsx, packageDrop.css, Developer.tsx.
+- Code: ui/shell/src/pages/settings/packageRead.ts (reading, checks, preview), PackageDrop.tsx, packageDrop.css, Developer.tsx.
 - Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
 - Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
 

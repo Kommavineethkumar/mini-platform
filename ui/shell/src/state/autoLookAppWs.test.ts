@@ -9,6 +9,8 @@ import { AUTO_LS, OFF, autoPref, conditionLabel, evaluate, nextBoundary, parseRu
 import { autoStatus, reevaluate, resetAutoLookForTests, startAutoLook } from "./autoLookRuntime";
 import { autoTargets } from "./autoLookTargets";
 import { contexts } from "./store";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 type Fields = Omit<Look, "id" | "name">;
 const light: Fields = { theme: "light", accent: "blue", density: "comfortable", textSize: "default", motion: "system", tint: "clear" };
@@ -98,9 +100,9 @@ describe("the runtime follows the focused app and the workspace", () => {
     autoPref.value = { enabled: true, rules: [eng] };
     startAutoLook({ now: () => new Date(), width: () => 1200, displays: () => undefined, current, looks, apply, win: null });
     expect(apply).not.toHaveBeenCalled();
-    contexts.value = { ...contexts.peek()!, active: { workspace: "ws_eng" } };
+    contexts.value = { ...must(contexts.peek(), "contexts"), active: { workspace: "ws_eng" } };
     expect(current.value.theme).toBe("dark");
-    contexts.value = { ...contexts.peek()!, active: { workspace: "personal" } };
+    contexts.value = { ...must(contexts.peek(), "contexts"), active: { workspace: "personal" } };
     expect(current.value).toEqual(light);
   });
 });

@@ -22,7 +22,7 @@ export interface DiagnosticsSummary { host: SummaryLine[]; shell: SummaryLine[] 
  * an address, a path or an e-mail is replaced. Cut to 48 characters. (The same rule as System Monitor's report.)
  */
 export function plain(text: unknown, fallback = "(hidden)"): string {
-  const s = String(text ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim();
+  const s = [...String(text ?? "")].filter((c) => { const n = c.charCodeAt(0); return n > 0x1f && n !== 0x7f; }).join("").trim();
   if (!s) return fallback;
   if (/[\\/@~]|:\/\/|^[a-z]:/i.test(s)) return fallback;
   if (!/^[\p{L}\p{N} ._+:()#-]+$/u.test(s)) return fallback;

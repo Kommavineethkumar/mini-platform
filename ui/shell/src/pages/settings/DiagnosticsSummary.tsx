@@ -1,5 +1,5 @@
 // Settings › Diagnostics: the in-page Host and Shell summary with an inline "Copy diagnostics" (flow SET-29; the words are
-// pages/settings/diagnosticsSummary.ts). Live while the page is open and the window is visible: the host's status is read
+// pages/settings/diagnosticsReport.ts). Live while the page is open and the window is visible: the host's status is read
 // again every few seconds from this computer's own host, and the shell's numbers follow its signals. What is copied holds
 // versions, counts and settings flags only: no paths, addresses, names or secrets. Nothing is sent anywhere.
 import { useEffect, useState } from "preact/hooks";
@@ -13,7 +13,7 @@ import { mini } from "../../state/mini";
 import { visibleInterval } from "../../state/visibleInterval";
 import type { PageProps } from "../common/shell";
 import { SettingGroup } from "./SettingsUi";
-import { diagnosticsReport, diagnosticsSummary, engineFamily, type DiagnosticsInput } from "./diagnosticsSummary";
+import { diagnosticsReport, diagnosticsSummary, engineFamily, type DiagnosticsInput } from "./diagnosticsReport";
 
 /** How often the host's status is read again while the page is open. */
 export const LIVE_MS = 5000;
@@ -62,14 +62,14 @@ export function HostShellSummary({ toast }: { toast: PageProps["toast"] }) {
   return (
     <SettingGroup id="diagnostics-summary" title="Host and shell" sub="Live while this page is open. Copy diagnostics for a bug report: versions, counts and settings only.">
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-35)", padding: "var(--sp-2) 0 var(--sp-2)" }} data-testid="diagnostics-summary">
-        <div role="group" aria-label="Host">
+        <section aria-label="Host">
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Host</div>
           <KV keyWidth={110} rows={hostRows.map((l) => [l.label, l.value])} />
-        </div>
-        <div role="group" aria-label="Shell">
+        </section>
+        <section aria-label="Shell">
           <div class="cap" style={{ marginBottom: "var(--sp-15)" }}>Shell</div>
           <KV keyWidth={110} rows={sum.shell.map((l) => [l.label, l.value])} />
-        </div>
+        </section>
       </div>
       <div style={{ display: "flex", justifyContent: "flex-end", padding: "0 0 var(--sp-35)" }}>
         <Button icon="copy" onClick={() => void copy()}>Copy diagnostics</Button>

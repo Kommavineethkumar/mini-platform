@@ -8,7 +8,9 @@ import { act } from "preact/test-utils";
 import { deflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { PackageDropZone, PackagePreviewCard, type PackagePick } from "../settings/PackageDrop";
-import { MAX_PACKAGE_BYTES, fileProblem, previewChip, previewOfInspect, readPackage, zipEntry } from "../settings/packageDrop";
+import { MAX_PACKAGE_BYTES, fileProblem, previewChip, previewOfInspect, readPackage, zipEntry } from "../settings/packageRead";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 /** A zip with one entry per file; `deflate` packs them the way most zip tools do. */
 function zip(files: Record<string, string>, deflate = false): Uint8Array {
@@ -44,7 +46,7 @@ describe("reading a package in the page", () => {
       expect(preview).toMatchObject({ appId: "dev.example.notesplus", name: "Notes Plus", version: "0.3.0", publisher: "Example Co", from: "file", grants: 2 });
       expect(preview.sha256).toBe(createHash("sha256").update(bytes).digest("hex"));
       expect(preview.lines.map((l) => [l.id, l.asks])).toEqual([["storage.kv", false], ["net.fetch", true], ["clipboard.read", true]]);
-      expect(preview.lines[1]!.reason).toBe("Sync your notes");
+      expect(preview.lines[1]?.reason).toBe("Sync your notes");
       expect(Buffer.from(base64, "base64").equals(Buffer.from(bytes))).toBe(true);
     }
   });
@@ -65,7 +67,7 @@ describe("reading a package in the page", () => {
     expect(previewChip({ grants: 0 })).toBe("No signature · publisher not verified · asks for nothing");
     const p = previewOfInspect({ appId: "a.b", name: "", version: "1", publisher: "P", sha256: "ab", capabilities: [{ id: "notify", autoGranted: true }, { id: "net.fetch", label: "Reach the web", autoGranted: false }] });
     expect(p).toMatchObject({ name: "a.b", grants: 1, from: "path" });
-    expect(p.lines[1]!.title).toBe("Reach the web");
+    expect(p.lines[1]?.title).toBe("Reach the web");
   });
 });
 
@@ -88,9 +90,9 @@ describe("the drop zone and the preview", () => {
     act(() => render(h(PackageDropZone, { onRead }), root));
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Choose…"))).toBe(true);
     expect(root.querySelector<HTMLInputElement>('input[type="file"]')?.accept).toBe(".minipkg");
-    await drop(root.querySelector<HTMLElement>('[data-testid="package-drop"]')!, [file(zip({ "manifest.json": JSON.stringify(MANIFEST) }))]);
+    await drop(must(root.querySelector<HTMLElement>('[data-testid="package-drop"]'), "drop zone"), [file(zip({ "manifest.json": JSON.stringify(MANIFEST) }))]);
     expect(onRead).toHaveBeenCalledTimes(1);
-    const pick = onRead.mock.calls[0]![0] as PackagePick;
+    const pick = must(onRead.mock.calls[0], "a read")[0] as PackagePick;
     expect(pick.preview.name).toBe("Notes Plus");
     expect(pick.source).toMatchObject({ kind: "bytes" });
     expect(typeof pick.source.base64).toBe("string");
@@ -98,7 +100,7 @@ describe("the drop zone and the preview", () => {
   it("says what is wrong with a file it cannot take", async () => {
     const onRead = vi.fn();
     act(() => render(h(PackageDropZone, { onRead }), root));
-    await drop(root.querySelector<HTMLElement>('[data-testid="package-drop"]')!, [file(new Uint8Array([1, 2, 3]), "photo.png")]);
+    await drop(must(root.querySelector<HTMLElement>('[data-testid="package-drop"]'), "drop zone"), [file(new Uint8Array([1, 2, 3]), "photo.png")]);
     expect(onRead).not.toHaveBeenCalled();
     expect(root.querySelector('[role="alert"]')?.textContent).toBe("That is not a .minipkg file.");
   });
@@ -106,12 +108,12 @@ describe("the drop zone and the preview", () => {
     const { preview } = await readPackage(file(zip({ "manifest.json": JSON.stringify(MANIFEST) })));
     const onInstall = vi.fn(), onCancel = vi.fn();
     act(() => render(h(PackagePreviewCard, { preview, onInstall, onCancel }), root));
-    const card = root.querySelector<HTMLElement>('[data-testid="package-preview"]')!;
+    const card = must(root.querySelector<HTMLElement>('[data-testid="package-preview"]'), "preview");
     expect(card.textContent).toContain("No signature · publisher not verified · asks for 2 permissions");
     expect(card.textContent).toContain("By Example Co (not verified)");
     expect(card.textContent).toContain("Sync your notes");
     expect(card.querySelectorAll('ul[aria-label="Permissions it asks for"] li')).toHaveLength(2);
-    act(() => [...card.querySelectorAll("button")].find((b) => b.textContent?.includes("Review and install"))!.click());
+    act(() => must([...card.querySelectorAll("button")].find((b) => b.textContent?.includes("Review and install")), "Review and install").click());
     expect(onInstall).toHaveBeenCalledTimes(1);
   });
 });

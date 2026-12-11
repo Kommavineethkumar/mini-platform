@@ -7,6 +7,8 @@ import { act } from "preact/test-utils";
 import { closeAllPopups } from "@mini/kit";
 import { api, HostError } from "../../api/client";
 import { Developer } from "../settings/Developer";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 let root: HTMLElement;
 beforeEach(() => {
@@ -21,9 +23,9 @@ afterEach(() => {
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 const typePath = async (v: string) => {
-  const input = root.querySelector<HTMLInputElement>('input[placeholder$=".minipkg"]')!;
+  const input = must(root.querySelector<HTMLInputElement>('input[placeholder$=".minipkg"]'), "path field");
   await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); });
-  await act(async () => { button("Install")!.click(); });
+  await act(async () => { must(button("Install"), "Install").click(); });
   await flush();
 };
 const page = async () => { await act(async () => { render(h(Developer, { params: {}, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() } as never), root); }); await flush(); };
@@ -41,7 +43,7 @@ describe("Install from file on the Developer page (SET-33)", () => {
     expect(card?.textContent).toContain("asks for 1 permission");
     expect(root.querySelector('[data-testid="package-drop"]')).toBeNull();
     expect(document.body.textContent).not.toContain("Who is this for?");
-    await act(async () => { button("Review and install")!.click(); });
+    await act(async () => { must(button("Review and install"), "Review and install").click(); });
     expect(document.body.textContent).toContain("Pick where Notes Plus lives");
   });
   it("goes straight to the install review when the host has no package preview", async () => {
@@ -56,7 +58,7 @@ describe("Install from file on the Developer page (SET-33)", () => {
     await page();
     await typePath("/tmp/ab.minipkg");
     expect(root.querySelector('[data-testid="package-preview"]')?.textContent).toContain("asks for nothing");
-    await act(async () => { button("Cancel")!.click(); });
+    await act(async () => { must(button("Cancel"), "Cancel").click(); });
     expect(root.querySelector('[data-testid="package-drop"]')).not.toBeNull();
   });
 });

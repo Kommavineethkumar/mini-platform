@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { signal } from "@preact/signals";
 import { restoredTabCount, resumeSummary } from "./resumeModel";
 import { APP_LINES, SEEN_KEY, changeLine, dismissWhatsNew, openWhatsNew, parseSnapshot, resetWhatsNewForTests, snapshotOf, whatsNew, whatsNewFrom, whatsNewOpen, wireWhatsNew } from "./whatsNew";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const BR = "dev.mini.browser", NOTES = "dev.mini.notes";
 
@@ -35,7 +37,7 @@ describe("what changed with the update", () => {
   });
   it("lists the apps that are new or on another version, by name", () => {
     const now = { version: "1.4.2", apps: { [NOTES]: "2.7.0", [BR]: "1.9.3", "dev.mini.pomodoro": "0.1.0" } };
-    const note = whatsNewFrom(before, now, { [NOTES]: "Notes" })!;
+    const note = must(whatsNewFrom(before, now, { [NOTES]: "Notes" }), "note");
     expect(note).toEqual({ from: "1.4.1", to: "1.4.2", apps: [{ name: "Notes", from: "2.6.0", to: "2.7.0" }, { name: "pomodoro", to: "0.1.0" }], more: 0 });
     expect(note.apps.map(changeLine)).toEqual(["Notes 2.6.0 → 2.7.0", "pomodoro 0.1.0 (new)"]);
   });
@@ -62,7 +64,7 @@ describe("raising the note at start", () => {
     wire();
     ready.value = true; version.value = "1.4.1"; apps.value = [{ id: NOTES, version: "2.6.0", manifest: { name: "Notes" } }];
     expect(whatsNew.value).toBeNull();
-    expect(JSON.parse(localStorage.getItem(SEEN_KEY)!)).toEqual({ version: "1.4.1", apps: { [NOTES]: "2.6.0" } });
+    expect(JSON.parse(must(localStorage.getItem(SEEN_KEY), "snapshot"))).toEqual({ version: "1.4.1", apps: { [NOTES]: "2.6.0" } });
     resetWhatsNewForTests();
     ready.value = false; version.value = undefined; apps.value = [];
     wire();
@@ -81,6 +83,6 @@ describe("raising the note at start", () => {
     ready.value = true; version.value = "1.4.2"; apps.value = [{ id: NOTES, version: "2.6.0" }];
     apps.value = [{ id: NOTES, version: "2.7.0" }];
     expect(whatsNew.value).toBeNull();
-    expect(JSON.parse(localStorage.getItem(SEEN_KEY)!).apps[NOTES]).toBe("2.7.0");
+    expect(JSON.parse(must(localStorage.getItem(SEEN_KEY), "snapshot")).apps[NOTES]).toBe("2.7.0");
   });
 });

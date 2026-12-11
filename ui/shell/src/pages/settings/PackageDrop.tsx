@@ -1,10 +1,10 @@
 // Settings › Developer › Install from file: a drop zone with Choose…, and the preview of the package before anything is
-// installed (flow SET-33; the reading is pages/settings/packageDrop.ts). The preview says what the package is, its SHA-256,
+// installed (flow SET-33; the reading is pages/settings/packageRead.ts). The preview says what the package is, its SHA-256,
 // that a file carries no signature Mini can check, and the permissions it will ask for. "Review and install" then runs the
 // usual install, whose review asks for each permission; nothing is installed before that.
 import { useRef, useState } from "preact/hooks";
 import { Button, Pill, textPx } from "@mini/kit";
-import { PackageError, previewChip, readPackage, type PackagePreview } from "./packageDrop";
+import { PackageError, previewChip, readPackage, type PackagePreview } from "./packageRead";
 
 export type PackagePick = { preview: PackagePreview; source: Record<string, unknown> };
 
@@ -17,7 +17,7 @@ export function PackageDropZone({ onRead }: { onRead: (p: PackagePick) => void }
   const take = async (files: FileList | null | undefined) => {
     const f = files?.[0];
     if (!f) return;
-    if (files!.length > 1) { setError("Drop one package at a time."); return; }
+    if (files && files.length > 1) { setError("Drop one package at a time."); return; }
     setError(undefined); setBusy(true);
     try {
       const { preview, base64 } = await readPackage(f);
@@ -27,7 +27,7 @@ export function PackageDropZone({ onRead }: { onRead: (p: PackagePick) => void }
     } finally { setBusy(false); }
   };
   return (
-    <div class="pkg-drop" data-over={over ? "" : undefined} data-testid="package-drop"
+    <section class="pkg-drop" aria-label="Drop a package" data-over={over ? "" : undefined} data-testid="package-drop"
       onDragOver={(e) => { if (e.dataTransfer?.types?.includes("Files")) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; setOver(true); } }}
       onDragLeave={() => setOver(false)}
       onDrop={(e) => { e.preventDefault(); setOver(false); void take(e.dataTransfer?.files); }}>
@@ -37,7 +37,7 @@ export function PackageDropZone({ onRead }: { onRead: (p: PackagePick) => void }
       <input ref={input} type="file" accept=".minipkg" hidden aria-hidden="true" tabIndex={-1}
         onChange={(e) => { const el = e.currentTarget; void take(el.files).finally(() => { el.value = ""; }); }} />
       {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
-    </div>
+    </section>
   );
 }
 
@@ -45,7 +45,7 @@ export function PackageDropZone({ onRead }: { onRead: (p: PackagePick) => void }
 export function PackagePreviewCard({ preview: p, onInstall, onCancel }: { preview: PackagePreview; onInstall: () => void; onCancel: () => void }) {
   const asks = p.lines.filter((l) => l.asks);
   return (
-    <div class="pkg-preview" role="group" aria-label={`Package ${p.name}`} data-testid="package-preview">
+    <section class="pkg-preview" aria-label={`Package ${p.name}`} data-testid="package-preview">
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <b style={{ fontWeight: "var(--fw-semibold)" }}>{p.name}</b>
         {p.version && <span class="num muted">{p.version}</span>}
@@ -63,6 +63,6 @@ export function PackagePreviewCard({ preview: p, onInstall, onCancel }: { previe
         <Button onClick={onCancel}>Cancel</Button>
         <Button kind="primary" icon="upload" onClick={onInstall}>Review and install</Button>
       </div>
-    </div>
+    </section>
   );
 }

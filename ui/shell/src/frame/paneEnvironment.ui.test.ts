@@ -6,6 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 import type { PaneEnvironmentTag } from "../state/environments";
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
 const tag = vi.hoisted(() => ({ sig: null as unknown as { value: PaneEnvironmentTag | null } }));
 vi.mock("../state/environments", async (orig) => {
@@ -38,7 +40,7 @@ describe("the pane header tag", () => {
   it("shows '· on <name>' with a link glyph and the link state, as text", () => {
     tag.sig.value = paneEnvironmentTag({ id: "env_1", name: "<b>studio-mac</b>", kind: "remote" }, { state: "offline" });
     act(() => render(h(PaneEnvTag, { compact: false }), root));
-    const el = root.querySelector<HTMLElement>('[data-testid="pane-environment"]')!;
+    const el = must(root.querySelector<HTMLElement>('[data-testid="pane-environment"]'), "the tag");
     expect(el.textContent).toBe("·on <b>studio-mac</b>");
     expect(el.querySelector("b")).toBeNull();
     expect(el.dataset.state).toBe("offline");

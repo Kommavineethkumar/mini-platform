@@ -17,7 +17,7 @@ import { readDevMode, setDevMode } from "../../state/developerMode";
 import { askConfirmDevOn } from "./developerModeSection";
 import { RISKS, statusLine, TURNS_ON } from "../../state/developerModeLogic";
 import { PackageDropZone, PackagePreviewCard, type PackagePick } from "./PackageDrop";
-import { previewOfInspect } from "./packageDrop";
+import { previewOfInspect } from "./packageRead";
 import "./packageDrop.css";
 
 const uptime = (ms: number) => { const m = Math.floor(ms / 60000); return m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d`; };
