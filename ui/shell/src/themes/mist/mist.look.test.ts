@@ -1,0 +1,354 @@
+// @vitest-environment happy-dom
+// The Mist theme file (ui/shell/src/themes/mist/theme.json, spec section 8), parsed directly and not through the registry
+// (Mist is not a built-in yet). It holds the numbers of spec 8.1 as thresholds, recomputed from the file with the repository's
+// own contrast formula, so a change to a colour fails here; one snapshot table holds the 8.1 numbers as data so that such a
+// change shows as a single reviewable diff. It also holds the compiled output of spec 3.3 and the Z6 difference between targets.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { contrastRatio } from "@mini/kit";
+import { LOOK_SLOTS, compileLook } from "@mini/sdk/theme-look";
+import { withBoot } from "../../frame/AppFrame";
+import { contrastPref, setAppearanceDepsForTests } from "../../state/appearance";
+import { themePref } from "../../state/store";
+import { packLook, parseThemePack, setThemePack, userPacks, type PackMode, type PackPalette, type ThemePack } from "../../state/themePack";
+
+const raw: unknown = JSON.parse(readFileSync(join(__dirname, "theme.json"), "utf8"));
+const parsed = parseThemePack(raw);
+if (!parsed.ok) throw new Error(`mist/theme.json does not parse: ${parsed.errors.join("; ")}`);
+const mist: ThemePack = parsed.pack;
+
+const MODES: readonly PackMode[] = ["light", "dark"];
+const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"] as const;
+const INKS = ["ink", "ink2", "muted", "faint"] as const;
+const TEXT_MIN = 4.5;
+const MARK_MIN = 3;
+const MARKS = ["tab-pill", "row-sel-ink", "row-sel-tile", "row-sel-badge", "chip-sh", "chip-glyph", "check-circle", "check-dashed", "ph-accent", "label-plain"];
+
+/** The theme's own tokens for one mode, as `compileLook` reads them (the palette is already long hex). */
+function tokens(p: PackPalette): Record<string, string> {
+  const t: Record<string, string> = {};
+  for (const s of SURFACES) t[s] = p[s];
+  for (const k of INKS) t[k] = p[k];
+  if (p.accent && p.onAccent) { t.accent = p.accent; t["on-accent"] = p.onAccent; }
+  if (p.hair) t.hair = p.hair;
+  for (const [k, v] of Object.entries(p.x)) t[k] = v;
+  return t;
+}
+const ink = (p: PackPalette, k: (typeof INKS)[number]): string => p[k];
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+const worst = (p: PackPalette, fill: string, from: readonly (typeof INKS)[number][] = INKS): number[] => from.map((k) => contrastRatio(ink(p, k), fill));
+
+/** The fills of the look (every `fill` slot Mist sets) other than the accent-derived tile, as compiled for an app. */
+function plainFills(mode: PackMode): [string, string][] {
+  const c = packLook(mist, mode).c;
+  return LOOK_SLOTS.flatMap((s) => (s.kind === "fill" && s.variable !== null && s.variable !== "tilea-c" && s.variable in c ? [[`${s.component}.${s.state}.${s.slot}`, c[s.variable] as string] as [string, string]] : []));
+}
+/** `tile-accent.rest.fill` under the two extreme accents (spec 1.6 C1, C4): per ink, the worse of the two. */
+function accentFillWorst(mode: PackMode): number[] {
+  const p = mist[mode];
+  const fills = ["#000000", "#ffffff"].map((accent) => compileLook(mist.look, tokens(p), { target: "app", accent }).c["tilea-c"] as string);
+  return INKS.map((k) => Math.min(...fills.map((f) => contrastRatio(ink(p, k), f))));
+}
+/** The edge layer of a field shadow: not inset, blur 0, spread 1 or more. Its colour is the ring. */
+function ringOf(shadow: string): string {
+  const edge = shadow.split(", ").map((l) => /^0px 0px 0px ([1-9]\d*)px (#[0-9a-f]{6})$/.exec(l)).find((m) => m !== null);
+  if (!edge?.[2]) throw new Error(`no edge layer in ${shadow}`);
+  return edge[2];
+}
+const ringWorst = (mode: PackMode, shadow: string): number => Math.min(...SURFACES.map((s) => contrastRatio(ringOf(shadow), mist[mode][s])));
+
+const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
+  light: {
+    c: {
+      "tab-sel-c": "#eeeeee",
+      "seg-c": "#f4f4f4",
+      "seg-r": "999px",
+      "thumb-c": "#ffffff",
+      "thumb-r": "999px",
+      "thumb-sh": "0px 1px 3px 0px #1111111f",
+      "row-r": "14px",
+      "row-hov-c": "#f2f2f2",
+      "row-sel-c": "#eeeeee",
+      "row-sel-ink-c": "#111111",
+      "row-sel-tile-c": "#ffffff",
+      "row-sel-badge-c": "#ffffff",
+      "tile-c": "#f4f4f4",
+      "tile-r": "10px",
+      "tile-sh": "none",
+      "tilea-c": "#eff3fb",
+      "tilea-sh": "inset 0px -2px 0px 0px #2f6bd047",
+      "badge-c": "#f4f4f4",
+      "badge-r": "999px",
+      "chip-c": "#ffffff",
+      "chip-r": "999px",
+      "chip-sh": "0px 0px 0px 1px #0000000f, 0px 1px 2px 0px #11111114",
+      "chip-glyph-c": "#d6393f",
+      "btn-c": "#f4f4f4",
+      "btn-r": "12px",
+      "btn-sh": "none",
+      "btn-hov-sh": "0px 1px 3px 0px #1111111f",
+      "field-r": "34px",
+      "field-sh": "0px 0px 0px 1px #6c6c6c, 0px 8px 40px 0px #2f6bd029",
+      "field-hov-sh": "0px 0px 0px 1px #606060, 0px 8px 40px 0px #2f6bd038",
+      "card-r": "16px",
+      "card-sh": "0px 0px 0px 1px #0000000f, 0px 1px 1px 0px #1111110f",
+      "group-c": "#f4f4f4",
+      "group-r": "26px",
+      "group-sh": "none",
+      "label-wt": "500",
+    },
+    m: MARKS,
+  },
+  dark: {
+    c: {
+      "tab-sel-c": "#282828",
+      "seg-c": "#1f1f1f",
+      "seg-r": "999px",
+      "thumb-c": "#2e2e2e",
+      "thumb-r": "999px",
+      "thumb-sh": "0px 1px 3px 0px #0000001f",
+      "row-r": "14px",
+      "row-hov-c": "#222222",
+      "row-sel-c": "#282828",
+      "row-sel-ink-c": "#f2f2f2",
+      "row-sel-tile-c": "#2e2e2e",
+      "row-sel-badge-c": "#2e2e2e",
+      "tile-c": "#1f1f1f",
+      "tile-r": "10px",
+      "tile-sh": "none",
+      "tilea-c": "#1c1f25",
+      "tilea-sh": "inset 0px -2px 0px 0px #7ba5ee47",
+      "badge-c": "#1f1f1f",
+      "badge-r": "999px",
+      "chip-c": "#2e2e2e",
+      "chip-r": "999px",
+      "chip-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 2px 0px #00000014",
+      "chip-glyph-c": "#ff7a7f",
+      "btn-c": "#1f1f1f",
+      "btn-r": "12px",
+      "btn-sh": "none",
+      "btn-hov-sh": "0px 1px 3px 0px #0000001f",
+      "field-r": "34px",
+      "field-sh": "0px 0px 0px 1px #999999, 0px 8px 40px 0px #7ba5ee29",
+      "field-hov-sh": "0px 0px 0px 1px #a8a8a8, 0px 8px 40px 0px #7ba5ee38",
+      "card-r": "16px",
+      "card-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 1px 0px #0000000f",
+      "group-c": "#1f1f1f",
+      "group-r": "26px",
+      "group-sh": "none",
+      "label-wt": "500",
+    },
+    m: MARKS,
+  },
+};
+
+
+describe("Mist: the file", () => {
+  it("parses with no errors, as a format 2, classic-frame, full-sidebar, solid theme", () => {
+    expect(parsed.ok).toBe(true);
+    expect(mist.id).toBe("mist");
+    expect(mist.format).toBe(2);
+    expect(mist.frame).toBe("classic");
+    expect(mist.layout.sidebar).toBe("full");
+    expect(mist.material).toBe("solid");
+    expect(mist.look).toBeDefined();
+  });
+
+  it("has six own tokens in each mode (the limit is 24)", () => {
+    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-fill", "x-glyph", "x-lift", "x-pick", "x-shade", "x-soft"]);
+  });
+
+  it("draws the selected tab and row from x-pick, and hover from x-soft", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(c["tab-sel-c"]).toBe(mist[mode].x["x-pick"]);
+      expect(c["row-sel-c"]).toBe(mist[mode].x["x-pick"]);
+      expect(c["row-hov-c"]).toBe(mist[mode].x["x-soft"]);
+    }
+  });
+});
+
+describe("Mist: contrast (spec 8.1 as thresholds)", () => {
+  it("every plain fill keeps ink, ink2, muted and faint at 4.5 or more", () => {
+    for (const mode of MODES) {
+      const fills = plainFills(mode);
+      expect(fills.length, mode).toBeGreaterThanOrEqual(10);
+      for (const [name, fill] of fills) for (const [i, r] of worst(mist[mode], fill).entries()) expect(r, `${mode} ${name} ${fill} ${INKS[i]}`).toBeGreaterThanOrEqual(TEXT_MIN);
+    }
+  });
+
+  it("every accent fill's worst case keeps ink, ink2 and muted at 4.5 or more and faint at 3 or more", () => {
+    for (const mode of MODES) {
+      const [a, b, c, d] = accentFillWorst(mode);
+      for (const [name, r] of [["ink", a], ["ink2", b], ["muted", c]] as const) expect(r, `${mode} ${name}`).toBeGreaterThanOrEqual(TEXT_MIN);
+      expect(d, `${mode} faint`).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+
+  it("the seven surfaces keep all four inks at 4.5 or more", () => {
+    for (const mode of MODES) for (const s of SURFACES) for (const [i, r] of worst(mist[mode], mist[mode][s]).entries()) expect(r, `${mode} ${s} ${INKS[i]}`).toBeGreaterThanOrEqual(TEXT_MIN);
+  });
+
+  it("the field ring is 3 or more against every surface, at rest and on hover", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(ringWorst(mode, c["field-sh"] as string), `${mode} rest`).toBeGreaterThanOrEqual(MARK_MIN);
+      expect(ringWorst(mode, c["field-hov-sh"] as string), `${mode} hover`).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+
+  it("a selected row's ink keeps 4.5 on its fill, and a chip's glyph keeps 3 on its fill", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string), mode).toBeGreaterThanOrEqual(TEXT_MIN);
+      expect(contrastRatio(c["chip-glyph-c"] as string, c["chip-c"] as string), mode).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+
+  it("a hovered row differs from the sidebar plane by at least 1.05, in both modes", () => {
+    for (const mode of MODES) expect(contrastRatio(packLook(mist, mode).c["row-hov-c"] as string, mist[mode].side), mode).toBeGreaterThanOrEqual(1.05);
+  });
+
+  it("a selected row stands further from the ground than a hovered one, and neither is the grouping grey", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      const away = (fill: string) => contrastRatio(fill, mist[mode].ground);
+      expect(away(c["row-sel-c"] as string), mode).toBeGreaterThan(away(c["row-hov-c"] as string));
+      expect(c["row-hov-c"]).not.toBe(mist[mode].x["x-fill"]);
+      expect(c["row-sel-c"]).not.toBe(mist[mode].x["x-fill"]);
+    }
+  });
+});
+
+
+/** Spec 8.1 as data: the ratios of ink, ink2, muted, faint on each surface and fill, to two decimals. A change to a Mist colour shows here as one diff. */
+const TABLE: Record<PackMode, Record<string, number[]>> = {
+  light: {
+    "ground": [18.88, 15.52, 6.29, 5.25],
+    "raised": [18.88, 15.52, 6.29, 5.25],
+    "raised2": [17.17, 14.11, 5.72, 4.77],
+    "desk": [17.17, 14.11, 5.72, 4.77],
+    "side": [17.94, 14.74, 5.97, 4.99],
+    "wash": [17.17, 14.11, 5.72, 4.77],
+    "field": [18.88, 15.52, 6.29, 5.25],
+    "tab.selected.fill": [16.28, 13.38, 5.42, 4.53],
+    "seg.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "seg-thumb.rest.fill": [18.88, 15.52, 6.29, 5.25],
+    "row.hover.fill": [16.87, 13.87, 5.62, 4.69],
+    "row.selected.fill": [16.28, 13.38, 5.42, 4.53],
+    "row.selected.tile-fill": [18.88, 15.52, 6.29, 5.25],
+    "row.selected.badge-fill": [18.88, 15.52, 6.29, 5.25],
+    "tile.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "badge.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "chip.rest.fill": [18.88, 15.52, 6.29, 5.25],
+    "button.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "group.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "tile-accent.rest.fill (worst accent)": [15.84, 13.02, 5.27, 4.40],
+    "field ring (rest, hover) against the worst surface": [4.77, 5.72],
+    "row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill": [16.28, 4.65],
+    "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.10, 1.16],
+  },
+  dark: {
+    "ground": [16.46, 13.96, 7.75, 6.47],
+    "raised": [16.46, 13.96, 7.75, 6.47],
+    "raised2": [15.39, 13.05, 7.24, 6.05],
+    "desk": [13.52, 11.46, 6.36, 5.31],
+    "side": [15.06, 12.77, 7.09, 5.92],
+    "wash": [14.72, 12.49, 6.93, 5.79],
+    "field": [16.46, 13.96, 7.75, 6.47],
+    "tab.selected.fill": [13.17, 11.17, 6.20, 5.17],
+    "seg.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "seg-thumb.rest.fill": [12.13, 10.29, 5.71, 4.77],
+    "row.hover.fill": [14.21, 12.05, 6.69, 5.58],
+    "row.selected.fill": [13.17, 11.17, 6.20, 5.17],
+    "row.selected.tile-fill": [12.13, 10.29, 5.71, 4.77],
+    "row.selected.badge-fill": [12.13, 10.29, 5.71, 4.77],
+    "tile.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "badge.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "chip.rest.fill": [12.13, 10.29, 5.71, 4.77],
+    "button.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "group.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "tile-accent.rest.fill (worst accent)": [13.52, 11.46, 6.36, 5.31],
+    "field ring (rest, hover) against the worst surface": [5.31, 6.36],
+    "row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill": [13.17, 5.39],
+    "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.14, 1.25],
+  },
+};
+
+function measured(mode: PackMode): Record<string, number[]> {
+  const p = mist[mode];
+  const c = packLook(mist, mode).c;
+  const rows: Record<string, number[]> = {};
+  for (const s of SURFACES) rows[s] = worst(p, p[s]);
+  for (const [name, fill] of plainFills(mode)) rows[name] = worst(p, fill);
+  rows["tile-accent.rest.fill (worst accent)"] = accentFillWorst(mode);
+  rows["field ring (rest, hover) against the worst surface"] = [ringWorst(mode, c["field-sh"] as string), ringWorst(mode, c["field-hov-sh"] as string)];
+  rows["row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill"] = [contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string), contrastRatio(c["chip-glyph-c"] as string, c["chip-c"] as string)];
+  rows["row.hover.fill, row.selected.fill against side; selected against ground"] = [contrastRatio(c["row-hov-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.ground)];
+  return Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v.map(round2)]));
+}
+
+describe("Mist: the 8.1 table", () => {
+  it("holds the numbers of the file, to two decimals (one diff when a colour changes)", () => {
+    for (const mode of MODES) expect(measured(mode), mode).toEqual(TABLE[mode]);
+  });
+});
+
+describe("Mist: compiled output (spec 3.3)", () => {
+  it("is the 3.3 block for an app in both modes: 36 variables and 10 marks", () => {
+    for (const mode of MODES) {
+      const look = packLook(mist, mode);
+      expect(Object.keys(look.c), mode).toHaveLength(36);
+      expect(look.m, mode).toHaveLength(10);
+      expect(look, mode).toEqual(EXPECTED[mode]);
+    }
+  });
+
+  it("is the same for an app as through compileLook with the pack's own accent (the default)", () => {
+    for (const mode of MODES) expect(compileLook(mist.look, tokens(mist[mode]), { target: "app", accent: mist[mode].accent ?? undefined }), mode).toEqual(EXPECTED[mode]);
+  });
+
+  it("differs between the app and css targets in exactly the four variables that use $accent (Z6)", () => {
+    for (const mode of MODES) {
+      const app = compileLook(mist.look, tokens(mist[mode]), { target: "app" });
+      const css = compileLook(mist.look, tokens(mist[mode]), { target: "css" });
+      expect(css.m, mode).toEqual(app.m);
+      expect(Object.keys(css.c), mode).toEqual(Object.keys(app.c));
+      const differing = Object.keys(app.c).filter((k) => app.c[k] !== css.c[k]);
+      expect(differing, mode).toEqual(["tilea-c", "tilea-sh", "field-sh", "field-hov-sh"]);
+      expect(css.c["tilea-c"], mode).toMatch(/^color-mix\(in srgb, var\(--sys-accent\) 8%, #[0-9a-f]{6}\)$/);
+      for (const k of ["tilea-sh", "field-sh", "field-hov-sh"]) expect(css.c[k], `${mode} ${k}`).toContain("var(--sys-accent)");
+      for (const k of differing) expect(app.c[k], `${mode} ${k}`).not.toContain("var(");
+    }
+  });
+});
+
+describe("Mist: what an app is sent", () => {
+  beforeEach(() => { setAppearanceDepsForTests({ save: async () => ({}), now: () => 1_000_000 }); });
+  afterEach(() => { userPacks.value = userPacks.value.filter((u) => u.id !== mist.id); setThemePack(null); });
+
+  /** The `mb` parameter `withBoot` puts on an app frame's address, with Mist chosen (it is not a built-in, so it goes in as a person's own pack for the test). */
+  function bootParam(mode: PackMode): string {
+    const before = [themePref.value, contrastPref.value] as const;
+    userPacks.value = [...userPacks.value.filter((u) => u.id !== mist.id), mist];
+    setThemePack(mist.id);
+    themePref.value = mode;
+    contrastPref.value = "system";
+    try { return withBoot("http://x/app?view=a", "dev.c.app").split("&mb=")[1] ?? ""; } finally { themePref.value = before[0]; contrastPref.value = before[1]; }
+  }
+
+  it("keeps the encoded boot parameter below 4096 in both modes (spec 4.5)", () => {
+    for (const mode of MODES) expect(bootParam(mode).length, mode).toBeLessThan(4096);
+  });
+
+  it("carries the whole look beside the scheme and the tokens", () => {
+    for (const mode of MODES) {
+      const mb = JSON.parse(decodeURIComponent(bootParam(mode))) as { d: number; t: unknown; c: Record<string, string>; m: string[] };
+      expect(mb.d).toBe(mode === "dark" ? 1 : 0);
+      expect(mb.t).not.toBeNull();
+      expect(mb.c).toEqual(EXPECTED[mode].c);
+      expect(mb.m).toEqual(MARKS);
+    }
+  });
+});
