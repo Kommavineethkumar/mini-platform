@@ -11,19 +11,19 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Shell (`shell.html`) | 23 | 0 | 11 | 0 | 0 | 34 |
 | Sidebar (`sidebar.html`) | 15 | 0 | 14 | 4 | 0 | 33 |
 | Start (`start.html`) | 28 | 0 | 13 | 5 | 0 | 46 |
-| Agent (`agent.html`) | 30 | 10 | 36 | 3 | 0 | 79 |
+| Agent (`agent.html`) | 33 | 10 | 33 | 3 | 0 | 79 |
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
 | Browse (`browse.html`) | 65 | 0 | 32 | 10 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 37 | 1 | 56 | 4 | 1 | 99 |
 | Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **329** | **15** | **254** | **41** | **1** | **640** |
+| **All flows** | **332** | **15** | **251** | **41** | **1** | **640** |
 | New in the vision only (31) | 0 | 0 | 6 | 24 | 1 | 31 |
 
 Read it honestly:
 
-- **51% of flows are Shipped** (329), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 329 Shipped flows, 230 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **52% of flows are Shipped** (332), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 332 Shipped flows, 233 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -249,7 +249,7 @@ Normalising the labels:
 | [ACC-23](start.html#flow=ACC-23) New tab / start page | Shipped | — | read | start-command.md |
 | [ACC-24](start.html#flow=ACC-24) Guest or limited member context | Partial | Names-only directory and the app limits were not found | shallow | start-command.md |
 
-### Agent (`agent.html`): Shipped 30 · Shipped (unverified) 10 · Partial 36 · Missing 3
+### Agent (`agent.html`): Shipped 33 · Shipped (unverified) 10 · Partial 33 · Missing 3
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -263,7 +263,7 @@ Normalising the labels:
 | [AGT-08](agent.html#flow=AGT-08) Run inspector | Partial | Step list, trace on a shared axis, "What it can touch" panel exist. Big number is "N of M" with a progress bar, vision "14 steps" plus "3 reads · 1 write in Mini · 0 outside Mini". Receipt is a prose line plus an event list; vision is a Reversible chip and… | read | agent-flows-01-40.md |
 | [AGT-09](agent.html#flow=AGT-09) Pause, cancel, take over a run | Partial | Pause, Take over, Stop, Resume, Hand back all exist as inline buttons (vision: a row menu with a help sentence). The "Halted safely" card is missing: it should say what finished and what was left ("5 files moved, 6 untouched"); shipped shows a generic… | read | agent-flows-01-40.md |
 | [AGT-10](agent.html#flow=AGT-10) Side panel | Shipped | Switcher of bots and recent chats, current steps, "Allowed for this task" pills, compact composer. The vision's "This task: read this tab, no sending" chip is a list of action pills instead. | read | agent-flows-01-40.md |
-| [AGT-11](agent.html#flow=AGT-11) Tasks page | Partial | In-progress, "Waiting for a free slot (N of M slots in use)", recent runs and the 7-day bars exist. Missing: "7-day use 61%" in the header; a Remove button on queued rows (they only show a "Queued" pill); the "Opened … in a pane · Undo" toast. Section titles… | read | agent-flows-01-40.md |
+| [AGT-11](agent.html#flow=AGT-11) Tasks page | Shipped | Round 40 check: built on main (SHELL-IDEAS-BUILT "Flow AGT-11"). Header "Running 2 · queued 1 · 7-day use 61%", In progress / Queued for a slot / Last 7 days / Recent as small-capitals titles, Remove on a queued row of this view with Undo, and the "Opened …… | read | agent-flows-01-40.md |
 | [AGT-12](agent.html#flow=AGT-12) Choose autonomy mode | Partial | Ask/Full/Read exist as a composer menu (one line sub-text) and as Choice cards in Settings (default mode). Missing: the "Autonomy: How long is the leash?" card picker in the composer flow; the "Apply to: This chat only / All new chats" scope select (no code… | read | agent-flows-01-40.md |
 | [AGT-13](agent.html#flow=AGT-13) Approval card in the thread | Partial | In-thread card says "Allow {what}?" with risk pill and "Review"; the decision is a shell dialog titled with the summary. Missing: the four cells What / Where / Cost / Undo (dialog shows Asked by / Action / Permission / Expires plus raw detail). Buttons are… | read | agent-flows-01-40.md |
 | [AGT-14](agent.html#flow=AGT-14) Agent asks a question | Shipped | Choices as chips, free-text "Or write an answer", "Send answer", multi-question support, handoff variant. Vision's "Something else…" is a text box rather than a button; the "Run paused until you answer" line not found. | read | agent-flows-01-40.md |
@@ -271,11 +271,11 @@ Normalising the labels:
 | [AGT-16](agent.html#flow=AGT-16) Org policy caps the agent | Partial | Org rules show a lock and "Set by <org>" (rules.ts:47). Missing: a mode row "Cannot go above Ask" with "Set by <org>"; the mode control shown as locked with the reason ("Your organisation… set this. Ask your admin…"); the "<Org> updated its agent policy"… | read | agent-flows-01-40.md |
 | [AGT-17](agent.html#flow=AGT-17) Inspector beside the thread | Partial | Opens beside the thread with tabs. Tabs are Run, Plan, Changes, Timeline, Context, Bot (bots only); vision is Run, Plan, Changed files, Context, Rules, Health. No Rules tab ("rules that applied in this run"). No Health tab for ordinary chats (Model reachable… | read | agent-flows-01-40.md |
 | [AGT-18](agent.html#flow=AGT-18) What this run received | Partial | Review before launch with Remove / Put back (struck-through, dimmed), "Review again", and a record of what was sent. Missing: any token sizes (the vision shows "File · 9.1k tokens", total "7 items · 12.4k tokens"); the in-thread summary card "This run will… | read | agent-flows-01-40.md |
-| [AGT-19](agent.html#flow=AGT-19) Review a diff | Partial | Diff with line numbers, +/− counts, spoken "added/removed", per-hunk Open in Editor. The Editor review is read-only ("approve or deny it in Agent"); vision shows "Accept file" and "Ask for changes" in the Editor review. | read | agent-flows-01-40.md |
+| [AGT-19](agent.html#flow=AGT-19) Review a diff | Partial | Diff with line numbers, +/− counts, spoken "added/removed", per-hunk Open in Editor. The Editor review is read-only ("approve or deny it in Agent"); vision shows "Accept file" and "Ask for changes" in the Editor review. Round 40: left as is: Accept file and… | read | agent-flows-01-40.md |
 | [AGT-20](agent.html#flow=AGT-20) Change set: approve, reject, revert | Partial | Change-set card with "Not atomic" pill, per-file outcome pills, Approve and write / Reject / Revert what was written, cut-off warning. Differences: list rows ("edit/new +n −n") not a File/Change/Outcome table (no "Move 12 files"); buttons differ (vision… | read | agent-flows-01-40.md |
 | [AGT-21](agent.html#flow=AGT-21) Changes pane (git) | Shipped | Unstaged/Staged tabs, stage/unstage/discard, commit message, Create PR. Stage/Discard are icon-only; vision uses text buttons. | read | agent-flows-01-40.md |
 | [AGT-22](agent.html#flow=AGT-22) Checkpoint and rewind | Partial | Per-run file rewind with preview, conflict handling, overwrite checkbox. Missing: turn picker with "Rewind to here"/"Later", tab restore, manual "Add a checkpoint", "Undo rewind". ui/rewind.ts is retry/edit-and-resend, not checkpoints. | read | agent-flows-01-40.md |
-| [AGT-23](agent.html#flow=AGT-23) Fork or branch a chat | Partial | Fork is an icon on a message with a "Forked from" badge and an inline 1/2 stepper. Missing: message ⋯ menu (Copy / Fork / Delete), confirm card, side-by-side "Compare branches". | read | agent-flows-01-40.md |
+| [AGT-23](agent.html#flow=AGT-23) Fork or branch a chat | Shipped | Round 40 check: built on main (SHELL-IDEAS-BUILT "Flow AGT-23"). Message ⋯ menu with Copy and Fork from here, a Fork card that says what the new chat takes, and a read-only side-by-side "Compare branches". Differences: no Delete in the menu (the Agent keeps… | read | agent-flows-01-40.md |
 | [AGT-24](agent.html#flow=AGT-24) Chat timeline | Shipped | Grouped by day, typed rows, click scrolls the thread. | read | agent-flows-01-40.md |
 | [AGT-25](agent.html#flow=AGT-25) Worktree thread | Partial | Fields "What is it for?", Branch, Base branch, "Start from"; button "Make thread". No Repository field. Remove worktree and Create PR exist; the "Done in the worktree" merge/discard card was not found in the UI. | read | agent-flows-01-40.md |
 | [AGT-26](agent.html#flow=AGT-26) Memory sheet | Partial | Tabs Items / Remembered / Suggested / Tasks / Faded / Files / History with Pin/Edit/Forget (icon-only). Tab set differs from vision; "Move scope" not verified. | read | agent-flows-01-40.md |
@@ -302,7 +302,7 @@ Normalising the labels:
 | [AGT-47](agent.html#flow=AGT-47) Bot working memory | Partial | Edit / add / delete keys work. Vision shows a sixth "Memory" tab; shipped puts memory in a card on the Behaviour tab, so the tab strip differs. | read | agent-flows-41-79.md |
 | [AGT-48](agent.html#flow=AGT-48) Fleet and bot packs | Partial | Vision chips are Needs you / Idle / Scheduled with a "Next run" column. Shipped uses Circuit open / Needs attention / Recovering / Paused / On demand / Healthy plus counts, no Next run column. Import has a plan-then-apply step, which the vision lacks. "Paused… | read | agent-flows-41-79.md |
 | [AGT-49](agent.html#flow=AGT-49) Bot mail | Partial | Vision has Inbox / Answers / Held tabs with a count, and a held card with "Start it / Delete". Shipped is one list per bot; held mail gets Start / Ignore. No tabs, no Delete. Address copy and accepted senders are present. | read | agent-flows-41-79.md |
-| [AGT-50](agent.html#flow=AGT-50) Bot takes work from boards | Partial | Start / Post / Turn down exist. Vision rule is "only tasks tagged #invoice, max 3 at once" plus two toggles; shipped is a per-source table (Starts on its own / Waits for my Start / Never). No tag filter or concurrency cap found in core/work.ts. | read | agent-flows-41-79.md |
+| [AGT-50](agent.html#flow=AGT-50) Bot takes work from boards | Shipped | Round 40 (AGT-50): Bot Studio's work rules now have "Only tasks tagged #invoice" and "At most N at once" for board tasks. A task without the tag waits for the owner's Start (the Work page says "Not tagged #invoice, so it waits for your Start."); over the… | read | agent-flows-41-79.md |
 | [AGT-51](agent.html#flow=AGT-51) Delete a bot | Shipped | Names the bot, Cancel has focus, preview of what goes/stays. Did not compare the listed items (picture, memory, triggers, run record) one by one. | shallow | agent-flows-41-79.md |
 | [AGT-52](agent.html#flow=AGT-52) Bot picture and past chats | Shipped | Picture upload/remove held until Save, filed chats read-only. "Start fresh" action itself not located. | shallow | agent-flows-41-79.md |
 | [AGT-53](agent.html#flow=AGT-53) Connect an external agent (MCP) | Partial | Copy blocks for Claude Code, generic stdio JSON and HTTP only. Vision has Claude Code / Codex / Cursor / Any client tabs. The "wants to connect" request lives on the Requests page, and the tool list after approval is not shown on this page. | read | agent-flows-41-79.md |
@@ -326,11 +326,11 @@ Normalising the labels:
 | [AGT-71](agent.html#flow=AGT-71) Prompt-injection guard | Shipped | Untrusted wrapping, scan, drop to Ask even in Full. "Memory proposal held" not checked. | shallow | agent-flows-41-79.md |
 | [AGT-72](agent.html#flow=AGT-72) Activity log | Shipped | Summary cards, filters, event sheet, redaction import, JSON export. Heat grid present in logic (heatDays). | shallow | agent-flows-41-79.md |
 | [AGT-73](agent.html#flow=AGT-73) Agent builds a widget | Shipped | Spec queued from dashboard.widget.add.v1, applied to the dashboard. Edit/remove UI not checked. | shallow | agent-flows-41-79.md |
-| [AGT-74](agent.html#flow=AGT-74) Research mode (new) | Partial | Toggle exists and the flag is passed on. I found no separate research store and no cited-report view in apps/agent/src. | read | agent-flows-41-79.md |
-| [AGT-75](agent.html#flow=AGT-75) Watchers (new) | Partial | Only a compare-page primitive (page-watch: baseline and changed flag). No watch schedule, selector diff, or notify / run-task UI. agent-trust.md said Missing. | read | agent-flows-41-79.md |
-| [AGT-76](agent.html#flow=AGT-76) Agent over Slack, Telegram, Discord (new) | Missing | No Telegram or Discord code under apps/, ui/, crates/ (grep). Slack not separately grepped. No pairing code, no four-cell card mirror. | read | agent-flows-41-79.md |
-| [AGT-77](agent.html#flow=AGT-77) Computer use (new) | Missing | No computer-use code or desktop-access grant found (grep). | read | agent-flows-41-79.md |
-| [AGT-78](agent.html#flow=AGT-78) Team bots and shared compute | Partial | Team bots can be added to my agent; shared compute is a separate page of structured data jobs with a "Your team's share" line. Bot work is not routed through the pool, and no budget shows on the bot. | read | agent-flows-41-79.md |
+| [AGT-74](agent.html#flow=AGT-74) Research mode (new) | Partial | Round 40 (AGT-74): a finished Research run's answer now shows as a cited report: "Report · Cited · N sources", the pages the run read numbered in order (title and site, each opening the page), Copy report and Save to Notes (notes.create.v1). Still missing… | read | agent-flows-41-79.md |
+| [AGT-75](agent.html#flow=AGT-75) Watchers (new) | Partial | Only a compare-page primitive (page-watch: baseline and changed flag). No watch schedule, selector diff, or notify / run-task UI. agent-trust.md said Missing. Round 40: not built: a watch on a schedule fetches pages on its own (new traffic off the device) and… | read | agent-flows-41-79.md |
+| [AGT-76](agent.html#flow=AGT-76) Agent over Slack, Telegram, Discord (new) | Missing | No Telegram or Discord code under apps/, ui/, crates/ (grep). Slack not separately grepped. No pairing code, no four-cell card mirror. Round 40: not built: needs a relay or pairing service (new server routes) and sends chat off the device. | read | agent-flows-41-79.md |
+| [AGT-77](agent.html#flow=AGT-77) Computer use (new) | Missing | No computer-use code or desktop-access grant found (grep). Round 40: not built: desktop control needs the Rust host. | read | agent-flows-41-79.md |
+| [AGT-78](agent.html#flow=AGT-78) Team bots and shared compute | Partial | Team bots can be added to my agent; shared compute is a separate page of structured data jobs with a "Your team's share" line. Bot work is not routed through the pool, and no budget shows on the bot. Round 40: left as is: routing bot work through the pool and… | read | agent-flows-41-79.md |
 | [AGT-79](agent.html#flow=AGT-79) Joint run across teams | Shipped | Propose who pays, approve, reconcile, cancel. Button reads "Propose who pays" (vision "Start joint run"). Live progress display not checked. | shallow | agent-flows-41-79.md |
 
 ### Command (`command.html`): Shipped 19 · Partial 28
