@@ -332,9 +332,9 @@ button, input, textarea, select {
 }
 /* Reduced motion: the in-app setting (html[data-motion="reduced"]) or the system setting, unless the person picked
    Full in Settings. Movement collapses to short fades; loops stop. */
-:root[data-motion="reduced"] { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; }
+:root[data-motion="reduced"] { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; --press-scale: 1; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; }
+  :root:not([data-motion="full"]) { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; --press-scale: 1; }
 }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

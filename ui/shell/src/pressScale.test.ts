@@ -18,18 +18,20 @@ const ALLOWED = [".sidebar .sb-site:active .sb-site-icon"];
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 
 /** `file: selector` for every `:active` rule (outside the packs) that scales something by anything but the token. */
-function offenders(): string[] {
+function offenders(records: { f: string; text: string }[]): string[] {
   const out: string[] = [];
-  for (const { f, text } of files) {
+  for (const { f, text } of records) {
     if (f.startsWith(PACK_DIR)) continue;
     for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
       const sel = norm(m[1] ?? "");
       if (!sel.includes(":active") || ALLOWED.includes(sel)) continue;
       for (const decl of (m[2] ?? "").split(";")) {
         const [prop, ...rest] = decl.split(":");
+        const name = norm(prop ?? "");
         const value = norm(rest.join(":"));
-        if (!["transform", "scale"].includes(norm(prop ?? "")) || !/scale/.test(value)) continue;
-        if (value.replace("scale(var(--press-scale))", "").includes("scale")) out.push(`${f}: ${sel}`);
+        // The standalone `scale:` property must be exactly the token; `transform` may hold other functions, but any scale in it must be the token.
+        const wrong = name === "scale" ? value !== "var(--press-scale)" : name === "transform" && value.replaceAll("scale(var(--press-scale))", "").includes("scale");
+        if (wrong) out.push(`${f}: ${sel}`);
       }
     }
   }
@@ -43,7 +45,26 @@ describe("one press scale", () => {
   });
 
   it("every :active rule that scales a control uses scale(var(--press-scale))", () => {
-    expect(offenders()).toEqual([]);
+    expect(offenders(files)).toEqual([]);
+  });
+
+  it("--press-scale is 1 under reduced motion, in the in-app form and the system form", () => {
+    const tokens = readFileSync(join(kit, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(tokens).toMatch(/:root\[data-motion="reduced"\]\s*\{[^}]*--press-scale:\s*1\s*;/);
+    expect(tokens).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*:root:not\(\[data-motion="full"\]\)\s*\{[^}]*--press-scale:\s*1\s*;/,
+    );
+  });
+
+  it("the scanner reports a wrong press scale in any form and passes the token", () => {
+    const run = (text: string) => offenders([{ f: "x.css", text }]);
+    expect(run(".x:active { scale: .96; }")).toEqual(["x.css: .x:active"]);
+    expect(run(".x:active { transform: translateY(1px) scale(.98); }")).toEqual(["x.css: .x:active"]);
+    expect(run("@media (min-width: 1px) { .x:active { scale: .96; } }")).toEqual(["x.css: .x:active"]);
+    expect(run(".a, .x:active { scale: .96; }")).toEqual(["x.css: .a, .x:active"]);
+    expect(run(".x:active { scale: var(--press-scale); }")).toEqual([]);
+    expect(run(".x:active { transform: scale(var(--press-scale)); }")).toEqual([]);
+    expect(run("@keyframes k { 50% { transform: scale(.9); } }")).toEqual([]);
   });
 
   it("reads the kit and the shell, and the one known icon is the only thing allowed", () => {
