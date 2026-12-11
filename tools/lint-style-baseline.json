@@ -218,7 +218,7 @@
       "radius": 9,
       "spacing": 32,
       "shadow": 5,
-      "duration": 13
+      "duration": 10
     },
     "apps/island/src/ui/draw.ts": {
       "color": 1
@@ -420,7 +420,7 @@
       "spacing": 30,
       "shadow": 7,
       "zIndex": 15,
-      "duration": 6
+      "duration": 5
     },
     "apps/recipes/src/ui/styles.css": {
       "fontSize": 12,
@@ -469,7 +469,7 @@
       "spacing": 42,
       "shadow": 15,
       "zIndex": 8,
-      "duration": 6
+      "duration": 5
     },
     "apps/terminal/src/App.tsx": {
       "fontSize": 1,
@@ -600,8 +600,7 @@
       "duration": 9
     },
     "ui/shell/src/frame/frames/frames.css": {
-      "zIndex": 2,
-      "duration": 1
+      "zIndex": 2
     },
     "ui/shell/src/frame/frames/island/island.css": {
       "fontSize": 8,
@@ -916,7 +915,7 @@
       "spacing": 3,
       "shadow": 1,
       "zIndex": 1,
-      "duration": 5
+      "duration": 2
     },
     "ui/shell/src/pages/widgets/suggested.css": {
       "fontSize": 2,
@@ -941,7 +940,7 @@
       "color": 21
     },
     "ui/shell/src/styles.css": {
-      "color": 42,
+      "color": 41,
       "fontSize": 12,
       "radius": 4,
       "spacing": 18,

@@ -479,7 +479,7 @@
 .net-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
 .net-node.dim { opacity: .18; }
 .net-node.dragging { z-index: 3; opacity: 1; }
-.net-orb { display: block; width: 36px; height: 36px; border-radius: var(--r-round); flex: none; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); transition: box-shadow 120ms var(--ease), transform 120ms var(--ease); }
+.net-orb { display: block; width: 36px; height: 36px; border-radius: var(--r-round); flex: none; box-shadow: 0 0 0 2px var(--raised), 0 1px 3px rgba(0,0,0,.12); transition: box-shadow var(--t-swap, 0ms), transform 120ms var(--ease); }
 .net-tile-wrap { position: relative; display: block; width: 36px; height: 36px; flex: none; }
 .net-tier { position: absolute; top: -2px; right: -2px; width: 9px; height: 9px; border-radius: var(--r-round); box-shadow: 0 0 0 2px var(--raised); }
 .net-lv { position: absolute; left: 50%; bottom: -7px; transform: translateX(-50%); padding: 0 var(--sp-15); border-radius: var(--c-badge-r, 99px); background: var(--raised); color: var(--agent-ink, var(--ink)); font-size: 9.5px; font-weight: var(--fw-bold); line-height: 15px; box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px rgba(0,0,0,.08); white-space: nowrap; font-variant-numeric: tabular-nums; }

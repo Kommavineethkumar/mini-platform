@@ -1,8 +1,8 @@
 // A frame's hover, press and selected colour changes land at once, the way a native control's do. Fading them over
 // 140 to 220 ms made every frame feel a beat behind the pointer. The slower, deliberate swaps (a whole-shell
 // background at .3s and up), entrance, spring and layout motion keep their time.
-import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -12,8 +12,28 @@ const COLOUR = new Set(["color", "background", "background-color", "border-color
 const FILES = readdirSync(here, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(here, d.name)).filter((f) => f.endsWith(".css")).map((f) => join(d.name, f)));
-// Apps whose hover colour changes were retired from a timed fade too (paths from the repo root's apps/ folder).
-const APP_FILES = ["capital/src/styles.css", "island/src/styles.css", "recipes/src/ui/styles.css"].map((f) => join(here, "../../../../../apps", f));
+const REPO = join(here, "../../../../..");
+/** Every stylesheet under apps/<app>/src and ui/shell/src, so a timed colour fade cannot return anywhere unnoticed. */
+function stylesheets(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    if (d.name === "node_modules" || d.name === "dist") return [];
+    const path = join(dir, d.name);
+    return d.isDirectory() ? stylesheets(path) : d.name.endsWith(".css") ? [path] : [];
+  });
+}
+const SHEETS = [
+  ...readdirSync(join(REPO, "apps"), { withFileTypes: true })
+    .filter((d) => d.isDirectory())
+    .flatMap((d) => (existsSync(join(REPO, "apps", d.name, "src")) ? stylesheets(join(REPO, "apps", d.name, "src")) : [])),
+  ...stylesheets(join(REPO, "ui/shell/src")),
+];
+/** Quick colour fades that are motion rather than a hover or press response, keyed by repo-relative file. */
+const MOTION: Record<string, string[]> = {
+  // The listening orb's halo follows the live input level every frame; a swap would make the meter stutter.
+  "apps/voice/src/styles.css": ["box-shadow 70ms linear"],
+  // The ghost switch in the rehearsal animation is delayed choreography, not a response to the pointer.
+  "ui/shell/src/frame/rehearse.css": ["background-color var(--dur-base, 180ms) var(--ease)"],
+};
 
 /** Each `property timing` item of every transition declaration, split on top-level commas. */
 function transitionItems(css: string): string[] {
@@ -35,12 +55,23 @@ function transitionItems(css: string): string[] {
 }
 
 describe("frame colour transitions", () => {
-  it("finds the frame stylesheets", () => {
+  it("finds the frame and app stylesheets", () => {
     expect(FILES.length).toBeGreaterThanOrEqual(9);
+    expect(SHEETS.length).toBeGreaterThanOrEqual(30);
+    expect(SHEETS.some((f) => f.endsWith("apps/teamboard/src/styles.css"))).toBe(true);
   });
 
-  it.each([...FILES.map((f) => join(here, f)), ...APP_FILES])("%s has no timed quick colour fade", (file) => {
+  it("every motion exemption still names a real transition", () => {
+    for (const [file, items] of Object.entries(MOTION)) {
+      const found = transitionItems(readFileSync(join(REPO, file), "utf8"));
+      for (const item of items) expect(found).toContain(item);
+    }
+  });
+
+  it.each([...FILES.map((f) => join(here, f)), ...SHEETS])("%s has no timed quick colour fade", (file) => {
+    const allowed = MOTION[relative(REPO, file)] ?? [];
     const slow = transitionItems(readFileSync(file, "utf8")).filter((item) => {
+      if (allowed.includes(item)) return false;
       const [prop, ...rest] = item.split(/\s+/);
       const quick = /(?<![\w.#-])(\d*\.\d+|\d+)(m?s)\b/.exec(rest.join(" "));
       const seconds = quick ? Number(quick[1]) / (quick[2] === "ms" ? 1000 : 1) : 0;

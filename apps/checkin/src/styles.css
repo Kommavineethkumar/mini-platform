@@ -26,7 +26,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   padding: var(--sp-35) var(--sp-4);
   background: var(--c-card-c, var(--raised));
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
-  transition: box-shadow var(--dur-fast, 120ms) var(--ease, ease), background var(--dur-fast, 120ms) var(--ease, ease);
+  transition: box-shadow var(--t-swap, 0ms), background var(--t-swap, 0ms);
 }
 .entry:hover { box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .entry-head, .signoff { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--sp-2); }
