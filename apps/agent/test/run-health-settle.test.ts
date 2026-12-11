@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { RunGuard } from "../src/core/guard";
 import { runTurn } from "../src/core/loop";
 import { readRing, runStampKey, stampRun } from "../src/core/run-health-store";
@@ -17,6 +17,18 @@ class HealthThrowsKv extends MemoryKv {
   }
   override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
     if (health(key)) throw new Error("disk full");
+    return super.compareExchange(key, expected, replacement);
+  }
+}
+
+/** A store whose run-health writes never resolve: a hung disk. */
+class HealthHangsKv extends MemoryKv {
+  override async set(key: string, value: unknown): Promise<void> {
+    if (health(key)) return new Promise<void>(() => undefined);
+    return super.set(key, value);
+  }
+  override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+    if (health(key)) return new Promise<boolean>(() => undefined);
     return super.compareExchange(key, expected, replacement);
   }
 }
@@ -63,6 +75,8 @@ describe("run health: stamping at settle", () => {
     expect(healthKeys(p)).toEqual([]);
   });
 
+  // `stampRun` catches storage errors itself and returns "failed", so this checks stampRun's contract through runTurn;
+  // loop.ts's own catch is covered in run-health-settle-guard.test.ts.
   it("a throwing KV does not change the run outcome, the settled event or the hook", async () => {
     const p = platform();
     p.store = new HealthThrowsKv();
@@ -111,6 +125,57 @@ describe("run health: stamping at settle", () => {
     const r = await runTurn(p, { text: "x", options: opts() });
     await stampRun(new AgentStore(p.store), p.store, r.run);
     expect((await readRing(p.store)).rows).toHaveLength(1);
+  });
+});
+
+describe("run health: the stamp is time-limited", () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("a store that never resolves does not hold runTurn past the budget", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const p = platform();
+    p.store = new HealthHangsKv();
+    const hooked: string[] = [];
+    let returned = false;
+    const turn = runTurn(p, { text: "x", options: opts({ hooks: { onSettled: ({ run }) => void hooked.push(run.status) } }) }).then((r) => { returned = true; return r; });
+    await vi.advanceTimersByTimeAsync(1_900);
+    expect(returned).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    const r = await turn;
+    expect(returned).toBe(true);
+    expect(r.run.status).toBe("done");
+    expect(settledEvents(p)).toHaveLength(1);
+    expect(hooked).toEqual(["done"]);
+  });
+
+  it("a deadline already past skips the stamp", async () => {
+    const p = platform();
+    Object.assign(p, { deadlineAt: Date.now() - 1_000 });
+    const r = await runTurn(p, { text: "x", options: opts() });
+    expect(r.run.id).toBeTruthy();
+    expect(await p.store.get(runStampKey(r.run.id))).toBeUndefined();
+    expect((await readRing(p.store)).rows).toHaveLength(0);
+    expect(healthKeys(p)).toEqual([]);
+  });
+
+  it("a deadline 500 ms ahead bounds the stamp to the time left, not 2000 ms", async () => {
+    const p = platform();
+    p.store = new HealthHangsKv();
+    Object.assign(p, { deadlineAt: Date.now() + 500 });
+    const t0 = Date.now();
+    await runTurn(p, { text: "x", options: opts() });
+    const took = Date.now() - t0;
+    expect(took).toBeLessThan(1_500);
+  });
+
+  it("a run the person stopped is still stamped", async () => {
+    const p = platform();
+    const ac = new AbortController();
+    p.gate = async () => { ac.abort(); };
+    const r = await runTurn(p, { text: "x", signal: ac.signal, options: opts() });
+    expect(r.run.status).toBe("stopped");
+    const stamp = await p.store.get<{ status: string }>(runStampKey(r.run.id));
+    expect(stamp?.status).toBe("stopped");
   });
 });
 

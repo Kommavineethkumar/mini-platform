@@ -269,6 +269,8 @@ const STEP_DIFF_TEXT = 4_000;
 const STEP_DIFF_CHARS = 12_000;
 /** The most model attempts one model step makes (retries and a fallback included). */
 const MAX_MODEL_ATTEMPTS = 6;
+/** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
+const STAMP_BUDGET_MS = 2_000;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -492,9 +494,11 @@ export async function runTurn(p: AgentPlatform, input: TurnInput): Promise<TurnR
       // a hook never changes how the run ended
     }
     // After the hook, so storage latency never delays it. Own try/catch: neither can affect the other, or the run's end.
+    // The stamp is time-limited and gives way to the deadline; backfill repairs a missed one. No signal: a stopped run is stamped too.
     if (!input.options.ephemeral && !input.options.dryRun && !result.run.ephemeral && !result.run.dryRun) {
+      const budget = p.deadlineAt === undefined ? STAMP_BUDGET_MS : Math.min(STAMP_BUDGET_MS, p.deadlineAt - Date.now());
       try {
-        await stampRun(new AgentStore(p.store), p.store, result.run);
+        if (budget > 0) await boundedHook(() => stampRun(new AgentStore(p.store), p.store, result.run), undefined, budget);
       } catch {
         // run health never changes how the run ended
       }
