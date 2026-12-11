@@ -87,7 +87,7 @@ describe("the inbox", () => {
     const rows = () => [...root.querySelectorAll(".portal-row")].map((r) => r.textContent ?? "");
     expect(rows()[0]).toContain("Mention");
     expect(rows()[1]).toContain("Hand-off");
-    const chip = (name: string) => buttons().find((b) => b.textContent?.startsWith(name))!;
+    const chip = (name: string) => { const b = buttons().find((x) => x.textContent?.startsWith(name)); if (!b) throw new Error(`no chip ${name}`); return b; };
     expect(chip("All")).toBeTruthy();
     act(() => chip("Hand-offs").click());
     expect(rows()).toHaveLength(1);

@@ -62,12 +62,13 @@ export interface WebhookDelivery {
   id: string; event: string; status: string; attempts: number; error: string | null; createdAt: number; deliveredAt: number | null;
 }
 
-export function normDelivery(r: any): WebhookDelivery {
+export function normDelivery(raw: unknown): WebhookDelivery {
+  const r: Record<string, unknown> = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
   return {
-    id: String(r?.id ?? ""), event: String(r?.eventAction ?? r?.event ?? ""), status: String(r?.status ?? "pending"),
-    attempts: n(r?.attempts), error: typeof r?.lastError === "string" && r.lastError ? r.lastError : null,
-    createdAt: n(r?.createdAt), deliveredAt: typeof r?.deliveredAt === "number" ? r.deliveredAt : null,
+    id: String(r.id ?? ""), event: String(r.eventAction ?? r.event ?? ""), status: String(r.status ?? "pending"),
+    attempts: n(r.attempts), error: typeof r.lastError === "string" && r.lastError ? r.lastError : null,
+    createdAt: n(r.createdAt), deliveredAt: typeof r.deliveredAt === "number" ? r.deliveredAt : null,
   };
 }
 

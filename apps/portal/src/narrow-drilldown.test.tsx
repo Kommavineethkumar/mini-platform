@@ -13,6 +13,7 @@ vi.mock("./sections/Approvals", () => ({ Approvals: () => h("section", null, "ap
 
 const root = document.createElement("div");
 const flush = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+function need<T>(v: T | null | undefined, what: string): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim().startsWith(name)) as HTMLButtonElement | undefined;
 
 function session(go = vi.fn(), section = "home"): Session {
@@ -49,8 +50,8 @@ it("shows the open section under a bar with Back, and no section picker", async 
 it("Back shows the drill-down list; a row opens its section", async () => {
   const go = vi.fn();
   await mount(session(go));
-  act(() => button("Back to all sections")!.click());
-  const nav = root.querySelector("nav[aria-label='Portal sections']")!;
+  act(() => need(button("Back to all sections"), "Back").click());
+  const nav = need(root.querySelector("nav[aria-label='Portal sections']"), "section list");
   expect(nav).toBeTruthy();
   expect([...nav.querySelectorAll("h2")].map((x) => x.textContent)).toEqual(["Halcyon Works", "Admin"]);
   expect(root.querySelector(".portal-topbar h1")?.textContent).toBe("Halcyon Works");
@@ -58,7 +59,7 @@ it("Back shows the drill-down list; a row opens its section", async () => {
   expect((root.querySelector("main") as HTMLElement).hidden).toBe(true);
   expect(nav.querySelector("[aria-current='page']")?.textContent).toContain("Home");
   expect(nav.textContent).toContain("4");
-  const approvals = [...nav.querySelectorAll("button")].find((b) => b.textContent?.includes("Approvals"))!;
+  const approvals = need([...nav.querySelectorAll("button")].find((b) => b.textContent?.includes("Approvals")), "Approvals row");
   act(() => approvals.click());
   expect(go).toHaveBeenCalledWith("approvals");
   expect(root.querySelector("nav[aria-label='Portal sections']")).toBeNull();
@@ -68,8 +69,8 @@ it("Back shows the drill-down list; a row opens its section", async () => {
 it("reopening the open section from the list does not navigate again", async () => {
   const go = vi.fn();
   await mount(session(go));
-  act(() => button("Back to all sections")!.click());
-  const home = [...root.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Home"))!;
+  act(() => need(button("Back to all sections"), "Back").click());
+  const home = need([...root.querySelectorAll("nav button")].find((b) => b.textContent?.includes("Home")), "Home row");
   act(() => (home as HTMLButtonElement).click());
   expect(go).not.toHaveBeenCalled();
   expect(root.querySelector("main")?.textContent).toContain("home body");

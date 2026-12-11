@@ -1564,7 +1564,7 @@ export const testWebhook = (o: string, id: string) => req<any>("POST", `/orgs/${
 /** The newest deliveries of one webhook (PTL-40), or `null` from a portal without the delivery log. */
 export const webhookDeliveries = async (o: string, id: string, limit = 20): Promise<WebhookDelivery[] | null> => {
   const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks/${enc(id)}/deliveries?limit=${limit}`));
-  return r === null ? null : asList<any>(r, "deliveries").map(normDelivery);
+  return r === null ? null : asList<unknown>(r, "deliveries").map(normDelivery);
 };
 
 export function normReviewItem(r: any): AccessReviewItem {

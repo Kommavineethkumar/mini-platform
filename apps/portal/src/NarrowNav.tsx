@@ -17,13 +17,13 @@ export function NarrowSectionList({ groups, current, badge, onOpen }: {
       {groups.map((g) => (
         <section key={g.label} class="portal-drill-group" aria-label={g.label}>
           <h2 class="portal-drill-head">{g.label}</h2>
-          <ul class="portal-drill-list" role="list">
+          <ul class="portal-drill-list">
             {g.items.map((x) => {
               const b = badge(x.id);
               return (
                 <li key={x.id}>
                   <ListRow icon={x.icon} title={x.label} selected={x.id === current} current="page"
-                    trail={<span class="portal-drill-trail">{b ? <span class="portal-drill-badge" aria-label={`${b} waiting`}>{b}</span> : null}<Icon name="right" size={14} /></span>}
+                    trail={<span class="portal-drill-trail">{b ? <span class="portal-drill-badge">{b}</span> : null}<Icon name="right" size={14} /></span>}
                     onClick={() => onOpen(x.id)} />
                 </li>
               );
