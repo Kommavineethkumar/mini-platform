@@ -227,7 +227,13 @@ describe("Wash by drop on the request card (Labs: Stain)", () => {
     // with nothing held, a press on a copy (or W) chooses instead of dropping
     await act(() => { must(targets()[0]).dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true, cancelable: true })); });
     expect(root.querySelector(".stain-swap")).toBeTruthy();
-    // Escape with nothing held is left to the card
+    // Escape with the menu open closes the menu only, with the focus back on the copy that opened it
+    const close = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    await act(() => { must(targets()[0]).dispatchEvent(close); });
+    expect(close.defaultPrevented).toBe(true);
+    expect(root.querySelector(".stain-swap")).toBeNull();
+    expect(document.activeElement).toBe(targets()[0]);
+    // Escape with nothing held and nothing open is left to the card
     const free = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
     await act(() => { must(targets()[0]).dispatchEvent(free); });
     expect(free.defaultPrevented).toBe(false);
