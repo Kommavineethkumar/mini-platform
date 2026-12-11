@@ -680,7 +680,7 @@ it.each(["stale click", "late fallback"] as const)("does not hand the previous F
   sdkMocks.send.mockClear();
   await act(async () => { open().click(); });
   expect(sdkMocks.send).toHaveBeenCalledExactlyOnceWith({
-    intent: "open.file", data: { path: "${workspace}/current.pdf", mime: "application/pdf" },
+    intent: "open.file", data: { path: "$" + "{workspace}/current.pdf", mime: "application/pdf" },
   });
 });
 
