@@ -17,16 +17,16 @@ describe("cleanNote", () => {
     expect(cleanNote("  The  \n tool\tfailed \u0007 twice ")).toBe("The tool failed twice");
   });
   it("drops a bidi override", () => {
-    expect(cleanNote("pay ‮gnp.exe‬ now")).toBe("pay gnp.exe now");
+    expect(cleanNote("pay \u202Egnp.exe\u202C now")).toBe("pay gnp.exe now");
   });
   it("drops zero-width and byte-order-mark characters", () => {
-    expect(cleanNote("a​b‍c﻿d")).toBe("abcd");
+    expect(cleanNote("a\u200Bb\u200Dc\uFEFFd")).toBe("abcd");
   });
   it("gives an empty string for a note of format characters only", () => {
-    expect(cleanNote("‮​")).toBe("");
+    expect(cleanNote("\u202E\u200B")).toBe("");
   });
   it("still folds a line separator and a no-break space to one space", () => {
-    expect(cleanNote("one two three")).toBe("one two three");
+    expect(cleanNote("one\u2028two\u00A0three")).toBe("one two three");
   });
   it("gives an empty string for anything but a string", () => {
     for (const v of [undefined, 5, {}, null, ["x"]]) expect(cleanNote(v)).toBe("");
@@ -70,7 +70,7 @@ describe("reportsOf", () => {
     ]);
   });
   it("cleans a stored note again on read", () => {
-    expect(reportsOf({ steps: [{ id: "s1", virtualKind: "report", input: { kind: "other", note: "hi‮evil" } }] })).toEqual([
+    expect(reportsOf({ steps: [{ id: "s1", virtualKind: "report", input: { kind: "other", note: "hi\u202Eevil" } }] })).toEqual([
       { kind: "other", note: "hievil", stepId: "s1" },
     ]);
   });
