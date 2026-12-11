@@ -186,7 +186,7 @@
 .sb-stackh .nm { font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-semibold); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-onscreen { animation: sb-rise var(--dur-enter) var(--ease); }
 @keyframes sb-rise { from { opacity: 0; transform: translateY(8px) } }
-.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: 9px; background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
+.sb-pilerow { display: flex; align-items: center; gap: var(--sp-3); min-height: 54px; width: calc(100% - 16px); margin: 0 var(--sp-2) var(--sp-05); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; flex: none; text-align: left; transition: background-color var(--dur-fast) var(--ease); }
 .sb-pilerow:hover { background: var(--sb-fill); }
 .sb-pilerow .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sb-pilerow .nm { font-size: calc(13px * var(--text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sb-label); }
@@ -222,7 +222,7 @@
 .sb-foot { min-height: 44px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 9px; }
 .sb-foot .ib { color: var(--sb-label2) !important; border-radius: var(--r-sm); }
 .sb-foot .ib:hover { background: var(--sb-fill2); color: var(--sb-label) !important; }
-.acct-btn { display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: 7px; min-width: 0; }
+.acct-btn { display: flex; align-items: center; gap: var(--sp-15); border: 0; background: transparent; min-height: var(--hit-sm, 24px); padding: 3px 5px; border-radius: var(--r-md); min-width: 0; }
 .acct-btn:hover { background: var(--sb-fill2); }
 .acct-btn .t { font-size: calc(12px * var(--text-scale, 1)); color: var(--sb-label2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
 
@@ -282,7 +282,7 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--sp-4)), transparent); /* style-ok: mask alpha stops, not colours */
 }
 .sidebar.rail .app-row { flex-direction: column; align-items: center; gap: var(--sp-05); }
-.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: 9px; }
+.sidebar.rail .app-btn { width: max(44px, var(--hit-lg, 34px)); height: max(36px, var(--hit, 28px)); border-radius: var(--r-lg); }
 .sidebar.rail .app-btn[aria-pressed="true"], .sidebar.rail .app-btn[aria-current="true"] { background: var(--sb-sel); box-shadow: var(--sb-selshadow); }
 /* The app in front still answers the pointer. After the rules above, which set the whole background. */
 .app-btn[aria-pressed="true"]:hover, .sidebar .app-btn[aria-pressed="true"]:hover { background-image: linear-gradient(var(--sb-fill), var(--sb-fill)); }
@@ -356,7 +356,7 @@
 .sidebar .sb-inbox-dot { margin: 0 1px 0 var(--sp-05); }
 .sidebar .sb-inbox-dot.unread { background: var(--sb-accent); }
 .sidebar .sb-inbox-dot.unread + .sb-inbox-open .sb-inbox-text > span { font-weight: var(--fw-semibold); }
-.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: 9px; }
+.sidebar .sb-inbox-open { gap: 9px; height: 100%; border-radius: var(--r-md); }
 .sidebar .sb-inbox-text small { font-size: calc(11.5px * var(--text-scale, 1)); margin-top: 1px; }
 .sidebar .sb-inbox-later { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border-radius: var(--r-sm); display: grid; place-items: center; opacity: 0; }
 .sidebar .sb-inbox-row:hover .sb-inbox-later, .sidebar .sb-inbox-row:focus-within .sb-inbox-later { opacity: 1; }
