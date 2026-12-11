@@ -151,7 +151,7 @@ Checks decision records (docs/PORTAL_API.md § Decision records) against a real,
 ## Merge gate
 
 ```sh
-tools/gate.sh --fast               # check-case, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
+tools/gate.sh --fast               # check-case, check-look-adoption, typecheck, lint (Biome + clippy ratchet), JS tests, cargo test
 tools/gate.sh                      # --fast plus browser suites, pnpm build, cargo build, cargo deny check bans licenses sources
 tools/gate.sh --e2e --binary PATH  # also run tools/e2e/gate-list.txt (binary exported as MINI_E2E_BINARY; required)
 bash tools/gate.test.sh            # tests for the gate itself
@@ -162,6 +162,7 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | Step | Command | In |
 |------|---------|----|
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
+| `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch) | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |
 | `lint-style` | `pnpm lint:style` | `--fast` and default |

@@ -11,6 +11,7 @@
     "test": "pnpm -r test",
     "check:case": "node tools/check-case.mjs",
     "check:look-adoption": "node tools/check-look-adoption.mjs",
+    "check:look-adoption:structure": "node tools/check-look-adoption.mjs --structure",
     "lint": "node tools/lint-ratchet.mjs",
     "lint:biome": "node tools/lint-ratchet.mjs --biome-only",
     "lint:style": "node tools/lint-style.mjs",

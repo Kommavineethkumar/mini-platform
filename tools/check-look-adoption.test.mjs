@@ -6,8 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkText, main, readBase, readSlots, scanMist } from "./check-look-adoption.mjs";
-import { FILL_FALLBACKS } from "./look-adoption-fills.mjs";
+import { baseIsHead, checkText, main, parseClamp, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
+import { FILL_FALLBACKS, isRadiusFallback, radiusPx } from "./look-adoption-fills.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slots = readSlots(root);
@@ -40,15 +40,34 @@ test("a changed fallback fails and names the rule and the declaration", () => {
   assert.match(errors[0], /border-radius: 6px/);
 });
 
-test("a file that changed some other declaration fails", () => {
-  const errors = check(".b { border-radius: 6px; color: red; }", ".b { border-radius: var(--c-btn-r, 6px); color: blue; }");
-  assert.equal(errors.length, 1);
-  assert.match(errors[0], /color: blue/);
+test("the zero-change proof is per hooked declaration: other edits to the file are not compared, and nothing is pinned to a commit", () => {
+  // A declaration that has no hook is not the checker's business: it may change, and rules may come and go.
+  assert.deepEqual(check(".b { border-radius: 6px; color: red; }", ".b { border-radius: var(--c-btn-r, 6px); color: blue; }"), []);
+  assert.deepEqual(check(".a { top: 0 }", ".a { top: 0 } .b { top: 1px }"), []);
+  assert.deepEqual(check(".a { top: 0 } .b { top: 1px }", ".a { top: 0 }"), []);
 });
 
-test("a rule added or removed fails", () => {
-  assert.equal(check(".a { top: 0 }", ".a { top: 0 } .b { top: 1px }").length, 1);
-  assert.equal(check(".a { top: 0 } .b { top: 1px }", ".a { top: 0 }").length, 1);
+test("a hook on a selector or property the merge-base version does not have fails", () => {
+  assert.match(check(".a { top: 0 }", ".b { border-radius: var(--c-btn-r, 6px); }").join("\n"), /not in the merge-base version/);
+  assert.match(check(".b { top: 0 }", ".b { border-radius: var(--c-btn-r, 6px); }").join("\n"), /not in the merge-base version/);
+  assert.match(check(".b { border-radius: 6px; }", "@media (min-width: 1px) { .b { border-radius: var(--c-btn-r, 6px); } }").join("\n"), /not in the merge-base version/);
+  assert.match(check(".b { border-radius: 6px; border-radius: 8px; }", ".b { border-radius: var(--c-btn-r, 7px); }").join("\n"), /"border-radius: 6px" or "border-radius: 8px"/);
+});
+
+test("a file that is already adopted at the merge-base passes against itself (a push to main)", () => {
+  const css = ".b { border-radius: var(--c-btn-r, 6px); background: var(--c-btn-c, var(--pill)); box-shadow: var(--c-btn-sh, none); }";
+  assert.deepEqual(check(css, css), []);
+});
+
+test("a hook in a file the merge-base does not have fails; a file with no hook passes", () => {
+  assert.match(checkText({ file: "n.css", base: null, current: ".b { border-radius: var(--c-btn-r, 6px); }", slots }).join("\n"), /not in the merge-base version/);
+  assert.deepEqual(checkText({ file: "n.css", base: null, current: ".b { border-radius: 6px; }", slots }), []);
+});
+
+test("a box-shadow hook may add a declaration the rule did not have, with the fallback none and no other", () => {
+  assert.deepEqual(check(".b { top: 0 }", ".b { top: 0; box-shadow: var(--c-card-sh, none); }"), []);
+  assert.match(check(".b { top: 0 }", ".b { top: 0; box-shadow: var(--c-card-sh, 0 1px 2px #0003); }").join("\n"), /not in the merge-base version/);
+  assert.match(check(".b { top: 0 }", ".b { top: 0; border-radius: var(--c-card-r, 0); }").join("\n"), /not in the merge-base version/);
 });
 
 test("nested parentheses in a fallback are balanced", () => {
@@ -178,6 +197,171 @@ test("readBase reads the merge-base version and main reports a failure with exit
   assert.equal(main(["a.css"], { cwd: dir, root, log }), 1);
   assert.match(out.join("\n"), /a\.css/);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------- radius fallbacks: a literal length or a kit radius token
+
+test("radius: a kit radius token is a fallback; the shapes and unknown tokens are not", () => {
+  for (const token of ["2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl"]) {
+    assert.deepEqual(adopt(`border-radius: var(--r-${token});`, `border-radius: var(--c-card-r, var(--r-${token}));`), [], token);
+  }
+  for (const bad of ["var(--r-round)", "var(--r-pill)", "var(--r-4xl)", "var(--radius)", "var(--r-md) var(--r-md)"]) {
+    assert.match(adopt(`border-radius: ${bad};`, `border-radius: var(--c-card-r, ${bad});`).join("\n"), /one literal length or one kit radius token/, bad);
+  }
+  assert.equal(isRadiusFallback("var(--r-md)"), true);
+  assert.equal(isRadiusFallback("var(--r-pill)"), false);
+  assert.equal(radiusPx("var(--r-3xl)"), 16);
+  assert.equal(radiusPx("7px"), 7);
+  assert.equal(radiusPx("0.5rem"), null);
+});
+
+test("radius: a hook whose token fallback differs from the old token fails the zero-change proof", () => {
+  assert.match(adopt("border-radius: var(--r-md);", "border-radius: var(--c-card-r, var(--r-lg));").join("\n"), /var\(--r-lg\).*var\(--r-md\)/);
+});
+
+// ---------------------------------------------------------------- the clamp form
+
+const clampOf = (decls, selector = "textarea.t") => check(`${selector} { ${decls.replace(/min\(var\(--c-field-r, ([^)]*)\), 16px\)/, "$1")} }`, `${selector} { ${decls} }`);
+
+test("clamp: min(var(--c-field-r, X), 16px) passes, reduces to X for the zero-change proof, and is the only wrapper", () => {
+  assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, 7px), 16px);"), []);
+  assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, var(--r-md)), 16px);"), []);
+  assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, 16px), 16px) !important;"), []);
+  assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, 7px), 16px);", "input.t"), [], "allowed on a single-line box too");
+  assert.deepEqual(parseClamp("min(var(--c-field-r, 7px), 16px)").inner, "var(--c-field-r, 7px)");
+  assert.equal(parseClamp("min(var(--c-field-r, 7px), 16px) 4px"), null);
+  assert.equal(parseClamp("min(var(--a, 7px), var(--b, 2px), 16px)"), null);
+});
+
+test("clamp: a wrong limit, name, fallback or base value fails", () => {
+  const bad = (css, pattern) => assert.match(clampOf(css).join("\n"), pattern, css);
+  bad("border-radius: min(var(--c-field-r, 7px), 20px);", /clamp form is exactly/);
+  bad("border-radius: min(var(--c-field-r, 7px), 8px);", /clamp form is exactly/);
+  bad("border-radius: min(var(--c-btn-r, 7px), 16px);", /clamp form is exactly/);
+  bad("border-radius: min(var(--c-field-r, 18px), 16px);", /clamp form is exactly/);
+  bad("border-radius: min(var(--c-field-r, 1rem), 16px);", /clamp form is exactly/);
+  bad("border-radius: min(var(--c-field-r, 7px), 16px) 4px;", /replaces only part/);
+  bad("border-radius: min(var(--c-field-r), 16px);", /no fallback/);
+  // the zero-change proof still compares the fallback: a clamp over 8px where the base had 7px
+  assert.match(check("textarea.t { border-radius: 7px; }", "textarea.t { border-radius: min(var(--c-field-r, 8px), 16px); }").join("\n"), /border-radius: 8px.*border-radius: 7px/);
+});
+
+test("clamp: a textarea, or a rule with min-height and no height, must clamp its field radius", () => {
+  const plain = "border-radius: var(--c-field-r, 7px);";
+  const need = /must be clamped: min\(var\(--c-field-r, 7px\), 16px\)/;
+  assert.match(clampOf(plain).join("\n"), need);
+  assert.match(clampOf(plain, ".field input, .field textarea").join("\n"), need, "a textarea in a selector list");
+  assert.match(clampOf(`min-height: 30px; ${plain}`, ".tags:has(.tag-in)").join("\n"), need, "min-height and no height");
+  assert.deepEqual(clampOf(`height: 30px; min-height: 30px; ${plain}`, ".tags"), [], "a fixed height is a single line");
+  assert.deepEqual(clampOf(plain, ".tags"), [], "neither: a single-line box takes the plain form");
+  assert.deepEqual(clampOf(`min-height: 30px; border-radius: min(var(--c-field-r, 7px), 16px);`, ".tags:has(.tag-in)"), []);
+  assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, 7px), 16px);", ".field input, .field textarea"), []);
+});
+
+// ---------------------------------------------------------------- the chip edge (rule 5)
+
+test("chip edge: a rule that hooks the chip fill needs a box-shadow, and none counts", () => {
+  const base = (decls) => `.c { padding: 0; ${decls} }`;
+  const fill = "background: var(--c-chip-c, var(--fill2));";
+  const bare = check(base("background: var(--fill2);"), base(fill)).join("\n");
+  assert.match(bare, /hooks --c-chip-c but has no box-shadow/);
+  assert.deepEqual(check(base("background: var(--fill2);"), base(`${fill} box-shadow: var(--c-chip-sh, none);`)), []);
+  assert.deepEqual(check(base("background: var(--fill2); box-shadow: 0 0 0 1px var(--hair2);"), base(`${fill} box-shadow: 0 0 0 1px var(--hair2);`)), []);
+  assert.deepEqual(check(base("background: var(--fill2); box-shadow: none;"), base(`${fill} box-shadow: none;`)), [], "a toned or pressed variant that stays flat");
+  // another fill is not a chip
+  assert.deepEqual(check(base("background: var(--raised);"), base("background: var(--c-card-c, var(--raised));")), []);
+});
+
+// ---------------------------------------------------------------- --structure, --report and the command
+
+const tmpCss = (text) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "look-structure-"));
+  fs.writeFileSync(path.join(dir, "a.css"), text);
+  return dir;
+};
+const run = (argv, dir) => {
+  const out = [];
+  const code = main(argv, { cwd: dir, root, log: (s) => out.push(s) });
+  return { code, out: out.join("\n") };
+};
+
+test("--structure needs no git history: a directory that is not a repository passes and fails by the structural rules", () => {
+  const dir = tmpCss(".b { border-radius: var(--c-btn-r, 6px); background: var(--c-btn-c, var(--pill)); }\n");
+  const ok = run(["--structure", "a.css"], dir);
+  assert.equal(ok.code, 0);
+  assert.match(ok.out, /look adoption \(structure only\): 1 stylesheet ok/);
+  for (const [css, pattern] of [
+    [".b { border-radius: var(--c-foo-r, 6px); }", /not a slot/],
+    [".b { border-radius: var(--c-btn-r); }", /no fallback/],
+    [".b { --c-btn-r: 3px; }", /only the shell sets look variables/],
+    [".b { background: var(--c-btn-c, var(--raised)); }", /must be exactly var\(--pill\)/],
+    [".b { border-radius: var(--c-btn-r, 6px); } .b:hover { border-radius: 8px; }", /twin/],
+    ["textarea { border-radius: var(--c-field-r, 7px); }", /must be clamped/],
+    [".c { background: var(--c-chip-c, var(--fill2)); }", /no box-shadow/],
+  ]) {
+    fs.writeFileSync(path.join(dir, "a.css"), `${css}\n`);
+    const r = run(["--structure", "a.css"], dir);
+    assert.equal(r.code, 1, css);
+    assert.match(r.out, pattern, css);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("--structure does not compare with the merge-base, and the full mode does", () => {
+  const css = ".b { border-radius: var(--c-btn-r, 6px); }";
+  assert.deepEqual(checkText({ file: "a.css", base: ".b { border-radius: 9px; }", current: css, slots, structure: true }), []);
+  assert.equal(checkText({ file: "a.css", base: ".b { border-radius: 9px; }", current: css, slots }).length, 1);
+});
+
+test("main rejects an unknown option and runs --report without changing the exit code", () => {
+  const dir = tmpCss(".b { border-radius: 6px; box-shadow: 0 1px 2px #0003; background: var(--pill); }\n.c { border-radius: var(--c-btn-r, 6px); }\n");
+  assert.equal(run(["--nope", "a.css"], dir).code, 2);
+  const r = run(["--structure", "--report", "a.css"], dir);
+  assert.equal(r.code, 0);
+  assert.match(r.out, /radius shadow fill {2}stylesheet/);
+  assert.match(r.out, /^ +1 +1 +1 {2}a\.css$/m);
+  assert.match(r.out, /total: 1 of 1 stylesheets have some/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("report: counts radius, shadow and fill declarations that are not hooked, and skips the excluded ones", () => {
+  const css = `
+    .a { border-radius: 7px; box-shadow: 0 1px 2px #0003; background: var(--raised); }
+    .b { border-radius: var(--c-btn-r, 7px); box-shadow: var(--c-btn-sh, 0 1px 2px #0003); background: var(--c-btn-c, var(--pill)); }
+    .c { border-radius: var(--r-md); border-radius: 0; border-radius: 50%; border-radius: var(--r-pill); border-radius: 4px 0; background: #fff; box-shadow: none; }
+    .d:focus-visible { border-radius: 7px; box-shadow: 0 0 0 2px var(--focus-ring); }
+    @keyframes k { from { border-radius: 7px; } }
+    @media (forced-colors: active) { .e { border-radius: 7px; box-shadow: 0 0 0 1px canvas; } }
+    .f { box-shadow: 0 0 0 1px currentcolor; }
+    .g { border-radius: min(var(--c-field-r, 7px), 16px); }
+  `;
+  assert.deepEqual(reportText(css), { radius: 2, shadow: 1, fill: 1 });
+});
+
+test("baseIsHead is true when the merge-base is HEAD, and the command says so", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "look-head-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  fs.writeFileSync(path.join(dir, "a.css"), ".b { border-radius: 6px; }\n");
+  git("add", "a.css");
+  git("commit", "-q", "-m", "base");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  assert.equal(baseIsHead({ cwd: dir }), true);
+  assert.match(run(["a.css"], dir).out, /merge-base is HEAD/);
+  assert.doesNotMatch(run(["--structure", "a.css"], dir).out, /merge-base is HEAD/);
+  fs.writeFileSync(path.join(dir, "a.css"), ".b { border-radius: var(--c-btn-r, 6px); }\n");
+  git("commit", "-q", "-am", "adopt");
+  assert.equal(baseIsHead({ cwd: dir }), false);
+  assert.doesNotMatch(run(["a.css"], dir).out, /merge-base is HEAD/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the checker passes on the real app stylesheets in the structure mode (the same command as the gate and CI)", () => {
+  const out = [];
+  assert.equal(main(["--structure"], { cwd: root, root, log: (s) => out.push(s) }), 0, out.join("\n"));
+  assert.match(out.join("\n"), /look adoption \(structure only\): \d+ stylesheets ok/);
 });
 
 // ---------------------------------------------------------------- cross-checks (S1 and K1b)

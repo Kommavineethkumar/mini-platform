@@ -1,16 +1,54 @@
 // The adoption checker (docs/superpowers/plans/2026-12-11-theme-format-2.md, phase A0).
 //
-//   node tools/check-look-adoption.mjs [file.css ...]
+//   node tools/check-look-adoption.mjs [--structure] [--report] [file.css ...]
 //
-// An app stylesheet adopts the look by reading some literals as `var(--c-NAME, literal)`. This checks that a file did that and nothing
-// else: reduced to its fallbacks it must equal the merge-base version (the zero-change proof), every name must be a slot of
-// sdk/js/src/themeLook.ts, and the decision procedure of spec 7.1 and 7.2 must hold wherever a machine can tell. With no arguments it
-// checks every tracked `apps/*` stylesheet. Exit 1 on any failure.
+// An app stylesheet adopts the look by reading some values as `var(--c-NAME, fallback)`. With no file arguments this checks every tracked
+// `apps/*` stylesheet. Exit 1 on any failure.
+//
+//   (no flag)    everything below. Needs git history: it reads each file at `git merge-base HEAD origin/main` (or LOOK_ADOPTION_BASE).
+//   --structure  everything below except the zero-change rule. Needs no git history, so it runs on a shallow clone: this is what the gate
+//                (`check-look-adoption`) and CI run, and `pnpm check:look-adoption:structure` is the same command.
+//   --report     after the checks, print per stylesheet how many radius, shadow and fill declarations are still not hooked (never a failure).
+//
+// THE ACCEPTED FORMS (spec 7.1 and 7.2). A hook is written `var(--c-NAME, FALLBACK)`, with the whole value of one declaration replaced
+// by it (never a part of a list), and nothing else in the declaration changes. NAME is the `variable` column of LOOK_SLOTS in
+// sdk/js/src/themeLook.ts, and its suffix names the property it may be read by:
+//
+//   -r   border-radius (also the longhands such as border-top-left-radius). FALLBACK is either one literal length (`7px`, `0.5rem`, a
+//        bare `0`) or one kit radius token `var(--r-2xs)` .. `var(--r-3xl)` (`--r-2xs --r-xs --r-sm --r-md --r-lg --r-xl --r-2xl
+//        --r-3xl`). Not a list (`0 14px 14px 0`), not a percentage, not `--r-round` or `--r-pill` (dots, avatars and swatches stay
+//        literal). The one wrapper allowed is the CLAMP FORM below.
+//   -sh  box-shadow. FALLBACK is the shadow the rule has today, whole. Not `currentcolor`, `canvas`, `canvastext` or a focus ring (they are
+//        forced-colour or focus paint), and not a hairline ring (`inset 0 0 0 1px var(--hair)`) mixed with a second layer; a ring on its
+//        own is fine. A hook on a rule that has no box-shadow today may add `box-shadow: var(--c-NAME-sh, none)`, and only with `none`.
+//   -c   background or background-color. FALLBACK must be exactly the kit token in FILL_FALLBACKS (tools/look-adoption-fills.mjs), the
+//        "Today" column of spec 2.1: `--c-chip-c` falls back to `var(--fill2)`, `--c-row-sel-c` to `var(--sel)`, and so on. The -c
+//        names that are ink (`chip-glyph-c`, `row-sel-ink-c`) are not read by an app.
+//   -wt  font-weight.
+//
+//   CLAMP FORM. A box that can grow (a textarea, or a rule that sets `min-height` and no `height`) must not take a pill radius, so its field
+//   radius is written `min(var(--c-field-r, 7px), 16px)`: exactly `--c-field-r`, exactly the limit `16px`, a fallback that is one literal
+//   px length or kit radius token no larger than 16px (so the `min` is the fallback and the default look does not move). On such a rule
+//   the plain form `var(--c-field-r, 7px)` fails. Anywhere else the clamp form is allowed but not required.
+//
+// THE RULES. Each failure names the stylesheet, the rule and the declaration.
+//   1. Slots: every `--c-*` is a slot the SDK can emit, read by a property its suffix allows. A stylesheet never declares `--c-*` (only the
+//      shell does), and never writes `var(--c-x)` without a fallback.
+//   2. Exclusions (spec 7.2): no hook in a `:focus` rule, inside `@keyframes`, or inside a forced-colors block.
+//   3. Twins: the rules that share a stem (the same selector without `:hover`, `.dark` and `[data-theme]`) are hooked together, property by
+//      property, or none of them is.
+//   4. Zero change (not in --structure): for every hooked declaration, the declaration with the hook replaced by its fallback is a
+//      declaration the merge-base version has under the same selector (and at-rule) and the same property, with the same value. Nothing
+//      else in the file is compared, so unrelated edits are not failures, and nothing is pinned to a commit. A new file has no merge-base
+//      version, so any hook in it fails. On a push to main the merge-base is HEAD and this proves nothing; it is for pull requests.
+//   5. Chip edge: a rule that hooks `--c-chip-c` also writes a `box-shadow`: `var(--c-chip-sh, none)` on the chip (`none` is allowed as
+//      the fallback because the rule had no shadow), or its own shadow, or `box-shadow: none` on a toned or pressed variant, which the
+//      kit leaves flat. Without it a look that gives chips an edge instead of a fill (a white chip on a white card) leaves the chip with neither.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FILL_FALLBACKS, isLiteralLength, isRingLayer, propertyFits, shadowExcluded, suffixOf } from "./look-adoption-fills.mjs";
+import { CLAMP_LIMIT_PX, FILL_FALLBACKS, isRadiusFallback, isRingLayer, propertyFits, radiusPx, shadowExcluded, suffixOf } from "./look-adoption-fills.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, "..");
@@ -171,27 +209,49 @@ export function reduceValue(value) {
 
 const show = (n) => (n.atStack.length ? `${n.atStack.join(" ")} { ${n.selector} }` : n.selector);
 
-/** The first place two parsed files differ, as text, or null when they are the same rules. */
-export function firstDifference(now, base) {
-  for (let i = 0; i < Math.max(now.length, base.length); i++) {
-    const a = now[i];
-    const b = base[i];
-    if (!a) return `rule "${show(b)}" is missing now (it is in the merge-base version)`;
-    if (!b) return `rule "${show(a)}" is new (it is not in the merge-base version)`;
-    if (a.kind !== b.kind || a.selector !== b.selector || a.atStack.join("\n") !== b.atStack.join("\n")) {
-      return `rule "${show(a)}" where the merge-base version has "${show(b)}"`;
-    }
-    for (let k = 0; k < Math.max(a.decls.length, b.decls.length); k++) {
-      const x = a.decls[k];
-      const y = b.decls[k];
-      if (!x) return `rule "${show(a)}": declaration "${y.prop}: ${y.value}" is missing now`;
-      if (!y) return `rule "${show(a)}": declaration "${x.prop}: ${x.value}" is new`;
-      if (x.prop !== y.prop || x.value !== y.value) {
-        return `rule "${show(a)}": declaration "${x.prop}: ${x.value}" where the merge-base version has "${y.prop}: ${y.value}"`;
-      }
+/**
+ * One declaration value with its hooks replaced by their fallbacks: `{ clamp, r, text }`. `r` is the `reduceValue` result and `text` the
+ * reduced value to compare. The clamp form `min(var(--c-field-r, 7px), 16px)` reduces to its fallback `7px` (the `min` is that value
+ * whenever the fallback is at most the limit, which the hook check enforces); `clamp` is null for every other value.
+ */
+function reducedForm(value) {
+  const clamp = parseClamp(value);
+  if (clamp) {
+    const r = reduceValue(clamp.inner);
+    if (r.hooks.length) return { clamp, r, text: clamp.important ? `${r.text} !important` : r.text };
+  }
+  const r = reduceValue(value);
+  return { clamp: null, r, text: r.text };
+}
+
+const keyOf = (node, prop) => `${node.atStack.join("\n")}\n${node.selector}\n${prop}`;
+
+/** The merge-base file as `selector + at-rules + property` -> the set of values it gives that property there, hooks reduced. */
+function indexBase(base) {
+  const index = new Map();
+  for (const node of parseCss(base)) {
+    for (const decl of node.decls) {
+      const key = keyOf(node, decl.prop);
+      if (!index.has(key)) index.set(key, new Set());
+      index.get(key).add(reducedForm(decl.value).text);
     }
   }
-  return null;
+  return index;
+}
+
+/**
+ * Rule 4, the zero-change proof, for one hooked declaration whose reduced value is `text`: the merge-base version must have the same
+ * selector and property with that value. The one thing it may lack is a `box-shadow` that the hook adds with the fallback `none`.
+ * Returns the failure as text, or null.
+ */
+function zeroChange(baseValues, node, prop, text, isShadowHook) {
+  const values = baseValues.get(keyOf(node, prop));
+  if (values?.has(text)) return null;
+  if (!values) {
+    if (prop === "box-shadow" && isShadowHook && stripImportant(text) === "none") return null;
+    return `declaration "${prop}: ${text}" is not in the merge-base version of this rule (a hook only replaces a value that was already there; the one new declaration allowed is box-shadow with the fallback none)`;
+  }
+  return `declaration "${prop}: ${text}" where the merge-base version has ${[...values].map((v) => `"${prop}: ${v}"`).join(" or ")}`;
 }
 
 const FOCUS = /:focus/;
@@ -230,7 +290,29 @@ function stemOf(selector) {
 
 const stripImportant = (v) => v.replace(/\s*!important\s*$/i, "");
 
-function checkHook({ hook, node, decl, whole, slots }) {
+/**
+ * The clamp form `min(var(--c-NAME, X), 16px)`, written with the one limit `CLAMP_LIMIT_PX`: `{ inner, important }` where `inner` is
+ * the `var(...)` call, or null when the value is not of that shape. It does not look inside the call.
+ */
+export function parseClamp(value) {
+  const m = /^min\(\s*(var\(.*\))\s*,\s*(\d+\.?\d*|\.\d+)px\s*\)(\s*!important)?$/i.exec(value);
+  if (!m) return null;
+  let depth = 0;
+  for (let i = 0; i < m[1].length; i++) {
+    if (m[1][i] === "(") depth++;
+    else if (m[1][i] === ")" && --depth === 0 && i < m[1].length - 1) return null;
+  }
+  return { inner: m[1], limit: Number(m[2]), important: Boolean(m[3]) };
+}
+
+/** A box that can grow taller than one line: a textarea, or a rule with a `min-height` and no `height`. */
+function growable(node) {
+  if (topLevel(node.selector).some((part) => /\btextarea\b/i.test(part))) return true;
+  const has = (p) => node.decls.some((d) => d.prop === p);
+  return has("min-height") && !has("height") && !has("block-size");
+}
+
+function checkHook({ hook, node, decl, whole, clamp, slots }) {
   const out = [];
   const name = hook.name;
   if (!slots.has(name)) return [`--c-${name} is not a slot of LOOK_SLOTS (sdk/js/src/themeLook.ts)`];
@@ -238,14 +320,24 @@ function checkHook({ hook, node, decl, whole, slots }) {
   if (!suffix || !propertyFits(name, decl.prop)) {
     return [`--c-${name} may not be read by "${decl.prop}": its suffix "${suffix ?? "(none)"}" belongs to ${{ r: "border-radius", sh: "box-shadow", c: "background", wt: "font-weight" }[suffix] ?? "no property"}`];
   }
-  if (!whole) out.push(`--c-${name} replaces only part of the value of "${decl.prop}": a hook replaces the whole value, never a part of a list`);
+  if (!whole) {
+    out.push(`--c-${name} replaces only part of the value of "${decl.prop}": a hook replaces the whole value, never a part of a list${suffix === "r" ? " (the one wrapper allowed is min(var(--c-field-r, <length up to 16px>), 16px))" : ""}`);
+  }
+  if (clamp) {
+    const px = radiusPx(hook.fallback);
+    if (name !== "field-r" || clamp.limit !== CLAMP_LIMIT_PX || px === null || px > CLAMP_LIMIT_PX) {
+      out.push(`--c-${name} in a clamp: the clamp form is exactly min(var(--c-field-r, <px length or kit radius token up to ${CLAMP_LIMIT_PX}px>), ${CLAMP_LIMIT_PX}px)`);
+    }
+  } else if (name === "field-r" && growable(node)) {
+    out.push(`--c-field-r on a box that can grow (a textarea, or a rule with min-height and no height) must be clamped: min(var(--c-field-r, ${hook.fallback}), ${CLAMP_LIMIT_PX}px)`);
+  }
   if (node.selector.split(",").some((s) => FOCUS.test(s)) || node.ancestors.some((s) => FOCUS.test(s))) {
     out.push(`--c-${name} is inside a focus rule: the focus ring is excluded (spec 7.2)`);
   }
   if (node.atStack.some((a) => KEYFRAMES.test(a))) out.push(`--c-${name} is inside @keyframes: animated values are excluded (spec 7.2)`);
   if (node.atStack.some((a) => FORCED.test(a))) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
-  if (suffix === "r" && !isLiteralLength(hook.fallback)) {
-    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length: a radius hook replaces exactly one length (spec 7.1)`);
+  if (suffix === "r" && !isRadiusFallback(hook.fallback)) {
+    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length or one kit radius token (--r-2xs to --r-3xl): a radius hook replaces exactly one length (spec 7.1)`);
   }
   if (suffix === "c" && decl.prop.startsWith("background")) {
     const want = FILL_FALLBACKS[name];
@@ -266,13 +358,11 @@ function checkHook({ hook, node, decl, whole, slots }) {
  * Checks one stylesheet. `current` and `base` are its text now and at the merge-base. Returns the failures as strings, each starting
  * with the file; empty when the file passes.
  */
-export function checkText({ file, current, base, slots }) {
+export function checkText({ file, current, base, slots, structure = false }) {
   const errors = [];
   const fail = (rule, message) => errors.push(`${file}: ${rule ? `rule "${rule}": ` : ""}${message}`);
   const parsed = parseCss(current);
-  const reduced = parsed.map((n) => ({ ...n, decls: n.decls.map((d) => ({ prop: d.prop, value: reduceValue(d.value).text })) }));
-  const diff = firstDifference(reduced, parseCss(base));
-  if (diff) errors.push(`${file}: not the same as the merge-base version once the hooks are replaced by their fallbacks: ${diff}`);
+  const baseValues = structure ? null : indexBase(base ?? "");
 
   const entries = [];
   for (const node of parsed) {
@@ -281,14 +371,21 @@ export function checkText({ file, current, base, slots }) {
         fail(node.selector, `declares ${decl.prop}: only the shell sets look variables`);
         continue;
       }
-      const r = reduceValue(decl.value);
+      const { clamp, r, text } = reducedForm(decl.value);
       for (const p of r.problems) fail(show(node), `declaration "${decl.prop}": ${p}`);
       const bare = stripImportant(r.text);
       for (const hook of r.hooks) {
         const whole = bare === hook.fallback;
-        for (const m of checkHook({ hook, node, decl, whole, slots })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+        for (const m of checkHook({ hook, node, decl, whole, clamp, slots })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+      }
+      if (baseValues && r.hooks.length) {
+        const message = zeroChange(baseValues, node, decl.prop, text, r.hooks.length === 1 && r.hooks[0].name.endsWith("-sh"));
+        if (message) fail(show(node), message);
       }
       if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0 });
+    }
+    if (node.kind === "rule" && chipBare(node)) {
+      fail(show(node), "hooks --c-chip-c but has no box-shadow: a look that gives chips an edge instead of a fill (--c-chip-sh) would leave this chip with neither; add box-shadow: var(--c-chip-sh, none), or box-shadow: none on a toned or pressed variant");
     }
   }
 
@@ -327,27 +424,81 @@ export function readBase(file, { cwd = REPO, ref = process.env.LOOK_ADOPTION_BAS
   }
 }
 
+// ---------------------------------------------------------------- the report (--report)
+
+/** Rule 5 (chip edge): a rule that hooks the chip fill (`--c-chip-c`) and writes no `box-shadow` at all, not even `none`. */
+function chipBare(node) {
+  const hooksChipFill = node.decls.some((d) => reducedForm(d.value).r.hooks.some((h) => h.name === "chip-c"));
+  return hooksChipFill && !node.decls.some((d) => d.prop === "box-shadow");
+}
+
+/**
+ * Counts, in one stylesheet, the declarations that rule 1 to 4 would let an app hook but that are not hooked yet: a radius that is one
+ * literal length or kit radius token (not `0`), a box-shadow that is not a focus or forced-colour paint and not `none`, and a fill that
+ * is exactly a kit token of FILL_FALLBACKS. Focus rules, `@keyframes` and forced-colors blocks do not count. These are upper bounds:
+ * which control a rule draws (step 2 of the decision procedure) is for a person.
+ */
+export function reportText(source) {
+  const counts = { radius: 0, shadow: 0, fill: 0 };
+  const fillTokens = new Set(Object.values(FILL_FALLBACKS));
+  for (const node of parseCss(source)) {
+    if (node.kind !== "rule") continue;
+    if (node.atStack.some((a) => KEYFRAMES.test(a) || FORCED.test(a))) continue;
+    if (topLevel(node.selector).some((s) => FOCUS.test(s)) || node.ancestors.some((s) => FOCUS.test(s))) continue;
+    for (const decl of node.decls) {
+      const { r, text } = reducedForm(decl.value);
+      const value = stripImportant(text);
+      if (r.hooks.length) continue;
+      if (/^border(-(top|bottom|start|end|left|right))*-radius$/.test(decl.prop) && isRadiusFallback(value) && radiusPx(value) !== 0) counts.radius++;
+      else if (decl.prop === "box-shadow" && value !== "none" && !shadowExcluded(value)) counts.shadow++;
+      else if (/^background(-color)?$/.test(decl.prop) && fillTokens.has(value)) counts.fill++;
+    }
+  }
+  return counts;
+}
+
+/** True when `git merge-base HEAD origin/main` is HEAD itself, so the zero-change rule compares the tree with itself. */
+export function baseIsHead({ cwd = REPO, ref = process.env.LOOK_ADOPTION_BASE || "origin/main" } = {}) {
+  return git(["merge-base", "HEAD", ref], cwd).trim() === git(["rev-parse", "HEAD"], cwd).trim();
+}
+
 export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) {
+  const flags = argv.filter((a) => a.startsWith("--"));
+  const unknown = flags.filter((a) => a !== "--structure" && a !== "--report");
+  if (unknown.length) {
+    log(`look adoption: unknown option ${unknown.join(" ")} (use --structure and --report)`);
+    return 2;
+  }
+  const structure = flags.includes("--structure");
   const slots = readSlots(root);
-  const files = argv.length
-    ? argv
-    : git(["ls-files", "--", "apps"], cwd).split("\n").filter((f) => /\.css$/.test(f));
+  if (!structure && baseIsHead({ cwd })) log("look adoption: the merge-base is HEAD (a push to main), so the zero-change rule has nothing to compare; run it on a branch");
+  const args = argv.filter((a) => !a.startsWith("--"));
+  const files = args.length ? args : git(["ls-files", "--", "apps"], cwd).split("\n").filter((f) => /\.css$/.test(f));
   let failed = false;
+  const rows = [];
   for (const file of files) {
     const abs = path.resolve(cwd, file);
     const rel = path.relative(cwd, abs).split(path.sep).join("/");
-    const base = readBase(rel, { cwd });
-    if (base === null) {
-      log(`${file}: not at the merge-base, so there is nothing to compare it with`);
-      failed = true;
-      continue;
-    }
-    const errors = checkText({ file, current: fs.readFileSync(abs, "utf8"), base, slots });
+    const current = fs.readFileSync(abs, "utf8");
+    const base = structure ? null : readBase(rel, { cwd });
+    const errors = checkText({ file, current, base, slots, structure });
     for (const e of errors) log(e);
     if (errors.length) failed = true;
+    if (flags.includes("--report")) rows.push({ file, ...reportText(current) });
   }
-  if (!failed) log(`look adoption: ${files.length} stylesheet${files.length === 1 ? "" : "s"} ok`);
+  if (!failed) log(`look adoption${structure ? " (structure only)" : ""}: ${files.length} stylesheet${files.length === 1 ? "" : "s"} ok`);
+  if (rows.length) printReport(rows, log);
   return failed ? 1 : 0;
+}
+
+function printReport(rows, log) {
+  const sum = (k) => rows.reduce((n, r) => n + r[k], 0);
+  const total = (r) => r.radius + r.shadow + r.fill;
+  const open = rows.filter((r) => total(r) > 0).sort((a, b) => total(b) - total(a) || a.file.localeCompare(b.file));
+  log("look adoption report: declarations an app could still hook (upper bounds; the control a rule draws is not checked)");
+  log("radius shadow fill  stylesheet");
+  for (const r of open) log(`${String(r.radius).padStart(6)} ${String(r.shadow).padStart(6)} ${String(r.fill).padStart(4)}  ${r.file}`);
+  log(`${String(sum("radius")).padStart(6)} ${String(sum("shadow")).padStart(6)} ${String(sum("fill")).padStart(4)}  total: ${open.length} of ${rows.length} stylesheets have some`);
 }
 
 // ---------------------------------------------------------------- Z7: nothing in the code is specific to one theme
