@@ -6,7 +6,7 @@ import { THRESHOLDS, factsOf } from "./run-health";
 import type { RunStamp } from "./run-health";
 import { applyBotEvent, applyStamp, ageBook, changeIssue, closeCircuitIssue, emptyBook } from "./run-health-issues";
 import type { IssueBook, IssueChange } from "./run-health-issues";
-import { ALERT_DEVICE_KEY, FLOOR_KEY, ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns,  isNewerValue, ringOf, ringWithoutRuns, runStampKey } from "./run-health-records";
+import { ALERT_DEVICE_KEY, FLOOR_KEY, ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, dropKey, isNewerValue, ringOf, ringWithoutRuns, runStampKey } from "./run-health-records";
 import type { Ring } from "./run-health-records";
 import { evaluateRules, ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
@@ -133,7 +133,7 @@ export async function stampRun(
  * one (a Clear) only this run's own mark goes, so an Issue a later run of the same bot opened is left alone.
  */
 async function takeBack(kv: KvStore, run: Run, subject: string | undefined): Promise<void> {
-  await drop(kv, runStampKey(run.id)).catch(() => undefined);
+  await dropKey(kv, runStampKey(run.id)).catch(() => undefined);
   const ids = new Set([run.id]);
   const bot = subject?.startsWith("bot:") ? subject : undefined;
   try {
@@ -325,26 +325,27 @@ export async function readHealthChecked(kv: KvStore): Promise<{ book: IssueBook;
   }
 }
 
-const drop = (kv: KvStore, key: string): Promise<void> => (kv.delete ? kv.delete(key) : kv.set(key, null));
-
 /**
- * The failure alerts' memory: this device's send log and one record per bot the store lists. Each delete stands alone, so a
- * locked or failing key leaves the rest to go. A bot that no longer exists is not listed; its record ages out with its retention.
+ * The failure alerts' memory: this device's send log and one record per bot the store lists. Each key stands alone, so a locked or
+ * failing key leaves the rest to go. `true` only when the list was read and every key was handled. A bot that no longer exists is not
+ * listed; its record is removed when the bot is deleted, and otherwise left to the host's 30-day `rh:` retention.
  */
-async function dropAlertState(store: AgentStore, kv: KvStore): Promise<void> {
+async function dropAlertState(store: AgentStore, kv: KvStore): Promise<boolean> {
   const keys = [ALERT_DEVICE_KEY];
+  let ok = true;
   try {
     for (const c of await store.listConversations()) if (c.bot) keys.push(alertBotKey(c.id));
-  } catch { /* the bots' records stay; the device's is still dropped */ }
+  } catch { ok = false; /* the bots' records stay; the device's is still dropped */ }
   for (const key of keys) {
-    try { await drop(kv, key); } catch { /* one key that cannot be removed does not stop the others */ }
+    try { await dropKey(kv, key); } catch { ok = false; }
   }
+  return ok;
 }
 
 /**
  * "Clear run health data": the ring, the Issue book, every stamp this device knows (the run list and the ring name them),
  * the failure alerts' memory and a floor, so a later sweep does not stamp the same runs again. Stamps of runs neither names age out with their
- * retention. `undefined` when the store could not be read or written.
+ * retention. `undefined` when the store could not be read or written, or an alert record could not be handled.
  */
 export async function clearRunHealth(store: AgentStore, kv: KvStore, now: () => number = Date.now): Promise<{ removed: number } | undefined> {
   try {
@@ -355,12 +356,12 @@ export async function clearRunHealth(store: AgentStore, kv: KvStore, now: () => 
     for (const id of ids) {
       const stamp = await kv.get<unknown>(runStampKey(id));
       if (stamp === undefined || stamp === null) continue; // a tombstone (a store without `delete`) is not a stamp that existed
-      await drop(kv, runStampKey(id));
+      await dropKey(kv, runStampKey(id));
       removed += 1;
     }
-    await drop(kv, RING_KEY);
-    await drop(kv, ISSUES_KEY);
-    await dropAlertState(store, kv);
+    await dropKey(kv, RING_KEY);
+    await dropKey(kv, ISSUES_KEY);
+    if (!(await dropAlertState(store, kv))) return undefined;
     return { removed };
   } catch {
     return undefined;

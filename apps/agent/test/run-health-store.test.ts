@@ -1,7 +1,7 @@
 // Run-health storage: the stamp, the recent ring and the Issue book, written once per run, safely, and never for a chat
 // that was deleted while the run was being stamped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ALERT_DEVICE_KEY, FLOOR_KEY, alertBotKey } from "../src/core/run-health-records";
+import { ALERT_DEVICE_KEY, FLOOR_KEY, alertBotKey, dropKey } from "../src/core/run-health-records";
 import { planBotAlert } from "../src/core/run-health-alerts";
 import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, readRing, recordCircuitClosed, recordCircuitOpened, runHealthSettingOf, runStampKey, stampRun } from "../src/core/run-health-store";
 import { THRESHOLDS } from "../src/core/run-health";
@@ -798,10 +798,30 @@ describe("clearRunHealth", () => {
     expect(kv.data.has(runStampKey("r3"))).toBe(true);
     expect(kv.data.has(runStampKey("r1"))).toBe(false);
   });
+  /** A store like a host without `delete`: a removal is a `null` write. */
+  const noDelete = (inner: MemoryKv): KvStore => ({ get: (k) => inner.get(k), set: (k, v) => inner.set(k, v), compareExchange: (k, e, r) => inner.compareExchange(k, e, r) });
+  describe("dropKey", () => {
+    it("deletes where the store can", async () => {
+      const mem = new MemoryKv();
+      await mem.set("k", 1);
+      await dropKey(mem, "k");
+      expect(mem.data.has("k")).toBe(false);
+    });
+    it("leaves null over a present key where the store has no delete", async () => {
+      const mem = new MemoryKv();
+      await mem.set("k", 1);
+      await dropKey(noDelete(mem), "k");
+      expect(mem.data.get("k")).toBeNull();
+    });
+    it("writes nothing over an absent key where the store has no delete", async () => {
+      const mem = new MemoryKv();
+      await dropKey(noDelete(mem), "k");
+      expect(mem.data.has("k")).toBe(false);
+    });
+  });
   it("writes null where the host has no delete, and readers see it as empty", async () => {
     const { kv, store } = await stampTwo();
-    const noDelete = { get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v), compareExchange: (k: string, a: unknown, b: unknown) => kv.compareExchange(k, a, b) } as unknown as KvStore;
-    expect(await clearRunHealth(store, noDelete, () => 9000)).toEqual({ removed: 2 });
+    expect(await clearRunHealth(store, noDelete(kv), () => 9000)).toEqual({ removed: 2 });
     expect((await readIssues(kv)).issues).toEqual([]);
     expect((await readRing(kv)).rows).toEqual([]);
   });
@@ -835,9 +855,35 @@ describe("clearRunHealth", () => {
         get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v), compareExchange: (k: string, a: unknown, b: unknown) => kv.compareExchange(k, a, b),
         delete: (k: string) => (k === alertBotKey("b1") ? Promise.reject(new Error("locked")) : kv.delete(k)),
       } as unknown as KvStore;
-      await expect(clearRunHealth(store, flaky, () => 9000)).resolves.toEqual({ removed: 2 });
+      await expect(clearRunHealth(store, flaky, () => 9000)).resolves.toBeUndefined(); // an alert record was not removed: not "Cleared."
       expect(await kv.get(alertBotKey("b1"))).toEqual(alertState);
       for (const k of [alertBotKey("b2"), ALERT_DEVICE_KEY, RING_KEY, ISSUES_KEY]) expect(await kv.get(k)).toBeUndefined();
+    });
+    it("a failing bot list is not a Clear, but the ring, the book and the device record are dropped anyway", async () => {
+      const { kv, store } = await seedAlerts();
+      vi.spyOn(store, "listConversations").mockRejectedValue(new Error("x"));
+      expect(await clearRunHealth(store, kv, () => 9000)).toBeUndefined();
+      for (const k of [ALERT_DEVICE_KEY, RING_KEY, ISSUES_KEY]) expect(await kv.get(k)).toBeUndefined();
+    });
+    it("on a store without delete, alert records are left as null and Clear counts no stamp", async () => {
+      const mem = new MemoryKv();
+      const store = new AgentStore(noDelete(mem));
+      await store.saveConversation(bot("b1"));
+      await mem.set(ALERT_DEVICE_KEY, { v: 1, sent: [9000], suppressed: 0 });
+      await mem.set(alertBotKey("b1"), alertState);
+      expect(await clearRunHealth(store, noDelete(mem), () => 9000)).toEqual({ removed: 0 });
+      expect(mem.data.get(ALERT_DEVICE_KEY)).toBeNull();
+      expect(mem.data.get(alertBotKey("b1"))).toBeNull();
+    });
+    it("deleting a bot on a store without delete is refused before its alert record is reached", async () => {
+      const mem = new MemoryKv();
+      const store = new AgentStore(noDelete(mem));
+      await store.saveConversation(bot("b1"));
+      await mem.set(alertBotKey("b1"), alertState);
+      await mem.set(ALERT_DEVICE_KEY, { v: 1, sent: [9000], suppressed: 0 });
+      await expect(store.deleteConversation("b1")).rejects.toThrow();
+      expect(mem.data.get(alertBotKey("b1"))).toEqual(alertState);
+      expect(mem.data.get(ALERT_DEVICE_KEY)).toEqual({ v: 1, sent: [9000], suppressed: 0 });
     });
     it("a circuit that opens after a Clear alerts again, from a fresh state", async () => {
       const { kv, store } = await seedAlerts();

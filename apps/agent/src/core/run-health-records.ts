@@ -2,6 +2,7 @@
 // Type-only imports, so store.ts can import this without a cycle (run-health-store.ts imports store.ts).
 import type { Issue, IssueBook } from "./run-health-issues";
 import type { RingRow } from "./run-health-rules";
+import type { KvStore } from "./types";
 
 export const runStampKey = (runId: string) => `runstamp:${runId}`;
 export const RING_KEY = "rh:ring";
@@ -61,3 +62,9 @@ export function bookWithoutRuns(book: IssueBook, runIds: ReadonlySet<string>, su
   };
 }
 
+/** Removes a key: `delete` where the store has it; otherwise a `null` write, and only when something is there. Readers treat `null` as absent. */
+export async function dropKey(kv: Pick<KvStore, "get" | "set" | "delete">, key: string): Promise<void> {
+  if (kv.delete) return kv.delete(key);
+  if ((await kv.get<unknown>(key)) == null) return;
+  await kv.set(key, null);
+}
