@@ -40,6 +40,8 @@ export interface FileSpot {
   sel: number;
   /** When it was kept (ms). */
   at: number;
+  /** Kept from the line at the top of the view, not a caret or a selection the person put there: going back never lights it. */
+  view?: true;
 }
 
 export interface PinnedFile {
