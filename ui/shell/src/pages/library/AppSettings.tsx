@@ -287,7 +287,7 @@ export function SettingField({ def, value, error, first, typed, onChange }: { de
       <div>
         <SettingRow first={first} title={def.title} sub={def.description ?? "JSON"} control={
           <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
-        {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{shown}</div>}
+        {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
       </div>
     );
   }

@@ -153,8 +153,9 @@ export function SettingsPage(props: PageProps) {
   const [drill, setDrill] = useState<"list" | "page">(raw ? "page" : "list");
   useEffect(() => { setSection(fromRoute); if (raw) setDrill("page"); }, [fromRoute]);
   const back = useRef<HTMLButtonElement>(null);
-  /** The drill-down is on screen only when the back button is drawn (a narrow Settings): only then does focus follow it. */
-  const drilling = () => !!back.current && back.current.getClientRects().length > 0;
+  /** The drill-down is in use only where its back bar is drawn (a narrow Settings; it is still drawn, inside the hidden section,
+   *  while the list shows): only then does focus follow it. */
+  const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
   const moveFocus = useRef<"list" | "page" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
@@ -186,6 +187,20 @@ export function SettingsPage(props: PageProps) {
     if (to === "page") back.current?.focus({ preventScroll: true });
     else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
   }, [drill, section]);
+  // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
+  const toListRef = useRef(toList);
+  toListRef.current = toList;
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !drilling() || (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) return;
+      e.preventDefault();
+      toListRef.current();
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
   const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // ⌘F / Ctrl+F finds a setting (G4).
@@ -215,8 +230,7 @@ export function SettingsPage(props: PageProps) {
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
-          <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}
-            onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && drilling() && !(e.target as HTMLElement).closest("input, textarea, select, [role=dialog]")) { e.preventDefault(); toList(); } }}>
+          <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (

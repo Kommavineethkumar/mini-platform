@@ -68,13 +68,14 @@ export function ThemePackSetting() {
               onChange={(e) => { const el = e.currentTarget as HTMLInputElement; void open(el.files?.[0]); el.value = ""; }} />
           </div>
         } />
-      <div class="set-packs" data-testid="your-packs" role="group" aria-label="Your packs">
+      {/* The whole list takes a dropped theme.json; the add row lights while a file is held over it. */}
+      <section class="set-packs" data-testid="your-packs" aria-label="Your packs"
+        onDragEnter={(e) => { if (hasFile(e)) { e.preventDefault(); setOver(true); } }}
+        onDragOver={(e) => { if (hasFile(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } }}
+        onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false); }}
+        onDrop={(e) => { if (!hasFile(e)) return; e.preventDefault(); setOver(false); void open(e.dataTransfer?.files?.[0]); }}>
         <div class="set-packs-h">Your packs</div>
-        <div class={`set-pack-drop${over ? " over" : ""}`} data-testid="pack-drop"
-          onDragEnter={(e) => { if (hasFile(e)) { e.preventDefault(); setOver(true); } }}
-          onDragOver={(e) => { if (hasFile(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } }}
-          onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) setOver(false); }}
-          onDrop={(e) => { e.preventDefault(); setOver(false); void open(e.dataTransfer?.files?.[0]); }}>
+        <div class={`set-pack-drop${over ? " over" : ""}`} data-testid="pack-drop">
           <Setting id="theme-pack-add" title="Add theme.json…" sub={over ? "Drop it to add the pack." : "Drop a file here or pick one."}
             control={<Button size="sm" onClick={() => input.current?.click()}>Choose file</Button>} />
         </div>
@@ -88,7 +89,7 @@ export function ThemePackSetting() {
               </div>
             } />
         ))}
-      </div>
+      </section>
       {editing && pack && labBackdrop.value && (
         <BackdropEditor pack={pack} onClose={() => setEditing(false)}
           onSaved={(m) => setNote(packsKept() ? m : `${m}, but only until this window closes: Mini couldn't keep it on this device.`)} />
