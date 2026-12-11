@@ -119,9 +119,51 @@ it("shows a manually written preview and sends only after the explicit second st
   await click("Review offer");
   expect(panel.textContent).toContain(copy.question);
   expect(posts(f.request)).toHaveLength(0);
+  const oldSend = need([...panel.querySelectorAll("button")].find((b) => b.textContent === "Send offer"), "previous Send");
+  const edit = need([...panel.querySelectorAll("button")].find((b) => b.textContent === "Edit offer"), "Edit offer");
+  await act(async () => { edit.click(); oldSend.click(); });
+  expect(posts(f.request)).toHaveLength(0);
+  expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+  await click("Review offer");
   await click("Send offer");
   await vi.waitFor(() => expect(panel.textContent).toContain("Portal: offered"));
   expect(posts(f.request)).toHaveLength(1);
+});
+
+it("previews the latest teammate offer fields together before repaint", async () => {
+  const f = await fixture();
+  const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
+  await act(() => view(f.graph));
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+  const select = need(panel.querySelector("select"), "teammate picker");
+  const inputs = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  const set = (i: number, value: string) => {
+    inputs[i].value = value;
+    inputs[i].dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    select.value = "recipient";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    set(0, "Original title");
+  });
+  await act(() => set(2, "Original question"));
+  const latest = { task: "Updated release review", note: "Current private review wording", question: "Which new wording should we use?" };
+  const preview = button("Review offer");
+  await act(() => {
+    set(0, latest.task); set(1, latest.note); set(2, latest.question);
+    preview.click();
+  });
+  expect(panel.textContent).toContain(latest.task);
+  expect(panel.textContent).toContain(latest.note);
+  expect(panel.textContent).toContain(latest.question);
+  expect(posts(f.request)).toEqual([]);
+  await act(() => button("Send offer").click());
+  await vi.waitFor(() => expect(posts(f.request)).toHaveLength(1));
+  expect(posts(f.request)[0]?.[3]).toMatchObject({ toUserId: "recipient", summary: {
+    task: latest.task, note: latest.note, decision: { question: latest.question },
+  } });
 });
 
 // Opt-in: exercise the actual offer/receipt service against a disposable closed Portal and real teammate identities.

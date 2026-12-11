@@ -484,6 +484,12 @@ it("requires an explicit second confirmation to forget a missing receipt, withou
   await click("Forget this check…");
   expect(document.body.textContent).toContain("does not cancel the earlier send");
   expect(stored.size).toBe(1);
+  const findConfirm = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Forget local check");
+  const oldConfirm = need(findConfirm(), "forget confirmation");
+  const keep = need([...document.querySelectorAll("button")].find(button => button.textContent === "Keep check"), "keep check");
+  await act(async () => { keep.click(); oldConfirm.click(); });
+  expect(stored.size).toBe(1);
+  await click("Forget this check…");
   await click("Forget local check");
   await vi.waitFor(() => expect(stored.size).toBe(0));
   expect(posts()).toHaveLength(1);
@@ -1065,6 +1071,12 @@ it("P121 reviews closure, recovers a lost reply by reading, and keeps the newer 
   await click("Review closing send");
   expect(root.textContent).toContain("An already published packet stays shared.");
   expect(posts()).toHaveLength(0);
+  const keep = need([...root.querySelectorAll("button")].find(button => button.textContent === "Keep send check"), "keep packet check");
+  const previous = need([...root.querySelectorAll("button")].find(button => button.textContent === "Confirm closing send"), "close confirmation");
+  await act(async () => { keep.click(); previous.click(); });
+  expect(posts()).toHaveLength(0);
+  expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
+  await click("Review closing send");
   failAction(new Error("Portal closed the send but its reply was lost."));
   await click("Confirm closing send");
   await vi.waitFor(() => expect(root.textContent).toContain("Check the saved send before trying to close it again."));
