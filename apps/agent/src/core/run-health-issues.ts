@@ -119,9 +119,12 @@ function cleanRunsOnNewVersion(scope: RingRow[], issue: Issue): number {
 }
 
 function recordHit(issue: Issue, stamp: RunStamp): Issue {
+  const latest = stamp.startedAt >= issue.lastSeenAt;
   const next: Issue = { ...issue, count: issue.count + 1, lastSeenAt: Math.max(issue.lastSeenAt, stamp.startedAt), cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
-  const ver = versionKey(stamp);
-  if (ver === undefined) delete next.hitVer; else next.hitVer = ver;
+  if (latest) {
+    const ver = versionKey(stamp);
+    if (ver === undefined) delete next.hitVer; else next.hitVer = ver;
+  }
   return next;
 }
 

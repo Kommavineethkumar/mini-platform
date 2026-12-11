@@ -451,6 +451,13 @@ describe("applyStamp: a bot version change plus clean runs closes an Issue", () 
     expect(at(unknown.issues, 0).hitVer).toBeUndefined();
     expect("hitVer" in at(unknown.issues, 0)).toBe(false);
   });
+  it("a late stamp of an older run leaves hitVer on the latest hit's version", () => {
+    const hits = [stampOf(5, [fetchErr], NEW_VER), stampOf(6, [fetchErr], NEW_VER), stampOf(1, [fetchErr], OLD_VER)];
+    const late = applyAll(hits);
+    expect(at(late.issues, 0)).toMatchObject({ hitVer: "1500|bb", lastSeenAt: at(hits, 1).startedAt });
+    const out = applyAll([...hits, stampOf(7, [clean], NEW_VER), stampOf(8, [clean], NEW_VER)]);
+    expect(at(out.issues, 0).state).toBe("open");
+  });
   it("clean runs from before a person brought it back do not count towards the version path", () => {
     const stamps = [...opened(), stampOf(3, [clean], NEW_VER)];
     const book = bookOfOne({ hitVer: "900|aa", reopenedAt: at(stamps, 2).startedAt + 1, runIds: ["r1", "r2"] });
