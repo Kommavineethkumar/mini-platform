@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api, type EnvironmentView } from "../api/client";
 import {
-  current, currentLink, environments, environmentsAvailable, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
+  current, currentLink, currentView, environments, environmentsAvailable, lastConnectedNote, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
 } from "../state/environments";
 import { askConfirm, toast } from "../state/store";
 
@@ -199,12 +199,14 @@ export function EnvironmentBadge({ rail }: { rail?: boolean }) {
   const now = current.value;
   if (now.kind === "local") return null;
   const link = currentLink.value;
+  const last = lastConnectedNote(link, currentView.value?.lastConnectedAt);
   return (
     <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge"
-      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : ""].filter(Boolean).join(" · ") : undefined}>
+      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : "", last ?? ""].filter(Boolean).join(" · ") : undefined}>
       <span class="sb-env-line"><span class="sb-env-name">{now.name}</span><span class="sb-env-state">{linkLabel(link)}</span></span>
       {!rail && link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
       {!rail && link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
+      {!rail && last && <span class="sb-env-note" data-testid="environment-last-connected">{last}</span>}
     </div>
   );
 }
