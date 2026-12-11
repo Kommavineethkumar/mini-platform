@@ -518,7 +518,7 @@ function pastChatOf(c: Conversation, now: number): BotPastChat {
 const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
 
 /** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
-const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "replayUndo", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "marks", "replayUndo", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
 const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** How long an entry of `K.queued` speaks for a waiting run: its window writes it again well inside this, and one that
  * closed while waiting leaves an entry that every reader then passes over. */

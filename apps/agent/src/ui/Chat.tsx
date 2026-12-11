@@ -26,6 +26,7 @@ import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
 import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
+import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
@@ -807,6 +808,8 @@ export function Chat({ c }: { c: Controller }) {
   const v2 = typeof c.toggleInspector === "function";
   // Replay (labs, `labsReplay`): "Rewind to here" on your messages and the Undo toast; absent while the lab is off.
   const replay = conv && typeof c.replayEnabled === "function" && c.replayEnabled() ? replayLocked(s) : undefined;
+  // AGT-22 checkpoints (on): the picker's control and panel, and the Undo rewind toast whatever the Replay lab says.
+  const checkpoints = typeof c.toggleCheckpoints === "function";
   // Replay's scrubber: open on this chat (and never while a run goes), with the item the preview dims the thread from.
   const scrubbing = replay === false && page === "chat" && conv && scrub?.convId === conv.id ? scrub : null;
   useEffect(() => { if (!scrubbing && scrub) setScrub(null); }, [!!scrubbing]);
@@ -882,6 +885,7 @@ export function Chat({ c }: { c: Controller }) {
           {v2 && <IconButton icon="search" label="Command palette" haspopup="dialog" expanded={!!s.paletteOpen} color={onArt} onClick={() => c.togglePalette()} />}
           {page === "chat" && conv && <IconButton icon="beside" label="Side question" haspopup="dialog" expanded={asideOpen} color={onArt} onClick={() => { setLookOpen(false); setAsideOpen((v) => !v); }} />}
           <IconButton icon="gear" label="Appearance" haspopup="dialog" expanded={lookOpen} color={onArt} onClick={() => setLookOpen((v) => !v)} />
+          {page === "chat" && conv && checkpoints && <CheckpointsControl open={!!s.checkpointsOpen} color={onArt} onToggle={() => c.toggleCheckpoints()} />}
           {replay !== undefined && page === "chat" && conv && <ReplayControl open={!!scrubbing} locked={replay} onToggle={() => setScrub(scrubbing ? null : { convId: conv.id })} />}
           {currentRun && <IconButton icon="history" label="Open run inspector" onClick={() => openRun(c, currentRun.id)} />}
           {v2 && <IconButton icon="info" label="Inspector" active={!!s.inspectorOpen} pressed={!!s.inspectorOpen} color={onArt} onClick={() => c.toggleInspector()} />}
@@ -891,6 +895,7 @@ export function Chat({ c }: { c: Controller }) {
         {page === "tasks" ? <LazyTasks c={c} onOpenChat={() => setPage("chat")} /> : page === "playbooks" ? <LazyPlaybooksPage c={c} onOpenChat={() => setPage("chat")} /> : page === "mail" ? <LazyMailView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} /> : page === "work" ? <LazyWorkView c={c} s={s} onNewBot={() => setStudio({ make: undefined })} />
           : page === "bots" ? <BotsHome c={c} s={s} onOpen={(id) => { setPage("chat"); if (id !== convId) void c.open(id).catch(fail); }} onNew={(template) => setStudio({ make: template })} />
           : conv && compare && compare.convId === conv.id ? <LazyBranchCompare c={c} conv={conv} choices={compareChoices(conv, s.convs)} onBack={closeCompare} /> : <>
+        {checkpoints && s.checkpointsOpen && conv && <CheckpointPicker key={conv.id} c={c} s={s} conv={conv} locked={replayLocked(s)} onClose={() => c.toggleCheckpoints(false)} />}
         {scrubbing && conv && <ReplayScrubber key={conv.id} c={c} s={s} conv={conv} locked={!!replay} {...(scrubbing.focus ? { focus: scrubbing.focus } : {})} onPreview={(laterFrom) => setScrub((cur) => (cur ? { ...cur, laterFrom } : cur))} onClose={() => setScrub(null)} />}
         {conv && <BranchBar c={c} s={s} conv={conv} {...(v2 ? { onCompare: () => setCompare({ convId: conv.id }) } : {})} />}
         {conv?.bot && <BotHeader c={c} s={s} conv={conv} onEdit={() => editBot(conv.id)} />}
@@ -951,7 +956,7 @@ export function Chat({ c }: { c: Controller }) {
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}
-        {replay !== undefined && page === "chat" && <ReplayUndoToast c={c} s={s} />}
+        {(replay !== undefined || checkpoints) && page === "chat" && <ReplayUndoToast c={c} s={s} lab={replay !== undefined} />}
       </main>
       {v2 && page === "chat" && s.inspectorOpen && roomy && <ColumnResizer mini={c.mini} col="inspector" />}
       {v2 && page === "chat" && s.inspectorOpen && <LazyInspector c={c} s={s} sheet={!roomy} />}

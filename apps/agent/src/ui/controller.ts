@@ -57,7 +57,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -89,6 +89,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
+import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
@@ -4731,6 +4732,61 @@ export class Controller {
   /** Forget the open chat's rewind record: Undo is no longer offered for it (the set-aside turns stay in its branches). */
   forgetRewind(): Promise<void> {
     return forgetRewind(this.replayHost());
+  }
+
+  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+
+  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  toggleCheckpoints(open?: boolean): void {
+    this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
+  }
+
+  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
+  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
+    return previewReplay(this.replayHost(), itemId, { files: true });
+  }
+
+  /**
+   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
+   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
+   * through its app. "Undo rewind" takes it back until the next message is sent.
+   */
+  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
+    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  }
+
+  /**
+   * "Add a checkpoint": name the point the open chat is at now, so the picker lists it. A point that already has one is
+   * renamed instead. It is kept with the chat on this device and changes nothing else; refused while a run goes.
+   */
+  async addCheckpoint(label?: string): Promise<{ ok: true; mark: ChatMark; renamed: boolean } | { ok: false; error: string }> {
+    let res: AddMarkResult | undefined;
+    try {
+      await this.editConv((c) => {
+        res = addMark(c, label, { id: partId("mark"), now: Date.now() });
+        if (!res.ok) return false;
+      });
+    } catch (e) {
+      return { ok: false, error: errMessage(e) };
+    }
+    const r = res as AddMarkResult | undefined;
+    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    return r;
+  }
+
+  /** Forget a named checkpoint of the open chat. Nothing else changes: no file, no turn. */
+  async forgetCheckpoint(id: string): Promise<boolean> {
+    let ok = false;
+    try {
+      await this.editConv((c) => {
+        ok = removeMark(c, id);
+        if (!ok) return false;
+      });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    return ok;
   }
 
   /** Open Replay's scrubber at a turn of the open chat (from a step row), at one of its steps; it only looks. */

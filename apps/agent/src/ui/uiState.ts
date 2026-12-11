@@ -236,6 +236,8 @@ export interface UiState {
    * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
    */
   replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
+  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
