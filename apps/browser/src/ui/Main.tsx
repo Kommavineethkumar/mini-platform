@@ -834,11 +834,11 @@ export function Main() {
               with the tab's zoom, and Pinch to shorten works in it as in the plain Reader. */}
           {rd?.state === "ready" && !internal && !rewriteFront && !settings.value.labsTypeset && <LazyReaderView key={tab?.id} article={rd.article} prefs={prefs}
             gather={settings.value.labsGathered && tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
-            onOpenPage={(u, id) => void openGathered(u, id)}
+            onOpenPage={(u, id) => void openGathered(u, id)} tab={kinTabOf(tab)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {rd?.state === "ready" && !internal && !rewriteFront && settings.value.labsTypeset && <LazyTypesetView key={tab?.id} article={rd.article} prefs={prefs}
             page={tab && !tab.private ? { url: rd.article.url, title: rd.article.title || tab.title || "", ...openerOf(tab) } : undefined}
-            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed}
+            gathered={settings.value.labsGathered} onOpenPage={(u, id) => void openGathered(u, id)} pageZoom={zoomed} tab={kinTabOf(tab)}
             zoom={settings.value.labsZoom ? { condenser: mini.condense, private: !!tab?.private } : undefined} />}
           {/* The web, rewritten for you (Labs): the rewrite in front of Reader, or the way into it. The original stays as it is. */}
           {rd?.state === "ready" && !internal && tab && rewriteFront && <LazyRewriteView tabId={tab.id} article={rd.article} prefs={prefs} condenser={mini.condense} isPrivate={!!tab.private} />}
@@ -1050,6 +1050,10 @@ export function Main() {
  * highlight store; nothing when it is not known, is not a web page, or either tab is private (the same rule as the sidebar's
  * `opened` link). Kept with the page's highlights on this device only.
  */
+/** The tab in front as the Highlights rail reads it for Kin's lines (ids and marks only). */
+const kinTabOf = (t: Tab | null | undefined): { id: string; private?: boolean; agent?: boolean } | undefined =>
+  t ? { id: t.id, private: !!t.private, agent: !!t.agent } : undefined;
+
 function openerOf(t: Tab): { from?: { url: string; title: string } } {
   if (t.private || !t.parentId || t.parentId === t.id) return {};
   const o = tabs.value.tabs.find((x) => x.id === t.parentId);

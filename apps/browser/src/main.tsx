@@ -29,6 +29,7 @@ import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchGravity } from "./gravity";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
+import { watchKinPage } from "./kinPage";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
@@ -37,6 +38,8 @@ watchClosedTabs(mini);
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 watchPagePlaceUndo(mini);
+// Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
+watchKinPage(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));

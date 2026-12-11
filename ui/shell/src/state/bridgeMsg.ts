@@ -100,6 +100,8 @@ export type AppMessage =
   | GravityFrontMessage
   /** Gravity (labs): the events on now or soon in Schedule and the pages they link to, ids and web addresses only (state/gravitySoonMsg.ts). */
   | GravitySoonMessage
+  /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
+  | { type: "kin.open"; tabId: string; ref: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -191,6 +193,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown, max: number): string | undefined => (typeof v === "string" && v.length <= max ? v : undefined);
 const optStr = (v: unknown, max: number): string | undefined | null => (v === undefined ? undefined : str(v, max) ?? null);
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+/** A tab id or a token in `kin.open`: 1 to 200 characters, no control characters. */
+const kinToken = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 200 && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; });
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -352,6 +356,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointHoldMessage(d);
     case "point.focused": // "Change this…": the named part that holds focus, answering `point.focus`; only picks which panel opens
       return parsePointFocusedMessage(d);
+    case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
+      return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)

@@ -24,10 +24,13 @@ const toasts: string[] = [];
 vi.mock("../live", () => ({ quietToast: (m: string) => toasts.push(m) }));
 const copied: string[] = [];
 vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.push(t); return true; } }));
+const posted: Record<string, unknown>[] = [];
+vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: (m: Record<string, unknown>) => { posted.push(m); } }));
 
 const { ReaderView, DEFAULT_READER } = await import("./Reader");
 const { selectionParts, offsetWithin } = await import("./Highlights");
 const S = await import("../highlights");
+const K = await import("../kinPage");
 
 const article: Article & { url: string } = {
   url: "https://example.com/walden",
@@ -50,8 +53,8 @@ let root: HTMLElement;
 let kv: ReturnType<typeof memKv>;
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const openedPages: [string, string][] = [];
-const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article) => {
-  await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, onOpenPage: (u: string, id?: string) => { openedPages.push([u, id ?? ""]); } }), root); });
+const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article, tab?: { id: string; private?: boolean; agent?: boolean }) => {
+  await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, tab, onOpenPage: (u: string, id?: string) => { openedPages.push([u, id ?? ""]); } }), root); });
   await settle();
 };
 const block = (i: number) => root.querySelector<HTMLElement>(`[data-b="${i}"]`)!;
@@ -530,5 +533,41 @@ describe("where a gathered page came from", () => {
     expect(source()).toBeNull();
     expect(await S.highlight({ url: "https://example.com/p", title: "", private: true, from }, [{ block: 0, start: 0, end: 6, text: "I went" }], "yellow")).toBeNull();
     expect(Object.keys(kv.m.get(KV.highlights) as object)).toEqual([article.url]);
+  });
+});
+
+describe("what Kin knows about the page (Found in, Cited in)", () => {
+  const lines = () => [...root.querySelectorAll<HTMLElement>(".hl-kin")].map((el) => el.textContent);
+  const said = { tabId: "t1", rows: [{ ref: "k1", rel: "found", title: "Ring buffers" }, { ref: "k2", rel: "cites", title: "Queue notes" }] };
+  beforeEach(() => { posted.length = 0; K.kinPage.value = K.parseKinPage(said); });
+  afterEach(() => { K.kinPage.value = { tabId: null, rows: [] }; });
+
+  it("shows the shell's lines for the tab in front, and a press asks the shell to open that chat or note", async () => {
+    await show({ url: article.url, title: article.title }, article, { id: "t1" });
+    expect(lines()).toEqual(["Found in Ring buffers", "Cited in Queue notes"]);
+    await press("Open Ring buffers, the chat that found this page");
+    await press("Open Queue notes, the note that cites this page");
+    expect(posted).toEqual([{ type: "kin.open", tabId: "t1", ref: "k1" }, { type: "kin.open", tabId: "t1", ref: "k2" }]);
+    expect(kv.m.get(KV.highlights)).toBeUndefined(); // nothing of it is kept
+  });
+
+  it("is shown on this page only, not on the other pages in All reading", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, { [other]: kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50) });
+    await show({ url: article.url, title: article.title }, article, { id: "t1" });
+    expect(lines()).toHaveLength(2);
+    await act(async () => { must(tab("All reading"), "All reading").click(); }); await settle();
+    must(root.querySelector('[aria-label="Durable queues"]'), "The kept page");
+    expect(lines()).toEqual([]);
+  });
+
+  it("shows nothing for another tab, a private or agent-driven tab, or without a tab", async () => {
+    for (const t of [{ id: "t2" }, { id: "t1", private: true }, { id: "t1", agent: true }, undefined]) {
+      await show({ url: article.url, title: article.title }, article, t);
+      expect(lines()).toEqual([]);
+    }
+    await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1" });
+    expect(lines()).toEqual([]);
+    expect(posted).toEqual([]);
   });
 });
