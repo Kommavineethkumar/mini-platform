@@ -146,3 +146,17 @@
 .rm-mini.big .rm-cell[data-kin] { outline: var(--bw-md) solid var(--sb-accent); outline-offset: -2px; } /* style-ok: the miniature draws panes at about a tenth of their size, below the token scale */
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .rm-body[data-kin] .sb-item.dim { transition: none; } }
 :root[data-motion="reduced"] .rm-body[data-kin] .sb-item.dim { transition: none; }
+
+/* Flow TAB-18: when you were in a room today, as spans on one shared strip of today's hours (the rows line up). */
+.rm-today { position: relative; display: block; height: 3px; margin-top: var(--sp-05); border-radius: var(--r-pill); background: var(--sb-sep); overflow: hidden; }
+.rm-stay { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: var(--r-pill); background: var(--rm-color, var(--sb-accent)); }
+.rm-row:has(.rm-today) { height: auto; min-height: 56px; }
+@media (forced-colors: active) { .rm-today { background: GrayText; } .rm-stay { background: CanvasText; } }
+
+/* Flow TAB-18, flattened: every tab of every room in one list, newest first. */
+.rm-flat-tgl { margin: 0 var(--sp-2); }
+.rm-flat { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rm-flat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-1) 0; }
+.rm-flat-head .t { color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
+.rm-flat .rm-where { color: var(--sb-label3); font-size: var(--fs-meta); white-space: nowrap; }
+.rm-flat-empty { margin: var(--sp-2) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }

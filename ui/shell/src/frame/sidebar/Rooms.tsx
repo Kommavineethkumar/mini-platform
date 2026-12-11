@@ -14,8 +14,9 @@ import { lanesPeek, showsLanes, toggleLanes, togglePeek } from "../../state/lane
 import { closedName, hallway, kinGraph, kinLabel, kinMarkLabel, kinRelLabel, paneKeyOf, panesShowing, roomFromArrangement, roomRows, LIST_ROWS, type KinGraph, type KinRelative, type PaneKey, type Room } from "../../state/rooms";
 import {
   acceptSuggestion, armRooms, currentRoom, deleteRoomWithUndo, dismissRoomSuggestion, enterRoom, hideKin, kinShown, leaveRoom, moveEntryToHallway, moveEntryToRoom, placeRoom, renameRoomTo,
-  placeRooms, roomEntries, roomFromStack, rooms, saveAsRoom, suggestion, toggleKin, unplaceRoom,
+  placeRooms, roomEntries, roomFromStack, rooms, roomsFlat, saveAsRoom, setRoomsFlat, suggestion, toggleKin, unplaceRoom,
 } from "../../state/roomsStore";
+import { allTabs, staysWords, todayStrips, type StaySpan } from "../../state/roomsToday";
 import { placeInView } from "../../state/drift";
 import { driftSort } from "../../state/driftStore";
 import { DriftToggle, useDriftMotion, useDriftOrder } from "./DriftOrder";
@@ -34,6 +35,13 @@ import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
 
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** The time now, again every minute while mounted, so today's strips grow and a stay that ended stops saying "now". */
+function useMinute(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(t); }, []);
+  return now;
+}
 const paneName = (appId: string, viewId: string) => (appId === CORE ? pageTitle(viewId) : appName(appId));
 const HALL_KEY = "rooms:hall";
 const HINT_KEY = "rooms:hint-one";
@@ -75,6 +83,10 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // Spec 3.4 / step 8: a new room's suggested name opens in edit, so it can be named straight away.
   const saveAndName = () => { const r = saveAsRoom(); if (r) setEditing(r.id); };
   const empty = !l.items.some((i) => i.slot === "pane" || i.slot === "dock");
+  // Flow TAB-18: when you were in each room today (one shared strip, so the rows line up), and the flattened view.
+  const now = useMinute();
+  const strips = todayStrips(list, now);
+  const flat = roomsFlat.value && list.length > 0;
 
   // ---- Kin (lab): a small mark on rows that have kin, "Show kin" in the row menu and on K, the thread listed under the row
   // and every row on it lit (the chain it was opened from and what was opened from it), the rest dimmed.
@@ -219,8 +231,9 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const roomRow = (r: Room, k: number) => {
     const fork = forkLine(r);
     const meta = `${fork ? `${fork}. ` : ""}${roomSummary(r)}. Last here ${ago(r.visitedAt).toLowerCase()}.`;
+    const today = strips.stays[r.id] ?? [];
     return (
-      <RoomRow key={r.id} r={r} meta={meta} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
+      <RoomRow key={r.id} r={r} meta={meta} today={today} todayWords={today.length ? `Here today ${staysWords(today, now, clock)}.` : ""} why={drift.why[r.id]} flip={flip} tab={curRow === r.id ? 0 : -1} editing={editing === r.id} onDone={() => setEditing(null)} onKey={rowKey(r, k)}
         onRename={() => setEditing(r.id)} />
     );
   };
@@ -243,6 +256,8 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
 
       {top}
+      {flat && <AllTabs onMenu={menuFor} />}
+      {!flat && (<>
       {/* Fork the moment (labs.fork): in a fork you have not kept, the desk you left beside it. */}
       <ForkBranch />
       {!list.length && (
@@ -267,6 +282,12 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       })()}
 
       {others.length > 1 && <DriftToggle />}
+      {list.length > 0 && (
+        <button type="button" class="rm-ghost rm-flat-tgl" onClick={() => setRoomsFlat(true)}
+          title="Every tab of every room in one list, newest first">
+          <Icon name="list" size={12} />All tabs
+        </button>
+      )}
       {shown.length > 0 && (
         <div class="rm-list" role="listbox" aria-label="Rooms" ref={drift.ref}>
           {shown.map(roomRow)}
@@ -308,11 +329,12 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           </div>
         ))}
       </section>
+      </>)}
     </div>
   );
 }
 
-function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
+function RoomRow({ r, meta, today, todayWords, why, flip, tab, editing, onDone, onKey, onRename }: { r: Room; meta: string; today: readonly StaySpan[]; todayWords: string; why?: string | undefined; flip?: boolean; tab: number; editing: boolean; onDone: () => void; onKey: (ev: KeyboardEvent) => void; onRename: () => void }) {
   const [over, setOver] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const run = (f: () => void) => () => { setMenu(null); f(); };
@@ -320,7 +342,7 @@ function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: 
   const pass = paperDropFor(r.id);
   const passHot = !!pass && paperHot.value === r.id;
   return (
-    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${why ? ` Moved up: ${why}.` : ""}`} aria-keyshortcuts={labLanes.value ? "L" : undefined} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
+    <div class="rm-row" role="option" aria-selected="false" aria-label={`${r.name}, ${meta}${todayWords ? ` ${todayWords}` : ""}${why ? ` Moved up: ${why}.` : ""}`} aria-keyshortcuts={labLanes.value ? "L" : undefined} tabIndex={tab} data-room-row={r.id} data-flip-key={flip ? r.id : undefined} data-over={over || passHot ? "" : undefined} data-why={why ? "" : undefined}
       data-drop={pass} data-pp-drop={pass ? (passHot ? "hot" : "") : undefined}
       style={{ "--rm-color": roomColor(r) }}
       onClick={() => { if (!editing && !menu) enterRoom(r.id); }}
@@ -336,6 +358,11 @@ function RoomRow({ r, meta, why, flip, tab, editing, onDone, onKey, onRename }: 
       <span class="rm-words">
         {editing ? <RenameField room={r} done={onDone} /> : <span class="nm" data-cut-tip="">{r.name}{r.pinned && <Icon name="pin" size={10} />}</span>}
         <span class="meta">{passHot ? `Let go to pass it to ${r.name}` : meta}</span>
+        {today.length > 0 && (
+          <span class="rm-today" aria-hidden="true" title={todayWords}>
+            {today.map((s) => <span key={s.from} class="rm-stay" style={{ left: `${s.a * 100}%`, width: `${Math.max(0.01, s.b - s.a) * 100}%` }} />)}
+          </span>
+        )}
         {why && <span class="rm-why">{why}</span>}
       </span>
       {menu && (
@@ -504,6 +531,34 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
         )}
         {on.map(item)}
       </ul>
+    </section>
+  );
+}
+
+/**
+ * Flow TAB-18, flattened: every tab of every room (and the hallway) in one list, newest first, each saying which room it is
+ * in. Picking a row brings it up as anywhere else in the sidebar; "Rooms" (or Escape) goes back to the rooms.
+ */
+function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+  const rows = allTabs(rooms.value, roomEntries.value, appName);
+  const back = () => {
+    setRoomsFlat(false);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".rm-flat-tgl")?.focus());
+  };
+  return (
+    <section class="rm-flat" aria-label="All tabs, newest first"
+      onKeyDown={(ev) => { if (ev.key === "Escape" && !ev.defaultPrevented) { ev.preventDefault(); back(); } }}>
+      <header class="rm-flat-head">
+        <span class="t">All tabs <span class="sb-meta num">{rows.length}</span></span>
+        <button type="button" class="rm-ghost rm-flat-back" onClick={back} aria-label="Show rooms again">
+          <Icon name="columns" size={12} />Rooms
+        </button>
+      </header>
+      {rows.length ? rows.map((x) => (
+        // Each row is its own list for Alt+arrow reorder: the order here is by time, not one an app keeps.
+        <EntryRow key={keyOf(x.entry)} node={{ entry: x.entry, children: [] }} onMenu={onMenu} snooze sibs={`rooms:all:${keyOf(x.entry)}`}
+          meta={<span class="rm-where">{x.roomName}</span>} metaLabel={x.roomId ? `in ${x.roomName}` : "in the hallway"} />
+      )) : <p class="rm-flat-empty">No tabs open in any room.</p>}
     </section>
   );
 }
