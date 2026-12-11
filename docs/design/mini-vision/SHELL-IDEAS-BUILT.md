@@ -5272,3 +5272,57 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   (none ships with the build; the note lists versions only).
 
 - Not looked at in a running Mini window.
+
+## Flows BRW-22, BRW-26, BRW-29, BRW-31 and BRW-33: Lasso a region, a tab per walkthrough page, tabs that wake where they were, a saved-login offer, PDF links to Reader (`browse.html#flow=BRW-22` and the rest; on by default, no Labs entry)
+
+All five finish with existing client calls (`capture`, `ask.agent`, `vault.list`/`vault.fill`, `open.file`, the download list);
+nothing new leaves the device and the agent gets nothing it could not get from the shell's own area picker. BRW-20 (content
+blocking) and BRW-32 (passkeys) were checked again and left Missing: both need the native host (request filtering; the passkey
+entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
+
+### BRW-22: Lasso a region (on by default)
+- What: More › "Lasso a region…" (in the pane's menu and the band's) pictures the page as it is, lays that picture over the page
+  with "Drag to lasso · Esc cancels", and after a drag shows "Region selected · 62×34%" with Ask about it (one Agent draft with the
+  picture and the page's title and address), Copy image and Cancel. Private and agent tabs are refused; the pictures stay in memory
+  and go when the tab changes. Failures use the error toast.
+- Code: apps/browser/src/core/regionLasso.ts (rules, the ask), src/regionLasso.ts (phases, capture, crop, ask, copy),
+  ui/RegionLasso.tsx, ui/Main.tsx (menu and layer), core/toolbar.ts (`menu:lassoRegion`), styles.css.
+- Tests: core/regionLasso.test.ts, regionLasso.test.ts, ui/RegionLasso.test.tsx, core/toolbar.test.ts.
+- Left: Copy text (OCR) needs on-device text recognition from the host. No ⇧⌘L shortcut: the shell's Look panel has that key.
+
+### BRW-26: Walkthrough follower, a tab per shared page (on by default)
+- What: the follower's view opens each new page the presenter shares in its own tab; stepping back to a page already opened returns
+  to that tab (and to the step's anchor) instead of replacing the page in one tab. A closed tab gets a new one.
+- Code: apps/browser/src/core/walkthrough.ts (`stepTab`), ui/Walkthrough.tsx (`openStep`, `FollowNavigation.pages`).
+- Tests: core/walkthrough.test.ts (stepTab), ui/Walkthrough.test.tsx (updated for a tab per page).
+- Left: the invite does not "arrive"; the follower pastes the code. Delivering it needs a server push to that person.
+
+### BRW-29: Tabs wake where they were (on by default)
+- What: the 3-minute default was already on main. A tab put to sleep now keeps how far its page was scrolled and wakes there, with a
+  quiet "Woke up · back where you left it" (or "the page loaded again" when there was nothing to restore). The tab strip marks a
+  sleeping tab with "ᶻᶻ" (Asleep), as the sidebar already did.
+- Code: apps/browser/src/core/sleepWake.ts, pages.ts (`sleepTab`, `noteWaking`, `restorePageScroll`), ui/TabStrip.tsx, styles.css.
+- Tests: core/sleepWake.test.ts, pages.test.ts (two BRW-29 tests), ui/TabStrip.test.tsx.
+- Left: the "freed 142 MB" figure: the host reports no per-page memory.
+
+### BRW-31: Use a saved login when a sign-in field has focus (on by default)
+- What: while a username or password field has focus on the page in front, "Use saved login" shows beside the address and in the
+  band. It lists the site's saved logins (`vault.list`, asked per use by the host) and fills the pick with `vault.fill`, so the
+  password goes from Vault to the page and the Browser never holds it; "Not now" stops the offer on that page. The page is asked only
+  which kind of field has focus (new-password and one-time-code fields are left alone).
+- Code: apps/browser/src/core/loginOffer.ts (field script, rules), src/loginOffer.ts (poll, offer signal, dismiss),
+  ui/LoginOffer.tsx (chip and panel), core/toolbar.ts (`vaultLogin`), ui/Main.tsx, main.tsx, styles.css.
+- Tests: core/loginOffer.test.ts, loginOffer.test.ts, ui/LoginOffer.test.tsx, core/toolbar.test.ts.
+- Left: the offer to save a new login: reading a typed password into the Browser would put the secret in app memory; it needs a
+  host-side capture from page to Vault.
+
+### BRW-33: PDF links open in Reader (on by default)
+- What: when a page's PDF finishes downloading, the Browser opens it in Reader through the existing `open.file` intent ("Opening
+  X in Reader"), or offers "Open in Reader", or only keeps it, as the new Browser setting "PDF links" says (reader, ask or keep;
+  default reader). Private and agent tabs only keep the file.
+- Code: apps/browser/src/core/pdfLinks.ts (rules), src/pdfLinks.ts (download listener), main.tsx; setting `pdfLinks` in
+  manifest.json, core/types.ts, state.ts.
+- Tests: core/pdfLinks.test.ts, pdfLinks.test.ts.
+- Left: PDFs the page engine shows inline never become downloads; handing those over needs the host to see the response type.
+
+- Not looked at in a running Mini window.
