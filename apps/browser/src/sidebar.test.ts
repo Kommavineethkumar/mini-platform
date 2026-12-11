@@ -462,3 +462,36 @@ describe("today's closed tabs with the Closed tabs lab off (labs.closedtabs, the
     expect(store.get("browser.closed")).toHaveLength(1);
   });
 });
+
+describe("Kin's kin:kept question (labs.kin): which closed tabs Reopen could still bring back", () => {
+  const ask = (ids: unknown) => cmd("sidebar.action", { id: "t_any", action: "kin:kept", ids });
+
+  it("answers the closed tabs the ring keeps, and changes nothing: no tab opens, the ring stays, nothing is published", async () => {
+    await open("a"); await open("b"); await open("live");
+    await cmd("sidebar.close", { id: "a" });
+    await cmd("sidebar.close", { id: "b" });
+    await new Promise((r) => setTimeout(r, 20)); // the closes' own publish
+    const ring = JSON.stringify(store.get("browser.closed"));
+    const tabsBefore = JSON.stringify(S.tabs.value);
+    caps.length = 0;
+    B.resetPublished(); // any publish now would be a full one, so a scheduled publish could not hide
+    expect(await ask(["a", "b", "live", "gone", "a"])).toEqual({ ok: true, kept: ["a", "b"] });
+    expect(JSON.stringify(store.get("browser.closed"))).toBe(ring);
+    expect(JSON.stringify(S.tabs.value)).toBe(tabsBefore);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(sidebarCalls()).toEqual([]);
+  });
+
+  it("never names a private or agent tab that closed, and a tab Reopen brought back is no longer kept", async () => {
+    await open("a"); await open("p", { private: true }); await open("g", { agent: true });
+    for (const id of ["a", "p", "g"]) await cmd("sidebar.close", { id });
+    expect(await ask(["a", "p", "g"])).toEqual({ ok: true, kept: ["a"] });
+    expect(await cmd("sidebar.action", { id: "a", action: "kin:reopen" })).toMatchObject({ ok: true, ids: ["a"] });
+    expect(await ask(["a"])).toEqual({ ok: true, kept: [] });
+  });
+
+  it("drops what is not a list of tab ids", async () => {
+    expect(await ask("a")).toEqual({ ok: true, kept: [] });
+    expect(await ask([5, null, "<x>"])).toEqual({ ok: true, kept: [] });
+  });
+});
