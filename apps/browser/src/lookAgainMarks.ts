@@ -23,7 +23,9 @@
 //
 // Removal stops are kept too. On a page whose only changes are removed paragraphs there are no marks to draw, so after the person
 // stepped through some of them and left, the next look brings back only Mini's controls ("2 not seen"), quietly, and the page is
-// asked nothing; Next goes to the first removed paragraph not seen yet (`keepQuietGaps`).
+// asked nothing; Next goes to the first removed paragraph not seen yet (`keepQuietGaps`). On a mixed page the controls count the
+// unseen removed paragraphs beside the marks ("3 marked, 1 removed"), and if its marked passages are no longer on the page, the
+// unseen removals still come back as controls only.
 import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
@@ -64,9 +66,13 @@ async function run(next: Omit<PageMarks, "seq" | "busy">, send: MarkPassage[], i
   // Another tab's marks go from its page first: one set at a time (the person left that page, so they may be kept for it).
   if (prev && prev.tabId !== next.tabId) dropMarks(prev.tabId, true, true);
   pageMarks.value = { ...next, busy: true, seq: s };
-  // Kept marks that cannot be drawn again end quietly: no problem line for something the person did not just ask for.
+  // Kept marks that cannot be drawn again end quietly: no problem line for something the person did not just ask for. On a mixed
+  // page whose marked passages are no longer found, removed paragraphs not seen yet still stand: they come back as controls only.
   const fail = (problem: "unsupported" | "not-found") => {
-    if (quiet) { pageMarks.value = null; forgetKept(next.url, changeNotes.peek()[next.tabId]?.profile); }
+    const note = changeNotes.peek()[next.tabId];
+    if (quiet && problem === "not-found" && note && note.url === next.url && unseenGapsOf(note, next.gaps)) {
+      pageMarks.value = { tabId: next.tabId, url: next.url, passages: [], index: 0, total: 0, busy: false, seq: s, quiet: true, gaps: next.gaps ?? [] };
+    } else if (quiet) { pageMarks.value = null; forgetKept(next.url, note?.profile); }
     else pageMarks.value = { ...next, passages: [], index: 0, busy: false, problem, seq: s };
     return false;
   };

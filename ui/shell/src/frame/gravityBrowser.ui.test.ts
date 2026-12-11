@@ -23,15 +23,17 @@ beforeEach(() => { labGravity.value = false; wireGravityBrowser(); });
 afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); labGravity.value = false; });
 
 describe("the shell tells the Browser whether Gravity is on", () => {
-  it("on every change, and no other app", () => {
+  it("on every change, and to Notes (the note in front, gravityNotes.ui.test.ts) but no other app", () => {
     const browser = recorder(BROWSER_APP);
     const notes = recorder("dev.mini.notes");
+    const agent = recorder("dev.mini.agent");
     expect(browser.calls()).toEqual([]);
     labGravity.value = true;
     expect(browser.calls()).toEqual([{ on: true }]);
     labGravity.value = false;
     expect(browser.calls()).toEqual([{ on: true }, { on: false }]);
-    expect(notes.calls()).toEqual([]);
+    expect(notes.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(agent.calls()).toEqual([]);
   });
 
   it("a new Browser document (or a reload) only while the lab is on", () => {

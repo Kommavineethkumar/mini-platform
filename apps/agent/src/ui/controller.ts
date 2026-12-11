@@ -88,7 +88,7 @@ import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/sur
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
-import { keptCopies, letGoCopies, letGoScope, undoLetGo, type KeptCopies, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
+import { keptCopies, letGoBeforeScope, letGoCopies, letGoCopiesBefore, letGoScope, undoLetGoAll, type KeptCopies, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
@@ -5272,6 +5272,23 @@ export class Controller {
   }
 
   /**
+   * The last let-go in this chat, so its Undo outlasts the view: closing and opening Replay again still offers it. Held
+   * in memory until another message is sent in the chat (its items change), the lab goes off or the Agent closes.
+   */
+  private replayLetGoLast: { convId: string; items: number; done: LetGoDone } | undefined;
+
+  /** The let-go Undo can still take back in this chat, or undefined. */
+  replayLetGoHeld(conv: Conversation): LetGoDone | undefined {
+    const l = this.replayLetGoLast;
+    if (!l || !this.replayEnabled() || l.convId !== conv.id || l.items !== conv.items.length) return undefined;
+    return l.done;
+  }
+
+  private replayLetGoKeep(conv: Conversation, done: LetGoDone | undefined): void {
+    this.replayLetGoLast = done ? { convId: conv.id, items: conv.items.length, done } : undefined;
+  }
+
+  /**
    * Let go of one run's kept copies, on the person's press: their texts leave the store, what they were about stays, and
    * nothing on disk changes. Refused while a run is going and while Undo rewind needs them; `undo` puts them back.
    */
@@ -5279,15 +5296,41 @@ export class Controller {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
-    return letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, checkpointId, Date.now());
+    const r = await letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, checkpointId, Date.now());
+    if (r.ok && this.state.conv) this.replayLetGoKeep(this.state.conv, { undos: [r.undo], copies: r.copies, bytes: r.bytes });
+    return r;
   }
 
-  /** Undo a let-go: the run's copies are kept again, as they were, while its checkpoint is still there. */
-  async replayUndoLetGo(conv: Conversation, undo: LetGoUndo): Promise<{ ok: true } | { ok: false; reason: string }> {
+  /** What letting go of every copy from before turn `before` would cost, checked first. Reads only. */
+  async replayLetGoBeforeCheck(conv: Conversation, before: number): Promise<{ ok: true; scope: LetGoBeforeScope } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    const store = this.platform.store;
+    return letGoBeforeScope({ get: store.get.bind(store) }, conv, before);
+  }
+
+  /**
+   * Let go of every copy kept from the turns before `before`, on the person's second press, refused unless the runs are
+   * the ones they were shown (`seen`). Same limits as one run's let-go; Undo puts them all back.
+   */
+  async replayLetGoBefore(conv: Conversation, before: number, seen: readonly string[]): Promise<{ ok: true; done: LetGoDone } | { ok: false; reason: string }> {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
-    return undoLetGo({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, undo);
+    const r = await letGoCopiesBefore({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, before, seen, Date.now());
+    if (r.ok && this.state.conv) this.replayLetGoKeep(this.state.conv, r.done);
+    return r;
+  }
+
+  /** Undo a let-go (one run's, or every run's before a turn): the copies are kept again, as they were, while their checkpoints are still there. */
+  async replayUndoLetGo(conv: Conversation, undo: LetGoUndo | readonly LetGoUndo[]): Promise<{ ok: true } | { ok: false; reason: string }> {
+    if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
+    if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
+    const undos = Array.isArray(undo) ? undo : [undo as LetGoUndo];
+    const r = await undoLetGoAll({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, undos);
+    const held = this.replayLetGoLast?.done.undos;
+    if (r.ok && held && held.length === undos.length && held.every((u, i) => u.checkpointId === undos[i]?.checkpointId && u.at === undos[i]?.at)) this.replayLetGoLast = undefined;
+    return r;
   }
 
   /**

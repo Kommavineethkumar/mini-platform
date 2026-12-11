@@ -119,6 +119,8 @@ export interface LedgerRow {
   approval?: SeamApproval;
   /** A carry between two app panes: the action the Agent read with in the pane it came from (an id). */
   readAction?: string;
+  /** A Patch cable's crossing: its id in the cable's own list (cablesStore.ts), so the row can offer the cable's Undo. */
+  cable?: string;
 }
 
 /**
@@ -145,6 +147,8 @@ function rowsWhere(log: readonly Seam[], shown: readonly ShownPane[], max: numbe
     if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
     // Taking a change asks only the pane the crossing names as its source, and gives it only to the pane it went into.
     if (s.source && s.from.item === f) { row.lift = s.source; if (s.changed && !s.undone) row.changed = true; }
+    // A cable's Undo, like any Undo, only for the pane the crossing names.
+    if (s.cable && s.to.item === t) { row.cable = s.cable; if (s.undone) row.undone = true; }
     if (s.kind === "agent") { if (s.action) row.action = s.action; if (s.approval) row.approval = s.approval; if (s.readAction) row.readAction = s.readAction; }
     all.push(row);
   }

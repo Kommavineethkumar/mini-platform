@@ -21,6 +21,7 @@ import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -94,6 +95,8 @@ export type AppMessage =
   | PointHoldMessage
   /** Change it by pointing, "Change this…": the named part that holds keyboard focus, answering the shell's `point.focus` (CONTRACT § 5). */
   | PointFocusedMessage
+  /** Gravity (labs): what the note open in a Notes pane links to, ids and web addresses only (state/gravityFrontMsg.ts). */
+  | GravityFrontMessage
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   /** Phone as a remote hand (labs): what a remote click would reach, answering the shell's `hand.at` (`@mini/types/remoteHand`, CONTRACT § 5). */
@@ -346,6 +349,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointHoldMessage(d);
     case "point.focused": // "Change this…": the named part that holds focus, answering `point.focus`; only picks which panel opens
       return parsePointFocusedMessage(d);
+    case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
+      return parseGravityFront(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it

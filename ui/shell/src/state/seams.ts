@@ -49,6 +49,11 @@ export interface Seam {
   approval?: SeamApproval;
   /** A `carry` only: the id of the action the Agent read with in the app it came from (`action` is the change it then made). */
   readAction?: string;
+  /**
+   * A `cable` crossing only: the id Patch cables gave that crossing in its own list (cablesStore.ts), an id and never the words.
+   * The ledger offers Undo for it while that list still holds it as landed; the press goes through the cable's own Undo.
+   */
+  cable?: string;
 }
 
 /** One pair of panes, either way round: `a` and `b` in a fixed order, and how often each way. */
@@ -100,7 +105,7 @@ export function pairKey(x: SeamEnd, y: SeamEnd): string {
  * A log entry from its parts, or null when a part is missing or wrong, or when both ends are the same pane (nothing crossed).
  * Fields other than the five named (and a checked `place`) are not copied, so content passed by mistake never reaches the log.
  */
-export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown; landing?: unknown; source?: unknown; action?: unknown; approval?: unknown; readAction?: unknown }, at: number): Seam | null {
+export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; content: unknown; place?: unknown; landing?: unknown; source?: unknown; action?: unknown; approval?: unknown; readAction?: unknown; cable?: unknown }, at: number): Seam | null {
   const from = seamEnd(raw.from), to = seamEnd(raw.to);
   if (!from || !to || endKey(from) === endKey(to)) return null;
   if (typeof raw.kind !== "string" || !KINDS.includes(raw.kind)) return null;
@@ -120,8 +125,11 @@ export function makeSeam(raw: { from: unknown; to: unknown; kind: unknown; conte
   const landing = to.item && (raw.kind === "paste" || raw.kind === "drop" || raw.kind === "quote") ? parseSeamLanding(raw.landing) : null;
   // A source only names a lift in a pane the shell knows, for a paste or a drop: it is what a change there is matched by.
   const source = from.item && (raw.kind === "paste" || raw.kind === "drop") ? parseSeamLanding(raw.source) : null;
+  // A cable's crossing id names it in the cable's own list, only for a crossing into a pane the shell knows.
+  const cable = to.item && raw.kind === "cable" ? parseSeamLanding(raw.cable) : null;
   const s: Seam = { from, to, kind: raw.kind as SeamKind, content: raw.content as SeamContent, at };
   if (place) s.place = place;
+  if (cable) s.cable = cable;
   if (landing) s.landing = landing;
   if (source) s.source = source;
   return s;

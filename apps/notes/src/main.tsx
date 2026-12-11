@@ -7,6 +7,7 @@ import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
 import { watchBaton } from "./batonLab";
 import { watchKin } from "./kinLinks";
+import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
 import "./styles.css";
 
@@ -15,6 +16,8 @@ const root = document.getElementById("app")!;
 watchBaton();
 // Kin (labs): the shell's word on the switch, for links followed in a pinned note (kinLinks.ts).
 watchKin();
+// Gravity (labs): the shell's word on the switch, for telling it what the open note links to (gravityFront.ts).
+watchGravity();
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
 watchPremended(mini);
 mini.ready().then(
