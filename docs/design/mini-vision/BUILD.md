@@ -16,9 +16,9 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Browse (`browse.html`) | 68 | 0 | 30 | 9 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 46 | 1 | 49 | 2 | 1 | 99 |
-| Settings (`settings.html`) | 36 | 0 | 53 | 15 | 0 | 104 |
-| **All flows** | **357** | **15** | **234** | **33** | **1** | **640** |
-| New in the vision only (31) | 2 | 0 | 10 | 18 | 1 | 31 |
+| Settings (`settings.html`) | 36 | 0 | 55 | 13 | 0 | 104 |
+| **All flows** | **357** | **15** | **236** | **31** | **1** | **640** |
+| New in the vision only (31) | 2 | 0 | 12 | 16 | 1 | 31 |
 
 Read it honestly:
 
@@ -697,7 +697,7 @@ Normalising the labels:
 | [PTL-49](portal.html#flow=PTL-49) Edit the org template | Shipped | Per-app Required / Suggested, an "A new member gets" preview that follows the choice, and a save toast that says what new members get and are offered. The portal keeps no template version number, so there is no "Saved as v5". | read | portal-flows-checked.md |
 | [PTL-50](portal.html#flow=PTL-50) Org knowledge repository setup | Shipped | Repository address, branch, sign-in Segmented (token/ssh key), status Note, entry/folder counts, access-file faults, sync/refresh, disconnect with confirm. | read | portal-flows-checked.md |
 
-### Settings (`settings.html`): Shipped 36 · Partial 53 · Missing 15
+### Settings (`settings.html`): Shipped 36 · Partial 55 · Missing 13
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -746,7 +746,7 @@ Normalising the labels:
 | [SET-40](settings.html#flow=SET-40) Call an action from a terminal | Shipped | mini call <action> [json] [--as-agent] [--no-wait] ships and exits 2 on pending approval. The in-Mini approval prompt and denied path were not traced. | read | settings-looks.md |
 | [SET-41](settings.html#flow=SET-41) Read the log | Partial | mini logs --tail N / --path and scrubbing ship. Scrubber writes [redacted] not [removed]; no home-path masking (/Users/[user]) found by grep in hygiene.rs. | read | settings-looks.md |
 | [SET-42](settings.html#flow=SET-42) Try the demo org | Partial | --seed-demo exists. Accounts sign-in and workspace switching were not read; nothing verified of the Personal/Acme switcher. | name | settings-looks.md |
-| [SYN-01](settings.html#flow=SYN-01) Mini Relay: choose a connection | Partial | Quick and Named tunnel, hostname, DNS protocol, DNS test and WARP test ship. Missing: the "This network only" (LAN, no tunnel) connection choice; the three-card chooser (shipped is a Select, index.tsx:136). | read | settings-looks.md |
+| [SYN-01](settings.html#flow=SYN-01) Mini Relay: choose a connection | Partial | The connection is chosen on cards, on by default: "How devices reach this computer" holds a Quick tunnel and a Named tunnel card (a radio group, arrow keys move, locked while a save runs), and the named card shows the hostname and token fields under it; the… | read | settings-looks.md |
 | [SYN-02](settings.html#flow=SYN-02) Relay pairing with QR | Shipped | Full/Read-only access, Remember this device, QR, link, expiry timer ship. The typed short code ("Show the code") was not verified. | read | settings-looks.md |
 | [SYN-03](settings.html#flow=SYN-03) Persistent link | Shipped | Toggle, copyable link, replace-with-confirm, publishing status pill, ciphertext-only registry explanation ship. "See what the registry holds" disclosure not found. | read | settings-looks.md |
 | [SYN-04](settings.html#flow=SYN-04) Remembered devices | Partial | Remembered list with scope, last used, auto-forget date and Forget ship. Missing: online/offline state, Reconnect, and the "Forget X?" confirmation (forget is immediate, Devices.tsx:11). | read | settings-looks.md |
@@ -757,13 +757,13 @@ Normalising the labels:
 | [SYN-09](settings.html#flow=SYN-09) Switch environment and bind a window | Partial | Bound-environment badge (name + state) ships in the sidebar. Missing: the per-window/pane "· on studio-mac" tag with link glyph in the header; the claim that views run remotely is not traced. | read | settings-looks.md |
 | [SYN-10](settings.html#flow=SYN-10) Remote environment offline or errors | Partial | Link states connected/connecting/offline/pair again/update needed/port in use show in the badge. Missing: a Reconnect button, "last output from 3:10 pm" note, text-only rendering of remote messages (not found). | read | settings-looks.md |
 | [SYN-11](settings.html#flow=SYN-11) Follow host apps from a relay session | Partial | Follow-host-apps state and set_relay_follow command are wired (relayFollowHostApps). No desktop UI row for it found by grep in ui/shell tsx; the toggle presumably lives on the remote client (not verified). | read | settings-looks.md |
-| [SYN-12](settings.html#flow=SYN-12) Personal sync across devices (new) | Missing | No Mini account personal sync, no what-syncs chooser, no device keys. Vision itself marks it NEW and fixture-tested only. | read | settings-looks.md |
-| [SYN-13](settings.html#flow=SYN-13) Continue a task on another device | Partial | Remote app exists with agent runs, action sheet and live output. Run list, request Allow/Deny and follow-up send were not read. | name | settings-looks.md |
-| [SYN-14](settings.html#flow=SYN-14) Pair a phone as a full host (mobile) (new) | Missing | No phone-as-full-host pairing (QR, Noise handshake, device grant). Vision marks it NEW. Relay pairing (SYN-02) is a different mechanism. | read | settings-looks.md |
-| [SYN-15](settings.html#flow=SYN-15) Phone routes a capability to a paired desktop (new) | Missing | No "Terminal · on studio-mac" capability routing from a phone. Vision marks it NEW. | read | settings-looks.md |
-| [SYN-16](settings.html#flow=SYN-16) Org workspace runner (new) | Missing | No org workspace-runner policy or audit entry. Vision marks it NEW. | read | settings-looks.md |
-| [SYN-17](settings.html#flow=SYN-17) Hide, don't break on unsupported platform (new) | Missing | No platform-capability filtering of the palette/sidebar and no remote-only "needs your Mac" state. Vision marks it NEW. Absence by name and behaviour search. | read | settings-looks.md |
-| [SYN-18](settings.html#flow=SYN-18) Phone shell: a room is the unit (new) | Missing | No phone shell (Rooms miniature, one pane at a time, native sheets). Only isolated narrow-width rules (e.g. quickStyle.css:104-106) and the Settings column stack exist. Vision marks it NEW. | read | settings-looks.md |
+| [SYN-12](settings.html#flow=SYN-12) Personal sync across devices (new) | Missing | No Mini account personal sync, no what-syncs chooser, no device keys. Vision itself marks it NEW and fixture-tested only. Rechecked in round 41: needs a sync server and per-device keys in the host, so nothing of it can be built in the shell alone. | read | settings-looks.md |
+| [SYN-13](settings.html#flow=SYN-13) Continue a task on another device | Partial | Read in round 41. The phone remote shows the paired Mac's connection state and Needs You, where a request gets Don't allow and Allow once (Face ID or a fingerprint first), on by default. Running Agent runs are pinned cards with plan, progress, two-press Stop… | read | settings-looks.md |
+| [SYN-14](settings.html#flow=SYN-14) Pair a phone as a full host (mobile) (new) | Missing | No phone-as-full-host pairing (QR, Noise handshake, device grant). Vision marks it NEW. Relay pairing (SYN-02) is a different mechanism. Rechecked in round 41: the handshake and the grant belong in the Rust host and a native phone Mini, so nothing was built. | read | settings-looks.md |
+| [SYN-15](settings.html#flow=SYN-15) Phone routes a capability to a paired desktop (new) | Missing | No "Terminal · on studio-mac" capability routing from a phone. Vision marks it NEW. Rechecked in round 41: it rides on SYN-14's paired channel and a native phone Mini; a browser over Relay already runs every pane on the host. | read | settings-looks.md |
+| [SYN-16](settings.html#flow=SYN-16) Org workspace runner (new) | Missing | No org workspace-runner policy or audit entry. Vision marks it NEW. Rechecked in round 41: needs a Portal policy key, a runner and an audit route, none of which exist. | read | settings-looks.md |
+| [SYN-17](settings.html#flow=SYN-17) Hide, don't break on unsupported platform (new) | Partial | Behind labs.phoneshell, at phone widths: an app whose manifest says needsComputer is left out, not greyed, of the command bar (its actions, views and app row), with a line under the list naming it and why, and of the sidebar; its panes are left out of the… | read | settings-looks.md |
+| [SYN-18](settings.html#flow=SYN-18) Phone shell: a room is the unit (new) | Partial | Rechecked in round 41: built behind labs.phoneshell (off by default) under 520 px. Home is the Rooms miniature, one pane at a time with a strip and swipes, the sidebar as a sheet, 44 px targets, a commands fan under the thumb, and the approval card as a sheet… | read | settings-looks.md |
 | [UPD-01](settings.html#flow=UPD-01) Download and verify an install | Partial | Release workflow builds macOS universal DMG, Windows NSIS/portable ZIP/MSIX and references SHA256SUMS/minisig (counts only). Linux .deb and the release-page layout were not read. | name | settings-looks.md |
 | [UPD-02](settings.html#flow=UPD-02) Command-line install and uninstall | Partial | install.sh exists with --uninstall; --version, checksum verify and PATH install not read. Vision cites README; script lives under scripts/. | name | settings-looks.md |
 | [UPD-03](settings.html#flow=UPD-03) Update Mini (manual today) | Partial | About header links "View desktop releases". Missing: the Updates row ("Updates are manual today", Open release page) and the Version/build/Copy rows. | read | settings-looks.md |
