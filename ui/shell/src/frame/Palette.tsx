@@ -994,7 +994,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const go = (asked: boolean) => {
       close();
       if (standalone) { dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload, ...(asked ? { asked: true } : {}) }); return; }
-      void runAction(a, payload, asked ? { asked: true } : {});
+      void runAction(a, payload, asked ? { asked: true, viaBar: true } : { viaBar: true });
     };
     // An action that sends data out or deletes asks once first, as it does from its own row (SRC-06).
     if (isRisky(a) && cur) { const act = a; setAsk({ itemId: cur.id, sentence: riskSentence(act), label: `Run ${act.title}`, danger: act.sideEffect === "destructive", go: () => go(true) }); return; }
@@ -1032,7 +1032,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (plan.kind === "confirm") { setConfirm({ itemId: opts.pastedId ?? `action:${a.id}`, action: a, input: payload }); return; }
     close();
     if (standalone) dispatchPalettePayload({ kind: "action", actionId: a.id, title: a.title, input: payload });
-    else void runAction(a, payload);
+    else void runAction(a, payload, { viaBar: true });
   };
   /** A slim row (no input schema) was picked before the host's full list arrived: wait for that list, then run its full row. */
   const runOnceFull = async (a: ActionInfo, opts: { fromList?: boolean }) => {
@@ -1051,7 +1051,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (!c) return;
     close();
     if (standalone) { dispatchPalettePayload({ kind: "action", actionId: c.action.id, title: c.action.title, input: c.input, asked: true }); return; }
-    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true });
+    const ran = runAction(c.action, c.input, c.itemId.startsWith(UNDO_PREFIX) ? { undoId: c.itemId.slice(UNDO_PREFIX.length), asked: true } : { asked: true, viaBar: true });
     // A pasted line that ran: Mini points at the control on screen that runs the same action (PastedHand.tsx). It only shows.
     if (isPastedRow(c.itemId)) {
       const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
@@ -1067,7 +1067,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const from = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.() ?? null;
     const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
     close();
-    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
+    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true, viaBar: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
   };
   /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
    *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
@@ -1299,7 +1299,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         }
         close();
         if (standalone) dispatchPalettePayload({ kind: "action", actionId: d.action.id, title: d.action.title, input: d.input, ...(opts.asked ? { asked: true } : {}) });
-        else void runAction(d.action, d.input, opts.asked ? { asked: true } : {});
+        else void runAction(d.action, d.input, opts.asked ? { asked: true, viaBar: true } : { viaBar: true });
         return;
       }
     }
@@ -1547,7 +1547,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             <div class="muted" style={{ fontSize: textPx(12.5) }}>{ans.action.title} answered this in {ans.appName}. Kept in this window for 30 minutes at most and never saved.</div>
             <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
               <Button kind="primary" size="sm" icon="copy" onClick={() => run(cur)}>Copy the answer</Button>
-              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again); }}>Ask again</Button>}
+              {now && again && <Button size="sm" icon="history" onClick={() => { close(); void runAction(now, again, { viaBar: true }); }}>Ask again</Button>}
               <Button size="sm" label={`Forget the answer from ${ans.action.title}`} onClick={() => { forgetBarAnswer(ans.id); setSaid("Forgot that answer."); input.current?.focus(); }}>Forget</Button>
             </div>
           </div>

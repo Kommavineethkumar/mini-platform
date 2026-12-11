@@ -96,9 +96,9 @@ export async function fullAction(a: Pick<ActionInfo, "appId" | "id">, list?: Pro
 
 /** Run `a` as the person. `undoId`: this run is the bar's undo of that change, which is then used up. `asked`: the person's
  *  second press in the bar's confirm step ran it (Recipes by doing keeps such a step as one that asks again). Answers how it
- *  ended (the host's status), or undefined when the call failed. */
-export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean } = {}): Promise<string | undefined> {
-  if (!opts.undoId) recordLabUse("bar");
+ *  ended (the host's status), or undefined when the call failed. `viaBar`: the person ran it from the bar (the palette), the only
+ *  run that counts as use of labs.bar, and only once the host accepted it (the phone shell and others run actions too). */
+export async function runAction(a: ActionInfo, input: Record<string, unknown>, opts: { undoId?: string; asked?: boolean; viaBar?: boolean } = {}): Promise<string | undefined> {
   const ws = activeWorkspaceId.peek(); // where it was asked: a slow action may answer after the person has changed workspace
   if (opts.undoId) {
     // Checked again on the press itself: the row or confirm step may have been up since before the 10 minutes ran out,
@@ -116,6 +116,7 @@ export async function runAction(a: ActionInfo, input: Record<string, unknown>, o
     const r = await api.invoke({ action: a.id, input });
     // An undo the person pressed is used up once it ran or waits for approval: it is never offered twice.
     if (opts.undoId && (r.status === "ok" || r.status === "pending")) forgetBarUndo(opts.undoId);
+    if (opts.viaBar && !opts.undoId && (r.status === "ok" || r.status === "pending")) recordLabUse("bar");
     recordAction(a.appId, a.id); // AK10: a count on this device, nothing else
     // Recipes by doing (labs.recdo): kept only while the person is recording, and never a password, card or code field.
     void noteRecdoAction({ appId: a.appId, appName: a.appName, id: a.id, title: a.title, sideEffect: a.sideEffect, schema: a.input }, input, r.status, !!opts.asked);

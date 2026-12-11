@@ -59,7 +59,8 @@ export function offerPlaceUndo(e: SbEntry, action: string, answer: unknown, name
 /** Send a row's menu action; when it gave up a place that can come back, offer Undo. The words are read before the press. */
 export async function runRowAction(e: SbEntry, action: string): Promise<void> {
   const name = action === PLACE_REHOME_ACTION ? placeAway(e)?.place : undefined;
-  recordLabUse("gravity");
   const answer = await sidebarCommand(e, "action", { action });
+  // Only a place action is Gravity's; close, rename, move and the rest of the row menu are not use of it. Counted once the host answered.
+  if (answer !== null && (action === PLACE_REHOME_ACTION || action === PLACE_REMOVE_ACTION)) recordLabUse("gravity");
   offerPlaceUndo(e, action, answer, name);
 }
