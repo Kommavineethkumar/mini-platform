@@ -1,7 +1,7 @@
 // Canvas: shapes, frames and text on one shared board. The document is the room's entries; the pointer is one state
 // machine (tools.ts); drawing happens at most once per animation frame, and only when something changed.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { CollabConflictError, mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
+import { mini, type Kv, type MiniCollab, type MiniMessages } from "@mini/sdk";
 import { Badge, Button, CollabStatusPill, DoorCursor, DoorwayStack, doorwayLab, ErrorNote, IconButton, PeerCursor, Pill, PresenceStack, Segmented, Spinner, Toast, useCollabRoom, useDoorway } from "@mini/kit";
 import { useCanvasChat, useFeedbackRoom, useWorkshopRoom } from "./panelHooks";
 import { wantsChat } from "./chat";
@@ -15,7 +15,7 @@ import { useReviewRoundSwitch } from "./useReview";
 import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundComments, roundOf, versionBrief, type Version } from "./nextVersion";
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
-import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
+import { CANVAS_ROOM, capacity, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
   DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
   textOf, topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
@@ -26,6 +26,7 @@ import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } fr
 import { readPalette } from "./palette";
 import { TEXT_SIZE, draw, type Palette } from "./render";
 import { Layout, boxAtPoint, endAt, handleAt, hitTest, ownBox, placedBounds, within, type Placed } from "./spatial";
+import { useBoardRoom } from "./useBoardRoom";
 import { useViewport, ZOOM_MAX, ZOOM_MIN } from "./useViewport";
 import { handleCursor, rectFrom, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tip, type Tool } from "./tools";
 import { applyLinear, invert, turnOf } from "./transform";
@@ -79,7 +80,6 @@ const boardOf = (r: CanvasRoom): BoardRef => ({ key: r.scope.key, title: r.scope
 const placeBoard = (r: CanvasRoom | null | undefined): r is CanvasRoom => !!r && r.name === CANVAS_ROOM;
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 const raf = (cb: () => void): number => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(cb) : (setTimeout(cb, 16) as unknown as number));
-const unraf = (n: number) => (typeof cancelAnimationFrame === "function" ? cancelAnimationFrame(n) : clearTimeout(n));
 
 /** Who can own a follow-up: me, the people on the board now, and everyone whose idea made the results. */
 function workshopPeople(me: { id: string; name: string }, peers: readonly { id: string; name: string }[], s: Session | null): { id: string; name: string }[] {
@@ -170,7 +170,6 @@ export function App() {
     void seamActs.current(args);
     linkOpen.current(args);
   }), []);
-  const [historyLen, setHistoryLen] = useState({ undo: 0, redo: 0 });
   // Comments to the Agent (Labs): the Canvas's own `labsAnnotate` setting, followed live; off, nothing of it shows.
   const [annotateOn, setAnnotateOn] = useState(() => { try { return annotateLab(mini.settings); } catch { return false; /* not hosted yet */ } });
   // Describe a diagram (Labs): the Canvas's own `labsDiagram` setting, off by default, heard on the same listener.
@@ -187,13 +186,10 @@ export function App() {
   // Switched off, view only, or another board: nothing stays open for a shape that is not there to comment on.
   useEffect(() => { setCommenting(false); setComposeFor(null); }, [annotateOn, room, rs.readOnly]);
 
-  const roomRef = useRef<CanvasRoom | null>(null);
   /** The shapes and where they are on the canvas. Outside Preact state: pointer moves read it at 60 fps. */
   const store = useRef<Layout>(new Layout());
   /** Some entries are still in the first Canvas's canvas coordinates: each change reads the room again (collab.ts). */
-  const legacy = useRef(false);
   /** Conversion writes in flight: a teammate converting at the same time is expected, not a conflict to report. */
-  const converting = useRef(new Set<string>());
   const mode = useRef<Mode>({ kind: "idle" });
   const toolRef = useRef<Tool>("select");
   const selRef = useRef<ShapeId[]>([]);
@@ -210,7 +206,6 @@ export function App() {
   /** Comments to the Agent (Labs): `allowed` while the switch is on and I can edit; `picking` while a click on a shape opens the composer instead of selecting or dragging it. */
   const annotating = useRef({ allowed: false, picking: false });
   const annotPinsRef = useRef<HTMLDivElement>(null);
-  const openGen = useRef(0);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const layersRef = useRef<HTMLUListElement>(null);
@@ -219,6 +214,10 @@ export function App() {
   const dirty = useRef(true);
   // Declared before `invalidate` and `local`, which it only calls later, from handlers.
   const { vp, vpRef, setViewport, zoomBy, fit, onWheel } = useViewport({ stageRef, layout: () => store.current, invalidate: () => invalidate(), local: (e) => local(e) });
+  const { roomRef, legacy, converting, historyLen, syncHistory, write, reread, convert, roomFor } = useBoardRoom({
+    copyBoard, collabApi, explain, store, mode, selRef, history, gesture, frameReq,
+    setRoom, setRoomBoard, setError, setSelectionState, setEditing, setToast, invalidate: () => invalidate(),
+  });
   const canvasRect = useRef<DOMRect | null>(null);
   const cursorThrottle = useRef<{ last: number; timer: ReturnType<typeof setTimeout> | null; pending: { x: number; y: number } | null }>({
     last: 0, timer: null, pending: null,
@@ -406,36 +405,6 @@ export function App() {
   const setTool = (t: Tool) => { toolRef.current = t; setToolState(t); };
 
   // Every change goes through `transact`, so it is undoable and is written as the room ops of its diff.
-  const failed = (e: unknown) => { if (!(e instanceof CollabConflictError)) setToast(explain(e)); };
-  const write = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>, ops: DocOp[], restore = false) => {
-    const r = roomRef.current;
-    if (r && ops.length) r.batch(roomOps(before, after, ops.map((o) => o.id), restore)).catch(failed);
-  };
-  /** The room's entries, every x, y in its parent frame's space whatever coordinates it was written in. */
-  const reread = (r: CanvasRoom) => {
-    const v = readRoom(r);
-    legacy.current = !v.coords || v.stale.size > 0;
-    return v.doc;
-  };
-  /** A writer brings a room the first Canvas wrote onto frame-relative coordinates, once (collab.ts `conversion`). */
-  const convert = (r: CanvasRoom) => {
-    if (r.readOnly) return;
-    const ops = conversion(r), ids = ops.flatMap((o) => (o.op === "set" ? [o.id] : []));
-    if (!ops.length) return;
-    for (const id of ids) converting.current.add(id);
-    r.batch(ops).catch(() => { /* kept stale: the next writer to open converts it */ }).finally(() => { for (const id of ids) converting.current.delete(id); });
-  };
-  const syncHistory = () => setHistoryLen({ undo: history.current.undo.length, redo: history.current.redo.length });
-  /**
-   * Whether a change may be written: one that adds entries must leave the room within its cap. The portal refuses a
-   * request that does not, whole, so the app refuses first (paste, duplicate, an inserted diagram, an undo that brings
-   * shapes back) and writes none of it. A change that adds nothing always goes, even in a room a teammate overfilled.
-   */
-  const roomFor = (before: ReadonlyMap<ShapeId, Shape>, after: ReadonlyMap<ShapeId, Shape>): boolean => {
-    if (after.size <= before.size || after.size <= ROOM_MAX) return true;
-    setToast(fullMessage());
-    return false;
-  };
   /** `restore`: the ops may bring shapes back under ids that were deleted (board history), as an undo does. */
   const commit = (ops: DocOp[], extend = false, restore = false): boolean => {
     const r = roomRef.current;
@@ -709,41 +678,6 @@ export function App() {
     window.addEventListener("keyup", onUp);
     return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keyup", onUp); };
   }, []);
-
-  // A new scope key is another room, and so is another board (a link to one, navigation.tsx): open it again (the old one closes itself).
-  useEffect(() => {
-    const c = collabApi();
-    let opened: { key: string; person?: string; role: string } | undefined;
-    const open = async () => {
-      const gen = ++openGen.current;
-      if (!c) { setError("This version of Mini cannot open a shared canvas. Update Mini and try again."); return; }
-      roomRef.current?.close();
-      setRoom(null);
-      try {
-        // A copy board is the person's own room on this device, whatever scope the pane is in.
-        const r = await c.room<Shape, Coords>(copyBoard ?? CANVAS_ROOM, copyBoard ? { validate: validShape, scope: "personal" } : { validate: validShape });
-        if (gen !== openGen.current) { r.close(); return; }
-        roomRef.current = r;
-        const s0 = copyBoard ? c.scope() : r.scope;
-        opened = { key: s0.key, person: s0.self?.id, role: s0.role };
-        // Before reading: the conversion shows at once, and nothing listens yet to hear it.
-        convert(r);
-        store.current = new Layout(reread(r));
-        history.current = emptyHistory(); syncHistory();
-        mode.current = { kind: "idle" }; gesture.current = false;
-        selRef.current = []; setSelectionState([]); setEditing(null);
-        setError(null);
-        setRoom(r); setRoomBoard(copyBoard);
-        try { mini.ui.setTitle("Canvas", copyBoard ? "A copy on this device" : r.scope.label.project ?? r.scope.label.workspace); } catch { /* a host without titles */ }
-        invalidate();
-      } catch (e) { if (gen === openGen.current) setError(explain(e)); }
-    };
-    void open();
-    const off = c?.onScope((s) => {
-      if (!opened || roomRef.current?.status === "closed" || s.key !== opened.key || s.self?.id !== opened.person || s.role !== opened.role) void open();
-    });
-    return () => { off?.(); openGen.current++; roomRef.current?.close(); roomRef.current = null; if (frameReq.current) unraf(frameReq.current); };
-  }, [copyBoard]);
 
   useEffect(() => {
     if (!room) return;
