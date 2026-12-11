@@ -11,6 +11,7 @@ import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } fr
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
+import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
@@ -82,6 +83,8 @@ const wholeNumber = (v: unknown): number | undefined => { const n = typeof v ===
 const WALK_TTL_MS = 30_000;
 /** Shown again after less than this, the folder listings are left as they are; the open files are checked either way. */
 const RELIST_AFTER_PARKED_MS = 8_000;
+/** Quiet time after the last watched change before the open files are looked at. */
+const WATCH_SETTLE_MS = 300;
 /** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
 const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
   const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
@@ -1289,6 +1292,32 @@ export function App() {
   }, []);
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
+
+  // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
+  // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
+  // have to trigger by switching away and back.
+  const followedFolders = useMemo(() => JSON.stringify(followSet(tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), expanded)), [tabs, expanded]);
+  const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
+  /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
+  const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
+  onWatched.current = (listingMoved) => {
+    if (listingMoved) reloadTree(false);
+    void checkExternal();
+  };
+  useEffect(() => {
+    let timer: number | undefined, listingMoved = false;
+    liveWatches.current = watchFolders(
+      (folder, cb) => mini.fs.watch(toHostPath(folder), cb),
+      (_folder, changes) => {
+        // One save can fire a burst of events (and one agent turn many saves): settle, then look once.
+        listingMoved ||= changes.some((c) => c.kind !== "modified");
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => { const moved = listingMoved; listingMoved = false; onWatched.current(moved); }, WATCH_SETTLE_MS);
+      },
+    );
+    return () => { window.clearTimeout(timer); liveWatches.current?.close(); liveWatches.current = null; };
+  }, []);
+  useEffect(() => { liveWatches.current?.follow(JSON.parse(followedFolders) as string[]); }, [followedFolders]);
 
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";

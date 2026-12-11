@@ -1,7 +1,7 @@
 // Run from the app directory with pnpm test:browser (set CHROME_PATH if needed).
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
-import { capRoute, fakeKv, fulfillJson } from "./fake-host.mjs";
+import { capRoute, fakeFsWatch, fakeKv, fulfillJson } from "./fake-host.mjs";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", headless: true });
 try {
@@ -26,6 +26,7 @@ try {
       if (!["getGuarded", "setGuarded", "deleteGuarded"].includes(op)) { unexpectedStorageOps.push(op); return fulfillJson(route, { status: 400, body: { error: { code: "invalid_input", message: `unexpected storage op ${op}` } } }); }
       return fulfillJson(route, kv.call(op, route.request().postDataJSON()));
     }
+    if (capability === "host.fs" && fakeFsWatch(op)) return fulfillJson(route, fakeFsWatch(op));
     if (capability !== "host.fs" || !["list", "stat", "read", "create", "write"].includes(op)) throw new Error(`fake host: no route for ${capability}/${op}`);
     const { path: raw, content } = route.request().postDataJSON();
     const path = raw.replace("${workspace}", "").replace(/^\//, "");
@@ -72,6 +73,7 @@ try {
   await frame.getByRole("button", { name: "Create", exact: true }).click();
   await frame.getByText(/already exists/).waitFor();
   assert.equal(files["a.txt"], "hello!", "create must not overwrite an existing file");
+  await frame.getByRole("button", { name: "Cancel", exact: true }).click();
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("new.txt");
   await frame.getByRole("button", { name: "Create", exact: true }).click();
@@ -83,6 +85,7 @@ try {
   await frame.getByRole("button", { name: "Create", exact: true }).click();
   await frame.getByText(/unknown operation/).waitFor();
   assert.equal(files["old-host.txt"], undefined, "older hosts must fail closed");
+  await frame.getByRole("button", { name: "Cancel", exact: true }).click();
   await frame.getByRole("button", { name: /Quick open/ }).first().click();
   await frame.getByRole("combobox", { name: "Go to file" }).fill("b.txt");
   await frame.getByRole("option", { name: "b.txt" }).waitFor();

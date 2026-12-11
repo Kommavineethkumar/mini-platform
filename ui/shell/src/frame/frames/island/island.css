@@ -76,7 +76,7 @@
 :root[data-frame="island"] .is-orb { grid-area: orb; --hit: 44px; border-radius: var(--r-round); }
 :root[data-frame="island"] .is-orb i {
   position: relative; width: 28px; height: 28px; border-radius: var(--r-round); overflow: hidden; background: var(--is-orb); box-shadow: var(--is-orb-shadow);
-  transition: scale .35s var(--is-ease), box-shadow .2s;
+  transition: scale .35s var(--is-ease), box-shadow var(--t-swap);
 }
 :root[data-frame="island"] .is-orb i::before {
   content: ""; position: absolute; inset: 0; border-radius: var(--r-round); opacity: 0; transition: opacity .5s;
@@ -89,8 +89,8 @@
 
 /* round tools, 36px drawn */
 :root[data-frame="island"] .is-tools { grid-area: tools; display: flex; justify-self: end; }
-:root[data-frame="island"] .is-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color .15s; }
-:root[data-frame="island"] .is-ib::after { border-radius: var(--r-round); transition: background .15s; }
+:root[data-frame="island"] .is-ib { --hit: 36px; --draw: 36px; color: var(--faint); transition: color var(--t-swap); }
+:root[data-frame="island"] .is-ib::after { border-radius: var(--r-round); transition: background var(--t-swap); }
 /* A hit box takes its drawn circle's radius, so the keyboard ring goes round the circle and not a square about it. */
 :root[data-frame="island"] :is(.is-ib, .is-add, .is-x) { border-radius: var(--r-round); }
 :root[data-frame="island"] .is-ib:hover:not(:disabled), :root[data-frame="island"] .is-ib[aria-pressed="true"] { color: var(--ink); }
@@ -148,14 +148,14 @@
 }
 :root[data-frame="island"] .is-row ul::-webkit-scrollbar { display: none; }
 :root[data-frame="island"] .is-add { --hit: 32px; --draw: 32px; color: var(--faint); }
-:root[data-frame="island"] .is-add::after { border-radius: var(--r-round); transition: background .15s; }
+:root[data-frame="island"] .is-add::after { border-radius: var(--r-round); transition: background var(--t-swap); }
 :root[data-frame="island"] .is-add:hover { color: var(--ink); }
 :root[data-frame="island"] .is-add:hover::after { background: var(--is-fill); }
 
 /* a pill: 32px drawn; its button reaches 6px above and below it, into the run's padding, for a 44px target */
 :root[data-frame="island"] .is-pl {
   position: relative; flex: none; display: flex; align-items: center; max-width: 220px; height: 32px; border-radius: var(--r-3xl);
-  background: var(--is-fill); color: var(--ink); transition: background .15s, color .15s;
+  background: var(--is-fill); color: var(--ink); transition: background var(--t-swap), color var(--t-swap);
 }
 :root[data-frame="island"] .is-pl:hover { background: var(--hair); }
 :root[data-frame="island"] .is-hit {
@@ -187,7 +187,7 @@
   display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin: var(--sp-15) var(--sp-35) 0; padding: var(--sp-2) 0 var(--sp-1); border-top: 1px solid var(--hair);
 }
 :root[data-frame="island"] :is(.is-me, .is-key) {
-  border: 0; background: none; color: inherit; font: inherit; cursor: default; transition: background .15s;
+  border: 0; background: none; color: inherit; font: inherit; cursor: default; transition: background var(--t-swap);
 }
 :root[data-frame="island"] .is-me { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; height: 40px; padding: 0 var(--sp-3) 0 var(--sp-15); border-radius: 20px; text-align: left; }
 :root[data-frame="island"] :is(.is-me, .is-key):hover { background: var(--is-fill); }
@@ -213,7 +213,7 @@
   border: 0; border-radius: var(--is-tag-r); background: var(--is-glass); -webkit-backdrop-filter: blur(22px) saturate(1.7); backdrop-filter: blur(22px) saturate(1.7);
   box-shadow: var(--is-edge); font: inherit; font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); white-space: nowrap; color: var(--faint);
 }
-:root[data-frame="island"] button.is-tag { cursor: default; transition: color .15s; }
+:root[data-frame="island"] button.is-tag { cursor: default; transition: color var(--t-swap); }
 /* A tag that can be pressed darkens to the ink under the pointer (the mock, a still, draws no hover). */
 :root[data-frame="island"] button.is-tag:hover { color: var(--ink); }
 :root[data-frame="island"] .is-tag .is-dot { display: none; flex: none; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--ink); }

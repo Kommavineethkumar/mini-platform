@@ -33,7 +33,7 @@ import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
-import { rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
@@ -58,7 +58,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -74,6 +74,8 @@ import type { BotActions, RecoverBotOptions } from "./controllerBots";
 import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
+import { botOwned, settledToast } from "./attention";
+import { toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -295,6 +297,8 @@ export class Controller {
   private inflight: Promise<boolean> | undefined;
   private syncAgain = false;
   private shellVisible = true;
+  /** Chats whose run the person stopped themselves: that stop needs no toast. */
+  private userStopped = new Set<string>();
   private liveOffs: (() => void)[] = [];
   /** The latest prompt Remote sent this app, while the view still follows it (see `onRemotePrompt`). */
   private remote: RemotePrompt | undefined;
@@ -3963,6 +3967,7 @@ export class Controller {
    * attachments as chips) unless it already has text on its way; a bot's stay queued, since its journal holds them.
    */
   stop() {
+    if (this.state.conv) this.userStopped.add(this.state.conv.id);
     const giveBack = !this.state.conv?.bot && !this.state.prefill;
     const returned = this.session.stop(giveBack ? { returnQueued: true } : {});
     if (!returned.length) return;
@@ -4697,6 +4702,7 @@ export class Controller {
     if (!opts.dryRun && this.state.sessions[conv.id]?.running) return none("Wait for the run to finish first.");
     try {
       const r = await rewindFiles(this.platform, conv, checkpointId, opts);
+      if (!opts.dryRun && r.changed.length) await this.editConv((c) => noteFileChange(c, "back", r.changed));
       return { ...r, restored: r.restored + r.deleted, steps: r.plan };
     } catch (e) {
       return none(errMessage(e));
@@ -6492,6 +6498,7 @@ export class Controller {
   private onEvent(ev: AgentEvent) {
     switch (ev.type) {
       case "run": {
+        this.toastSettled(ev.run, this.state.runs[ev.run.id]?.status);
         this.set({ runs: { ...this.state.runs, [ev.run.id]: ev.run } });
         this.noteStainSent(ev.run);
         // The loop saves the run as paused when it really holds at a checkpoint: that is when "pausing" becomes "paused".
@@ -6552,6 +6559,19 @@ export class Controller {
       case "island":
         break;
     }
+  }
+
+  /** A run settled while the Agent view is out of sight: tell the person in the shell (src/ui/attention.ts). */
+  private toastSettled(run: Run, was: RunStatus | undefined): void {
+    const chat = this.state.conv?.id === run.conversationId ? this.state.conv : this.state.convs.find((c) => c.id === run.conversationId);
+    // A window the person has left counts as out of sight even while this pane is still on screen.
+    const focused = typeof document === "undefined" || typeof document.hasFocus !== "function" || document.hasFocus();
+    const ended = run.status === "stopped" || run.status === "done" || run.status === "error";
+    const userStopped = ended && this.userStopped.delete(run.conversationId) && run.status === "stopped";
+    if (userStopped) return;
+    const t = settledToast(run, { was, visible: viewVisible(this.shellVisible) && focused, bot: botOwned(chat) });
+    if (!t) return;
+    toastOpenRun(this, t.text, t.runId, t.error);
   }
 
   /** A chat was made or removed outside this view's own steps (Passing paper's Copy, src/duplicate.ts): list again here and tell the other Agent panes. */

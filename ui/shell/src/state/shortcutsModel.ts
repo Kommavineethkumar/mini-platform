@@ -254,6 +254,13 @@ export interface Binding {
   builtin: boolean;
 }
 
+/** The chord a command is reached by, for a hint beside its name: the keyboard slot first, the Hyper slot when that is all it has. */
+export function chordHints(list: readonly Binding[]): ReadonlyMap<string, string> {
+  const out = new Map<string, string>();
+  for (const b of list) if (b.slot === "key" || !out.has(b.cmd)) out.set(b.cmd, b.chord);
+  return out;
+}
+
 /** Every chord in use: the defaults left as they are, the Hyper layer when on, and the person's own. */
 export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
   const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
@@ -328,14 +335,35 @@ export interface Reserved { chord: string; owner: string; note: string }
 const TEXT = "Copy, paste and undo";
 const BROWSER = "the Browser, when a Browser pane has focus";
 const ARRANGE = "pane arrangement";
+/**
+ * The Ctrl+Alt keys (Frame.tsx `arrangeKey`), with what each does. They act on the focused pane, except Ctrl+Alt+M (switch the
+ * runtime), which works with no pane focused. They are Ctrl+Alt on every platform and
+ * deliberately not remappable (AltGr types characters on Windows; collaborative-sdk-and-accessibility.md § 6.2). This one list
+ * feeds the ⌘/ sheet's Arrange rows and the reserved chords, so a key cannot be on one and missing from the other.
+ */
+export const ARRANGE_CHORDS: readonly { chord: string; does: string }[] = [
+  { chord: "Ctrl+Alt+ArrowLeft", does: "Focus the pane to the left" },
+  { chord: "Ctrl+Alt+ArrowRight", does: "Focus the pane to the right" },
+  { chord: "Ctrl+Alt+Shift+ArrowLeft", does: "Move the pane left" },
+  { chord: "Ctrl+Alt+Shift+ArrowRight", does: "Move the pane right" },
+  { chord: "Ctrl+Alt+Shift+ArrowUp", does: "Move the pane up" },
+  { chord: "Ctrl+Alt+Shift+ArrowDown", does: "Move the pane down" },
+  { chord: "Ctrl+Alt+[", does: "Attach the pane beside the one on its left" },
+  { chord: "Ctrl+Alt+]", does: "Attach the pane beside the one on its right" },
+  { chord: "Ctrl+Alt+\\", does: "Split the pane" },
+  { chord: "Ctrl+Alt+D", does: "Detach the pane to its own window" },
+  { chord: "Ctrl+Alt+A", does: "Open the pane's view options" },
+  { chord: "Ctrl+Alt+M", does: "Switch the runtime" },
+];
+/** Ctrl+Alt with Up or Down does nothing in Mini yet, but the chord stays reserved with the rest of the group. */
+const ARRANGE_SPARE: readonly string[] = ["Ctrl+Alt+ArrowUp", "Ctrl+Alt+ArrowDown"];
 /** Keys Mini cannot take: the system's, every app's text editing, and Mini's own keys that are not in the action list. */
 export function reservedChords(os: Os): Reserved[] {
   const r = (chord: string, owner: string, note: string): Reserved => ({ chord: canonical(chord, os) ?? chord, owner, note });
   const text = ["Mod+C", "Mod+V", "Mod+X", "Mod+A", "Mod+Z", "Mod+Shift+Z", ...(os === "mac" ? [] : ["Mod+Y"])].map((c) => r(c, TEXT, "Every text field uses it."));
   const browser = ["Mod+T", "Mod+Shift+T", "Mod+Shift+N", "Mod+L", "Mod+F", "Mod+R", "Mod+D", "Mod+[", "Mod+]", "Mod+=", "Mod+-", "Mod+0", "Mod+Alt+R", "Mod+Shift+C", "Mod+Shift+[", "Mod+Shift+]", "F12", os === "mac" ? "Mod+Alt+I" : "Mod+Shift+I"]
     .map((c) => r(c, BROWSER, "Mini does not change another app's keys."));
-  const arrange = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "[", "]", "\\", "D", "A", "M"].map((k) => r(`Ctrl+Alt+${k}`, ARRANGE, "Ctrl and Alt with a key moves panes."))
-    .concat(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].map((k) => r(`Ctrl+Alt+Shift+${k}`, ARRANGE, "Ctrl, Alt and Shift with an arrow moves the pane.")));
+  const arrange = [...ARRANGE_CHORDS.map((c) => c.chord), ...ARRANGE_SPARE].map((c) => r(c, ARRANGE, "Ctrl and Alt with a key moves panes."));
   const workspace = ["Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight"].map((c) => r(c, "workspace switching", "It switches workspaces outside text fields."));
   const sys = os === "mac"
     ? [["Mod+Q", "Quit"], ["Mod+H", "Hide"], ["Mod+Alt+H", "Hide others"], ["Mod+M", "Minimize"], ["Mod+Tab", "Switch apps"], ["Mod+Space", "Spotlight"], ["Mod+`", "Switch windows"], ["Mod+Shift+3", "Screenshot"], ["Mod+Shift+4", "Screenshot"], ["Mod+Shift+5", "Screenshot"], ["Ctrl+Mod+Q", "Lock screen"], ["Ctrl+Space", "Input source"], ["Ctrl+Mod+Space", "Emoji and symbols"], ["Mod+Alt+Escape", "Force quit"], ["Ctrl+ArrowLeft", "Mission Control"], ["Ctrl+ArrowRight", "Mission Control"], ["Ctrl+ArrowUp", "Mission Control"], ["Ctrl+ArrowDown", "App windows"]]

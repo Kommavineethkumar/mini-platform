@@ -1121,7 +1121,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     actions: { list: () => http().request<any[]>("GET", "/api/v1/actions?context=current"), ...actionDid },
 
     kv: makeKv({ ...callerBase }),
-    fs: makeFs({ ...callerBase }),
+    fs: makeFs({ ...callerBase }, (type, cb) => on(type, cb)),
     /** `host.git`: status, diffs, branches, worktrees, staging and commits inside the granted folders. */
     git: makeGit({ ...callerBase }),
     net: makeNet({ ...callerBase }),

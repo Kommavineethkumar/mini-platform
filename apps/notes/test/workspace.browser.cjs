@@ -31,7 +31,7 @@ const assert = require('node:assert/strict');
     await page.getByText('list failed').waitFor();
     assert.equal(await page.getByRole('button', {name:/Original B/}).count(), 0, 'old workspace note must not be selectable after load failure');
     await page.evaluate(() => { window.mock.listMode = ''; });
-    await page.getByRole('button', {name:'Try again'}).click();
+    await page.getByRole('button', {name:'Retry notes'}).click();
     await page.getByRole('button', {name:/Original A/}).click();
     const editor = page.getByRole('textbox', {name:'Note text'});
     await editor.fill('Unsaved A');

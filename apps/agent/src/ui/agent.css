@@ -24,6 +24,7 @@ body { background: var(--ground); overflow: hidden; }
 .ag-scroll { flex: 1; min-height: 0; overflow: auto; }
 .ag-thread { max-width: 760px; margin: 0 auto; padding: 22px var(--sp-6) 28px; display: flex; flex-direction: column; gap: var(--sp-35); }
 .ag-panel .ag-thread { padding: var(--sp-35) var(--sp-3) 18px; gap: var(--sp-3); }
+/* No content-visibility on thread rows: Chat.tsx already mounts only the latest turns, and a guessed height for unseen rows would drift the spot restore and scroll-to-item offsets, which measure real row boxes. */
 
 .msg-user { align-self: flex-end; max-width: 80%; background: var(--fill2); border-radius: var(--r-2xl); padding: 9px var(--sp-35); font-size: var(--fs-title); line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: var(--sp-15); }
@@ -190,6 +191,20 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .think[open] summary { color: var(--ink); }
 .think-body { margin: var(--sp-1) 0 var(--sp-05) var(--sp-25); padding: var(--sp-05) 0 var(--sp-05) var(--sp-3); border-left: 2px solid var(--hair2); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; max-height: 280px; overflow: auto; }
 
+/* The turn rail: a column of dashes beside the thread. The preview sits in a wrapper that touches the dash, so the pointer
+   can cross to it without the hover dropping. */
+.ag-turnrail { position: absolute; left: var(--sp-3); top: 50%; transform: translateY(-50%); z-index: 5; max-height: 80%; } /* style-ok: sits above the thread but below every popover (35) and scrim */
+.ag-turnrail ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.ag-turnrail li { position: relative; }
+.ag-turnrail button { display: flex; align-items: center; height: 14px; min-width: 32px; padding: 0 var(--sp-1); border: 0; background: none; cursor: pointer; border-radius: var(--r-xs); }
+.ag-turnrail-dash { display: block; height: 2px; border-radius: var(--r-xs); background: var(--muted); transition: width 120ms ease-out; }
+.ag-turnrail button:hover .ag-turnrail-dash, .ag-turnrail button:focus-visible .ag-turnrail-dash { background: var(--ink); }
+.ag-turnrail button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ag-turnrail-pop { position: absolute; left: 100%; top: 50%; transform: translateY(-50%); padding-left: var(--sp-2); }
+.ag-turnrail-card { width: 300px; max-width: 40vw; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-xl); background: var(--pop); box-shadow: var(--pop-shadow); }
+.ag-turnrail-n { font-size: var(--fs-meta); color: var(--muted); }
+.ag-turnrail-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .ag-turnrail-dash { transition: none; } }
 .ag-earlier { display: flex; justify-content: center; padding: var(--sp-1) 0 var(--sp-2); }
 .note-line { display: flex; align-items: center; gap: var(--sp-25); color: var(--muted); font-size: var(--fs-sm); }
 .note-line::before, .note-line::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
@@ -588,6 +603,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .ag-insp-tabs .mini-tabs { gap: var(--sp-3); }
 .ag-fork-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-fork-badge { max-width: 100%; min-width: 0; display: inline-flex; align-items: center; min-height: var(--hit-sm, 24px); box-sizing: border-box; gap: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-micro); white-space: nowrap; }
+.ag-folder-note { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-top: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-branch-bar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; padding: var(--sp-15) var(--sp-3); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .ag-turn-actions { display: inline-flex; align-items: center; gap: var(--sp-05); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 :hover > .ag-turn-actions, :focus-within > .ag-turn-actions, .ag-turn-actions:focus-within { opacity: 1; }
@@ -1030,28 +1046,30 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-art-thread {
   --cushion: color-mix(in srgb, var(--ground) 78%, transparent);
   --cushion-raised: color-mix(in srgb, var(--raised) 84%, transparent);
+  --cushion-msg: color-mix(in srgb, var(--ground) 94%, transparent);
+  --cushion-msg-raised: color-mix(in srgb, var(--raised) 95%, transparent);
   --cushion-filter: blur(14px) saturate(1.25);
   --cushion-rim: var(--ns-glass-border);
 }
 .ag-art-thread .ag-head { background: var(--cushion); -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter); border-bottom-color: var(--cushion-rim); }
-.ag-art-thread :is(.msg-agent, .msg-user, .steer-note, .think-body, .run-stopped, .run-failed, .halted-card),
-.ag-art-thread .note-line > span,
-.ag-art-thread .think summary {
-  -webkit-backdrop-filter: var(--cushion-filter); backdrop-filter: var(--cushion-filter);
-}
-.ag-art-thread .msg-agent { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
-.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
-.ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion); }
-.ag-art-thread .think summary { background: var(--cushion); }
+/* Only the fixed top bar blurs what is behind it. A long thread has a cushion per message, and a backdrop blur per
+   message is re-sampled on every scrolled frame, so the messages use a denser fill and no blur: the same reading
+   surface, drawn once. */
+.ag-art-thread .msg-agent { background: var(--cushion-msg); box-shadow: 0 0 0 1px var(--cushion-rim); border-radius: var(--r-2xl); padding: var(--sp-25) var(--sp-35); margin-inline: -14px; }
+.ag-art-thread :is(.msg-user, .steer-note) { background: var(--cushion-msg-raised); box-shadow: 0 0 0 1px var(--cushion-rim); }
+.ag-art-thread .note-line > span { padding: var(--sp-05) var(--sp-25); border-radius: var(--r-pill); background: var(--cushion-msg); }
+.ag-art-thread .think summary { background: var(--cushion-msg); }
 .ag-art-thread .think summary:hover { background: color-mix(in srgb, var(--ground) 70%, var(--ink) 8%); }
-.ag-art-thread .think-body { background: var(--cushion); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
-.ag-art-thread .run-stopped { background: var(--cushion); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
+.ag-art-thread .think-body { background: var(--cushion-msg); border-radius: 0 var(--r-lg) var(--r-lg) 0; padding-right: var(--sp-3); }
+.ag-art-thread .run-stopped { background: var(--cushion-msg); border-radius: var(--r-lg); padding: var(--sp-1) var(--sp-25); }
 /* A failed run is one danger box over the artwork: the cushion carries the danger tint, the note inside draws no second box. */
-.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
+.ag-art-thread .run-failed { background: linear-gradient(var(--danger-wash), var(--danger-wash)), var(--cushion-msg); border-radius: var(--r-lg); padding: 0 var(--sp-15) 0 0; }
 /* The kit's ErrorNote paints its own wash inline, so this one rule needs !important: without it the note's wash stacked on the box's and the row showed a seam at the Retry button. */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .ag-art-thread .run-failed > [role="alert"] { background: transparent !important; }
 .ag-art-thread .run-stopped { align-self: flex-start; }
+/* The halted card lost its blur with the rest, so it gets the same denser fill as a failed run. */
+.ag-art-thread .halted-card { background: linear-gradient(var(--warn-wash), var(--warn-wash)), var(--cushion-msg); }
 .ag-art-thread :is(.bot-welcome-id, .bot-turn, .run-working) { background: var(--cushion); box-shadow: 0 0 0 1px var(--cushion-rim); }
 .ag-art-thread .bot-welcome-id { align-self: center; border-radius: var(--r-xl); padding: var(--sp-4) 22px; }
 .ag-art-thread :is(.bot-turn, .run-working) { align-self: flex-start; border-radius: var(--r-pill); padding: 3px var(--sp-25) 3px var(--sp-1); }
@@ -1178,19 +1196,19 @@ button.todo-strip:hover { background: var(--hover); }
 }
 
 /* Thread cushions turn solid wherever the hero's glass does. */
-:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+:root[data-transparency="reduced"] .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 /* Two blocks with the same declarations: only the system's Reduce Transparency yields to Mini's "Off". Keep them in step. */
 @media (prefers-reduced-transparency: reduce) {
-  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+  :root:where(:not([data-transparency="full"])) .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 }
 @media (prefers-contrast: more), (forced-colors: active) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-filter: none; }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); --cushion-filter: none; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @supports not (color: color-mix(in srgb, red 50%, transparent)) {
-  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); }
+  :root .ag-art-thread { --cushion: var(--ground); --cushion-raised: var(--raised); --cushion-msg: var(--ground); --cushion-msg-raised: var(--raised); }
 }
 @media (forced-colors: active) {
   .ag-art-thread .msg-agent, .ag-art-thread .composer:not(.hero) { border: 1px solid CanvasText; }
@@ -1446,7 +1464,7 @@ button.todo-strip:hover { background: var(--hover); }
 .stain-pick.exact { color: var(--ok-ink); }
 /* Labs: Pinch to shorten (labsZoom): the region adds no box of its own, and the length control rides at the top of the thread. */
 .ag-zoom { display: contents; }
-.ag-zoom-bar { position: sticky; top: 0; z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
+.ag-zoom-bar { position: sticky; top: var(--scroll-fade, 0px); z-index: 2; /* style-ok: above the thread's messages only, like .bs-tabs */ display: flex; justify-content: center; padding: var(--sp-1) 0; }
 .ag-zoom-bar .zoom-control { background: var(--pop); border-radius: var(--r-md); box-shadow: var(--pop-shadow); }
 .msg-agent .zoom-text { margin: 0; line-height: 1.6; }
 /* Shades, round two: a question's choices on the line, the crew out on a split, and how the run ended. */
@@ -1503,3 +1521,10 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-paper h4 { margin: var(--sp-25) 0 var(--sp-1); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-paper p { margin: 0 0 var(--sp-15); }
 .nc-needs, .nc-lines { margin: 0; padding-left: var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-1); }
+
+/* The receipt under a turn that changed files: "3 files +12 −4", Undo and Review. */
+.ag-rewind-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.ag-receipt { font-variant-numeric: tabular-nums; color: var(--muted); }
+.ag-receipt .add { color: var(--ok-ink); }
+.ag-receipt .del { color: var(--danger-ink); }
+.ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }

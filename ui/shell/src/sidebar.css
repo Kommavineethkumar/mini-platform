@@ -14,7 +14,7 @@
   --sb-fill: var(--hover, rgba(0, 0, 0, .045));
   --sb-fill2: color-mix(in srgb, var(--ink, #000) 7.5%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #000) 11%, transparent);
-  --sb-sep: var(--hair, rgba(0, 0, 0, .09));
+  --sb-sep: var(--hair-0, rgba(0, 0, 0, .05));
   /* Translucent frosted-glass selection pill: lifts gently above the sidebar plane instead of painting pitch black. */
   --sb-sel: var(--sel-strong, rgba(0, 0, 0, .08));
   --sb-selshadow: inset 0 0 0 1px var(--sel-strong-line, rgba(0, 0, 0, .11)), 0 1px 2px color-mix(in srgb, var(--ink, #000) 5%, transparent);
@@ -49,7 +49,7 @@
   --sb-fill: var(--hover, rgba(255, 255, 255, .055));
   --sb-fill2: color-mix(in srgb, var(--ink, #fff) 9%, transparent);
   --sb-fill3: color-mix(in srgb, var(--ink, #fff) 14%, transparent);
-  --sb-sep: var(--hair, rgba(255, 255, 255, .095));
+  --sb-sep: var(--hair-0, rgba(255, 255, 255, .06));
   --sb-ring: var(--side, #2a2a2f);
   --sb-bg: color-mix(in srgb, var(--side, #202025) 78%, transparent);
   --sb-sel: var(--sel-strong, rgba(255, 255, 255, .115));
@@ -271,7 +271,7 @@
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
-.sb-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 44; animation: mini-fade var(--t-quick) var(--e-quick); }
+.sb-scrim { position: fixed; inset: 0; background: var(--scrim-modal); z-index: var(--z-sheet-scrim); animation: mini-fade var(--t-quick) var(--e-quick); }
 
 /* rail (narrow window or collapsed) */
 /* The rail's pinned apps give up height before the footer does: in a short window they scroll, and Library, the spark and the
@@ -401,7 +401,7 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 .sb-item[data-drop="before"]::before { top: -2px; }
 .sb-item[data-drop="after"]::after { bottom: -2px; }
 /* A folder or tab a row would go into, and (Pair lab) the app icon a drag would split with. */
-.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent); }
+.sb-item[data-drop="into"], .sb-pilerow[data-drop="into"], .app-btn[data-pair-target] { background: linear-gradient(var(--a-drop), var(--a-drop)), var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--a-drop-edge); }
 @keyframes sb-hairline { from { opacity: 0; transform: scaleX(.85); } to { opacity: 1; transform: scaleX(1); } }
 :root[data-motion="reduced"] .sb-item[data-drop]::before, :root[data-motion="reduced"] .sb-item[data-drop]::after { animation: none; }
 :root[data-motion="reduced"] .sb-item.lifting { transition: none; }

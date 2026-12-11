@@ -214,7 +214,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- palette (S4)
    --pal-top: its top edge, clear of the notch; its height keeps 12 px clear of whatever covers the bottom (the home
    indicator, the on-screen keyboard: --bottom-inset), so the results stay above the keyboard while typing. */
-.pal-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
+.pal-scrim { position: fixed; inset: 0; background: var(--scrim-picker); z-index: var(--z-picker-scrim); animation: mini-fade var(--dur-base) var(--ease); }
 /* Under macOS's window buttons (.shell.traffic) the palette's top keeps 8px below the frame's reservation for them
    (--frame-traffic-top, frames.css; Classic has none of its own, so the buttons' height): at narrow widths the palette
    spans the window and its search icon would otherwise sit under the buttons. */
@@ -371,7 +371,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .shot { flex: none; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; scroll-snap-align: start; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
-.lightbox { position: fixed; inset: 0; z-index: 3000; background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center;
+.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center;
   padding: calc(40px + var(--safe-top)) calc(64px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(64px + var(--safe-left)); }
 .lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
@@ -651,10 +651,11 @@ body { overscroll-behavior: none; }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
 .first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
-.first-run-hint { margin: 0; color: var(--muted); }
-.first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: default; }
+.first-run-hint { margin: var(--sp-2) 0 0; color: var(--muted); }
+.first-run-choices { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-items: stretch; min-width: 220px; }
+.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
+.first-run-name { flex: 1; }
 
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
    Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */

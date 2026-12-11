@@ -208,7 +208,7 @@ async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
     let mgr = PtyManager::new();
     let id = mgr
         .spawn(
-            opts(&["-c", "head -c 700000 /dev/zero | tr '\\0' 'a'; echo END"]),
+            opts(&["-c", "head -c 1400000 /dev/zero | tr '\\0' 'a'; echo END"]),
             env.clone(),
         )
         .unwrap()["id"]
@@ -225,6 +225,8 @@ async fn scrollback_is_capped_and_finished_sessions_are_pruned() {
         snap.len()
     );
     assert!(snap.len() > SCROLLBACK_BYTES - 4096);
+    // More than the earlier 256 KiB limit reaches a reattaching client, whatever the constant is now.
+    assert!(snap.len() > 256 * 1024, "only {} bytes replayed", snap.len());
 
     let mgr = PtyManager::new();
     let env = FakeEnv::temp();
@@ -722,7 +724,7 @@ async fn a_position_older_than_the_scrollback_falls_back_to_a_snapshot() {
     let _g = PTY_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let env = FakeEnv::temp();
     let mgr = PtyManager::new();
-    let id = spawn_sh(&mgr, &env, "head -c 700000 /dev/zero | tr '\\0' 'a'; echo END");
+    let id = spawn_sh(&mgr, &env, "head -c 1400000 /dev/zero | tr '\\0' 'a'; echo END");
     let out = read_until(&mgr, &id, "END", Duration::from_secs(20)).await;
     assert!(out.contains("END"));
     wait_exited(&mgr, &id);
@@ -731,7 +733,7 @@ async fn a_position_older_than_the_scrollback_falls_back_to_a_snapshot() {
     assert!(!replay.delta, "position 0 was trimmed away long ago");
     assert_eq!(replay.bytes.len(), SCROLLBACK_BYTES);
     let total = replay.start + replay.bytes.len() as u64;
-    assert!(total > 700_000, "the stream is {total} bytes long");
+    assert!(total > 1_400_000, "the stream is {total} bytes long");
     // The oldest position still held is a delta of the whole scrollback; one byte earlier is not.
     let (_tx, _rx, held, _flow) = mgr.attach_from(&id, Some(replay.start)).unwrap();
     assert!(held.delta);

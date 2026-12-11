@@ -95,6 +95,19 @@ test('shadow: a multi-line value is one declaration', () => {
   assert.deepEqual(css('a{\n  box-shadow:\n    0 1px 2px var(--s),\n    0 4px 8px var(--s);\n}'), { shadow: 1 });
 });
 
+// ---------------------------------------------------------------- duration
+
+test('duration: non-zero time literals in transition and animation count once per declaration', () => {
+  assert.deepEqual(css('a{transition:color .15s,background 200ms var(--ease)}b{animation:spin 1.2s linear infinite}'), { duration: 2 });
+  assert.deepEqual(css('a{transition-duration:.2s}b{animation-delay:150ms}'), { duration: 2 });
+  assert.deepEqual(ts("const s = { transition: 'opacity 0.3s ease' };"), { duration: 1 });
+});
+
+test('duration: tokens, zero and none do not count', () => {
+  assert.deepEqual(css('a{transition:color var(--t-swap)}b{transition:none}c{transition:opacity 0s}d{transition:all var(--dur-fast) var(--ease)}'), {});
+  assert.deepEqual(css('a{transition-delay:0ms}b{animation:spin var(--dur-loop-slow) linear infinite}'), {});
+});
+
 // ---------------------------------------------------------------- zIndex
 
 test('zIndex: non-zero integers count; auto, 0 and var() do not', () => {
@@ -288,7 +301,7 @@ test('main: --update creates the baseline, then the check passes', () => {
   assert.equal(r.code, 0);
   assert.match(r.log, /lint-style: ok/);
   assert.deepEqual(totals(JSON.parse(fs.readFileSync(path.join(dir, 'baseline.json'), 'utf8')).files), {
-    color: 1, fontSize: 1, radius: 0, spacing: 1, shadow: 0, zIndex: 0, optOut: 0,
+    color: 1, fontSize: 1, radius: 0, spacing: 1, shadow: 0, zIndex: 0, duration: 0, optOut: 0,
   });
 });
 

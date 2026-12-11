@@ -405,6 +405,14 @@ describe("light surfaces and hairlines", () => {
     }
   });
 
+  it("has a --hair-0 line half as strong as --hair, derived so a pack's own --hair carries it, used by list rows and the sidebar", () => {
+    for (const theme of ["light", "dark"] as const) expect(themes[theme].get("--hair-0"), theme).toBe("color-mix(in srgb, var(--hair) 50%, transparent)");
+    expect(code).toMatch(/\.tbl td\{[^}]*border-bottom:1px solid var\(--hair-0\)/);
+    const sidebar = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/sidebar.css"), "utf8");
+    expect(sidebar.match(/--sb-sep: var\(--hair-0, /g)).toHaveLength(2);
+    expect(sidebar).not.toMatch(/--sb-sep: var\(--hair,/);
+  });
+
   it("states .card once: the dark theme needs no copy of it", () => {
     expect(code).not.toMatch(/^\.dark \.card \{/m);
     expect(stripHooks(code)).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
@@ -448,6 +456,7 @@ describe("more contrast", () => {
           expect(r, `${theme} ${t} on ${g} is higher than without`).toBeGreaterThan(contrastRatio(solid(theme, t), solid(theme, g)));
         }
       }
+      expect(attr[theme].get("--hair-0"), `${theme} --hair-0 is as strong as --hair`).toBe("var(--hair)");
       for (const h of ["--hair", "--hair2", "--hair3"]) expect(present(parseColor(present(attr[theme].get(h)))).alpha, `${theme} ${h}`).toBeGreaterThan(present(parseColor(token(theme, h))).alpha);
     }
     expect(low).toEqual([]);
