@@ -18,6 +18,7 @@ import {
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
 import { mini } from "../mini";
+import { kinPageFor, openKin, type KinPageRow } from "../kinPage";
 
 const COLOR_NAMES: Record<HighlightColor, string> = { yellow: "Yellow", blue: "Blue", pink: "Pink", green: "Green" };
 
@@ -211,6 +212,25 @@ function Source({ from, onOpen }: { from: PageSource; onOpen?(url: string): void
   );
 }
 
+/**
+ * What else Kin knows about this page (Labs, `labs.kin`): "Found in Ring buffers chat" (an Agent chat whose newest run cited
+ * it) and "Cited in Queue notes" (a note saved from it), as the shell said them for the tab in front (../kinPage.ts). A press
+ * asks the shell to open that chat or note, as pressing its sidebar row does. Kept in memory only, never with the highlights.
+ */
+function KinLines({ tabId, rows }: { tabId: string; rows: readonly KinPageRow[] }) {
+  return (
+    <>
+      {rows.map((r) => (
+        <div key={r.ref} class="hl-from hl-kin">
+          <span>{r.rel === "found" ? "Found in " : "Cited in "}</span>
+          <button type="button" class="hl-from-link" aria-label={`Open ${r.title}, the ${r.rel === "found" ? "chat that found this page" : "note that cites this page"}`}
+            onClick={() => { openKin(tabId, r.ref); }}>{r.title}</button>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export interface RailProps {
   items: RailItem[];
   page: HighlightPage;
@@ -224,9 +244,14 @@ export interface RailProps {
    * from), the page just opens. Absent: neither is offered.
    */
   onOpen?(url: string, id?: string): void;
+  /**
+   * The tab this rail is shown for (the one in front of the pane). With it, the rail also shows what Kin knows about the page
+   * ("Found in", "Cited in"), when the shell spoke of this very tab and it is neither private nor driven by an agent.
+   */
+  tab?: { id: string; private?: boolean; agent?: boolean };
 }
 
-export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen }: RailProps) {
+export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen, tab }: RailProps) {
   const [confirmClear, paintConfirmClear] = useState<readonly string[]>();
   const activeClear = useRef<readonly string[]>();
   const setConfirmClear = (review?: readonly string[]) => {
@@ -269,6 +294,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       .then((ok) => say(ok ? `${COLOR_NAMES[next]} highlight` : "Couldn't change the colour"), (err) => { say("Couldn't change the colour"); fail(err); });
   };
   const thisFrom = here ? store[here]?.from : undefined;
+  const kinTab = tab && !tab.private && !tab.agent && !page.private ? tab.id : null;
+  const kinRows = kinTab ? kinPageFor(kinTab) : [];
   const openFrom = onOpen ? (url: string) => onOpen(url) : undefined;
   /** A highlight from the gathered view or an echo: here, it glows; on another page, that page opens in Reader at it. */
   const open = (url: string, id: string) => {
@@ -312,6 +339,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
       </div>}
       {view === "page" && <>
         {items.length > 0 && thisFrom && <Source from={thisFrom} onOpen={openFrom} />}
+        {kinTab && kinRows.length > 0 && <KinLines tabId={kinTab} rows={kinRows} />}
         {items.length === 0 && <p class="hl-empty">Select text in the article and pick a colour. Your highlights gather here.</p>}
         <ol class="hl-list">
           {items.map((h) => (

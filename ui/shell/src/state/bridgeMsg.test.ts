@@ -284,6 +284,27 @@ it("preserves validated pane/window routing", () => {
   expect(ok({ ...base, popout: 1 })).toBeNull();
 });
 
+describe("kin.open (a press on a Kin line in the Browser's Highlights rail)", () => {
+  const m = (rest: Record<string, unknown>) => ok({ mini: 1, type: "kin.open", ...rest });
+  it("takes a tab id and a token, each 1 to 200 characters with no control characters, and nothing else", () => {
+    expect(m({ tabId: "t1", ref: "k3" })).toEqual({ type: "kin.open", tabId: "t1", ref: "k3" });
+    expect(m({ tabId: "t1", ref: "k3", key: "dev.mini.agent\u001fc1", url: "https://x.example" })).toEqual({ type: "kin.open", tabId: "t1", ref: "k3" });
+    expect(m({ tabId: "t".repeat(200), ref: "k".repeat(200) })).toEqual({ type: "kin.open", tabId: "t".repeat(200), ref: "k".repeat(200) });
+  });
+  it("refuses a missing, empty, long, non-string or control-character value", () => {
+    expect(m({ tabId: "t1" })).toBeNull();
+    expect(m({ ref: "k3" })).toBeNull();
+    expect(m({ tabId: "", ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "" })).toBeNull();
+    expect(m({ tabId: "t".repeat(201), ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "k".repeat(201) })).toBeNull();
+    expect(m({ tabId: 1, ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: ["k3"] })).toBeNull();
+    expect(m({ tabId: "t\n1", ref: "k3" })).toBeNull();
+    expect(m({ tabId: "t1", ref: "k\u007f3" })).toBeNull();
+  });
+});
+
 describe("app.error", () => {
   const m = (type: string, rest: Record<string, unknown> = {}) => ok({ mini: 1, type, ...rest });
   it("takes a kind, a blank flag and a short plain message", () => {
