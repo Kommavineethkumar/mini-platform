@@ -36,7 +36,8 @@ const ERROR_CLASSES: Record<ErrorClass, true> = { transient: true, rate_limit: t
 const KEY_KIND: Partial<Record<SignalId, "tool" | "errorClass">> = {
   run_failed: "errorClass", repeated_tool_error: "tool", broken_tool_across_runs: "tool", no_progress_loop: "tool",
 };
-const SUBJECT = /^(?:chats|bot:[A-Za-z0-9_.-]{1,80})$/;
+/** What `subjectOf` makes: work-chat and mail-thread ids are `[\w.-]` capped at 200 characters, so the id after `bot:` may be that long. */
+const SUBJECT = /^(?:chats|bot:[A-Za-z0-9_.-]{1,200})$/;
 const SHOWN_STATUS: readonly string[] = ["done", "error", "stopped"];
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isSignal = (v: unknown): v is SignalId => typeof v === "string" && Object.hasOwn(SIGNAL_IDS, v);

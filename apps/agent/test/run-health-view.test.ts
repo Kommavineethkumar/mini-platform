@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isTrackedToolId, SIGNAL_IDS } from "../src/core/run-health";
+import { isTrackedToolId, SIGNAL_IDS, subjectOf } from "../src/core/run-health";
+import type { Conversation } from "../src/core/types";
+import { workChatId } from "../src/core/work";
 import type { Issue, IssueBook } from "../src/core/run-health-issues";
 import type { RingRow } from "../src/core/run-health-rules";
 import { issueViews, noticeOf } from "../src/core/run-health-view";
@@ -125,6 +127,12 @@ describe("issueViews", () => {
     expect(out.map((v) => v.fp)).toEqual(["k", "ok"]);
     expect(out[0]?.key).toBeUndefined();
     expect(JSON.stringify(out)).not.toContain(HOSTILE);
+  });
+  it("shows the Issues of work chats and mail threads, whose ids run to 200 characters, and still refuses a longer one", () => {
+    const longest = subjectOf({ id: workChatId(`conv_${"a".repeat(36)}`, "t".repeat(300)), bot: true } as Conversation);
+    expect(longest.length).toBe(204); // "bot:" + the 200-character id cap
+    const out = issueViews(book(issue({ fp: "w", subject: longest }), issue({ fp: "x", subject: `${longest}z` })), [], NOW);
+    expect(out.map((v) => v.fp)).toEqual(["w"]);
   });
   it("keeps at most the last five run ids, as strings", () => {
     const v = must(issueViews(book(issue({ runIds: ["a", "b", "c", "d", "e", "f"] })), [], NOW)[0]);
