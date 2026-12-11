@@ -6,6 +6,7 @@ import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { ComponentChildren } from "preact";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
+import { healthRow, waitingRow } from "../overviewRows";
 
 function StatCard({ onClick, label, children }: { onClick?: () => void; label: string; children?: ComponentChildren }) {
   return (
@@ -71,8 +72,13 @@ function OverviewNumbers() {
   const agent = useResource(() => api.agentRequests(org, "pending"), [org]);
   const listings = useResource(() => api.pendingListings(org), [org]);
 
+  // The server's own health report: only a server operator may read it, so no one else makes the call or sees the row.
+  const health = useResource(() => api.adminHealth(), [], !s.isOperator);
+
   const week = (ov.data?.activity ?? []).slice(-7).reduce((a, b) => a + b, 0);
   const waitingTotal = (agent.data?.length ?? 0) + (listings.data?.length ?? 0);
+  const waitRow = agent.data && listings.data ? waitingRow(agent.data, listings.data, Date.now()) : null;
+  const hRow = s.isOperator && health.data ? healthRow(health.data) : null;
 
   return (
     <>
@@ -92,6 +98,35 @@ function OverviewNumbers() {
           </div>
         )}
       </Async>
+
+      {(waitRow || hRow) && (
+        <Card style={{ padding: "var(--sp-1) var(--sp-3)" }}>
+          <ul class="portal-list" aria-label="What waits and how the server is" data-testid="overview-rows">
+            {waitRow && (
+              <li class="portal-row">
+                <button type="button" class="portal-rowbtn" onClick={() => s.go("approvals")} aria-label={`${waitRow.line} waiting. ${waitRow.oldest ?? ""}. Open approvals`}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{waitRow.line}</span>
+                    {waitRow.oldest && <span class="muted" style={{ display: "block", fontSize: 11.5 }}>{waitRow.oldest}</span>}
+                  </span>
+                  <Pill kind="warn">Needs approvers</Pill>
+                </button>
+              </li>
+            )}
+            {hRow && (
+              <li class="portal-row">
+                <button type="button" class="portal-rowbtn" onClick={() => s.go("server")} aria-label={`${hRow.title}: ${hRow.line}. ${hRow.pill}. Open server health`}>
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{hRow.title}</span>
+                    <span class="muted ell" style={{ display: "block", fontSize: 11.5 }}>{hRow.line}</span>
+                  </span>
+                  <Pill kind={hRow.healthy ? "ok" : "warn"}>{hRow.pill}</Pill>
+                </button>
+              </li>
+            )}
+          </ul>
+        </Card>
+      )}
 
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1.5fr) minmax(0,1fr)", gap: 26 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
