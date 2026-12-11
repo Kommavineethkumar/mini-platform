@@ -158,3 +158,31 @@ it("keeps empty, quoted and backslash arguments when renaming a Terminal profile
     root.remove();
   }
 });
+
+it("keeps literal spaces and equals signs in Terminal profile environment values", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const profile = { id: "env-fixture", name: "Fixture", shell: "fixture-program", args: [], cwd: "",
+    env: { SAMPLE: "  value=with spaces  ", BLANK: "", PADDING: "  " }, scheme: "" as const };
+  const click = (label: string) => {
+    const control = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!control) throw new Error(`Missing profile control: ${label}`);
+    control.click();
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
+    await act(() => click("Edit"));
+    const name = root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]');
+    if (!name) throw new Error("Missing profile name");
+    await act(() => {
+      name.value = "Renamed fixture";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      click("Keep");
+    });
+    await act(() => click("Save"));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([{ ...profile, name: "Renamed fixture" }]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
