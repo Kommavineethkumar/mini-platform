@@ -49,7 +49,7 @@ import { Button, useExit } from "@mini/kit";
 import { columns } from "../state/layout";
 import {
   apps, dragging, finishOnboarding, focusView, focused, appById, itemTitle, layout, paletteOpen,
-  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice,
+  setMode, shortcutsOpen, sidebarHidden, sidebarSheet, sidebarTint, sidebarWidth, sidebarTransparency, titles, activeLabel, islandOpen, resolvedTheme, soloPane, firstRunChoice, firstRunFocusAgent,
 } from "../state/store";
 import { pushFocusedAppMenu, runNativeAppMenuCommand, shellAppActions } from "../state/nativeAppMenu";
 import { setAppMenuHandler } from "../state/desktopBridge";
@@ -82,7 +82,7 @@ import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
-import { holdFocus } from "./focusReturn";
+import { focusFrontView, holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
 import { BandDock, bandDockHeight } from "./BandDock";
 import { bandDockResizing } from "../state/bandDock";
@@ -330,6 +330,9 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
+  // The first run opened the Agent: its message box takes keyboard focus once, so a new person can type straight away.
+  const focusAgent = firstRunFocusAgent.value;
+  useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(); } }, [focusAgent]);
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireTouchPortal(); wireKinNotes(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.

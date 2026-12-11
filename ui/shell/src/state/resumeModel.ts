@@ -79,6 +79,11 @@ export function firstRunChoices(apps: readonly { id: string; name: string }[]): 
   return out;
 }
 
+/** The Agent among the choices, when it can be opened: where a true first run lands. */
+export function firstRunAgent(offer: readonly FirstRunChoice[]): FirstRunChoice | undefined {
+  return offer.find((c) => c.appId.split(".").pop() === "agent");
+}
+
 /** Sentence for a saved layout that was just applied. */
 export function appliedSummary(name: string, paneNames: readonly string[]): string {
   return paneNames.length ? `Applied layout “${name}”: ${listPaneNames(paneNames)}.` : `Applied layout “${name}”.`;
