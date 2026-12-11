@@ -88,7 +88,7 @@ export function Labs(props: PageProps) {
           const sub = (
             <>
               {state} Where: {lab.where}.{base ? (lab.alsoNeedsFor ? ` ${lab.alsoNeedsFor[0]?.toUpperCase() ?? ""}${lab.alsoNeedsFor.slice(1)} need ${base.name} on too, which is off; the rest works.` : ` Needs ${base.name} on too, which is off, so it does nothing yet.`) : ""}
-              {quiet !== null && <span style={{ display: "block" }}>Not used on this device in {quiet} days. It stays on until you turn it off.</span>}
+              {quiet !== null && <span style={{ display: "block" }}>No palette command of this lab has run on this device in {quiet} days. It stays on until you turn it off.</span>}
               {failed?.id === lab.id && <span role="alert" style={{ display: "block", color: "var(--danger-ink)" }}>{failed.text}</span>}
             </>
           );
