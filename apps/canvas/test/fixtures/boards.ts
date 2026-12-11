@@ -43,6 +43,17 @@ export function allKindsDoc(): Map<ShapeId, Shape> {
   return doc;
 }
 
+/**
+ * `allKindsDoc` and two elements of a kind this build does not know: `p:1` has a usable box and is drawn as a
+ * placeholder, `h:1` has none and is kept but never drawn.
+ */
+export function allKindsDocWithOpaque(): Map<ShapeId, Shape> {
+  const doc = allKindsDoc();
+  doc.set("p:1" as ShapeId, { kind: "sparkle", parent: { id: "root", pos: "L" }, x: 600, y: 300, w: 80, h: 40 } as unknown as Shape);
+  doc.set("h:1" as ShapeId, { kind: "sparkle", parent: { id: "root", pos: "M" } } as unknown as Shape);
+  return doc;
+}
+
 /** A 2D context that records what is drawn: every call, and every property set as `=name`. */
 export function recorder(): { g: CanvasRenderingContext2D; calls: { op: string; args: unknown[] }[] } {
   const calls: { op: string; args: unknown[] }[] = [];
