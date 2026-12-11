@@ -11,10 +11,11 @@ import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
-import { labKin } from "./labSignals";
+import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
+import { isClosedRow } from "./sidebarHistory";
 
 const store = {
   get<T>(s: Storage | undefined, k: string, d: T): T { try { const v = s?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } },
@@ -161,13 +162,13 @@ const ptySessions = computed<SbEntry[]>(() => {
 });
 
 /**
- * What the layouts draw: published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
+ * What the layouts draw (`entries`, below, and `closedRows`): published entries (minus optimistic changes) of enabled apps, plus PTY sessions, **after** the privacy step:
  * while Mini is locked or Presenting (and under the org's ceilings) a private row becomes a neutral placeholder ("Private item") and
  * a hidden one is dropped. A row is private when it says `private: true`, or says nothing and its app declared
  * `shell.sidebar` `privacy: "private"`. The one function is `redactSidebarEntry` (`@mini/types`), shared with the Rust contract.
  * With Glance-safe on, `glanceRow` (state/glanceSafe.ts) then takes details off every row for the audience of the moment.
  */
-export const entries = computed<SbEntry[]>(() => {
+const published = computed<SbEntry[]>(() => {
   const on = appById.value;
   const h = hidden.value, z = snoozed.value;
   const ctx = audienceContext.value;
@@ -192,6 +193,17 @@ export const entries = computed<SbEntry[]>(() => {
   }
   return out;
 });
+/**
+ * The live list every layout draws. Today's closed tabs (`closed:` rows, flows TAB-33 and TAB-11) are not on it: they are
+ * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
+ */
+export const entries = computed<SbEntry[]>(() => published.value.filter((e) => !isClosedRow(e)));
+/**
+ * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
+ * "Closed tabs in the sidebar" lab is off (labs.closedtabs, the default): then no layout lists them, the ribbon counts none
+ * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
+ */
+export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
 
 /** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {

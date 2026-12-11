@@ -3798,3 +3798,62 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   frame/sidebar/attentionHold.ts (the hold), frame/sidebar/Thread.tsx and Stacks.tsx (the lifts), frame/Sidebar.tsx (wiring).
   Tests: state/attention.test.ts, state/attentionStore.test.ts, state/threadModel.test.ts,
   frame/sidebar/attention.ui.test.ts.
+
+## Flows TAB-33 and TAB-11: closed tabs in Earlier today, and scrubbing the time ribbon (`sidebar.html#flow=TAB-33`, `#flow=TAB-11`; closed tabs behind Labs › "Closed tabs in the sidebar", off; the ribbon scrub on for everyone)
+
+- What was there on main (BUILD.md's "Partial" was right): older rows folded into "Earlier today" / "Earlier" in every
+  layout, but the Browser published only live tabs, so closed ones were never in the fold. The Thread layout's Day lens drew
+  a read-only ribbon of tabs touched per hour behind the Now marker, with no scrubbing, no "what was open then" and no
+  restore. The Browser kept a ring of the last 20 closed tabs (never private, agent or blank) for Shift+Cmd+T only.
+- Built, Browser: the ring also keeps when each tab was opened (`openedAt`), and its part closed today is published on the
+  `shell.sidebar` channel the Browser already uses, as `closed:` entries (kind `tab`, title, address, icon, group, opened
+  and closed times, subtitle "Closed", one "Reopen tab" action), within the host's 500-entry limit. `sidebar.activate` on
+  one, its Reopen action, or `activate` with several ids reopens them through Shift+Cmd+T's own path (`reopenClosed`: the
+  group made again once, scroll restored, the newest in front) and takes exactly those records out of the ring, so a
+  second press opens nothing twice. Close, snooze, move and other actions on a closed entry are refused. A close in another
+  Browser view is picked up when the tab list changes.
+- Built, shell: `entries` (what every layout, the palette, Tidy and other readers use) leaves `closed:` rows out;
+  `closedRows` has them, after the same privacy and Glance-safe step. (1) TAB-33: the Earlier fold of the Thread layout's
+  Day lens, its Tabs lens, the Browser (Arc) layout and the Day layout lists them under "Closed today", newest first, with
+  their closing time; the fold now shows when only closed tabs exist, and its name counts them ("Earlier today, 2 stacks,
+  3 closed"). A click reopens one (the row leaves at once). The Tabs filter finds them too, after the open matches, and
+  Enter reopens the first when it is a closed tab. (2) TAB-11: the ribbon counts closed tabs at the hour they closed, in
+  their stack's colour, and is a slider ("Go back through today"): drag it, or ←/→ (and ↓/↑), PageUp/PageDown by three
+  hours, Home for the first hour, End or Escape for now. Scrubbed to a past hour, the list (beads, fold, tray and Later step
+  aside) shows "Open at 10:00 AM": tabs opened before the hour ended that are still open (a click goes to them) and tabs
+  open during it that closed since, each with Restore; "Reopen this hour" sends one `activate` with every closed id of the
+  hour and comes back to now; Back to now and Escape anywhere in the list return too, as do closing the ribbon or another
+  lens. The slider's value says the hour, how many tabs were open and how many closed since.
+- Behind a Labs switch, off: "Closed tabs in the sidebar" (core setting `labs.closedtabs`, appended at the end of LABS).
+  Why: the closed entries (titles and addresses of tabs the person closed today) go out on the `shell.sidebar` channel, and
+  a remote shell paired through the relay reads that same list, so turning this on newly shows closed tabs on that other
+  device. That waits for the owner to look at it, so it is off by default and the lab's sentence says so. How: the switch
+  is a core setting the Browser cannot read, so the shell tells Browser frames whether it is on (frame/closedTabsBrowser.ts,
+  the same path as Pre-mended's `labs.premended`: a `labs.closedtabs {on}` command on every change, and to a new Browser
+  document once it is ready while the lab is on). The Browser (apps/browser/src/closedTabsLab.ts) publishes `closed:`
+  entries only while it heard `on: true`, so a Browser that never hears the switch publishes none and does not even read
+  the ring for them; turning it off removes the ones already published from the host, and a `closed:` id asked for while
+  it is off reopens nothing. The shell hides them itself too (`closedRows` is empty while the lab is off), so with the lab
+  off no layout shows a closed row or "Closed today", the ribbon counts none, the Tabs filter finds none and a past hour
+  offers no Restore or "Reopen this hour". Shift+Cmd+T and the closed ring are unchanged either way. The ribbon scrub
+  (TAB-11) stays on for everyone: with the lab off, scrubbing to an hour lists what was still open then from live tabs only.
+  Otherwise it would qualify for on: it needs nothing from the Rust host (the host already stores any `tab` entry; the
+  `closed:` id prefix is the only marker) and gives the agent nothing new (`GET /api/v1/sidebar` is shell-only, and closed
+  rows are kept out of `entries`, so Tidy and every other agent hand-off never see them).
+- Code: apps/browser/src/core/closed.ts (`openedAt`, `closedIds`, `closedToday`, `takeClosed`), core/sidebar.ts
+  (`closedEntries`), tabActions.ts (`closedList`, `reopenClosed`), sidebar.ts (publishing, `closedCommand`), closedTabsLab.ts (the lab word);
+  ui/shell/src/frame/closedTabsBrowser.ts (telling the Browser), state/sidebarHistory.ts (closed rows, `openAtHour`, `scrubKey`, `scrubAtPoint`), state/sidebar.ts
+  (`closedRows`), state/threadModel.ts (ribbon counts), frame/sidebar/ClosedTabs.tsx + history.css, Thread.tsx (`Ribbon`,
+  the hour view, the folds), Arc.tsx, Day.tsx, thread.css. Tests: apps/browser/src/core/closedSidebar.test.ts,
+  sidebar.test.ts ("today's closed tabs in the sidebar", with the lab on and off), features.test.ts ("Reopen from the core
+  sidebar"); ui/shell/src/state/sidebarHistory.test.ts, frame/sidebar/thread.history.ui.test.ts (lab on, and "with the
+  Closed tabs lab off"), frame/closedTabsBrowser.ui.test.ts, state/labs.ui.test.ts.
+- Left: the Browser's full history (visits) is not in the fold, only the closed ring (20 tabs, today's part); a tab closed
+  before this change has no opening time, so it counts as open only from its close. Restore reopens a tab as a new tab
+  (opened now), so it leaves the past hour's list rather than staying drawn there; the mock's "restored as a room with its
+  old split" is not built (tabs come back in their group, not their panes). The past hour is a flat list with a stack dot
+  per row, not grouped under stack headers as drawn. Rooms, Lanes, Sites and Stacks lenses have no Earlier fold and are
+  unchanged. Two Browser views closing tabs at the same moment can briefly publish different rings until the next change of
+  the tab list. Not looked at in a running Mini window. Whether closed tabs may reach a
+  paired remote shell (and so whether the lab can turn on by default) waits for the owner; the Browser cannot yet tell the
+  local shell's list from the relay's, so the lab gates both.

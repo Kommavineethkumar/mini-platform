@@ -3,7 +3,9 @@
 import { useRef } from "preact/hooks";
 import { Icon, useBump } from "@mini/kit";
 import { buildArc, flatten, keyOf, type Folder, type Node, type SbEntry } from "../../state/sidebarModel";
-import { appName, entries, folded, now, toggleFold } from "../../state/sidebar";
+import { appName, closedRows, entries, folded, now, toggleFold } from "../../state/sidebar";
+import { closedToday } from "../../state/sidebarHistory";
+import { ClosedToday } from "./ClosedTabs";
 import { EntryIcon, EntryRow, SectionHead, useOpen, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { dropOnFolder, leave, overFolder, sbDrop } from "./dnd";
@@ -40,9 +42,10 @@ function FolderRow({ f, onMenu }: { f: Folder; onMenu: (m: MenuAt) => void }) {
   );
 }
 
-function EarlierRow({ nodes, label, onMenu }: { nodes: Node[]; label: string; onMenu: (m: MenuAt) => void }) {
+/** "Earlier today": tabs untouched since this part of the day, then today's closed tabs (TAB-33), which reopen on a click. */
+function EarlierRow({ nodes, label, closed, onMenu }: { nodes: Node[]; label: string; closed: SbEntry[]; onMenu: (m: MenuAt) => void }) {
   const open = !folded.value.has("earlier");
-  const all = flatten(nodes);
+  const all = [...flatten(nodes), ...closed];
   return (
     <>
       <div class="sb-item">
@@ -57,14 +60,16 @@ function EarlierRow({ nodes, label, onMenu }: { nodes: Node[]; label: string; on
         </button>
       </div>
       {open && nodes.map((n) => <EntryRow key={keyOf(n.entry)} node={n} level={1} onMenu={onMenu} dim sibs="earlier" />)}
+      {open && <ClosedToday list={closed} />}
     </>
   );
 }
 
 export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const m = buildArc(entries.value, now.value, appName);
+  const closed = closedToday(closedRows.value, now.value);
   const tabsOpen = useOpen("tabs");
-  const hasTabs = m.tabs.length > 0 || m.earlier.length > 0;
+  const hasTabs = m.tabs.length > 0 || m.earlier.length > 0 || closed.length > 0;
   return (
     <>
       <PlacesSection />
@@ -74,7 +79,7 @@ export function ArcList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           {tabsOpen && (
             <>
               {m.tabs.map((r) => (r.type === "tab" ? <EntryRow key={keyOf(r.node.entry)} node={r.node} onMenu={onMenu} sibs="tabs" /> : <FolderRow key={`f${r.folder.id}`} f={r.folder} onMenu={onMenu} />))}
-              {m.earlier.length > 0 && <EarlierRow nodes={m.earlier} label={m.earlierLabel} onMenu={onMenu} />}
+              {(m.earlier.length > 0 || closed.length > 0) && <EarlierRow nodes={m.earlier} label={m.earlier.length ? m.earlierLabel : "Earlier today"} closed={closed} onMenu={onMenu} />}
             </>
           )}
         </>
