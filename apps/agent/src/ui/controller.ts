@@ -56,10 +56,12 @@ import { readSettings, type FollowUpChoice } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
 import { parseSlash, skillAttachment } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
-import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
+import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
+import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
+import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -105,7 +107,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
+import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab } from "./uiState";
 
 export * from "./uiState";
 
@@ -226,6 +228,20 @@ export const ATTACH_MAX_CHARS = 40_000;
 /** What restoring a checkpoint's files did (or, for a dry run, would do). `steps` is the plan, file by file. */
 export type RestoreFilesResult = Pick<RewindFilesResult, "restored" | "errors"> & Partial<Omit<RewindFilesResult, "restored" | "errors">> & { steps?: RewindPlanStep[] };
 
+/** The draft call is given up after this long and the template is used. */
+const SKILL_DRAFT_MS = 60_000;
+/** A draft reply is read this far. */
+const SKILL_REPLY_MAX = 60_000;
+
+/** Why the host refused to save the skill, in words for the person. */
+function skillSaveError(e: unknown, name: string): string {
+  const r = saveRefusal(e);
+  if (!r) return errMessage(e);
+  if (r.kind === "name_taken") return `A skill named ${name} already exists. Change the name and try again.`;
+  if (r.kind === "limit_reached") return "Your skills folder is full (100 skills). Remove one to save another.";
+  return r.message;
+}
+
 export class Controller {
   readonly store: AgentStore;
   /** Labs (generative UI): the surfaces a run in this view waits on; their cards settle them (ui/SurfaceCard.tsx). */
@@ -249,6 +265,10 @@ export class Controller {
   /** Bumped on every switch of the open chat: an `open` that finishes after a newer switch does not show its chat. */
   private navSeq = 0;
   private skillListSeq = 0;
+  /** Bumped when the skill offer's card appears, moves on or goes away: a draft that finishes after that does not show. */
+  private skillOfferSeq = 0;
+  /** Stops the draft call when the card goes away (or after `SKILL_DRAFT_MS`). */
+  private skillOfferAbort: AbortController | undefined;
   /** Bumped on every publication of `failedSend`: a journal read that finishes after a newer one never shows (`showJournal`). */
   private failedSendGen = 0;
   /** The attachment chips of chats that are not open (`undefined` is the new chat): they belong to that chat's draft. */
@@ -529,6 +549,7 @@ export class Controller {
       memory: cfg.memory,
       memoryConfig: cfg.memoryConfig,
       rememberTasks: cfg.rememberTasks,
+      suggestSkills: cfg.suggestSkills,
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
@@ -741,6 +762,7 @@ export class Controller {
     if (this.disposed) return Promise.resolve();
     if (this.streamNotify !== undefined) { clearTimeout(this.streamNotify); this.streamNotify = undefined; }
     this.graphRun?.abort.abort();
+    this.skillOfferAbort?.abort();
     for (const sess of this.sessionMap.values()) for (const q of sess.snapshot.queue) if (q.id.startsWith("out_")) sess.remove(q.id);
     // Drafts still waiting for their debounce are written now, not dropped with the view.
     const drafts = Promise.all([...this.draftTimers.keys()].map((id) => this.persistDraft(id).catch(() => undefined)));
@@ -949,6 +971,129 @@ export class Controller {
     } catch {
       return undefined;
     }
+  }
+
+  // ---------------------------------------------------------------- offering to save a repeated task as a skill
+
+  /**
+   * A run settled with an offer (the person has typed this kind of task often enough): the card appears above the composer in
+   * that chat, but only when the host would let the Agent save a skill (`check`: no write, no model). Nothing else happens until
+   * Yes. A card the person is working in is left alone. The counter has already recorded this offer (no other for a day,
+   * `OFFER_GAP_MS`), so a chat the person has left by the time it settles loses it for that day.
+   */
+  private async showSkillOffer(convId: string, offer: SkillOffer): Promise<void> {
+    const open = () => !this.disposed && this.state.conv?.id === convId && (!this.state.skillOffer || this.state.skillOffer.phase === "offer");
+    if (!open()) return;
+    let can = false;
+    try { can = (await this.platform.canSaveSkills?.()) === true; } catch { can = false; }
+    if (!can || !open()) return;
+    this.skillOfferSeq++;
+    this.set({ skillOffer: { convId, hintId: offer.hintId, title: offer.title, count: offer.count, runIds: offer.runIds, phase: "offer" } });
+  }
+
+  /** The card goes away: the next send, Not now, Cancel. A save that is going is not interrupted. */
+  private clearSkillOffer(): void {
+    const offer = this.state.skillOffer;
+    if (!offer || offer.phase === "saving") return;
+    this.skillOfferSeq++;
+    this.skillOfferAbort?.abort();
+    this.skillOfferAbort = undefined;
+    this.set({ skillOffer: undefined });
+  }
+
+  /** Not now: this kind of task is not offered again. No model call. */
+  async dismissSkillOffer(): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "offer") return;
+    this.clearSkillOffer();
+    await this.markHint(offer.hintId, "dismissed");
+  }
+
+  /** Cancel: the card goes away and the task stays counted, as if the offer had been ignored. */
+  cancelSkillOffer(): void {
+    const phase = this.state.skillOffer?.phase;
+    if (phase === "offer" || phase === "drafting" || phase === "preview") this.clearSkillOffer();
+  }
+
+  /** Yes: draft the skill (one capped model call, or the template) and show it for review. Nothing is saved yet. */
+  async acceptSkillOffer(): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "offer") return;
+    const seq = ++this.skillOfferSeq;
+    const abort = new AbortController();
+    this.skillOfferAbort?.abort();
+    this.skillOfferAbort = abort;
+    // What the draft is made with is read now, before anything is awaited: the person may open another chat meanwhile.
+    const o = this.runOptions(offer.convId);
+    const key = o.model ? modelKey({ provider: o.provider, id: o.model }) : undefined;
+    const info = key ? this.state.models.find((m) => modelKey(m) === key) : undefined;
+    // (The card shows only in its own chat, so that is the open one.)
+    const context = this.composerSkillContext(this.state.conv?.id === offer.convId ? this.state.conv : undefined);
+    this.set({ skillOffer: { ...offer, phase: "drafting" } });
+    const draft = await this.draftSkill(offer, abort, { provider: o.provider, info, context });
+    if (seq !== this.skillOfferSeq || this.disposed) return;
+    this.skillOfferAbort = undefined;
+    this.set({ skillOffer: { ...offer, phase: "preview", draft } });
+  }
+
+  /**
+   * What the person will review. A model sees only the prompts the person typed (read back from the runs behind the offer, or the
+   * offer's title when they are gone), the action ids of the latest run and the names of the skills already there, in one call
+   * capped at `DRAFT_MAX_TOKENS`. With an external harness, no model, or a call that fails or answers nothing usable, the
+   * template is used and no call is made (or none is waited for).
+   */
+  private async draftSkill(offer: SkillOfferUi, abort: AbortController, using: { provider?: string; info?: ModelInfo; context: RunContext }): Promise<SkillDraft> {
+    const runs = (await Promise.all(offer.runIds.map((id) => this.store.getRun(id).catch(() => undefined)))).filter((r): r is Run => !!r);
+    const prompts = runs.map((r) => r.prompt).filter((p) => p.trim()).slice(0, MAX_PROMPTS);
+    if (!prompts.length) prompts.push(offer.title);
+    const taken = ((await this.currentSkillsFor(using.context)) ?? this.state.skills).map((s) => s.name);
+    const template = () => templateDraft(prompts, offer.title, taken);
+    const { info } = using;
+    // An external harness would start a whole agent turn and ignore the cap.
+    if (!info || info.providerKind === "local_agent") return template();
+    const { system, user } = draftRequest(prompts, runs[0] ? toolActions(runs[0].steps) : [], taken);
+    const req: CompleteRequest = { ...(using.provider ? { provider: using.provider } : {}), model: info.id, system, messages: [{ role: "user", content: user }], maxTokens: DRAFT_MAX_TOKENS, thinking: "off", stream: true };
+    const timer = setTimeout(() => abort.abort(), SKILL_DRAFT_MS);
+    let text = "";
+    try {
+      for await (const chunk of this.platform.complete(req, abort.signal)) {
+        if (abort.signal.aborted || chunk.type === "error") return template();
+        if (chunk.type === "text" && typeof chunk.text === "string") text += chunk.text;
+        if (text.length > SKILL_REPLY_MAX) return template();
+      }
+    } catch {
+      return template();
+    } finally {
+      clearTimeout(timer);
+    }
+    const parsed = abort.signal.aborted ? undefined : parseDraft(text);
+    return (parsed && checkDraft(parsed, taken)) ?? template();
+  }
+
+  /** Save: the host creates the skill. A refusal (name taken, folder full, invalid) keeps the preview open with the reason. */
+  async saveSkillOffer(name: string): Promise<void> {
+    const offer = this.state.skillOffer;
+    if (offer?.phase !== "preview" || !offer.draft || !this.platform.saveSkill) return;
+    const wanted = name.trim();
+    if (wanted !== offer.draft.name && skillName(wanted, []) !== wanted) {
+      this.set({ skillOffer: { ...offer, error: "Use lowercase letters, digits and hyphens for the name." } });
+      return;
+    }
+    const draft = { ...offer.draft, name: wanted };
+    this.set({ skillOffer: { ...offer, phase: "saving", draft, error: undefined } });
+    try {
+      const saved = await this.platform.saveSkill(draft);
+      this.set({ skillOffer: { ...offer, phase: "saved", draft: { ...draft, name: saved.name }, error: undefined } });
+      await this.markHint(offer.hintId, "saved", saved.name);
+      await this.loadSkills();
+    } catch (e) {
+      this.set({ skillOffer: { ...offer, phase: "preview", draft, error: skillSaveError(e, wanted) } });
+    }
+  }
+
+  /** Remember what the person did with an offer. Advisory: a failure here changes nothing they see. */
+  private async markHint(hintId: string, state: HintState, skill?: string): Promise<void> {
+    await updateKv<HintStore>(this.platform.store, K.skillHints, (cur) => setHintState(cur, hintId, state, skill)).catch(() => undefined);
   }
 
   async loadActions() {
@@ -2561,6 +2706,8 @@ export class Controller {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
+    // A skill the person already has, run by name, is not a task to turn into a skill (`RunOptions.typed`).
+    let invokesSkill = false;
     if (!opts.literal) {
       const slash = parseSlash(t, this.state.skills);
       if (slash.kind === "command") {
@@ -2572,6 +2719,7 @@ export class Controller {
         return;
       }
       if (slash.kind === "skill") {
+        invokesSkill = true;
         try {
           const context = this.composerSkillContext(conv);
           const body = await this.platform.readSkill?.(slash.skill.id, context);
@@ -2632,7 +2780,10 @@ export class Controller {
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), snapshotInteractionMode: sendMode }, admit);
+    // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
+    // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
+    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`).
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
@@ -2669,6 +2820,9 @@ export class Controller {
     void this.unsent.schedule(0);
     // It went with every image, but its saved copy (kept until its chat holds it) had no room for some of them.
     if (r.lostImages) this.note(`${r.lostImages === 1 ? "An image" : `${r.lostImages} images`} in this message ${r.lostImages === 1 ? "was" : "were"} too large to keep in its saved copy. The message was sent with ${r.lostImages === 1 ? "it" : "them"}; if this view closes before the chat saves it, ${r.lostImages === 1 ? "it has" : "they have"} to be attached again.`);
+    // Only the person's next message in the offer's chat takes the card away: a send elsewhere, or one nobody typed (a goal's
+    // next step, a prefill), leaves a card that is drafting or being read alone.
+    if (opts.fromDraft && !opts.literal && to === this.state.skillOffer?.convId) this.clearSkillOffer();
     return true;
   }
 
@@ -6838,6 +6992,7 @@ export class Controller {
         // Everything after the run (memory, delivery, a bot's health and dead letters) is saved now.
         this.tasksChanged();
         if (this.state.studioOpen && (!this.state.studioBotId || this.state.studioBotId === ev.conversationId)) this.botsQuiet((b) => b.loadDeadLetters(this.state.studioBotId));
+        if (ev.skillOffer) void this.showSkillOffer(ev.conversationId, ev.skillOffer);
         break;
       case "island":
         break;
