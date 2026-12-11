@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Banner, ErrorNote, Icon } from "@mini/kit";
+import { Banner, ErrorNote, Icon, Pill } from "@mini/kit";
 import { LIMITS, bundleText, byteLength, scaffoldFiles, slugify, totalBytes } from "../core/generate";
 import { zipFiles } from "../core/zip";
 import { canExport, validateDraft } from "../core/validate";
@@ -75,7 +75,7 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
     {set && <FirstLookEditor draft={draft} set={set} />}
     <section class="ship" aria-label="Export">
       <h3 class="cap-t">Install and export</h3>
-      {draft.visual && <div class="row-gap"><button class="btn primary" disabled={!ok||busy||fsState==="standalone"} onClick={()=>{try{parent.postMessage({type:"mini.builder.install",name:draft.name,base64:base64(installPackage(draft))},"*");}catch(e){setError(String(e));}}}>Install / Update in Mini</button><button class="btn" disabled={!ok} onClick={()=>{try{download(`${slug}.minipkg`,installPackage(draft));}catch(e){setError(String(e));}}}>Export installable package</button></div>}
+      <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} slug={slug} onError={setError} />
       {writable ? (
         <div class="stack">
           <div>
@@ -113,5 +113,41 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set }: { dra
       </div>
     </section>
     </>
+  );
+}
+
+/**
+ * BLD-10: Install on this computer. The draft goes to Mini's own install review (the shell's, never one Builder draws), which names it
+ * a local build for just you; Builder never grants itself anything. Only a visual draft can be packed here: a code project is
+ * exported and built first, then installed from Library › Install from file….
+ */
+function LocalInstall({ draft, ok, busy, fsState, slug, onError }: { draft: Draft; ok: boolean; busy: boolean; fsState: FsState; slug: string; onError: (e: string) => void }) {
+  const [sent, setSent] = useState(false);
+  useEffect(() => { setSent(false); }, [draft.projectId, draft.id]);
+  const inMini = fsState !== "standalone";
+  const install = () => {
+    try { parent.postMessage({ type: "mini.builder.install", name: draft.name, base64: base64(installPackage(draft)) }, "*"); setSent(true); }
+    catch (e) { onError(String(e)); }
+  };
+  return (
+    <div class="stack" data-testid="local-install">
+      <div class="srow">
+        <span class="ico"><Icon name="laptop" size={14} /></span>
+        <span class="txt"><b>Install on this computer</b><span class="muted">{draft.visual ? "Try it with real data" : "Export and build a code project first, then install it from Library › Install from file…"}</span></span>
+        <Pill kind="progress">Local</Pill>
+      </div>
+      {draft.visual && (
+        <div class="row-gap">
+          <button type="button" class="btn primary" disabled={!ok || busy || !inMini} onClick={install}>Install…</button>
+          <button type="button" class="btn" disabled={!ok} onClick={() => { try { download(`${slug}.minipkg`, installPackage(draft)); } catch (e) { onError(String(e)); } }}>Export installable package</button>
+        </div>
+      )}
+      {draft.visual && !inMini && <p class="muted small">Builder is running outside Mini, so it can only export the package.</p>}
+      {sent && (
+        <Banner class="note" tone="info" role="status" title="Sent to Mini's install review">
+          Mini shows what {draft.name || "it"} can use before anything is added. Once you add it, it is installed on this computer only: not signed, not shared. When you're happy, use Library › Publish.
+        </Banner>
+      )}
+    </div>
   );
 }

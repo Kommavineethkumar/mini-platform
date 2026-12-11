@@ -33,7 +33,18 @@ export interface InstallTarget {
   version?: string;
   /** What the listing asks for, when the catalogue says: the Confirm step says whether a permission review follows. */
   asks?: CapabilityRequest[];
+  /** BLD-10: a build the Builder made on this computer. It installs for you alone, the review says "Local build · just you", and
+   *  it ends on the "Installed locally · Not signed" note. */
+  local?: boolean;
 }
+
+/** BLD-10: the words of a local build's review and of the note after it. */
+export const LOCAL_BUILD = {
+  sub: "Local build · just you",
+  title: (name: string, version?: string) => `Add ${name}${version ? ` ${version}` : ""}?`,
+  note: "Installed on this computer only. Not signed, not shared.",
+  next: "When you're happy, use Library › Publish.",
+} as const;
 
 export function InstallFlow(props: {
   target: InstallTarget; tree: ContextsTree | undefined;
@@ -41,7 +52,7 @@ export function InstallFlow(props: {
 }) {
   const { target, tree } = props;
   const opts = installScopes(tree);
-  const fixed: Scope | undefined = target.updating?.scope;
+  const fixed: Scope | undefined = target.updating?.scope ?? (target.local ? { kind: "user" } : undefined);
   const [pick, setPick] = useState(firstEnabled(opts)?.value ?? "user");
   const [review, setReview] = useState<{ r: InstallReview; lines: ReviewLine[] } | undefined>();
   /** Set when the host refused because the package's app id belongs to an app from someone else (SEC1). */
@@ -50,6 +61,8 @@ export function InstallFlow(props: {
   const [ready, setReady] = useState<{ app: InstalledApp; reach: string[] } | undefined>();
   /** LIB-03: the Confirm step, after the scope and before anything is asked of the host (a fresh catalogue install only). */
   const [confirming, setConfirming] = useState(false);
+  /** BLD-10: a local build that installed: the note says where it lives and that it is not signed. */
+  const [local, setLocal] = useState<InstalledApp | undefined>();
   /** The press that started the host call installs (no review expected), so the Installing step shows while it runs. */
   const [installing, setInstalling] = useState(false);
   const act = useAction();
@@ -57,6 +70,7 @@ export function InstallFlow(props: {
   const finish = (app: InstalledApp, reach?: string[]) => {
     props.toast(target.updating ? `${target.name} updated` : `${target.name} installed`);
     if (target.updating && target.appId) noteUpdated(target.appId, app?.version || review?.r.app.version || target.updateOffer?.version, target.updating.version);
+    if (target.local && !target.updating) { setLocal(app); return; }
     if (labTouch.value && !target.updating) { setReady({ app, reach: reach ?? autoReach(app) }); return; }
     props.onDone(app);
   };
@@ -81,6 +95,7 @@ export function InstallFlow(props: {
   // Updates keep their scope, so go straight to the permission review.
   useEffect(() => { if (fixed) void start(); }, []);
 
+  if (local) return <LocalDoneDialog app={local} name={target.name} onDone={() => props.onDone(local)} />;
   if (ready) return <ReadyDialog app={ready.app} reach={ready.reach} name={target.name} tree={tree} onDone={() => props.onDone(ready.app)} />;
 
   const pickedScope: Scope = fixed ?? opts.find((o) => o.value === pick)?.scope ?? { kind: "user" };
@@ -132,13 +147,13 @@ export function InstallFlow(props: {
   }
 
   return (
-    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
+    <Dialog title={fixed || target.updating ? `${target.updating ? "Update" : "Install"} ${target.name}` : "Who is this for?"} sub={target.local && !target.updating ? LOCAL_BUILD.sub : fixed ? `Stays installed for ${scopeLabel(fixed, tree)}.` : target.updating ? "Choose who gets it. You see its permissions next." : `Pick where ${target.name} lives. You see its permissions next.`} width={480} onClose={props.onClose}
       footer={<>
         <Button onClick={props.onClose} disabled={act.busy && !fixed}>Cancel</Button>
         {fixed ? act.error && <Button kind="primary" onClick={() => start()}>Try again</Button>
           : <Button kind="primary" onClick={() => (confirmable ? setConfirming(true) : void start())} disabled={act.busy}>{act.busy ? "Checking..." : "Continue"}</Button>}
       </>}>
-      {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>Checking what changed in this version...</div>}
+      {fixed && !act.error && <div class="muted" style={{ fontSize: "var(--fs-body)" }}>{target.local && !target.updating ? "Checking what it asks for..." : "Checking what changed in this version..."}</div>}
       {!fixed && (
         <div role="radiogroup" aria-label="Install for" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
           {opts.map((o) => (
@@ -255,13 +270,14 @@ export function ReviewDialog(props: {
   const mapLines = props.updating ? withDropped(touchLines(lines), props.previous) : touchLines(lines);
   const diff = lab && props.updating ? diffSentences(updateDiff(mapLines), review.app.version, from) : [];
   const where = scopeLabel(scope, props.tree);
-  const title = replaces ? `Replace ${replaces.name}` : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
-  const sub = needsMore ? "Added access is marked. Nothing installs until you accept."
+  const localBuild = Boolean(target.local) && !props.updating && !replaces;
+  const title = replaces ? `Replace ${replaces.name}` : localBuild ? LOCAL_BUILD.title(review.app.name, review.app.version) : needsMore ? `${review.app.name} ${review.app.version} needs more` : props.updating ? "Review update" : "Review install";
+  const sub = localBuild ? LOCAL_BUILD.sub : needsMore ? "Added access is marked. Nothing installs until you accept."
     : fromFile ? "From a file · publisher not verified. Nothing changes until you accept."
     : props.updating && hasNew ? "New permissions are marked. Nothing changes until you accept." : "Nothing changes until you accept.";
   const working = lab ? (props.updating ? "Updating..." : "Installing...") : "Working...";
   const primary = props.busy ? working : replaces ? "Replace and install" : props.updating ? (needsMore ? "Accept and update" : "Update and allow")
-    : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
+    : localBuild ? "Install" : fromFile ? "Install anyway" : lab ? `Install for ${where}` : n ? "Install and allow" : "Install";
   return (
     <Dialog title={title} sub={sub} width={600} onClose={props.onClose}
       footer={<>
@@ -381,6 +397,22 @@ export function ReadyDialog(props: { app: InstalledApp; reach: readonly string[]
           <ul style={{ margin: "var(--sp-1) 0 0", paddingLeft: "var(--sp-4)", fontSize: textPx(12.5) }}>{added.map((t) => <li key={t}>{t}</li>)}</ul>
         </div>
       )}
+    </Dialog>
+  );
+}
+
+/** BLD-10: a local build is in. It names where it lives and that it is not signed, and points to Publish for sharing it. */
+export function LocalDoneDialog(props: { app: InstalledApp; name: string; onDone: () => void }) {
+  const name = props.app?.manifest?.name || props.name;
+  const version = props.app?.version;
+  return (
+    <Dialog title={`${name}${version ? ` ${version}` : ""}`} sub="Installed locally" width={460} onClose={props.onDone}
+      footer={<Button kind="primary" onClick={props.onDone}>Done</Button>}>
+      <div data-testid="install-local" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", fontSize: textPx(12.5) }}>
+        <span style={{ display: "flex", gap: "var(--sp-15)" }}><Pill kind="progress">Installed locally</Pill><Pill kind="warn">Not signed</Pill></span>
+        <span>{LOCAL_BUILD.note}</span>
+        <span class="muted">{LOCAL_BUILD.next}</span>
+      </div>
     </Dialog>
   );
 }
