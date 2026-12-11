@@ -1,6 +1,6 @@
 # Mini theme system and the MAIN theme: token map
 
-Source: `/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels` (git branch `main`, HEAD `ff7927285`, read-only).
+Source: `$HOME/Documents/Vinny/projects/mini-platform-channels` (git branch `main`, HEAD `ff7927285`, read-only).
 Paths below are relative to that root. "tokens.css" = `ui/kit/src/tokens.css` (1068 lines, read in full). Nothing was rendered or run; every value is read from source, contrasts are computed by me from the hex values (WCAG 2 formula).
 marked.dev was not consulted (outside this task).
 

@@ -1,6 +1,6 @@
 # Mini main theme vs marked.dev references: synthesis (revised after review)
 
-Scope: exploration only. Nothing in any git repo was changed. Mini checkout read: `/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels` (MAIN below). Research files cite different MAIN commits (`ff7927285`, `516300865`); at the review pass MAIN HEAD was `a046593e1`. Line numbers I re-checked in the review pass are marked "(re-checked)"; the rest come from the research files and were not re-read. Section 7 (Review log) lists what the three reviewers raised and what changed.
+Scope: exploration only. Nothing in any git repo was changed. Mini checkout read: `$HOME/Documents/Vinny/projects/mini-platform-channels` (MAIN below). Research files cite different MAIN commits (`ff7927285`, `516300865`); at the review pass MAIN HEAD was `a046593e1`. Line numbers I re-checked in the review pass are marked "(re-checked)"; the rest come from the research files and were not re-read. Section 7 (Review log) lists what the three reviewers raised and what changed.
 
 Provenance tags used below: **[site]** = measured from marked.dev's own stylesheet (one source, a marketing/gallery surface, dark theme only); **[watch]** = read from a screen recording of a third-party demo UI (frame-difference energy, +/- 33-100 ms, easing inferred); **[own]** = a judgement or recommendation of mine or of a watcher, not a measurement.
 
@@ -219,7 +219,7 @@ Reasons:
 
 ## 7. Review log
 
-Method: I re-checked each reviewer claim against the code in MAIN (`/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels`, HEAD `a046593e1`) and the research files in this directory. "Accepted" = reviewer right, text changed. "Rejected" = reviewer wrong or not supported, text kept; "partly" is stated explicitly. Counts that I could not recompute are marked.
+Method: I re-checked each reviewer claim against the code in MAIN (`$HOME/Documents/Vinny/projects/mini-platform-channels`, HEAD `a046593e1`) and the research files in this directory. "Accepted" = reviewer right, text changed. "Rejected" = reviewer wrong or not supported, text kept; "partly" is stated explicitly. Counts that I could not recompute are marked.
 
 **Mini-facts lens**
 
