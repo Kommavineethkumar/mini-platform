@@ -15,9 +15,13 @@
 // sdk/js/src/themeLook.ts, and its suffix names the property it may be read by:
 //
 //   -r   border-radius (also the longhands such as border-top-left-radius). FALLBACK is either one literal length (`7px`, `0.5rem`, a
-//        bare `0`) or one kit radius token `var(--r-2xs)` .. `var(--r-3xl)` (`--r-2xs --r-xs --r-sm --r-md --r-lg --r-xl --r-2xl
-//        --r-3xl`). Not a list (`0 14px 14px 0`), not a percentage, not `--r-round` or `--r-pill` (dots, avatars and swatches stay
-//        literal). The one wrapper allowed is the CLAMP FORM below.
+//        bare `0`), one kit radius token `var(--r-2xs)` .. `var(--r-3xl)` (`--r-2xs --r-xs --r-sm --r-md --r-lg --r-xl --r-2xl
+//        --r-3xl`), or one radius token the same stylesheet declares from those (`var(--r-in)` where `--r-in: var(--r-sm)`, or a
+//        `calc()` of kit and local tokens; localRadiusTokens in tools/look-adoption-fills.mjs). The one exception to the next rule is
+//        that `--c-chip-r` may fall back to `var(--r-pill)`. Not a list (`0 14px 14px 0`), not a percentage, not `--r-round`, and not
+//        `--r-pill` outside a chip (dots, avatars and swatches stay literal). A local token whose value is not made of those (a
+//        variable set elsewhere) does not count, and its size is unknown, so it cannot be clamped. The one wrapper allowed is the CLAMP
+//        FORM below.
 //   -sh  box-shadow. FALLBACK is the shadow the rule has today, whole. Not `currentcolor`, `canvas`, `canvastext` or a focus ring (they are
 //        forced-colour or focus paint), and not a hairline ring (`inset 0 0 0 1px var(--hair)`) mixed with a second layer; a ring on its
 //        own is fine. A hook on a rule that has no box-shadow today may add `box-shadow: var(--c-NAME-sh, none)`, and only with `none`.
@@ -36,11 +40,15 @@
 //      shell does), and never writes `var(--c-x)` without a fallback.
 //   2. Exclusions (spec 7.2): no hook in a `:focus` rule, inside `@keyframes`, or inside a forced-colors block.
 //   3. Twins: the rules that share a stem (the same selector without `:hover`, `.dark` and `[data-theme]`) are hooked together, property by
-//      property, or none of them is.
+//      property, or none of them is. A rest `background` that is only a reset (`transparent`, `none` or `inherit`) has no slot to hook and
+//      is not counted as an un-hooked twin, so a row with a transparent rest fill can hook its hover and selected fills; a `.dark` or
+//      `[data-theme]` form of it still is, because it would hide the hooked fill in that theme.
 //   4. Zero change (not in --structure): for every hooked declaration, the declaration with the hook replaced by its fallback is a
 //      declaration the merge-base version has under the same selector (and at-rule) and the same property, with the same value. Nothing
 //      else in the file is compared, so unrelated edits are not failures, and nothing is pinned to a commit. A new file has no merge-base
-//      version, so any hook in it fails. On a push to main the merge-base is HEAD and this proves nothing; it is for pull requests.
+//      version, so any hook in it fails. A rule split out of a shared rule is matched selector by selector: it passes when each selector it
+//      names has that value for that property in some rule of the merge-base. On a push to main the merge-base is HEAD and this proves
+//      nothing; it is for pull requests.
 //   5. Chip edge: a rule that hooks `--c-chip-c` also writes a `box-shadow`: `var(--c-chip-sh, none)` on the chip (`none` is allowed as
 //      the fallback because the rule had no shadow), or its own shadow, or `box-shadow: none` on a toned or pressed variant, which the
 //      kit leaves flat. Without it a look that gives chips an edge instead of a fill (a white chip on a white card) leaves the chip with neither.
@@ -60,7 +68,9 @@ import {
   CLAMP_LIMIT_PX,
   elementStem,
   FILL_FALLBACKS,
+  isChipPillFallback,
   isRadiusFallback,
+  localRadiusTokens,
   isRingLayer,
   PAIRS,
   propertyFits,
@@ -245,15 +255,20 @@ function reducedForm(value) {
 }
 
 const keyOf = (node, prop) => `${node.atStack.join("\n")}\n${node.selector}\n${prop}`;
+/** The same key for one selector of a comma list: a rule split out of a shared rule is proved against each part of the merge-base's rule. */
+const partKeyOf = (node, part, prop) => `part\n${node.atStack.join("\n")}\n${collapse(part)}\n${prop}`;
 
 /** The merge-base file as `selector + at-rules + property` -> the set of values it gives that property there, hooks reduced. */
 function indexBase(base) {
   const index = new Map();
   for (const node of parseCss(base)) {
     for (const decl of node.decls) {
-      const key = keyOf(node, decl.prop);
-      if (!index.has(key)) index.set(key, new Set());
-      index.get(key).add(reducedForm(decl.value).text);
+      const text = reducedForm(decl.value).text;
+      const keys = [keyOf(node, decl.prop), ...(node.kind === "rule" ? topLevel(node.selector).map((part) => partKeyOf(node, part, decl.prop)) : [])];
+      for (const key of keys) {
+        if (!index.has(key)) index.set(key, new Set());
+        index.get(key).add(text);
+      }
     }
   }
   return index;
@@ -267,6 +282,9 @@ function indexBase(base) {
 function zeroChange(baseValues, node, prop, text, isShadowHook) {
   const values = baseValues.get(keyOf(node, prop));
   if (values?.has(text)) return null;
+  // A rule split out of a shared one (`.a, .b { r: 7px }` became `.a { r: hook } .b, .c { r: hook }`) has the merge-base's value for every
+  // selector it names, each in some rule of the base, even though no base rule has this exact selector list.
+  if (node.kind === "rule" && topLevel(node.selector).every((part) => baseValues.get(partKeyOf(node, part, prop))?.has(text))) return null;
   if (!values) {
     if (prop === "box-shadow" && isShadowHook && stripImportant(text) === "none") return null;
     return `declaration "${prop}: ${text}" is not in the merge-base version of this rule (a hook only replaces a value that was already there; the one new declaration allowed is box-shadow with the fallback none)`;
@@ -293,6 +311,19 @@ function topLevel(text) {
   }
   parts.push(text.slice(from));
   return parts.map((p) => p.trim()).filter(Boolean);
+}
+
+/**
+ * A fill that is only a reset: `background: transparent` (or `none`, `inherit`) on a control. No fill token can stand in for it, so it has no
+ * slot to hook, and the twin rule does not count it as an un-hooked twin of a hooked `:hover` or selected fill.
+ */
+function isFillReset(decl) {
+  return /^background(?:-color)?$/.test(decl.prop) && /^(?:transparent|none|inherit)(?:\s*!important)?$/i.test(decl.value.trim());
+}
+
+/** True for a `.dark` or `[data-theme]` form: a reset there would hide the hooked fill of the base rule in that theme, so it stays a twin. */
+function themeVariant(selector) {
+  return stemOf(selector) !== collapse(selector.replace(/:hover\b/g, ""));
 }
 
 /** The selector without its `:hover`, `.dark` and `[data-theme]` parts: rules with the same stem are twins. */
@@ -332,7 +363,7 @@ function growable(node) {
   return has("min-height") && !has("height") && !has("block-size");
 }
 
-function checkHook({ hook, node, decl, whole, clamp, slots }) {
+function checkHook({ hook, node, decl, whole, clamp, slots, locals }) {
   const out = [];
   const name = hook.name;
   if (!slots.has(name)) return [`--c-${name} is not a slot of LOOK_SLOTS (sdk/js/src/themeLook.ts)`];
@@ -356,8 +387,8 @@ function checkHook({ hook, node, decl, whole, clamp, slots }) {
   }
   if (node.atStack.some((a) => KEYFRAMES.test(a))) out.push(`--c-${name} is inside @keyframes: animated values are excluded (spec 7.2)`);
   if (node.atStack.some((a) => FORCED.test(a))) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
-  if (suffix === "r" && !isRadiusFallback(hook.fallback)) {
-    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length or one kit radius token (--r-2xs to --r-3xl): a radius hook replaces exactly one length (spec 7.1)`);
+  if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !(name === "chip-r" && isChipPillFallback(hook.fallback))) {
+    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length, one kit radius token (--r-2xs to --r-3xl) or one radius token this stylesheet declares: a radius hook replaces exactly one length (spec 7.1)`);
   }
   if (suffix === "c" && decl.prop.startsWith("background")) {
     const want = FILL_FALLBACKS[name];
@@ -382,6 +413,7 @@ export function checkText({ file, current, base, slots, structure = false }) {
   const errors = [];
   const fail = (rule, message) => errors.push(`${file}: ${rule ? `rule "${rule}": ` : ""}${message}`);
   const parsed = parseCss(current);
+  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
   const baseValues = structure ? null : indexBase(base ?? "");
 
   const entries = [];
@@ -396,13 +428,13 @@ export function checkText({ file, current, base, slots, structure = false }) {
       const bare = stripImportant(r.text);
       for (const hook of r.hooks) {
         const whole = bare === hook.fallback;
-        for (const m of checkHook({ hook, node, decl, whole, clamp, slots })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+        for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals })) fail(show(node), `declaration "${decl.prop}": ${m}`);
       }
       if (baseValues && r.hooks.length) {
         const message = zeroChange(baseValues, node, decl.prop, text, r.hooks.length === 1 && r.hooks[0].name.endsWith("-sh"));
         if (message) fail(show(node), message);
       }
-      if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0 });
+      if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0, noSlot: isFillReset(decl) });
     }
     if (node.kind === "rule" && chipBare(node)) {
       fail(show(node), "hooks --c-chip-c but has no box-shadow: a look that gives chips an edge instead of a fill (--c-chip-sh) would leave this chip with neither; add box-shadow: var(--c-chip-sh, none), or box-shadow: none on a toned or pressed variant");
@@ -420,7 +452,7 @@ export function checkText({ file, current, base, slots, structure = false }) {
     const hooked = list.filter((e) => e.hooked);
     if (!hooked.length) continue;
     for (const e of list) {
-      if (!e.hooked && hooked.some((h) => h.part !== e.part)) {
+      if (!e.hooked && !(e.noSlot && !themeVariant(e.part)) && hooked.some((h) => h.part !== e.part)) {
         fail(e.part, `declaration "${e.prop}" is not hooked, but its twin "${hooked.find((h) => h.part !== e.part).part}" is: hook all twins of a property or none (spec 7.1)`);
       }
     }
@@ -439,11 +471,11 @@ function excludedContext(node) {
 }
 
 /** Whether a declaration is a radius or a shadow that a hook could still take (the same test the report counts): "r", "sh" or null. */
-function hookable(decl) {
+function hookable(decl, locals) {
   const { r, text } = reducedForm(decl.value);
   if (r.hooks.length) return null;
   const value = stripImportant(text);
-  if (propertyFits("x-r", decl.prop)) return isRadiusFallback(value) && radiusPx(value) !== 0 ? "r" : null;
+  if (propertyFits("x-r", decl.prop)) return isRadiusFallback(value, locals) && radiusPx(value) !== 0 ? "r" : null;
   if (decl.prop === "box-shadow") return value !== "none" && !/^(inherit|initial|unset|revert)$/i.test(value) && !shadowExcluded(value) ? "sh" : null;
   return null;
 }
@@ -456,6 +488,7 @@ function hookable(decl) {
  * `{ rule, strict, message }`; only the strict pairs of PAIRS fail the check, the others are counted by `--report`.
  */
 export function pairFindings(parsed) {
+  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
   const findings = [];
   const elements = [];
   for (const node of parsed) {
@@ -465,7 +498,7 @@ export function pairFindings(parsed) {
     for (const decl of node.decls) {
       const { r } = reducedForm(decl.value);
       for (const h of r.hooks) hooks.add(h.name);
-      const kind = hookable(decl);
+      const kind = hookable(decl, locals);
       if (kind) open.add(kind);
     }
     for (const part of topLevel(node.selector)) elements.push({ node, part, stem: elementStem(stemOf(part)), hooks, open });
@@ -523,6 +556,7 @@ function chipBare(node) {
 export function reportText(source) {
   const counts = { radius: 0, shadow: 0, fill: 0, half: 0 };
   const parsed = parseCss(source);
+  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
   counts.half = pairFindings(parsed).filter((f) => !f.strict).length;
   const fillTokens = new Set(Object.values(FILL_FALLBACKS));
   for (const node of parsed) {
@@ -533,7 +567,7 @@ export function reportText(source) {
       const { r, text } = reducedForm(decl.value);
       const value = stripImportant(text);
       if (r.hooks.length) continue;
-      if (/^border(-(top|bottom|start|end|left|right))*-radius$/.test(decl.prop) && isRadiusFallback(value) && radiusPx(value) !== 0) counts.radius++;
+      if (/^border(-(top|bottom|start|end|left|right))*-radius$/.test(decl.prop) && isRadiusFallback(value, locals) && radiusPx(value) !== 0) counts.radius++;
       else if (decl.prop === "box-shadow" && value !== "none" && !shadowExcluded(value)) counts.shadow++;
       else if (/^background(-color)?$/.test(decl.prop) && fillTokens.has(value)) counts.fill++;
     }

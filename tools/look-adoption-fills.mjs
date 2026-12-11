@@ -46,15 +46,60 @@ export function isLiteralLength(text) {
 /** The kit radius scale (ui/kit/src/tokens.css), in px. `--r-round` and `--r-pill` are shapes, not steps, and are not listed. */
 const RADIUS_TOKEN_PX = Object.freeze({ "2xs": 2, xs: 4, sm: 6, md: 8, lg: 10, xl: 12, "2xl": 14, "3xl": 16 });
 
-/** What a radius hook's fallback may be: one literal length, or one kit radius token (`var(--r-md)`). */
-export function isRadiusFallback(text) {
-  return isLiteralLength(text) || /^var\(\s*--r-(2xs|xs|sm|md|lg|xl|2xl|3xl)\s*\)$/.test(text.trim());
+/** The kit radius steps, as `var(--r-md)`. */
+const KIT_RADIUS_VAR = /^var\(\s*--r-(2xs|xs|sm|md|lg|xl|2xl|3xl)\s*\)$/;
+
+/**
+ * The radius tokens a stylesheet declares itself, as a Set of custom property names (`--r-in`): a custom property whose value is a literal
+ * length, a kit radius token, another such local token, or a `calc()` of those. `decls` is the `{ prop, value }` list of every declaration
+ * in the stylesheet. An app that builds concentric radii (an inner radius, the panel's inner radius plus its padding) writes its radii
+ * through such tokens; the token resolves to what it did before, so a hook may fall back to it.
+ */
+export function localRadiusTokens(decls) {
+  const custom = decls.filter((d) => d.prop.startsWith("--") && !d.prop.startsWith("--c-"));
+  const tokens = new Set();
+  const usable = (value) => {
+    const v = value.trim();
+    if (isLiteralLength(v)) return true;
+    const known = (name) => /^--r-(2xs|xs|sm|md|lg|xl|2xl|3xl)$/.test(name) || tokens.has(name);
+    const replaced = v.replace(/var\(\s*(--[a-z0-9-]+)\s*\)/gi, (_m, name) => (known(name) ? "1px" : "\u0000"));
+    if (replaced.includes("\u0000")) return false;
+    if (replaced === "1px") return true;
+    return /^calc\((?:[\d.\s+\-*/()]|px|rem|em)+\)$/.test(replaced);
+  };
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const d of custom) {
+      if (!tokens.has(d.prop) && usable(d.value)) {
+        tokens.add(d.prop);
+        changed = true;
+      }
+    }
+  }
+  return tokens;
+}
+
+/**
+ * What a radius hook's fallback may be: one literal length, one kit radius token (`var(--r-md)`), or one token the stylesheet declares
+ * itself (`locals`, from localRadiusTokens). The size of a local token is not known to the checker (radiusPx gives null).
+ */
+export function isRadiusFallback(text, locals = EMPTY) {
+  const t = text.trim();
+  if (isLiteralLength(t) || KIT_RADIUS_VAR.test(t)) return true;
+  const local = /^var\(\s*(--[a-z0-9-]+)\s*\)$/i.exec(t);
+  return !!local && locals.has(local[1]);
+}
+const EMPTY = new Set();
+
+/** The one pill fallback a chip may have: a chip that is a pill today reads its radius from the look and falls back to the pill. */
+export function isChipPillFallback(text) {
+  return /^var\(\s*--r-pill\s*\)$/.test(text.trim());
 }
 
 /** The size in px of a radius fallback that is `0`, a px length or a kit radius token; null for anything else (rem, em, a list). */
 export function radiusPx(text) {
   const t = text.trim();
-  const token = /^var\(\s*--r-(2xs|xs|sm|md|lg|xl|2xl|3xl)\s*\)$/.exec(t);
+  const token = KIT_RADIUS_VAR.exec(t);
   if (token) return RADIUS_TOKEN_PX[token[1]];
   if (t === "0") return 0;
   const px = /^(\d+\.?\d*|\.\d+)px$/.exec(t);
