@@ -388,9 +388,13 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     stick.current = true;
     try {
       const m = await h.send({ body, ...(subject ? { subject } : {}) });
+      if (handle.current !== h) return false;
       setItems((l) => upsert(l, m));
       return true;
-    } catch (e) { toast(explain(e), "error"); return false; }
+    } catch (e) {
+      if (handle.current === h) toast(explain(e), "error");
+      return false;
+    }
   };
 
   const title = conv ? conversationTitle(conv as MailItem, names, me) : "";
