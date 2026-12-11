@@ -4,7 +4,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { agentNoNote } from "../core/agentNo";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
@@ -240,6 +241,8 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     const from = fromRef.current;
     if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny", Date.now(), from);
     else noteOnceAnswer(taskTab, prompt.origin, permissionKey(prompt), Date.now(), from);
+    // Round forty-one: the person answered this request themselves, so an earlier no from the agent is no longer the reason.
+    dropAgentNoes(taskTab.id, prompt.origin, permissionsOfKey(permissionKey(prompt)));
     settlePrompt(prompt.requestId, ASK_OUTCOME[a]);
     await wv.answerPermission(prompt.wvId, prompt.requestId, allow).catch(failed("The page didn't get your answer."));
   };
@@ -309,7 +312,8 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   if (!askWhereOn.value) return null;
   const rows = taskAnswersOf(tab.id);
   const once = onceAnswersOf(tab.id);
-  if (rows.length === 0 && once.length === 0) return null;
+  const noes = agentNoesOf(tab.id);
+  if (rows.length === 0 && once.length === 0 && noes.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
@@ -358,6 +362,19 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
           })}
           <div class="ask-sub muted">A yes given once can't be taken back. The site asks again next time.</div>
         </>
+      )}
+      {/* Round forty-one (core/agentNo.ts): what the agent said no to on this page, and where it asked from. Shown only. */}
+      {noes.length > 0 && (
+        <div data-agent-noes="">
+          <div class="sec-title" style={{ padding: rows.length + once.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>The agent said no on this page</div>
+          {noes.map((r) => (
+            <div key={`no|${r.origin}|${r.permission}`} class="perm-row">
+              <span class="t" title={r.origin}>{whatOf(r)}{fromLine(r.from)}</span>
+              <Pill kind="warn">Not allowed</Pill>
+            </div>
+          ))}
+          <div class="ask-sub muted">{agentNoNote(noes.map((r) => r.by))}</div>
+        </div>
       )}
     </div>
   );

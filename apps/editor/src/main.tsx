@@ -4,9 +4,12 @@ import { mini } from "@mini/sdk";
 import { App } from "./App";
 import { watchSeams } from "./seams";
 import { watchPointParts } from "./pointParts";
+import { watchPremended } from "./premended";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
+// Pre-mended's word from the shell (premended.ts): listen before the handshake, so the first word after ready is heard.
+watchPremended(mini);
 mini.ready().then(
   () => { render(<App />, root); watchSeams(); watchPointParts(); },
   (e) => { const p = document.createElement("p"); p.className = "boot-error"; p.textContent = (e as Error).message; root.append(p); },

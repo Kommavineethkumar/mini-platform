@@ -84,6 +84,7 @@
           "opened"
         ]
       },
+      "preview": { "kind": "text", "template": "Shows {path} in the Editor, in its own tab" },
       "sideEffect": "none",
       "handler": "ui"
     },
@@ -172,6 +173,7 @@
           "bytes"
         ]
       },
+      "preview": { "kind": "text", "template": "Writes {path} straight to disk; no checkpoint is kept first" },
       "sideEffect": "local",
       "handler": "worker"
     },

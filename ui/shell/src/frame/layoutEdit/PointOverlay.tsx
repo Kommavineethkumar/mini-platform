@@ -8,16 +8,18 @@
 // pointControls.ts the live controls. Over an app that names its parts, the part is the app's own (pointFrame.ts), and its panel
 // opens that app's settings at the part's section; Tab and the arrows step into those parts too, right after the pane's body. When
 // a part's setting is a plain choice, the panel changes it in place, with Undo (pointAppControls.ts); a part may name a few settings.
+// While pointing, every part that can be picked is faintly outlined (the map: "the window turns into a diagram of itself"), the
+// shell's and each app's named parts, so a part is found before the pointer reaches it; the map is hidden while a panel is open.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { changePartSetting, closePart, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
+import { changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
 import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
-import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
+import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
 import "./point.css";
 
 export const POINT_START = "Change it by pointing. Point at a part of Mini, or use Tab and the arrow keys to move between parts. Enter shows its settings. Escape leaves.";
@@ -56,6 +58,10 @@ function PointLayer() {
   // Parts that are gone (a pane closed, the sidebar collapsed) drop out on the next tick.
   const targets = useMemo(() => pointTargets(), [tick]);
   const live = target?.isConnected ? target : null;
+  // The window as a diagram of itself (settings.html#point): while pointing, every part that can be picked, the shell's and the named
+  // parts of each app frame that listed them, is faintly outlined, so a part is found before the pointer reaches it. Only drawn.
+  const seen = frameListsSeen.value;
+  const map = useMemo(() => (ph === "pointing" ? mapOf(targets) : []), [targets, seen, ph]);
 
   useEffect(() => {
     // A gesture opens straight into a part's panel, which says its own name and takes focus.
@@ -72,7 +78,7 @@ function PointLayer() {
         return;
       }
       const cur = pointTarget.peek();
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); stopPointing(); announce("Left pointing."); return; }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leavePointing(); announce("Left pointing."); return; }
       const dir = e.key === "Tab" ? (e.shiftKey ? -1 : 1) : e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
       if (dir) {
         e.preventDefault(); e.stopPropagation();
@@ -140,6 +146,9 @@ function PointLayer() {
     <>
       <div ref={root} class="pt" data-mle-ui="" data-ready={ready ? "1" : "0"} role="application" aria-label="Change it by pointing: pick a part of Mini" tabIndex={-1}
         onPointerMove={move} onPointerDown={down} onContextMenu={(e) => { e.preventDefault(); stopPointing(); }}>
+        {map.length > 0 && <div class="pt-map" aria-hidden="true" data-parts={map.length}>
+          {map.map((b, i) => <div key={i} class="pt-ghost" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />)}
+        </div>}
         {r && <div class={`pt-box${ph === "open" ? " sel" : ""}`} style={{ left: r.x, top: r.y, width: r.w, height: r.h }} />}
         {r && <div class="pt-tag" style={{ left: Math.max(4, r.x), top: tagTop }}>{name}{fp ? <span class="pt-n">{appNameOf(fp.appId)} settings</span> : part && <span class="pt-n">{count(part.settings.length)}</span>}</div>}
         {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{HINT}</div>}
@@ -148,6 +157,11 @@ function PointLayer() {
         : shown && <PartPanel key={keyOf(shown.el)} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
     </>
   );
+}
+
+/** Every pickable part's box, in reading order: the shell's parts and, after a pane's body, the parts its app named (pointFrame.ts). */
+export function mapOf(targets: readonly HTMLElement[]): { x: number; y: number; w: number; h: number }[] {
+  return pointStops(targets).map((s) => (s.fp ? s.fp.box : boxOf(s.el))).filter((b) => b.w > 0 && b.h > 0);
 }
 
 /** A key per part element, so a panel for another part (or another pane's header) starts fresh. */

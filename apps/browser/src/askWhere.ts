@@ -8,6 +8,7 @@ import { computed, effect, signal } from "@preact/signals";
 import { answerForTask, answerOnce, dropTaskAnswer, endOnce, endTasks, taskAllows, type OnceAnswers, type TaskAnswers, type TaskDecision, type TaskTab } from "./core/prompts";
 import type { AskFrom } from "./core/askAnchor";
 import type { AnsweredAsBefore, Decision } from "./core/askBefore";
+import { dropAgentNoesFor, endAgentNoes, noteAgentNoIn, type AgentNoes } from "./core/agentNo";
 import { settings } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsAskWhere`, off by default). */
@@ -54,6 +55,8 @@ export const allowedForTask = (tab: TaskTab, origin: string, permission: string)
 export function endFinishedTasks(tabs: readonly TaskTab[]): void {
   const once = endOnce(onceAnswers.value, tabs);
   if (once !== onceAnswers.value) onceAnswers.value = once;
+  const noes = endAgentNoes(agentNoes.value, tabs);
+  if (noes !== agentNoes.value) agentNoes.value = noes;
   if (taskAnswers.value.length === 0) return;
   const next = endTasks(taskAnswers.value, tabs);
   if (next !== taskAnswers.value) taskAnswers.value = next;
@@ -78,6 +81,29 @@ export function noteAnsweredAsBefore(tab: { id: string; url: string; private?: b
   answeredAsBefore.value = { ...answeredAsBefore.value, [tab.id]: { tabId: tab.id, origin, permissions: [...permissions], decision, at: now } };
 }
 
+/**
+ * Round forty-one (core/agentNo.ts): the permissions the agent said no to on its own tab, so site information and the address can
+ * show why a button did nothing. Shown only: never consulted for an answer. In this view's memory only, and gone when the tab's page
+ * changes or the tab closes, or when the person answers the same request on that tab since.
+ */
+export const agentNoes = signal<AgentNoes>([]);
+
+/** The agent said no to a permission on its own tab. Only with the switch on, never on a private tab. */
+export function noteAgentNo(tab: { id: string; url: string; private?: boolean }, origin: string, permission: string, by: string, now = Date.now(), from?: AskFrom): void {
+  if (!askWhereOn.peek() || tab.private) return;
+  const next = noteAgentNoIn(agentNoes.peek(), tab, origin, permission, by, now, from);
+  if (next !== agentNoes.peek()) agentNoes.value = next;
+}
+
+/** The agent's noes still shown for this tab. */
+export const agentNoesOf = (tabId: string) => agentNoes.value.filter((x) => x.tabId === tabId);
+
+/** The person answered this request on the tab since: the agent's no for it is no longer the reason, so it goes. */
+export function dropAgentNoes(tabId: string, origin: string, permissions: readonly string[]): void {
+  const next = dropAgentNoesFor(agentNoes.peek(), tabId, origin, permissions);
+  if (next !== agentNoes.peek()) agentNoes.value = next;
+}
+
 // The switch going off while the Browser is open: what was remembered stops applying, and does not come back if it is turned on again.
 let wasOn = askWhereOn.peek();
 effect(() => {
@@ -86,6 +112,7 @@ effect(() => {
     if (taskAnswers.peek().length) taskAnswers.value = [];
     if (onceAnswers.peek().length) onceAnswers.value = [];
     if (Object.keys(answeredAsBefore.peek()).length) answeredAsBefore.value = {};
+    if (agentNoes.peek().length) agentNoes.value = [];
   }
   wasOn = on;
 });
