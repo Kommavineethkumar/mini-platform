@@ -5337,3 +5337,61 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
 - AGT-76 (Agent over Slack, Telegram, Discord) needs a relay or pairing service (new server routes) and sends chats off the
   device; AGT-77 (Computer use) needs the Rust host; AGT-78 (shared compute for team bots) needs portal routes to send bot
   work through the pool and a per-bot budget. None was built.
+
+## Browser flows, part A (round 40: BRW-02, 04, 07, 08, 10, 11, 19)
+
+### BRW-02: "Ask Mini: …" in the address list (on by default)
+- What: words that read as a question (they end in "?", or open with a question word such as why, how, what, is, can and run to
+  three words or more) get an "Ask Mini: <question>" row at the top of the suggestions, with the Agent's mark, above any page that
+  merely matches the words; the web search stays as the last row. A plain Enter takes that row, so the question asks Mini instead of
+  searching; moving the highlight onto another row goes there. The footer says "↵ ask Mini". The same row and rules hold in the
+  Browser's own field and in the field the shell draws in the top band. ⌘↵ asks from any text, as before.
+- Where: apps/browser/src/core/suggest.ts (`looksLikeQuestion`, `askRow`), core/omnibox.ts (`enterPick`, `resolveCommit`),
+  ui/Omnibox.tsx, ui/Main.tsx (band commit), ui/shell/src/frame/BrowserBand.tsx (`enterWord`, row icon).
+- Tests: apps/browser/src/core/askRow.test.ts; ui/shell/src/frame/browserBand.ui.test.ts ("BRW-02 …").
+- Left: asking opens the Agent with the question in its composer (the existing ⌘↵ hand-off); it does not answer at once. ⌥↵ "ask
+  in the background" is not built: the Browser could only do it by invoking `agent.ask.v1` through `actions.invoke`, a new path for
+  the Agent to run on, so it was left for a decision. ⌥↵ on the row asks the same way.
+
+### BRW-04: page actions fold into ⋯ under 1000 px (on by default)
+- What: in the shell's top band, a window under 1000 px (the compact and tight tiers) folds every page item (Bookmark, Reader,
+  zoom and the rest) into the ⋯ menu instead of keeping the ones that happen to fit, as docs/design/browser-chrome-in-topbar.md
+  § 4b says. From 1000 px they show as before, fitted to the measured room. The pill stays capped at 380 px and the rooms are
+  measured from the island's centre, so the island keeps its place.
+- Where: sdk/types/toolbar.ts `fitBand`. Tests: ui/shell/src/state/toolbarModel.test.ts ("BRW-04 …").
+
+### BRW-07: Reader on ⇧⌘R and in the top bar (on by default)
+- What: ⇧⌘R (Ctrl+Shift+R) toggles Reader, as in other browsers; ⌥⌘R still does where the shell or the Browser sees the key. The
+  native App menu's "Toggle Reader" carries ⇧⌘R, so it works while a native page has the keyboard (the menu is the shell's, sent to
+  the desktop app as before; no host change). The Reader button is in the top band by default (placement stays the person's to
+  change in Customize); Reader settings (font, size, Paper/Sepia/Night) was already there. ⇧⌘R is listed among the Browser's
+  reserved keys in Settings › Shortcuts.
+- Where: apps/browser/src/core/toolbar.ts (Reader `default: "band"`, shortcut), ui/Main.tsx (keys), ui/shell/src/frame/browserKeys.ts
+  (the Browser's keys, moved out of Frame.tsx so they can be tested), state/nativeAppMenu.ts, state/shortcutsModel.ts.
+- Tests: ui/shell/src/frame/browserKeys.test.ts, state/nativeAppMenu.test.ts, apps/browser/src/core/toolbar.test.ts.
+- Left: the "Reader closed · original page" toast. ⌥⌘R no longer comes from the native menu while a page has focus.
+
+### BRW-19: the Extensions page, mini://extensions (on by default)
+- What: an own page of the Browser that says Mini doesn't run browser extensions, how a store listing gets its one-sentence answer
+  (the extension-shaped hole, a Labs idea; with it off the page says so and opens Settings › Labs at its row, never turning it on),
+  and what in Mini does the job of each common kind of extension (Built in, Labs or Recipe), then the kinds with nothing yet and
+  the kinds refused on purpose (coupon finders, wallets). Read from the Browser's own table; nothing is fetched, installed or kept.
+- Where: apps/browser/src/ui/ExtensionsPage.tsx (lazy), core/extHole.ts `insteadRows`, core/url.ts (`extensions` internal page,
+  title), core/icon.ts, ui/common.tsx, ui/Main.tsx, `.xh-list` in ui/styles.css.
+- Tests: apps/browser/src/ui/ExtensionsPage.test.tsx.
+- Left: v2 (an extension as a guest with the four-cell card and dated grants) needs an engine that loads extensions and grant
+  plumbing in the host. The hole itself stays behind its Labs switch (not yet looked at against the live store pages). No menu
+  item leads to the page yet; it opens by its address.
+
+### BRW-11: private tab (traced; nothing new built)
+- Traced: the agent cannot see a person's private tab (apps/browser/src/agentGuard.ts `pickTab` refuses it, worker.ts
+  `browser.tabs.list.v1` leaves it out, core/share.ts hands nothing of it to another app; tests agent.test.ts, automation.test.ts,
+  integrations.private.test.ts), and the private start page says so ("Kept from the agent").
+- Left: a private window (the Browser keeps one tab list for all its views; a window of only private tabs needs a window-scoped tab
+  set) and the "Close private tab? Close and erase" confirm (whether one tab's data is erased on close depends on the host's store).
+
+### BRW-08 print / PDF and BRW-10 picture in picture: left out
+- Both need the host: a print and PDF-export op on the page's web view (WKWebView `printOperation` / `createPDF`, WebView2
+  `PrintToPdf`), and PiP driven on the page's video (a script in the page has no user gesture to start it). No changes in crates/.
+
+- Not looked at in a running Mini window.

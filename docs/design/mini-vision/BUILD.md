@@ -13,17 +13,17 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Start (`start.html`) | 28 | 0 | 13 | 5 | 0 | 46 |
 | Agent (`agent.html`) | 33 | 10 | 33 | 3 | 0 | 79 |
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
-| Browse (`browse.html`) | 65 | 0 | 32 | 10 | 0 | 107 |
+| Browse (`browse.html`) | 67 | 0 | 31 | 9 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 37 | 1 | 56 | 4 | 1 | 99 |
 | Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **332** | **15** | **251** | **41** | **1** | **640** |
-| New in the vision only (31) | 0 | 0 | 6 | 24 | 1 | 31 |
+| **All flows** | **334** | **15** | **250** | **40** | **1** | **640** |
+| New in the vision only (31) | 0 | 0 | 7 | 23 | 1 | 31 |
 
 Read it honestly:
 
-- **52% of flows are Shipped** (332), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 332 Shipped flows, 233 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **52% of flows are Shipped** (334), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 334 Shipped flows, 235 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -385,7 +385,7 @@ Normalising the labels:
 | [VOI-15](command.html#flow=VOI-15) Redacted while locked or presenting | Shipped | — | read | start-command.md |
 | [VOI-16](command.html#flow=VOI-16) Lock-screen widgets | Partial | No "Locked: unlock Mini to open anything here" toast (widgets are inert); the default auto-lock (5 min in the vision) was not confirmed | read | start-command.md |
 
-### Browse (`browse.html`): Shipped 65 · Partial 32 · Missing 10
+### Browse (`browse.html`): Shipped 67 · Partial 31 · Missing 9
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -402,16 +402,16 @@ Normalising the labels:
 | [ENG-11](browse.html#flow=ENG-11) Free disk, idle stop, uninstall | Shipped | engine.tsx:139-140 remove confirm (Frees N bytes) read; idle stop is native: crates/mini-desktop/src/engine_warmup.rs:1-4 (stopped after idle time in background) | read | browse.md |
 | [ENG-12](browse.html#flow=ENG-12) Inspect Element and developer mode | Shipped | none | read | browse.md |
 | [BRW-01](browse.html#flow=BRW-01) Open a site from the address bar | Shipped | none | read | browse.md |
-| [BRW-02](browse.html#flow=BRW-02) Ask Mini from the address bar | Partial | No "Ask Mini" suggestion row in the list (core/suggest.ts:5 kinds: tab/bookmark/history/url/search); plain Enter on a question searches. ⌥↵ opens beside, not "ask in background". Web only, S | read | browse.md |
+| [BRW-02](browse.html#flow=BRW-02) Ask Mini from the address bar | Partial | Row, plain Enter and ⌘↵ shipped. Different: asking opens the Agent pane with the question in its composer, as ⌘↵ always did; it does not start answering at once. Missing: ⌥↵ "ask in the background" (the Browser has no way to run the Agent without opening it… | read | browse.md |
 | [BRW-03](browse.html#flow=BRW-03) Back, forward, reload, stop | Shipped | Every flow step found. The earlier gap ("Look again") belongs to screen 08, not this flow | read | browse.md |
-| [BRW-04](browse.html#flow=BRW-04) Browser chrome in the top band | Partial | Collapse is measured overflow (:280), not the vision's under-1000 px rule; customize dialog exists. Web only, S | read | browse.md |
+| [BRW-04](browse.html#flow=BRW-04) Browser chrome in the top band | Shipped | Matches the vision and docs/design/browser-chrome-in-topbar.md § 4b. Web only | read | browse.md |
 | [BRW-05](browse.html#flow=BRW-05) Find in page | Shipped | none | read | browse.md |
 | [BRW-06](browse.html#flow=BRW-06) Zoom | Partial | Not remembered per site (zoom lives on the tab). Web only, S | read | browse.md |
-| [BRW-07](browse.html#flow=BRW-07) Reader mode | Partial | Shortcut is ⌥⌘R, not ⇧⌘R; button defaults to the menu, not the top bar. Web only, S | read | browse.md |
+| [BRW-07](browse.html#flow=BRW-07) Reader mode | Shipped | The "Reader closed · original page" toast is not shown (closing just returns to the page). ⌥⌘R now works only where the shell or Browser frame sees the key, not from the native menu. Web only | read | browse.md |
 | [BRW-08](browse.html#flow=BRW-08) Print and export PDF | Missing | All of it. Native needed: a host op for the system print dialog and for PDF export (WKWebView printOperation/createPDF, WebView2 PrintToPdf), then two page-menu items. M | read | browse.md |
 | [BRW-09](browse.html#flow=BRW-09) Share page to another app | Shipped | Matches: the chooser lists whichever apps handle share.url (Notes, Agent, Teamboard: save, ask, add as task). No native work | read | browse.md |
 | [BRW-10](browse.html#flow=BRW-10) Picture in picture (new) | Missing | All. Native needed: the host must enable and drive PiP on the page's video (WKWebView allowsPictureInPictureMediaPlayback / presentation mode; WebView2 has no direct API). M | read | browse.md |
-| [BRW-11](browse.html#flow=BRW-11) Private tab or window | Partial | Private tab only, no private window. Agent-cannot-see not traced. Window would need host work only if a separate window is wanted (crates/mini-desktop not checked for it) | read | browse.md |
+| [BRW-11](browse.html#flow=BRW-11) Private tab or window | Partial | Private tab only, no private window: the Browser keeps one tab list for all its views, so a window of only private tabs needs a window-scoped tab set (app model work, M), not host work. No "Close private tab? Close and erase" confirm: whether one tab's data… | read | browse.md |
 | [BRW-12](browse.html#flow=BRW-12) Site permission prompt | Partial | Revoke exists (earlier note was wrong). Remaining difference: a bar with a checkbox, not the three Allow once / Always / Deny buttons of screen 10. Web only, S | read | browse.md |
 | [BRW-13](browse.html#flow=BRW-13) HTTP sign-in prompt | Shipped | none | read | browse.md |
 | [BRW-14](browse.html#flow=BRW-14) JavaScript dialog and file chooser | Shipped | none | read | browse.md |
@@ -419,7 +419,7 @@ Normalising the labels:
 | [BRW-16](browse.html#flow=BRW-16) Bookmark a page | Partial | No "name and folder" step on ⌘D; it saves silently with the title and no folder. Web only, S | read | browse.md |
 | [BRW-17](browse.html#flow=BRW-17) Bookmarks manager | Partial | Search, folders, move, delete and import exist. No rename of a bookmark or folder in the page. Web only, S | read | browse.md |
 | [BRW-18](browse.html#flow=BRW-18) History page | Partial | No ⌘Y binding (grep of Main.tsx keys and manifest); delete a range (last hour/day) missing, only one entry or all. Web only, S | read | browse.md |
-| [BRW-19](browse.html#flow=BRW-19) Extensions: the v1 answer and the v2 guest (new) | Missing | v1: recognise a pasted store link, one-sentence answer, offer the built-in or a recipe (shell/app work, M). v2 guest with the four-cell card and dated grants: native/host (an engine that loads extensions, plus grant plumbing in crates/mini-host). L | read | browse.md |
+| [BRW-19](browse.html#flow=BRW-19) Extensions: the v1 answer and the v2 guest (new) | Partial | v2 guest with the four-cell card and dated grants: native/host (an engine that loads extensions, plus grant plumbing in crates/mini-host), L. The hole itself stays a Labs idea (not yet looked at against the live store pages). "Make the recipe" not built | read | browse.md |
 | [BRW-20](browse.html#flow=BRW-20) Content blocking per site (new) | Missing | All. Native needed: request filtering in the host (WKContentRuleList on macOS, WebResourceRequested on WebView2) with a blocked count per page, then the shield button and per-site toggle. L | read | browse.md |
 | [BRW-21](browse.html#flow=BRW-21) Ask about a selection | Partial | Right-click offers only Ask; Summarize/Translate/Explain live in the lasso card. Web only, S | read | browse.md |
 | [BRW-22](browse.html#flow=BRW-22) Lasso a region (new) | Missing | page | read | browse.md |

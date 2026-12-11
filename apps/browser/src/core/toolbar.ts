@@ -81,7 +81,7 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const list: ToolbarItem[] = [
     ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
     { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "menu", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Alt+R" },
+    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
     downloads,

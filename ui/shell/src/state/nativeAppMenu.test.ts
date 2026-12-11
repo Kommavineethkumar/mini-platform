@@ -36,3 +36,14 @@ describe("native App menu ids", () => {
     }
   });
 });
+
+describe("the Browser's App menu", () => {
+  it("BRW-07: Toggle Reader is ⇧⌘R, so the menu takes it while a native page has the keyboard; Reload keeps ⌘R", () => {
+    const { items } = buildNativeAppMenu(view("dev.mini.browser"), app("dev.mini.browser", "Browser"), []);
+    const key = (id: string) => items.find((i) => "id" in i && i.id === id) as { shortcut?: string } | undefined;
+    expect(key("browser.reader")?.shortcut).toBe("Shift+r");
+    expect(key("browser.reload")?.shortcut).toBe("r");
+    const keys = items.flatMap((i) => ("shortcut" in i && i.shortcut ? [i.shortcut] : []));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});

@@ -366,3 +366,18 @@ export function noneSentence(m: Match): string {
 
 /** The store's name, for the panel. */
 export const storeName = (s: Store): string => (s === "chrome" ? "Chrome Web Store" : "Firefox Add-ons");
+
+/** One line of mini://extensions (BRW-19): a common kind of extension and what in Mini does its job, or why nothing does. */
+export interface InsteadRow { label: string; does: string; offers: readonly { name: string; via: Offer["via"] }[]; none?: string }
+
+/**
+ * BRW-19, the Extensions page: the curated table read as a list, kinds with something in Mini first (in the table's order), then
+ * those with nothing yet, then the ones refused on purpose. Pure; nothing is read from a store.
+ */
+export function insteadRows(kinds: readonly Kind[] = KINDS): InsteadRow[] {
+  const row = (k: Kind): InsteadRow => ({ label: k.label, does: k.does, offers: k.refuse ? [] : k.offers.map((o) => ({ name: o.name, via: o.via })), ...(k.refuse || !k.offers.length ? { none: k.none ?? "Nothing in Mini does this yet." } : {}) });
+  const helped = kinds.filter((k) => !k.refuse && k.offers.length);
+  const nothing = kinds.filter((k) => !k.refuse && !k.offers.length);
+  const refused = kinds.filter((k) => k.refuse);
+  return [...helped, ...nothing, ...refused].map(row);
+}
