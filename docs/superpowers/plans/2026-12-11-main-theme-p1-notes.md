@@ -55,16 +55,16 @@ Every later task: a failure is new only if it is not in this table. The lint rat
 
 History (Task 3, old scratch folder, gone): the profile was `p1-profile-t3`, start command as above on port 7431, desktop baseline after Task 3 light S2 9, S3 173, 129 records; dark S2 8, S3 168, 128 records.
 
-Recorded in Task 1 (the paths below are the old scratch ones, which the reboot removed; use the Host rules above):
+Recorded in Task 1 (paths are now the `$P1` ones; the start and stop commands are the two-host ones in the Host rules above, the lines below are the Task 1 record):
 
 - URL: http://127.0.0.1:7431 (HTTP 200). Port was free.
 - Profile: `$P1/profile-gate`  (`runtime.json` there has the port and tokens; shell token at `/api/v1/dev/shell-token`).
 - Binary: `target/debug/mini`, built with `scripts/build.sh --debug` (3m52s for the Rust part; whole script about 4 min).
 - Start (from the worktree root):
-  `nohup target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate" > $P1/host.log 2>&1 & echo $! > $P1/host.pid`
-- Stop: `kill $(cat $P1/host.pid)`  (PID at the time of writing: 41716)
+  `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate" > $P1/host-gate.log 2>&1 & echo $! > $P1/host-gate.pid`
+- Stop the gate host: `kill $(cat $P1/host-gate.pid)`. Stop the shots host: `kill $(cat $P1/host-shots.pid)`. (The Task 1 line `kill $(cat $P1/host.pid)` is gone: there is no `host.pid` any more.)
 - Rebuild the UI into the host after a UI change: `scripts/build.sh --debug` (it runs `pnpm build` then cargo; the UI is embedded in the binary), then stop and start the host.
-- The fresh profile has no apps installed. To get panes with running apps, three were installed through the API: `node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard` (prints the catalog ids, then `<id> confirm installed` per app; safe to repeat).
+- A fresh profile has no apps installed. To get panes with running apps, three were installed through the API: `node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard` (prints the catalog ids, then `<id> confirm installed` per app; safe to repeat).
 - Screenshots (light and dark, two panes, Files/Dashboard on the left and Notes on the right, no "could not start" text on the page): `docs/superpowers/specs/shots/main-theme-p1/task-01/frame-light.png`, `frame-dark.png`. Script: `$TOOLS/shots.mjs` (committed; see "Host look: capture a named state" below).
 - Observed in the host: the sidebar shows "This Mac connecting..." (host reachable, the local environment row never settles in a headless browser).
 - The banner "Dashboard ran into a problem. It is still open, and what it already saved is kept. Reload it if something looks wrong." (with Reload and Dismiss) over the Dashboard pane is a known, harmless artefact. It is the shell's quiet fault notice (`faultNote` in `ui/shell/src/frame/appStopped.ts`, shown by `AppFrame.tsx` as `.mini-toast.frame-fault`, `role="status"`) and its hover title carries the cause: `ResizeObserver loop completed with undelivered notifications.`, a browser notice raised inside the Dashboard app frame while it lays out. Checked with four fresh page loads (light, light, dark, dark; probe script not committed): it appeared on every first load, in light and in dark, with that same message; after pressing Reload it did not return in any of the four. The host log (`$P1/host.log`) has nothing for it (the host is not involved); the page console shows only `404 /api/v1/actions/invoke` and aborted `setGuarded` / `widgets/watch` requests, which the gate also records as `console-http`. It is not fixed and not part of P1. Every later host look that opens Dashboard will see it, in both schemes. Do not read it as a regression; to get a clean Dashboard shot, press Reload in the banner (or open Files or Notes instead).
@@ -74,8 +74,8 @@ Recorded in Task 1 (the paths below are the old scratch ones, which the reboot r
 For the end-of-task host look (Phase Gate step 6). **Shots run against the shots host (port 7432) only, never the gate host**, and `--press` never releases the mouse (releasing over the control clicks it). Both scripts are committed in `docs/superpowers/plans/2026-12-11-main-theme-p1-tools/` and take everything as arguments, so nothing depends on the scratchpad layout.
 
 ```sh
-# install apps into a fresh profile (host must be running)
-node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
+# install apps into a fresh shots profile (the shots host must be running)
+node $TOOLS/install.mjs "$P1/profile-shots/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
 
 # the frame, light and dark: writes <out>/<name>-light.png and <out>/<name>-dark.png
 node $TOOLS/shots.mjs --rt "$P1/profile-shots/runtime.json" --out docs/superpowers/specs/shots/main-theme-p1/task-03 --name frame
@@ -101,7 +101,7 @@ What the gate is: it walks a matrix of (pack, scheme, size) cells against the ru
 
 Environment this machine needs:
 - The default engine is WebKit and Playwright's WebKit is not installed; Chrome is not installed either. Use the Chromium headless shell that is installed (`CHROME_PATH` from Setup) and pass `--engine chromium`. (`tools/chrome-path.mjs` points at `/Applications/Google Chrome.app`, which is absent, so the variable is needed.)
-- Use `--rt` and `--out` so the gate does not fall back to its `/tmp/claude-502/gate/...` defaults.
+- Use `--rt` and `--out` so the gate does not fall back to its built-in defaults (a temp folder under `/tmp`, which a reboot wipes).
 
 Commands (from the worktree root, after the Setup block):
 
@@ -437,3 +437,42 @@ Tests: `rowStates.test.ts` red first, 1 failed (`table-row press selector: expec
 **Left running.** Gate host 7431, lab 5183. Shots host (7432) stopped.
 
 **Second unstable signature (controller, after fix round 2).** Phone, classic dark, state `dialog-quick-style`: two S2 `text-covered` findings on the Dashboard pane header (`section.pane > div.phead`). They are in `$P1/gate-out-phone-t6r2` and absent from the baseline `$P1/gate-out-phone-t6` and from the round 1 run, and two single-state re-runs gave none. Phone dark S2 was 16 in every run from Task 1 to Task 6 on the old profile (lines above: `dark S2 16 -> 16`) and 14 on the new baseline, so the count matches these two being present then; the old records were lost in the reboot, so the signature itself cannot be matched. Cause not found (most likely the Quick style sheet still sliding in when the page is measured). Rule for later tasks: a phone dark S2 of 14 or 16 where the difference is exactly these two lines is not a regression; say which of the two values the run gave. Finding the cause goes on the Task 11 follow-up list.
+
+## Task 7: one press scale
+
+What changed (commits `060232faa` kit, `2728211af` shell): `--press-scale: .97` on `:root` (`ui/kit/src/tokens.css`, beside `--t-press`). Every `:active` rule that scales a control now reads `transform: scale(var(--press-scale))`. Only the scale changed where a rule also sets a background (`.mk-swap-ib`). New test `ui/shell/src/pressScale.test.ts` (3 tests): the token is `.97` on `:root`; across kit and shell CSS (comments stripped) every `:active` rule whose `transform` or `scale` property scales something uses the token; the scan reaches the kit, the shell and the packs. Allowlist: `.sidebar .sb-site:active .sb-site-icon` (an icon inside a row). Frame packs (`ui/shell/src/frame/frames/`) are skipped by path: a pack owns its feel and this project does not change the other packs.
+
+| Site | Old | New | Reason |
+| --- | --- | --- | --- |
+| `tokens.css` `.btn:active, .ib:active` | .97 | token | brief |
+| `tactile.css` `.mk-swap-ib:active` | .96 | token (.97) | brief, spec D3 |
+| `tactile.css` `.mk-effort-model:active` | .98 | token (.97) | brief |
+| `tactile.css` `button.mk-metric-pill:active` | .98 | token (.97) | brief |
+| `sidebar.css` `.sb-pin:active` | .97 | token | brief |
+| `frame/voice/voice.css` `.vi-mic:active` | .96 | token (.97) | extra, found by the test: the microphone indicator is a button |
+| `pages/themes/themes.css` `.th-use:active` | 0.97 | token | extra: the "Use" button |
+| `pages/onboarding/onboarding.css` `.onb-press:active` | 0.985 | token (.97) | extra: onboarding buttons and tiles |
+| `pages/onboarding/onboarding.css` `.onb-app.onb-press:active` | 0.985 | token (.97) | extra: starter-app tile (same class, same rule shape) |
+| `sidebar.css` `.sidebar .sb-site:active .sb-site-icon` | .94 | unchanged, allowlisted | icon inside a row, not a control |
+
+Four extras beyond the brief's five (the controller's limit is four): all converted, none allowlisted. The onboarding ones move .985 to .97, a visible change in onboarding (a deeper press), by design (one value).
+
+**Pack sites left alone (follow-up, Task 11):** `tint/tint.css` `.tint-item:active` 178 and `.tint-hit:active` 179 (`scale(.985)`), `.tint-lead:active` 232 (`scale(.96)`); `wall/wall.css:85` `.wall-app:active` (`scale(.96)`); `dial/dial.css` `.dl-hub:active` 42 and `.dl-b:active` 91 (`scale: .94`), `.dl-add:active::after` 143 (`.88`), `.dl-x:active::after` 169 (`.82`), `.dl-side:active::after` 190 (`.9`), `.dl-ib:active:not(:disabled)::after` 217 (`.9`); `ruler/ruler.css:158` (icon svg / `.ruler-av`, `scale(.9)`) and 163 (`.ruler-lb`, `scale(.94)`); `island/island.css:87` `.is-orb:active i` (`scale: .94`; 290 and 295 are its reduced forms, `scale: none`); `sheet/sheet.css:81` `.mt-key:active` and 157 `.mt-me:active` (`scale(.93)`). 15 press scales in 6 packs (tint, wall, dial, ruler, island, sheet), values .82 to .985. A search for `scale3d`, a scale inside a longer `transform` list and the `scale:` property found no other site outside the packs.
+
+Pins checked before changing a value: outside the kit and shell, `apps/dashboard/test/tactile.test.tsx` is the only file that names `mk-metric-pill` and it pins no scale (selectors only); nothing under `apps/*/test`, `sdk/js/test` or `tools` pins a press scale. Inside: `tactile.test.tsx`, `states.test.ts`, `tokens.test.ts`, `shellMotion.test.ts` name the classes but pin no press scale (`.96`/`.97` hits are unrelated: an alpha, a toolbar count). `scales.test.ts` does not list tokens exhaustively (it lists the scale tokens it added and checks earlier declarations are not lost), so `--press-scale` is not registered there; no assertion changed in this task.
+
+Reduced motion: a press scale is a `transform`, so the guard counts these only through their transition. The token does not change any of that. The five brief sites: `.btn`/`.ib` have `transform: none` for `:active` in both reduced forms (tokens.css, near the reduced-motion block), `.mk-swap-ib`/`.mk-effort-model`/`.mk-metric-pill` likewise (tactile.css), `.sb-pin` has none (already a shell allowlist entry, `sidebar.css: .sb-pin // no reduced form`, so under reduced motion it still scales, instantly or on `--dur-fast`; pre-existing, not fixed here). Extras: `.onb-press` has `transform: none` in the `prefers-reduced-motion` block; `.th-use` only has `transition: none` (still scales, instantly); `.vi-mic` only `transition: none` under `prefers-reduced-motion` (still scales, instantly). Left as is; a follow-up if "presses do not scale" (the tokens.css comment) is to hold everywhere. Shell allowlist did not grow, kit allowlist is still empty.
+
+Red then green: `pressScale.test.ts` before the change: 2 failed, 1 passed; the failures were the token (`--press-scale` missing) and nine sites: `tactile.css` `.mk-swap-ib`, `.mk-effort-model`, `button.mk-metric-pill`; `tokens.css` `.btn, .ib`; `voice.css` `.vi-mic`; `onboarding.css` `.onb-press`, `.onb-app.onb-press`; `themes.css` `.th-use`; `sidebar.css` `.sb-pin`. After: 3 of 3.
+
+Gate:
+- `pnpm typecheck` exit 0. `pnpm --filter @mini/kit test`: 63 files, 1083 tests pass. `pnpm --filter @mini/shell test`: 8896 pass, 12 skipped, 1 failed (baseline `handshake.ui.test.ts`); `importOrder.ui.test.ts` passed in this run.
+- `pnpm lint`: fails only on the four baseline counts (noNonNullAssertion 10628 -> 10664, useTemplate 602 -> 604, useIterableCallbackReturn 242 -> 243, clippy chars_next_cmp 0 -> 1). The first run of the new test showed noNonNullAssertion 10666 (two `!` in my test); removed, back to 10664. `pnpm lint:style`: fails only on `apps/agent/src/ui/look.css` (the only file named).
+- Outside tests: dashboard `dashWrite` 28, terminal `theme` 12, agent bot-studio 37, sdk/js 41, `node --test tools/...` exit 0.
+- Visual gate (host rebuilt with `scripts/build.sh --debug`, `$P1/build-t7.log`; gate host restarted, PID in `$P1/host-gate.pid`), baselines `$P1/gate-out-t6r2`, `$P1/gate-out-phone-t6r2`: desktop `no regressions`: dark S2 8 -> 8, S3 172 -> 168, 128 -> 128; light S2 9 -> 9, S3 169 -> 169, 129 -> 129 (`$P1/cmp-t7.txt`). Phone `no regressions`: dark S2 16 -> 16, S3 8 -> 8, 51 -> 51 (16 this run, the same as the baseline: the two `dialog-quick-style` lines are present in both); light S2 14 -> 14, S3 8 -> 8, 51 -> 51 (`$P1/cmp-phone-t7.txt`). New baselines for the next task: `$P1/gate-out-t7`, `$P1/gate-out-phone-t7`.
+- Lab, real mouse held 3 times each, width after 500 ms (`$P1/t7-measure.mjs`, kit lab, motion forced to `full` because the lab page sets `data-motion="reduced"`, where presses do not scale): `.btn` 57.38 -> 0.9700, `.ib` 26.00 -> 0.9700, `.mk-swap-ib` 26.00 -> 0.9700, `.mk-effort-model` 119.50 -> 0.9700, `button.mk-metric-pill` 163.67 -> 0.9700, in light and dark, every repeat. With `data-motion="reduced"` all five measured 1.0000 (the reduced forms hold).
+- Host look (shots host, 7432, `$P1/profile-shots`, rebuilt binary; stopped afterwards): Settings > General, the real `Edit layout...` button (`.btn`, 13 px label), pressed with the mouse held, with a clone of it at rest beside it (`$P1/t7-hostlook.mjs`, not committed). Computed transform of the pressed button `matrix(0.97, 0, 0, 0.97, 0, 0)`, width 96.59 vs 99.58 at rest (0.97). Files in `docs/superpowers/specs/shots/main-theme-p1/task-7/`: `host-pressed-label-light.png`, `host-pressed-label-dark.png` (2x device scale; pressed on the left, rest on the right) and `host-pressed-label-1x-x4-light.png`, `-dark.png` (1x device scale, enlarged 4x with nearest-neighbour so the pixels show). What I see: at 2x the pressed label is as crisp as the rest one, edges clean. At 1x, enlarged, the pressed label is a little softer than the rest one (stems less crisp, a touch greyer), readable and not blurred. A headless Chromium capture cannot settle how it looks on a real 1x or Retina panel in WebKit (the shell's real engine), so label sharpness at 13 px is "acceptable in headless Chromium, not confirmed on the target engine".
+
+Corrections to the notes made in this commit (Task 6 review): Host section has stop commands for both hosts and the old `host.pid` line is replaced; the "Host look" install example uses the shots host and `profile-shots`; `install.mjs` example comment uses `$P1`; the "old scratch paths" and `/tmp/claude-502/gate` lines say what is true now.
+
+Left: pack press scales (list above); `.sb-pin`, `.th-use` and `.vi-mic` still scale under reduced motion; the Dashboard-header `text-covered` pair and the `actions/invoke` 404 pair stay as the two unstable signatures.

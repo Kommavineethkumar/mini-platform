@@ -1,7 +1,7 @@
 // Install catalog apps into a running dev host through its API (a fresh profile has none).
 // Usage: node install.mjs <runtime.json> <packageId>...
 //   <runtime.json> is the host profile's runtime.json (it holds the port and cliToken).
-//   Example: node install.mjs "$SCRATCH/p1-profile/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
+//   Example: node install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
 // Prints the catalog's package ids, then one line per requested id.
 import fs from "node:fs";
 
