@@ -62,6 +62,7 @@ import { MAX_SUBTASK_DEPTH } from "./work";
 import { echoesOwnTask, hasOwnToolWork } from "./task-echo";
 import { extractToolImages, imageAttachment, userContent } from "./vision";
 import { chatKinOfRun } from "./kinFound";
+import { workSteps } from "./work-step";
 import {
   ACTIVATE_TOOLS,
   ASK_TOOL,
@@ -2199,7 +2200,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       step.status = "ok";
       const report = (sub.text || `(${spec.virtual === "handoff" ? "The bot" : "The sub-agent"} ended without a report.)`).slice(0, MAX_REPORT_CHARS);
-      step.summary = `${sub.run.steps.filter((x) => x.kind === "tool").length} steps · ${reportSummary(report, 80)}`;
+      step.summary = `${workSteps(sub.run)} steps · ${reportSummary(report, 80)}`;
       step.output = storable({ report: report.slice(0, 4000) });
       deliver(step.id, sub.run.id, spec, sub.run.status, report);
       await saveRun();

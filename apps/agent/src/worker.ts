@@ -104,6 +104,7 @@ import { entriesFrom, NOTES_LIST_LIMIT } from "./core/stream/entries";
 import { streamOn } from "./core/stream/gate";
 import { sweepWanted, syncSweepSchedule, wakeCompanions } from "./core/stream/wake";
 import { MailWatcher } from "./core/mail-watch";
+import { workSteps } from "./core/work-step";
 import { checkRules, resolveRules, startsNow, syncWorkSettings, taskPrompt, workChat, workChatId, workGate, type WorkTask } from "./core/work";
 import { declineWaiting, heldReport, postHeld, runTask, startWaiting, type HeldReportReview, type WorkHost } from "./core/work-run";
 import { assignPort, mirrorColleagues, portalMail, registerBot, workerPortal, workPortal, type PortalCall } from "./platform/work";
@@ -901,7 +902,7 @@ async function runDelegate(ctx: WorkerCtx, input: DelegateInput): Promise<Delega
       ...(bot?.botAllowedActions?.length ? { allowedActions: [...bot.botAllowedActions] } : {}),
     },
   }).finally(async () => { control.dispose(); retained = await isolated.finish(); });
-  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: r.run.steps.filter((x) => x.kind === "tool").length, ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
+  return { report: r.text + retained, runId: r.run.id, status: r.run.status, steps: workSteps(r.run), ...(roleSpec ? { role: roleSpec.id } : {}), ...(r.run.status === "error" ? { error: r.run.error ?? "The sub-agent failed." } : {}) };
 }
 
 /** Write a steer into a run's `ctl:` record without dropping a pause or steer still waiting there. */
@@ -2511,7 +2512,7 @@ export default {
       runId: r.run.id,
       conversationId: r.conversation.id,
       status: r.run.status,
-      steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(r.run),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
@@ -2647,7 +2648,7 @@ export default {
       ...(run.paused ? { paused: true } : {}),
       ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
-      steps: run.steps.filter((x) => x.kind === "tool").length,
+      steps: workSteps(run),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };

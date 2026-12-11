@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ledgerEntryFromRun } from "../src/core/bot-ledger";
+import { runCard } from "../src/core/run-card";
 import { runSummary } from "../src/core/store";
 import type { Run, Step } from "../src/core/types";
 import { isWorkStep, workSteps } from "../src/core/work-step";
@@ -32,10 +33,15 @@ describe("a report step is not counted", () => {
     expect(ledgerEntryFromRun(run(mixed), { source: "trigger:t1" }).steps).toBe(2);
     expect(runSummary(run(mixed)).steps).toBe(2);
   });
+  it("on the run card with no plan or todo, and never as its last action", () => {
+    const c = runCard({ title: "T", status: "running", steps: [step("a"), step("b"), report], context: undefined });
+    expect(c.total).toBe(2);
+    expect(c.lastAction).toBe("t.b.v1");
+  });
 });
 
 describe("the counts go through the one helper", () => {
-  const files = ["src/core/bot-ledger.ts", "src/core/store.ts"];
+  const files = ["src/core/bot-ledger.ts", "src/core/store.ts", "src/worker.ts", "src/core/run-card.ts", "src/core/bot-test.ts", "src/core/loop.ts"];
   it.each(files)("%s has no inline tool-step count", (f) => {
     expect(readFileSync(join(__dirname, "..", f), "utf8")).not.toMatch(/\.filter\(\((\w+)\) => \1\.kind === "tool"\)/);
   });
