@@ -146,7 +146,7 @@ describe("Themes in the Library (LIB-16)", () => {
     expect(onGet).toHaveBeenCalledWith(HARBOR);
   });
   it("'Use this theme' chooses an installed pack through Appearance's own path; the chosen one says In use", () => {
-    setInstalledPacks([{ id: "dev.test.dusk", manifest: DUSK.manifest as never }]);
+    setInstalledPacks([{ id: "dev.test.dusk", manifest: (DUSK as RichEntry & { manifest: never }).manifest }]);
     const toast = vi.fn();
     const dusk = { ...DUSK, installed: true };
     act(() => render(h(ThemeShelf, { entries: [dusk], onGet: () => {}, onDetails: () => {}, toast }), root));
