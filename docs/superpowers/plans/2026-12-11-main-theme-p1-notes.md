@@ -10,6 +10,7 @@ Every command below uses these variables, so one paste of this block makes every
 cd /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-main-theme
 export SCRATCH=/private/tmp/claude-502/-Users-vineeth-14679-t-Documents-Vinny-projects-mini-platform/f432747a-c18d-40bd-beee-6e782545a689/scratchpad
 export P1=$SCRATCH/p1
+mkdir -p $P1   # the scratchpad can be wiped by a restart
 export TOOLS=docs/superpowers/plans/2026-12-11-main-theme-p1-tools
 # Chromium headless shell that Playwright installed (neither WebKit nor Chrome is installed here)
 export CHROME_PATH=/Users/vineeth-14679-t/Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell

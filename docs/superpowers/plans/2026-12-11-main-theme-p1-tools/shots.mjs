@@ -64,7 +64,7 @@ for (const scheme of ["light", "dark"]) {
   await page.waitForTimeout(Number(a.wait ?? 300));
   await page.screenshot({ path: path.join(out, `${a.name}-${scheme}.png`) });
   if (a.press) await page.mouse.up();
-  const txt = await page.evaluate(() => document.body.innerText);
+  const txt = await page.evaluate(() => document.body.textContent ?? "");
   console.log(scheme, "could-not-start:", /could not start/i.test(txt), "frames:", await page.locator("iframe, webview").count());
   await ctx.close();
 }
