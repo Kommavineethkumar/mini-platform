@@ -20,6 +20,7 @@ import {
   DEFAULT_SHOWN, OVERLAY_APP, OVERLAY_ICON, OVERLAY_LABEL, OVERLAY_SOURCES, SHOWN_KEY, gatherOverlays, installedApps, overlaysOnDay, parseShown,
   type Gathered, type OverlayClient, type OverlayItem, type Shown,
 } from "./overlays";
+import { useGravitySoon } from "./gravitySoon";
 import { LAYOUT_KEY, nowOnDay, parseLayout, planTarget, riverLab, riverTasks, taskBlock, type Reach, type RiverLayout, type RiverTask } from "./river";
 
 type Room = CollabRoom<ScheduleEvent, never>;
@@ -306,6 +307,9 @@ export function App() {
     [view, stored, todayStart],
   );
   const next = useMemo(() => upNext(expandEvents(stored, { start: now, end: addDays(startOfDay(now), NEXT_DAYS) }), now, 3), [stored, now]);
+  // Gravity (labs, gravitySoon.ts): tell the shell which pages the events on now or soon point to, so tabs that sank and are
+  // linked from them can be offered back, on the person's press.
+  useGravitySoon(stored, now);
   const tasks = useMemo<RiverTask[]>(
     () => (view === "river" && shownSources.board ? riverTasks(gathered?.items ?? [], days[0]!) : []),
     [view, shownSources.board, gathered, days],
