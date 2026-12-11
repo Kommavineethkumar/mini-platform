@@ -3,6 +3,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Portfolio } from "../src/Portfolio";
+import { GoalProposalSharing } from "../src/GoalProposalSharing";
 import type { PortfolioData } from "../src/portfolio-model";
 
 const fx = vi.hoisted(() => ({ request: vi.fn() }));
@@ -54,6 +55,38 @@ it.each(["duplicate click", "switch portfolio"] as const)("records only the curr
     expect(writes()).toHaveLength(1);
   } finally {
     finish({ review: { id: "saved" } });
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+
+it("does not show a stale goal-sharing status after a failed refresh", async () => {
+  const path = "portfolios/first/goal-proposals/requester/3/review-shares";
+  const recipient = { id: "peer", name: "Peer team" };
+  const base = { portfolioId: "first", requestingWorkspaceId: "requester", proposalRevision: 3, currentProposal: true };
+  fx.request.mockReset()
+    .mockResolvedValueOnce({ ...base, teams: [{ recipient, share: null, decision: null }] })
+    .mockRejectedValueOnce(new Error("Fixture Portal unavailable"))
+    .mockResolvedValueOnce({ ...base, teams: [{ recipient,
+      share: { shareId: "shared", reviewBinding: "a".repeat(64) }, decision: { choice: "acknowledged", reason: null },
+    }] });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  try {
+    await act(() => render(<GoalProposalSharing account="fixture" portfolio="first" workspace="requester"
+      revision={3} goal="Ship the pilot" checkScope={() => {}} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Not shared"));
+    const refresh = () => button("Refresh team review status")?.click();
+    await act(refresh);
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture Portal unavailable"));
+    expect(root.textContent).not.toContain("Not shared");
+    expect(button("Review share with Peer team")).toBeUndefined();
+    await act(refresh);
+    await vi.waitFor(() => expect(root.textContent).toContain("Shared · Acknowledged"));
+    expect(root.textContent).not.toContain("Fixture Portal unavailable");
+    expect(fx.request.mock.calls).toEqual(Array.from({ length: 3 }, () => ["fixture", "GET", path, undefined]));
+  } finally {
     await act(() => render(null, root));
     root.remove();
   }
