@@ -75,6 +75,10 @@ it("requires a fresh private plan preview after editing just before Save", async
       id: "revision", admissionId: source.admissionId, originalResultId: source.originalResultId,
       digest: sha(body.output), previewDigest, savedAt: 1,
     }, draft: { output: body.output } };
+    if (method === "POST" && path.endsWith("/revision-publication")) return {
+      kind: "text-plan-revision-published", receipt: { ...source, draftId: "revision",
+        digest: sha("Fresh unreviewed text"), publishedAt: 1 },
+    };
     throw new Error("Unexpected fixture request");
   });
   const f = fixture(seed, portal);
@@ -101,6 +105,23 @@ it("requires a fresh private plan preview after editing just before Save", async
   await waitText("Revised plan saved privately");
   expect(saves()).toHaveLength(1);
   expect(saves()[0]?.[3]).toMatchObject({ output: "Fresh unreviewed text" });
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  const beforeCancel = [...f.journal];
+  const cancelledConfirm = need(button("Confirm publish revised plan"), "cancelled Confirm");
+  await act(() => { need(button("Cancel publication"), "Cancel").click(); cancelledConfirm.click(); });
+  await vi.waitFor(() => expect(button("Review publication")?.disabled === false ||
+    root.textContent?.includes("Revised plan published for fresh review")).toBe(true));
+  const publications = () => portal.mock.calls.filter(([, method, path]) => method === "POST" && path.endsWith("/revision-publication"));
+  expect(publications()).toEqual([]);
+  expect([...f.journal]).toEqual(beforeCancel);
+
+  await click("Review publication");
+  await waitText("Publish this exact revised plan to Reviewer");
+  await click("Confirm publish revised plan");
+  await waitText("Revised plan published for fresh review");
+  expect(publications()).toHaveLength(1);
+  expect(publications()[0]?.[3]).toMatchObject({ draftId: "revision", previewDigest });
   expect(f.complete).not.toHaveBeenCalled();
 });
 
