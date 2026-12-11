@@ -58,7 +58,7 @@ export type PaneRooms = Map<string, RoomTag>;
 
 const keyOf = (app: string, id: string) => `${app}\u0000${id}`;
 // eslint-disable-next-line no-control-regex
-const cleanName = (v: unknown) => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : "");
+const cleanName = (v: unknown) => (typeof v === "string" ? v.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, MAX_NAME) : "");
 
 /** The shell's `room.panes`, cleaned: undefined when the message carries no Room at all (the lab off). */
 export function panesFromShell(raw: unknown): PanesRoom[] | undefined {

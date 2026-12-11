@@ -204,7 +204,7 @@ describe("the chip for what the person put in another Room", () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(JSON.stringify(kv.get(PANES_KEY))).toContain("t_portal");
     // The shell says the tab left Atlas: the record follows.
-    listeners.forEach((f) => f({ ...BIRCH }));
+    for (const f of listeners) f({ ...BIRCH });
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(JSON.stringify(kv.get(PANES_KEY))).not.toContain("t_portal");
 

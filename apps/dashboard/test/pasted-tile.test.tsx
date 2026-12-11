@@ -52,9 +52,9 @@ async function mount() {
       {items.map((i) => <section key={i.id} data-id={i.id}><ActionTileView inst={i} /></section>)}
     </StoreCtx.Provider>, root));
 }
-const btn = (id: string) => root.querySelector<HTMLElement>(`[data-call-tile="${id}"] > button`)!;
-const tileEl = (id: string) => root.querySelector<HTMLElement>(`[data-call-tile="${id}"]`)!;
-const find = (input: unknown, ctx?: { task?: string; actor?: { kind?: string } }) => handlers.get(FIND_COMMAND)!(input, ctx);
+const btn = (id: string) => root.querySelector<HTMLElement>(`[data-call-tile="${id}"] > button`) as HTMLElement;
+const tileEl = (id: string) => root.querySelector<HTMLElement>(`[data-call-tile="${id}"]`) as HTMLElement;
+const find = (input: unknown, ctx?: { task?: string; actor?: { kind?: string } }) => handlers.get(FIND_COMMAND)?.(input, ctx);
 const mark = (args: unknown) => act(() => { listener?.({ name: MARK_COMMAND, args }); });
 
 beforeEach(async () => {

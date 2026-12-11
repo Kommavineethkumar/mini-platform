@@ -10,7 +10,7 @@ import { columns, type ShellLayout, type ViewItem } from "../state/layout";
 import { layoutMode } from "../state/layoutModeModel";
 import { usageInfo } from "../state/usage";
 import { labRecall } from "../state/labs";
-import { RECALL_KEY, RECALL_TITLES_KEY, captureRecall, emptyRecall, noteRecall, type RecallRecord } from "../state/layoutRecall";
+import { RECALL_KEY, captureRecall, emptyRecall, noteRecall, type RecallRecord } from "../state/layoutRecall";
 import { __resetRecallForTests } from "../state/layoutRecallStore";
 import { Palette } from "./Palette";
 
@@ -47,7 +47,6 @@ let root: HTMLElement;
 const field = () => must(root.querySelector<HTMLInputElement>('[role="combobox"]'), "palette field");
 const option = (text: string) => [...root.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent?.includes(text));
 const flush = async (ms = 0) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
-const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
 const chips = (group: string) => [...root.querySelectorAll<HTMLButtonElement>(`[data-group="${group}"] .rcl-chip`)];
 const chip = (group: string, text: string) => must(chips(group).find((b) => b.textContent?.startsWith(text)), `chip ${text}`);
 const cell = (n: number) => must(root.querySelector<HTMLButtonElement>(`.rsk-cell[data-cell="${n}"]`), `cell ${n}`);

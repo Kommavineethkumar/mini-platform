@@ -62,7 +62,7 @@ export async function ghostRewind(
 ): Promise<Ghost> {
   if (!f.path) return { ok: false, reason: "Only workspace files open in the Editor; this one is kept by another app." };
   if (!canGhost(f)) return { ok: false, reason: "No copy of it from then was kept, so there is nothing to show." };
-  const target = f.existedThen ? f.then! : undefined;
+  const target = f.existedThen ? f.then : undefined;
 
   const disk = await readOnDisk(p, conv, f.label, opts.cache ? { cache: opts.cache } : {});
   let base: GhostBase;

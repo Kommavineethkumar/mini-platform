@@ -119,13 +119,14 @@ export function dashControl(run: DashRun, usable: (el: Element) => boolean): Fou
   const el = frameEl(f.ctx, document);
   if (!el || !usable(el) || !frameShown(el)) return null;
   const { ctx, tile } = f;
+  const startRect = f.rect;
   return {
     match: { where: "dashboard", appId: run.appId, actionId: run.actionId, tile, title: f.title, exact: f.exact },
     el,
     box() {
       // Read the signal, so a note or a hand drawn from it follows the tile when the Dashboard says it moved.
       const now = dashFound.value;
-      const r = now && now.key === f.key && now.rect ? now.rect : f.rect!;
+      const r = now && now.key === f.key && now.rect ? now.rect : startRect;
       const fr = el.getBoundingClientRect();
       // Kept inside the frame: the part of the tile that shows.
       const left = Math.max(fr.left, fr.left + r.x), top = Math.max(fr.top, fr.top + r.y);

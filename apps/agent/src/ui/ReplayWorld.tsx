@@ -308,8 +308,8 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }
             {at.files.length ? (
               <ul aria-labelledby="ag-replay-world-files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`} where={where}
-                  {...(c.replayReadNow ? { readNow: () => c.replayReadNow!(conv, f.label, cache) } : {})}
-                  {...(c.replayGhost && canGhost(f) ? { ghost: () => c.replayGhost!(conv, f.label, { turn: at.turn, ...(at.step ? { step: at.step.id } : {}) }, cache) } : {})} />)}
+                  {...(c.replayReadNow ? { readNow: c.replayReadNow.bind(c, conv, f.label, cache) } : {})}
+                  {...(c.replayGhost && canGhost(f) ? { ghost: c.replayGhost.bind(c, conv, f.label, { turn: at.turn, ...(at.step ? { step: at.step.id } : {}) }, cache) } : {})} />)}
               </ul>
             ) : <span class="muted">No kept file changes in this chat.</span>}
           </div>
