@@ -4823,3 +4823,42 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   sends no crash count; its update error already says a rollback happened); a rollback request of the person's own (host);
   detecting a portal that is down while the network is up when no installed app comes from it (needs the host to report
   which portals it read); the Dashboard app's own tile for a turned-off app still shows its error text; a Catalog sources view.
+
+## Flows NTF-03, NTF-05 and NTF-06: Requests filters and requester rows, Approve or Deny on the Dashboard answered in place, the expired notice (`command.html#flow=NTF-03`, `#flow=NTF-05`, `#flow=NTF-06`; on by default, no Labs entry)
+
+- Checked on main first. The "probable bug" in BUILD.md was already fixed: `routeRequestId` (pages/requests/logic.ts) reads
+  `params.request` before `id` and `sub`, with a test. NTF-06's notice was already built (state/requestLapsed.ts, Tide round
+  thirty-six): a request this window showed as waiting that lapses leaves "A request from Release bot expired: …" with Show in
+  Requests, under Tide, which is on by default. So nothing new was built for NTF-06.
+- Built, NTF-03: the Requests list has a row of chips under its heading, All plus App, Agent and Status, each with a count. Chips
+  of different kinds combine; pressing a chosen one lets it go. A chip counts what it would show with the other chips as they are,
+  a kind is offered only where it can narrow the list (two or more values, or one is chosen), and the chips start empty with each
+  tab and when a route opens one request. "Nothing matches these filters" has Show all. Each row now leads with who asked: the
+  app's own icon, or the agent's avatar (`BotAvatar`, seeded by the agent's app or the outside agent), the kind's tile only for
+  Mini or you, and shows the risk the request already carries ("Medium risk") under its kind or status pill.
+- Built, NTF-05: Approve or Deny on the Dashboard's Needs you row (and its a and d keys) no longer takes the person to the Requests
+  page. The shell sees Mini's own Dashboard open `core/requests` with a request and a decision, and when this window lists that
+  request as waiting for the person (not a question, not routed to admins, not expired) it raises Mini's own approval card over the
+  Dashboard instead (`answerInPlace`, frame/AppFrame.tsx). The card answers through `decideShown`, the same path as the Requests page.
+  The route's decision is never sent by itself: an app's openView is not the person, so the person still presses on Mini's card.
+  The Dashboard does not hear `request.decided` for another app's request, so it reads its waiting list again every 2 s for at most
+  3 minutes and redraws Needs you once that request has gone (`Store.watchAnswer`): the row clears in place. Any other app, or a
+  request this window does not list, still opens the Requests page as before.
+- No Undo: no decision can be taken back once the host has it (the asker is told at once; an "Always" rule is removed in Settings ›
+  Permissions), so none of these answers offers one.
+- Left out: "Tell the agent" (NTF-06) is not turned on: it sends the agent a new message. It stays behind the existing lab "Requests
+  wait for an answer" (labs.tidesnooze, off). The notice's button keeps its wording, Show in Requests, as requestAnswered.ts uses.
+- On by default: everything here works in the web UI, needs nothing from the Rust host, sends nothing new off the device (the
+  Dashboard reads only the waiting list it already reads) and gives the agent nothing new.
+- Code: ui/shell/src/pages/requests/logic.ts (`requestApp`, `requestAgent`, `requestStatus`, `requestChips`, `filterRequests`,
+  `toggleFacet`, `rowLead`), pages/requests/route.ts (`routeRequestId`, `decidable`, `routeDecision`, `answerInPlace`: a
+  types-only leaf, so AppFrame can import it without the page's logic; a static import of logic.ts from AppFrame made
+  src/importOrder.ui.test.ts hang), pages/requests/index.tsx (chips, `RowLead`, row risk, `NoMatch`), frame/AppFrame.tsx (openView); apps/dashboard/src/store.ts (`watchAnswer`, `ANSWER_POLL_MS`, `ANSWER_WATCH_MS`),
+  src/ui/builtins.tsx (Needs you).
+- Tests: ui/shell/src/pages/tests/requests.test.ts (facets, counts, combining, row lead, route decision, `answerInPlace` and its
+  wiring), pages/tests/requestsFilters.ui.test.ts (chips on the page, combining and All, avatars and icons, risk on rows);
+  apps/dashboard/test/needsyou.test.tsx (Allow once and Don't allow send the decision and watch until the row clears, stops on its
+  own, Open watches nothing).
+- Left: the Requests page itself does not read `params.decision` when it is opened instead (another app, or a request this window
+  did not list); the person picks there as before. Not looked at in a running Mini window. BUILD.md is generated from the gap
+  reports, so its three rows still say Partial.
