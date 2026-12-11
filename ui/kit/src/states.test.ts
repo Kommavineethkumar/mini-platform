@@ -17,8 +17,8 @@ describe("chip and switch states", () => {
     expect(chip).not.toMatch(/background-image/);
   });
   it("a raw .chip button gets the same, where it had no hover at all", () => {
-    expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):hover::before[^{]*\{ background-color: color-mix\(in srgb, var\(--ink\) 8%, transparent\); \}/);
-    expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):active::before[^{]*\{ background-color: color-mix\(in srgb, var\(--ink\) 14%, transparent\); \}/);
+    expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):where\(:not\(\[aria-disabled="true"\]\)\):hover::before[^{]*\{ background-color: color-mix\(in srgb, var\(--ink\) 8%, transparent\); \}/);
+    expect(tokens).toMatch(/button\.chip:not\(\.mini-chip\):not\(:disabled\):where\(:not\(\[aria-disabled="true"\]\)\):active::before[^{]*\{ background-color: color-mix\(in srgb, var\(--ink\) 14%, transparent\); \}/);
   });
   it("a switch has a hover and a press as eased background colours, and an on switch darkens instead of washing", () => {
     expect(tokens).toMatch(/\.mini-switch:not\(:disabled\):hover \{ background-color: color-mix\(in srgb, var\(--fill2\), var\(--ink\) 8%\); \}/);

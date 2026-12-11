@@ -405,16 +405,16 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
-.btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(var(--press-scale)); }
-.ib:hover { background-color: var(--hover); color: var(--ink); }
+.btn:active:not(:disabled), .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { transform: scale(var(--press-scale)); }
+.ib:hover:where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--hover); color: var(--ink); }
 /* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
    can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
    (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
 .ib.mini-ib { color: var(--muted); }
-.ib.mini-ib:hover:not(:disabled) { color: var(--ink); }
+.ib.mini-ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { color: var(--ink); }
 .ib.mini-ib[data-active] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
-.ib.mini-ib[data-active]:hover:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); color: var(--ink); }
-.ib.mini-ib[data-active]:active:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
+.ib.mini-ib[data-active]:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); color: var(--ink); }
+.ib.mini-ib[data-active]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
 .ib.mini-ib:disabled { opacity: var(--op-disabled); }
 .row:hover { background: var(--hover); }
 .row:active { background-color: var(--press); }
@@ -522,16 +522,16 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
-.ib:hover:not(:disabled) { background-color: var(--fill2); }
+.ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--fill2); }
 /* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
 .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 /* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the ink at 8% on hover and 14% on press. Apps give
    a raw chip any fill (an accent when on), so the wash is laid over whatever fill it has: a ::before behind the label and above the
-   fill (the chip is its own stacking context for that, and positioned by controls.css), whose colour eases. */
-button.chip:not(.mini-chip), a.chip:not(.mini-chip) { isolation: isolate; }
+   fill (the chip is its own stacking context and is positioned here, for that, since a build may ship tokens.css alone), whose colour eases. */
+button.chip:not(.mini-chip), a.chip:not(.mini-chip) { position: relative; isolation: isolate; }
 button.chip:not(.mini-chip)::before, a.chip:not(.mini-chip)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background-color: transparent; pointer-events: none; transition: background-color var(--dur-fast) var(--ease); }
-button.chip:not(.mini-chip):not(:disabled):hover::before, a.chip:not(.mini-chip):hover::before { background-color: color-mix(in srgb, var(--ink) 8%, transparent); }
-button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
+button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):hover::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):hover::before { background-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):active::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
 .mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }

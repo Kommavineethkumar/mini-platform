@@ -70,3 +70,39 @@ describe("chip and icon-button washes are colours", () => {
     expect(transition((p) => p === ".ib").some((t) => /background-color/.test(t))).toBe(true);
   });
 });
+
+// A control that is disabled (the attribute) or aria-disabled (a link, or a toolbar button that only looks disabled) must not answer
+// the pointer: every hover or press rule that changes an icon button's or a raw chip's colour, fill or scale excludes both.
+describe("a disabled icon button or raw chip does not react", () => {
+  const notDisabled = (p: string) => /:not\(:disabled[,)]/.test(p);
+  const notAria = (p: string) => /:not\([^()]*\[aria-disabled="true"\]/.test(p);
+  const changes = (body: string) => /(^|;)\s*(background(-color)?|color)\s*:/.test(body) || /transform:\s*scale\(/.test(body);
+  const react = (sel: RegExp) =>
+    rules.flatMap((r) => (changes(r.body) ? parts(r.sel).filter((p) => sel.test(p) && /:(hover|active)/.test(p)).map((p) => ({ p, sel: r.sel })) : []));
+
+  it("every .ib hover and press rule excludes :disabled and aria-disabled", () => {
+    const hits = react(/(^|\s)\.ib[.:[]/).filter((h) => !/^:root/.test(h.p));
+    expect(hits.length).toBeGreaterThan(5);
+    expect(hits.filter((h) => !notDisabled(h.p) || !notAria(h.p)).map((h) => h.p)).toEqual([]);
+  });
+
+  it("every raw chip hover and press rule excludes aria-disabled (and :disabled on a button)", () => {
+    const hits = react(/^(button|a)\.chip:not\(\.mini-chip\)/);
+    expect(hits.length).toBe(4);
+    expect(hits.filter((h) => !notAria(h.p)).map((h) => h.p)).toEqual([]);
+    expect(hits.filter((h) => h.p.startsWith("button") && !notDisabled(h.p)).map((h) => h.p)).toEqual([]);
+  });
+
+  it("the exclusions are in :where, so the specificity of each rule is what it was", () => {
+    const withAria = react(/^(button|a)\.chip:not\(\.mini-chip\)|(^|\s)\.ib[.:[]/).filter((h) => !/^:root/.test(h.p));
+    for (const h of withAria) expect(h.p, h.p).toMatch(/:where\(:not\([^()]*\[aria-disabled="true"\]/);
+  });
+
+  it("the raw chip positions itself in tokens.css, where its ::before wash is declared (a build may ship tokens.css alone)", () => {
+    const wash = rules.filter((r) => parts(r.sel).some((p) => /^(button|a)\.chip:not\(\.mini-chip\)::before$/.test(p)) && /position:\s*absolute/.test(r.body));
+    expect(wash.length).toBe(1);
+    const tokensOnly = leafRules(readFileSync(join(dir, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, ""));
+    const positioned = tokensOnly.filter((r) => /(^|;)\s*position:\s*(relative|absolute|fixed|sticky)/.test(r.body) && parts(r.sel).includes("button.chip:not(.mini-chip)") && parts(r.sel).includes("a.chip:not(.mini-chip)"));
+    expect(positioned.length).toBe(1);
+  });
+});
