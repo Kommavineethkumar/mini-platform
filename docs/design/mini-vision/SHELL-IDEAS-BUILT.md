@@ -4320,3 +4320,45 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   (last transport per agent). The Codex and Cursor blocks follow the repo's docs, not checked against those clients here.
   The "wants to connect" card stays on the Requests page. Not looked at in a running Mini window. BUILD.md's three rows
   still say Partial.
+
+## Flows VOI-02, VOI-06, VOI-11 and VOI-13: closing countdown, Voice's status card and history actions, the switch sheet, Settings › Menu bar (`command.html#flow=VOI-02`, `#flow=VOI-06`, `#flow=VOI-11`, `#flow=VOI-13`; on by default, no Labs entry)
+
+- What was there on main: an open session closed after 90 s of silence with only a notice afterwards; Voice's history rows had only
+  Open Agent and the provider and shortcut lived on its Settings tab; Voice Island's replacement was a toast with a Switch button that
+  ran the switch silently; the popover's Customize… opened a dialog and Settings had no Menu bar section.
+- Built, VOI-02: the idle stop is now 75 s of quiet, then a 15 s countdown. Voice publishes `closesAt` on `voice.session` (an added
+  field) while it counts down; Voice's own view shows "Closing in N s", a draining bar and Keep listening (the new `keep` call, which
+  starts the silence clock again), and the Island app's bar and stage show the same words and button. Speech, any press or Keep
+  listening clears it. A polite live region says it when it starts and at 10 and 5 s, not every second; the bar is left out when
+  motion is reduced (system setting or Mini's own).
+- Built, VOI-06: a status card on the Live view with status, provider and shortcut, each with a Change link that opens Voice's Settings
+  tab on that row. History rows now carry Mini's answer (`reply`, an added field); Replay speaks it again through the existing `say`
+  call (the same spoken-reply path, so "Spoken replies" and the chosen voice apply, and why it was not spoken is said), and Stop
+  (`end`) shows only on the row of the session that is still open.
+- Built, VOI-11: "Switch to Voice and Island?" is a sheet (modal dialog) that says what moves (shortcut, provider, spoken replies and
+  the other settings kept, history not carried over) and what is installed. Switch shows "Moving your settings" with each step as it
+  starts (`runMigration` reports steps and the settings it carried), then the result with the settings kept, or why it stopped. It
+  cannot be closed while a step runs. The quiet retire (both new apps already there) is unchanged.
+- Built, VOI-13: Settings › Menu bar (General group; aliases `menu-bar`, `tray`, `popover`; search words land on Widgets, Quick actions
+  or Activities and status) holds the dialog's controls and Reset to default. The popover's Customize… now opens it in the main window;
+  the dialog still works and shares the same body.
+- On by default: all four work in the web UI, need nothing from the Rust host, send nothing new off the device (Replay speaks a reply
+  through the same provider that spoke it the first time) and give the agent nothing new. The `voice.session` changes are additive
+  (version stays 1.0.0); an older Voice sends no `closesAt` or `reply`, and an older Voice refuses `keep`, which the callers ignore.
+- Code: sdk/js/src/voiceSession.ts (`closesAt`, history `reply`, `keep`, `closingSeconds`); apps/voice/src/controller.ts (`onQuiet`,
+  `keep`, `closesAt`), core/liveBits.ts, session/provider.ts, ui/LiveBits.tsx (`ClosingCountdown`, `StatusCard`, `HistoryList`),
+  ui/Main.tsx, styles.css; apps/island/src/ui/Voice.tsx (`useClosingIn`); ui/shell/src/state/islandMigration.ts (`MIGRATION_STEPS`,
+  `CARRIED_SETTINGS`, `stepsFor`, `MigrationWatch`), state/islandSwitch.ts, frame/voice/migration.ts (`runSwitch`, `closeSwitch`),
+  frame/voice/SwitchSheet.tsx and switchSheet.css, frame/FrameOverlays.tsx; frame/MenubarCustomize.tsx (`MenubarCustomizeBody`,
+  `MenubarReset`), pages/settings/MenuBar.tsx, pages/settings/index.tsx, pages/settings/search.ts, state/glanceBoot.ts; docs/CONTRACT.md
+  and docs/INTEGRATION.md (the added fields and call).
+- Tests: apps/voice/test/controller.test.ts (75 s then 15 s, countdown set and cleared, Keep listening, busy), test/provider.test.ts
+  (reply kept per request, `closesAt` published, `keep` forwarded), test/live-bits.test.tsx (countdown ticks, polite marks, Keep
+  listening; status card links; Replay through `say` with its outcome; Stop only on the open session); sdk/js/test/voiceSession.test.ts;
+  ui/shell/src/state/islandMigration.test.ts (steps and carried keys), frame/voice/switchSheet.ui.test.ts (ask, steps, result,
+  failure, not closable mid-switch), pages/settings/menuBar.ui.test.ts (section, saves, reset, Customize… route, search),
+  pages/settings/search.ui.test.ts (nav count, aliases).
+- Left: the shell's built-in island (when the Island app is not installed) shows only "Listening", not the countdown. The Island app's
+  countdown has no vitest test (its face is covered by the browser test only, which was not extended). Replay of a request made in an
+  earlier Voice run is not possible (history lives in memory, as before). The switch sheet is shown once per run, like the toast was;
+  "Not now" has no way back until Mini restarts. Not looked at in a running Mini window. BUILD.md's four rows still say Partial.

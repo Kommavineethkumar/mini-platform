@@ -4,3 +4,4 @@
 .mbc-n { font-weight: var(--fw-regular); text-transform: none; letter-spacing: 0; }
 .mbc-none { margin: 0; padding: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .mbc-app { gap: var(--sp-4); }
+.mbc-page { padding: var(--sp-3) var(--sp-35); }

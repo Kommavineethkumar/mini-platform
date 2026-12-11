@@ -6,6 +6,7 @@ import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteO
 import { updateReview } from "../state/updates";
 import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
+import { switchSheet } from "../state/islandSwitch";
 import { launcherOpen } from "../state/launcher";
 import { assertiveText, politeText } from "../state/announce";
 import { AppContextMenu, ConfirmDialog, MoveDialog, NewWorkspaceDialog, OcclusionLayer, QuickStyleMount, RequestReview, ShortcutsSheet, Toasts } from "./Overlays";
@@ -36,6 +37,7 @@ const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
+const SwitchSheet = lazyComponent(() => import("./voice/SwitchSheet").then((m) => m.SwitchSheet));
 const Palette = lazyComponent(() => import("./Palette").then((m) => m.Palette));
 const Launcher = lazyComponent(() => import("./Launcher").then((m) => m.Launcher));
 
@@ -58,6 +60,7 @@ export function Overlays() {
       <RecdoMount />
       <DeskTabMount />
       {menubarCustomizeOpen.value && <MenubarCustomize onClose={() => { menubarCustomizeOpen.value = false; }} />}
+      {switchSheet.value && <SwitchSheet />}
       {launcherOpen.value && <Launcher />}
       {shortcutsOpen.value && <ShortcutsSheet />}
       {reviewRequestId.value && <RequestReview id={reviewRequestId.value} />}
