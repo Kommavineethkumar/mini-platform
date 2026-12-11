@@ -10,6 +10,7 @@
   <link rel="icon" href="/vendor/brand/mini-icon-flat.svg" type="image/svg+xml">
   <link rel="preload" href="/vendor/fonts/GoogleSans-Variable-Latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/site.css">
+  <script src="/palette-boot.js"></script>
   <script src="/site.js" defer></script>
   <script type="module" src="/surprise.js"></script>
 </head>
@@ -517,7 +518,8 @@
         <ul class="caveats" >
           <li>Timings come from a native macOS run (WKWebView). They measure callbacks and visible embedding, not a fully painted terminal.</li>
           <li>The 21-package count predates the current 26-app catalog.</li>
-          <li>Design targets, not measurements: a binary of 25 MB or less and an idle host of 40 MB RSS or less. The binary is over that target today.</li>
+          <li>Design targets, not measurements: a binary of 25 MiB (26,214,400 bytes) or less and an idle host of 40 MB RSS or less. The binary is over that target today.</li>
+          <li>The binary size was measured on a working tree with uncommitted changes from other work (base commit b7a45bdd2), so it cannot be reproduced from a single commit. It will be measured again from a clean build.</li>
         </ul>
       </div>
     </section>
