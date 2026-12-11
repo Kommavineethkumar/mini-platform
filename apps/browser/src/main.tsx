@@ -26,6 +26,7 @@ import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { startPdfLinks } from "./pdfLinks";
+import { startLoginOffer } from "./loginOffer";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchGravity } from "./gravity";
@@ -101,6 +102,7 @@ async function start() {
     startHighlightsLive();
     startDuplicate();
     startPdfLinks();
+    startLoginOffer();
   } catch (e) {
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }

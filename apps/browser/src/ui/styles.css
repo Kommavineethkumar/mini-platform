@@ -740,3 +740,8 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-strip-edge > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .br-strip-edge-mark { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); }
 .br-strip-edge-n { font-variant-numeric: tabular-nums; }
+/* Flow BRW-31: the saved-login offer and its list (ui/LoginOffer.tsx). */
+.login-offer-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.login-offer-error { color: var(--danger-ink); }
+.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
+.login-offer-acts .muted { flex: 1; }

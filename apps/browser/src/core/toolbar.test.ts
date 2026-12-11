@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { EXT_HOLE_ITEM, LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -89,6 +89,14 @@ describe("toolbarState", () => {
 
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
+  it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
+    expect(byId(base)[LOGIN_OFFER_ITEM]).toBeUndefined();
+    const withOffer = { ...base, loginOffer: { host: "northwind.example" } };
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
+    const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
   it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
     const it = byId(base);
     expect(it.bookmark?.default).toBe("band");
