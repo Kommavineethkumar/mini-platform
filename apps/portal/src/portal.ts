@@ -6,7 +6,7 @@ import type { BundleStatus } from "./catalogbundle";
 // every failure is a PortalError with words for people (see host.ts).
 import { botLookOf, parseAddress, type OrgNotification } from "@mini/types";
 import { mini, toPortalError, type PortalError } from "./host";
-import type { IdpMapping, IdpPlan } from "./governance";
+import { normDelivery, type IdpMapping, type IdpPlan, type WebhookDelivery } from "./governance";
 import type { AccessApplied, AccessChange, AccessNotice, AccessPreview, AccessReview, AccessReviewItem, AgentRequest, AppConfig, BotInput, EffectivePolicy, GatewayCapacity, GatewayReconcile, GatewayRequest, GatewayRequestLog, GatewayView, Milestone, OrgAccess, OrgTask, Person, ProjectPatch, ProjectSummary, ProjectUpdate, ReviewDecision, Skill, SkillScope, SkillVersion, Snapshot, SnapshotMeta, SsoConfig, TeamBot, AppWithSettings, AuditRow, BoardTemplate, ConfigLevel, CatalogItem, Device, EffectiveItem, Invite, InviteCreated, Listing, Me, Member, Org, Overview, PackageInfo, PackageVersion, PolicyRowDto, Project, ProjectAccess, ScopeMember, Template, TemplateItem, Webhook, WebhookCreated, Workspace } from "./types";
 import { normJob, normPools, type ComputeJob, type ComputePools } from "./compute";
 import { normRun, type JointRun } from "./jointRun";
@@ -1557,8 +1557,15 @@ export const deleteWebhook = (o: string, id: string) => req("DELETE", `/orgs/${e
 export const testWebhook = (o: string, id: string) => req<any>("POST", `/orgs/${enc(o)}/webhooks/${enc(id)}/test`).then((r) => {
   const d = r?.delivery ?? r ?? {};
   const status = typeof d.status === "number" ? d.status : undefined;
-  return { ok: d.ok ?? (status !== undefined ? status >= 200 && status < 300 : true), status, error: typeof d.error === "string" ? d.error : undefined };
+  // A portal that queues the event for its delivery worker answers `queued` with a "pending" delivery: not yet arrived.
+  const queued = r?.queued === true || d.status === "pending";
+  return { ok: d.ok ?? (status !== undefined ? status >= 200 && status < 300 : true), queued, status, error: typeof d.error === "string" ? d.error : undefined };
 });
+/** The newest deliveries of one webhook (PTL-40), or `null` from a portal without the delivery log. */
+export const webhookDeliveries = async (o: string, id: string, limit = 20): Promise<WebhookDelivery[] | null> => {
+  const r = await orMissing(req("GET", `/orgs/${enc(o)}/webhooks/${enc(id)}/deliveries?limit=${limit}`));
+  return r === null ? null : asList<unknown>(r, "deliveries").map(normDelivery);
+};
 
 export function normReviewItem(r: any): AccessReviewItem {
   const u = r?.user ?? {};

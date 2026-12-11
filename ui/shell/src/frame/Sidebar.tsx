@@ -16,10 +16,12 @@ import { sidePanelOf } from "../state/layout";
 import { sidePanelRoom } from "../state/agentPanel";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
+import { offeredHere } from "../state/phoneShell";
+import { needsComputer } from "@mini/types/needsComputer";
 import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
@@ -233,7 +235,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
   // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
   const stored = launcher.pinned.value;
-  const apps_ = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  // At phone widths (labs.phoneshell) an app that needs a computer is left out of the sidebar, not greyed (SYN-17). Only what is
+  // drawn changes: the pins themselves are kept, so a wider window shows it where it was.
+  const scopedApps = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
   const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));

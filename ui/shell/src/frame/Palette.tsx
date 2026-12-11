@@ -8,6 +8,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
+import { needsComputer } from "@mini/types/needsComputer";
 import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
 import { formatChord } from "../state/shortcutsModel";
@@ -16,7 +17,8 @@ import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type PaletteKind, type Scope } from "../state/rank";
 import { initialValues, schemaToFields, type Field, type FormValues } from "../state/schema";
 import { getPages } from "../state/pages";
-import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, winH, winW } from "../state/store";
+import { activeWorkspaceId, agentApp, appById, catalogVersion, contexts, focused, focusView, itemTitle, launchable, layout, navigate, openView, paletteOpen, paletteSeed,  resolvedTheme, failToast, toast, apps, phoneMode, winH, winW } from "../state/store";
+import { leftOutLine, offeredHere } from "../state/phoneShell";
 import { CORE } from "../state/layout";
 import { labBar, labBarAnswers, labCopyCall, labRecall, labReel, labSayIt } from "../state/labs";
 import { openSayIt } from "../state/sayItStore";
@@ -196,16 +198,31 @@ export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>):
   return chord ? formatChord(chord, shortcutOs) : null;
 }
 
+/** Does this installed app say it needs a computer (its manifest's `needsComputer`)? An app the shell does not know does not. */
+function needsComputerApp(appId: string): boolean {
+  return needsComputer((apps.value.find((a) => a.id === appId) ?? launcherApps.value.find((a) => a.id === appId))?.manifest);
+}
+
+/** The apps the bar leaves out here, by name: only at phone widths (labs.phoneshell), and only those that need a computer. */
+export function phoneLeftOut(): string[] {
+  if (!phoneMode.value) return [];
+  return [...new Set(launcherApps.value.filter((a) => needsComputer(a.manifest)).map((a) => a.manifest.name))];
+}
+
 /** Everything the palette can search, derived from the store (pure given its inputs). */
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const out: PaletteItem[] = [];
-  for (const a of actions) {
+  // At phone widths (labs.phoneshell) an app that needs a computer is not offered: its commands, its views and the app itself
+  // are left out, and the footer says so (`phoneLeftOut`). With the lab off `phoneMode` is false and every row is kept.
+  const phone = phoneMode.value;
+  const needs = (appId: string) => needsComputerApp(appId);
+  for (const a of offeredHere(actions, (x) => x.appId, needs, phone)) {
     const source = actionSource(a.appId, apps.value);
     const named = commandFor(a.appId, a.id);
     const unread = addOnReadFailed.peek().has(a.appId);
     out.push({ id: `action:${a.id}`, kind: "action", title: named?.title ?? a.title, sub: [source ? `${source} · ${a.id}` : a.id, unread ? "its commands could not be read" : ""].filter(Boolean).join(" · "), keywords: [named?.description ?? a.description ?? "", a.appName ?? "", source ?? "", ...(named ? [a.title] : [])].filter(Boolean), icon: "zap", data: a });
   }
-  for (const a of launcherApps.value) {
+  for (const a of offeredHere(launcherApps.value, (x) => x.id, needs, phone)) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
     for (const v of a.manifest.views) {
       if (v.title === a.manifest.name && a.manifest.views.length === 1) continue;
@@ -591,7 +608,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     const t = setTimeout(() => { void refreshAddOnHosts(apps.value, (id) => api.app(id)); }, READ_RETRY_MS + 50);
     return () => clearTimeout(t);
   }, [apps.value, addOnReadFailed.value]);
-  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value]);
+  const phone = phoneMode.value;
+  const all = useMemo(() => buildItems(actions), [actions, apps.value, catalogVersion.value, pluginCommands.value, addOnReadFailed.value, phone]);
+  const leftOut = phone ? leftOutLine(phoneLeftOut()) : "";
   const tilingItems = useMemo(() => (isDesktop() || standalone ? buildTilingItems() : []), [standalone]);
   const systemItems = useMemo(() => (isDesktop() || standalone ? buildSystemItems(!locked) : []), [standalone, locked]);
   const agent = locked ? null : agentApp.value;
@@ -1777,6 +1796,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           })()}
           </>}
         </div>
+        {leftOut && (
+          <div class="pal-left-out" role="note">
+            <Icon name="info" size={13} />
+            <span>{leftOut}</span>
+          </div>
+        )}
         <div class="pal-foot" id="pal-hints" data-incomplete={incomplete ? "" : undefined}>
           {incomplete && (
             <div class="pal-foot-note" role="status">

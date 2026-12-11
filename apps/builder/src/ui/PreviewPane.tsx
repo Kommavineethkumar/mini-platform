@@ -27,7 +27,7 @@ export function PreviewPane({ draft, theme, onTheme, active = true, only, saves 
   // blueprint actions its worker still defines), so it is rebuilt only when what it reads changes.
   const manifest = useMemo(
     () => draftToManifest(draft) as Manifest,
-    [draft.blueprint, draft.tailor, draft.surfaces, draft.visual, draft.visual ? draft.files.worker : "", draft.id, draft.name, draft.version, draft.description, draft.publisherId, draft.publisherName, draft.capabilities],
+    [draft.blueprint, draft.tailor, draft.surfaces, draft.visual, draft.widgetDesign, draft.visual ? draft.files.worker : "", draft.id, draft.name, draft.version, draft.description, draft.publisherId, draft.publisherName, draft.capabilities],
   );
 
   return (

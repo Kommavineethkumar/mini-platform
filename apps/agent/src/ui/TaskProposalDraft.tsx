@@ -95,7 +95,9 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [publicationAttempted, setPublicationAttempted] = useState(false);
+  const [publicationAttempted, paintPublicationAttempted] = useState(false);
+  const attempted = useRef(false);
+  const setPublicationAttempted = (value: boolean) => { attempted.current = value; paintPublicationAttempted(value); };
 
   useEffect(() => {
     const token = ++issue.current;
@@ -133,15 +135,15 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     if (!items.length) throw new Error("No text-only model is available.");
   });
   const model = modelChoice === "" ? undefined : models[Number(modelChoice)];
-  const makeDraft = () => run(async current => {
+  const makeDraft = () => !attempted.current && run(async current => {
     const selected = currentModelChoice.current === "" ? undefined : models[Number(currentModelChoice.current)];
-    if (!review || !selected || publicationAttempted) return;
+    if (!review || !selected) return;
     setDraft(undefined); setStatus("");
     setDraft(await draftWithModel(mini, params, review, selected, current));
   });
-  const publish = () => run(async current => {
+  const publish = () => !attempted.current && run(async current => {
     const draft = currentDraft.current;
-    if (!review || !draft || !validDraft(draft, review.task) || publicationAttempted) return;
+    if (!review || !draft || !validDraft(draft, review.task)) return;
     const r = scope(mini, params);
     setPublicationAttempted(true);
     const answer = await mini.portal.request<{ proposal?: { id: string; projectId: string } }>(r.account, "POST", `${taskPath(r)}/edit-proposals`,

@@ -247,6 +247,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
 .pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
+.pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-left-out > :first-child { flex: none; margin-top: var(--sp-05); }
 .pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
 .pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }

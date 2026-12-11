@@ -1060,6 +1060,14 @@
         "ui/shell/src/sidebar.css duration: 0 -> 6",
         "ui/shell/src/styles.css duration: 0 -> 2"
       ]
+    },
+    {
+      "reason": "Vinny's own Board personal portal feature (093cdc6d5) on main; leaving its CSS as he wrote it",
+      "changes": [
+        "apps/teamboard/src/styles.css radius: 4 -> 7",
+        "apps/teamboard/src/styles.css spacing: 42 -> 83",
+        "apps/teamboard/src/styles.css zIndex: 8 -> 9"
+      ]
     }
   ]
 }

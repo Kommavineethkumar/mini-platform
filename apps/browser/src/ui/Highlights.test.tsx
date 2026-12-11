@@ -137,6 +137,31 @@ describe("with the switch on", () => {
     expect(colors()).toEqual(["blue", "pink"]);
   });
 
+  it("keeps the newer selection and its toolbar when an older highlight finishes saving", async () => {
+    await show({ url: article.url, title: article.title });
+    const save = kv.set;
+    let release!: () => void;
+    const paused = new Promise<void>((resolve) => { release = resolve; });
+    kv.set = async (key, value) => { await paused; await save(key, value); };
+    try {
+      select(1, 0, 8);
+      await mouseup(block(1));
+      await press("Highlight blue");
+      select(2, 0, 4);
+      await mouseup(block(2));
+      expect(document.getSelection()?.toString()).toBe("Time");
+      expect(byLabel("Highlight pink")).not.toBeNull();
+    } finally {
+      release();
+      await settle();
+    }
+    expect(document.getSelection()?.toString()).toBe("Time");
+    expect(byLabel("Highlight pink")).not.toBeNull();
+    await press("Highlight pink");
+    const stored = kv.m.get(KV.highlights) as Record<string, { items: { color: string }[] }>;
+    expect(stored[article.url]?.items.map(item => item.color)).toEqual(["blue", "pink"]);
+  });
+
   it("comes back when the article is read again", async () => {
     await show({ url: article.url, title: article.title });
     select(2, 0, 4); await mouseup(block(2)); await press("Highlight pink");
