@@ -10,6 +10,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { InviteDialog } from "./sections/Members";
+import { InviteChecks } from "./InviteChecks";
 import manifest from "../manifest.json";
 import type { InviteInput } from "./portal";
 
@@ -67,6 +68,23 @@ const invite = (id: string, email: string, status = "pending") => ({
   id, status, email, role: "member", orgId: fx.org, workspaceIds: [], projectIds: [], createdBy: { id: fx.user },
 });
 const fallback = (route: string) => route === "/me" ? me() : { workspaces: [] };
+
+it("retires the old invitation-check retry after account recovery", async () => {
+  fx.request
+    .mockRejectedValueOnce(new Error("Fixture read refused."))
+    .mockImplementation(async (_account: string, _method: string, route: string) => route === "/me"
+      ? { user: { id: fx.user }, orgs: [{ id: fx.org, role: "owner", workspaces: [] }] }
+      : fallback(route));
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Fixture read refused.");
+  const retry = need(button("Try again"), "invitation check retry");
+  await click("Try again");
+  await text("Open saved batch");
+  expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
+  await act(async () => retry.click());
+  expect(fx.request.mock.calls.filter((call) => call[2] === "/me")).toHaveLength(2);
+  expect(posts()).toHaveLength(0);
+});
 
 it.each([true, false])("explains the available invite handoff without guessing the Portal address (link: %s)", async (withLink) => {
   const token = "disposable-invitation-token";
@@ -381,6 +399,34 @@ it("opens invitation checks without opening a composer, fetching receipts, or ch
   await click("Close");
   await text("Open saved batch");
   expect(root.querySelector("#invite-emails")).toBeNull();
+});
+
+it("retires saved invitation controls synchronously when the batch closes", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Fixture lost the committed reply");
+    return fallback(route);
+  });
+  await act(async () => render(el(), root));
+  await fill("pending@acme.test");
+  await click("Create invite");
+  await text("Creation not confirmed.");
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Open saved batch");
+  await click("Open saved batch");
+  await text("Creation uncertain");
+  const kept = structuredClone(fx.saved);
+  const close = need(button("Close"), "close saved batch");
+  const forget = need(button("Forget saved batch"), "forget saved batch");
+  const read = need(button("Check recipient 1"), "check saved recipient");
+  fx.request.mockClear();
+  await act(async () => { close.click(); forget.click(); read.click(); });
+  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.saved).toEqual(kept);
+  await click("Open saved batch");
+  await text("Creation uncertain");
+  await click("Forget saved batch");
+  await vi.waitFor(() => expect(fx.saved.size).toBe(0));
+  expect(posts()).toEqual([]);
 });
 
 it("does not fall back to a different organisation when opening invitation checks", async () => {

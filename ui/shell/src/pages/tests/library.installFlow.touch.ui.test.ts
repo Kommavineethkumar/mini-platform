@@ -141,15 +141,16 @@ it("warns that a file's publisher is not verified and asks to Install anyway (LI
   expect(confirm).toHaveBeenCalledWith("rev_1", ["storage.kv", "host.pty", "net.fetch"]);
 });
 
-it("shows no file warning for a catalogue install or with the lab off", async () => {
+it("shows no file warning for a catalogue install, and keeps it for a file with the lab off (LIB-05 is core)", async () => {
   labTouch.value = true;
   await openWith({ ...review, source: "local" });
   expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
   act(() => render(null, root));
   labTouch.value = false;
   await openWith({ ...review, source: "file" });
-  expect(document.body.querySelector('[data-testid="file-warning"]')).toBeNull();
-  expect(button("Install anyway")).toBeUndefined();
+  expect(document.body.querySelector('[data-testid="file-warning"]')?.textContent).toContain("Mini can't check who made this file");
+  expect(document.body.textContent).toContain("From a file · publisher not verified");
+  expect(button("Install anyway")).toBeTruthy();
 });
 
 const upd: InstallReview = {

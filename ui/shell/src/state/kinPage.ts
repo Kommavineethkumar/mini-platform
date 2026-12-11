@@ -12,10 +12,11 @@
 // each with the page's address (origin and path) and a `found` link to its chat. Matched to the tab by address (`pageKey`:
 // no `www.`, no trailing slash, no query or fragment), the same way Gravity matches them (gravityResurface.ts).
 //
-// Cited: a note saved from a tab names the tab's id (apps/notes/src/core.ts `sourceLinks`), not the page, and the tab may
-// since have moved to another page. So a `cites` link counts only when the note's row also carries an address that is this
-// page. Notes publishes none today (its rows carry ids only), so no "Cited in" line shows yet: it under-claims rather than
-// name a note saved from another page the tab showed before.
+// Cited: a note saved from a tab names the tab's id (apps/notes/src/core.ts `sourceLinks`), and the tab may since have moved
+// to another page. So the note's `cites` link also carries the page the tab showed when it was saved (`page`: origin and
+// path, CONTRACT § 3.4, kept by the host on a `cites` link only), and a link counts only when it names this tab and its page
+// is this page (`pageKey` on both sides). A link with no page (a note saved before Notes kept one) is not claimed: it
+// under-claims rather than name a note saved from another page the tab showed before.
 import { AGENT_APP, BROWSER_APP } from "./labs";
 import { pageKey } from "./gravityResurface";
 import { isPrivate as rowPrivate, roomOfEntry, type Room } from "./rooms";
@@ -59,7 +60,7 @@ export function kinPageFront(e: SbEntry | null | undefined, isPrivate: (e: SbEnt
 
 /**
  * What Kin knows about the page in front of a Browser pane, as the shell keeps it (row keys included): the chats whose newest
- * run cited it, newest first, then the notes saved from it whose row confirms the page. At most `KIN_PAGE_MAX` of each.
+ * run cited it, newest first, then the notes saved from this tab while it showed this page. At most `KIN_PAGE_MAX` of each.
  */
 export function kinPageLinks(front: SbEntry | null | undefined, all: readonly SbEntry[], rooms: readonly Room[], o: KinPageOptions): KinPageLink[] {
   const priv = (e: SbEntry) => rowPrivate(e) || !!o.isPrivate?.(e);
@@ -91,12 +92,12 @@ export function kinPageLinks(front: SbEntry | null | undefined, all: readonly Sb
   }
   found.sort((a, b) => b.at - a.at);
 
-  // Cited: a note that names this tab as where it was saved from, and whose row carries this page's address.
+  // Cited: a note that names this tab as where it was saved from, while the tab still shows the page it was saved from.
   const fk = keyOf(front);
   const cites: { key: string; title: string; at: number }[] = [];
   for (const e of all) {
-    if (e.appId !== NOTES_APP || !usable(e) || pageKey(e.url) !== page) continue;
-    if (!e.from?.some((l) => l.rel === "cites" && keyOf({ appId: l.appId ?? e.appId, id: l.id }) === fk)) continue;
+    if (e.appId !== NOTES_APP || !usable(e)) continue;
+    if (!e.from?.some((l) => l.rel === "cites" && keyOf({ appId: l.appId ?? e.appId, id: l.id }) === fk && typeof l.page === "string" && pageKey(l.page) === page)) continue;
     if (cites.some((x) => x.key === keyOf(e))) continue;
     cites.push({ key: keyOf(e), title: clipTitle(e.title), at: e.lastActiveAt ?? 0 });
   }

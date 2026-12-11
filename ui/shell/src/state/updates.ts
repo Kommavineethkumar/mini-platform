@@ -2,7 +2,7 @@
 import { signal } from "@preact/signals";
 import { api, explain, type InstallReview } from "../api/client";
 import { claimInstallReview, eventTaps, toast } from "./store";
-import { parseOffers, type UpdateOffer } from "./updatesModel";
+import { parseOffers, type RecentUpdate, type UpdateOffer } from "./updatesModel";
 import { visibleInterval } from "./visibleInterval";
 import { wireAppUpdate } from "./appUpdate";
 import { parseProbation, probation } from "./probation";
@@ -14,6 +14,13 @@ export const updateOffers = signal<Record<string, UpdateOffer>>({});
 export const updatingApps = signal<Set<string>>(new Set());
 /** Why the last click failed, by app id (the icon shows an error chip). */
 export const updateFailures = signal<Record<string, string>>({});
+/** Updates that worked this session, by app id (LIB-08: the card says "Updated" for a while). */
+export const recentUpdates = signal<Record<string, RecentUpdate>>({});
+/** Note a successful update, so the app's card can say so. */
+export function noteUpdated(appId: string, to: string | undefined, from?: string, at = Date.now()): void {
+  if (!to) return;
+  recentUpdates.value = { ...recentUpdates.value, [appId]: { to, at, ...(from ? { from } : {}) } };
+}
 /** The review the person must answer before an update that adds permissions installs. */
 export const updateReview = signal<{ review: InstallReview; appId: string } | null>(null);
 
@@ -52,7 +59,7 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<vo
     if (r.status === "review") {
       claimInstallReview(r.review.reviewId);
       updateReview.value = { review: r.review, appId };
-    } else toast(`${offer.name} updated`);
+    } else { toast(`${offer.name} updated`); noteUpdated(appId, offer.to, offer.from); }
   } catch (e) {
     fail(appId, explain(e));
   } finally {
@@ -61,8 +68,9 @@ export async function startUpdate(appId: string, offer: UpdateOffer): Promise<vo
   }
 }
 
-export function finishUpdateReview(done: boolean, name?: string) {
+export function finishUpdateReview(done: boolean, name?: string, moved?: { appId: string; to: string; from?: string }) {
   updateReview.value = null;
   if (done && name) toast(`${name} updated`);
+  if (done && moved) noteUpdated(moved.appId, moved.to, moved.from);
   void refreshUpdates();
 }

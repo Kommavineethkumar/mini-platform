@@ -54,10 +54,12 @@ export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { 
   const [bar, closeBar] = useHighlightBar(scroller, article.blocks, colors, !!gather);
   const page = gather ? { ...gather, title: gather.title || article.title } : undefined;
   // Pinch to shorten: a new article starts in full. The text sent is the article's blocks; your highlights are kept word for word.
-  const [level, setLevel] = useState<ZoomLevel>("full");
-  useEffect(() => setLevel("full"), [article.url]);
-  // Turning the lab off leaves the article in full; turning it on again starts in full too.
-  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
+  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
+  const level = length?.url === article.url ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  // Clear the old selection after navigation or turning the lab off. The URL check
+  // above already keeps it from sending text from the new page on its first render.
+  useEffect(() => setLength(undefined), [article.url, !!zoom]);
   const plain = useMemo(() => article.blocks.map((b) => b.text).join("\n\n"), [article.blocks]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const blocks = article.blocks.map((b, i) => {

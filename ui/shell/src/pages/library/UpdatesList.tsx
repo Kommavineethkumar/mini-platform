@@ -9,6 +9,7 @@ import { startUpdate, updateFailures, updateReview, updatingApps } from "../../s
 import { offerFromEntry } from "../../state/updatesModel";
 import { AppIcon } from "../common/ui";
 import { catalogKey, entryByline, type RichEntry } from "./logic";
+import { UpdateStatus } from "./UpdateStatus";
 import { updateAllNote, updateAllPlan, updateAllSummary, updateRow, versionMove } from "./installSteps";
 
 export function UpdatesList(props: {
@@ -51,7 +52,6 @@ export function UpdatesList(props: {
         {props.entries.map((e) => {
           const r = updateRow(e);
           const busy = updatingApps.value.has(e.packageId);
-          const failure = updateFailures.value[e.packageId];
           return (
             <li key={catalogKey(e)} data-update-row={e.packageId} style={{ display: "flex", gap: "var(--sp-3)", alignItems: "flex-start", padding: "var(--sp-25) 0", borderBottom: "1px solid var(--hair)" }}>
               <AppIcon icon={e.icon} appId={e.packageId} name={e.name} category={e.category} size={32} />
@@ -66,7 +66,7 @@ export function UpdatesList(props: {
                   {r.same && <Pill kind="ok">No new access</Pill>}
                 </div>
                 {r.notes && <div class="muted" data-testid="update-notes" style={{ fontSize: textPx(12.5), whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{r.notes}</div>}
-                {failure && <div role="status" style={{ fontSize: textPx(12.5), color: "var(--danger-ink)" }}>{failure}</div>}
+                <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />
               </div>
               <span style={{ display: "inline-flex", gap: "var(--sp-15)", alignItems: "center", flex: "none" }}>
                 <UpdateButton appId={e.packageId} offer={offerFromEntry(e)} />

@@ -90,7 +90,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const closed = useRef(false);
   useLayoutEffect(() => () => { closed.current = true; }, []);
   const canSend = () => !closed.current && liveRoom.current === room && liveFocus.current === focus;
-  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failedOffset?: number }>();
+  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
   async function showRemovedDrafts(reviewed: number, offset = 0) {
@@ -98,12 +98,12 @@ export function FeedbackPanel(p: FeedbackProps) {
         liveRoom.current !== room || !prefix || !scope || !room || !draftStorage) return;
     draftAction.current++;
     const id = ++request.current;
-    setRemovalDrafts({ scope, room });
+    setRemovalDrafts({ scope, room, offset });
     try {
       const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, page });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, page });
     } catch {
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failedOffset: offset });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, failedOffset: offset });
     }
   }
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
@@ -147,7 +147,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
     const pending = resolving.current.get(room) ?? new Set<ThreadId>();
     if (pending.has(v.id)) return;
     pending.add(v.id);
@@ -235,7 +235,7 @@ export function FeedbackPanel(p: FeedbackProps) {
         </>}
         {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
-          {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
+          {copyable.length === 0 && <p role="status">{removal?.offset || removal?.page?.nextOffset !== undefined ? "No saved drafts on this page." : "No saved drafts for removed frames."}</p>}
           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
             {pending ? "Delivery not confirmed" : "Only on this device"}
             <textarea class="inp" rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
