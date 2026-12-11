@@ -20,6 +20,7 @@ const SCRIMS: [file: string, selector: string, colour: string, layer: string][] 
   ["styles.css", ".pal-scrim", "--scrim-picker", "--z-picker-scrim"],
   ["frame/launcher.css", ".lc-scrim", "--scrim-picker", "--z-picker-scrim"],
   ["sidebar.css", ".sb-scrim", "--scrim-modal", "--z-sheet-scrim"],
+  ["frame/tabletRooms.css", ".tr-scrim", "--scrim-dark", "--z-sheet-scrim"],
   ["frame/shareLayout.css", ".sl-modal", "--scrim-modal", "--z-modal-scrim"],
   ["styles.css", ".lightbox", "--scrim-lightbox", "--z-lightbox"],
 ];
