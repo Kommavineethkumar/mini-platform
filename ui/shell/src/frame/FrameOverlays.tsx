@@ -4,7 +4,7 @@
 import { lazyComponent } from "./lazy";
 import { confirmDlg, incomingReviewId, moveDialogFor, newWorkspaceOpen, paletteOpen, reviewRequestId, shortcutsOpen } from "../state/store";
 import { updateReview } from "../state/updates";
-import { recipeLaunchId } from "../state/savedLayouts";
+import { recipeLaunchId, recipeSaveOpen } from "../state/savedLayouts";
 import { menubarCustomizeOpen } from "../state/glanceBoot";
 import { launcherOpen } from "../state/launcher";
 import { assertiveText, politeText } from "../state/announce";
@@ -31,6 +31,7 @@ import { PastedHandMount } from "./PastedHand"; // Copy as call: where a pasted 
 const IncomingReview = lazyComponent(() => import("./IncomingReview").then((m) => m.IncomingReview));
 const UpdateReview = lazyComponent(() => import("./UpdateReview").then((m) => m.UpdateReview));
 const RecipeLaunchDialog = lazyComponent(() => import("./RecipeLaunchDialog").then((m) => m.RecipeLaunchDialog));
+const RecipeSaveDialog = lazyComponent(() => import("./RecipeSaveDialog").then((m) => m.RecipeSaveDialog));
 const KitMount = lazyComponent(() => import("./KitDialogs").then((m) => m.KitMount));
 const BuilderDialog = lazyComponent(() => import("./BuilderDialog").then((m) => m.BuilderDialog));
 const MenubarCustomize = lazyComponent(() => import("./MenubarCustomize").then((m) => m.MenubarCustomize));
@@ -64,6 +65,7 @@ export function Overlays() {
       {moveDialogFor.value && <MoveDialog id={moveDialogFor.value} />}
       {newWorkspaceOpen.value && <NewWorkspaceDialog />}
       {recipeLaunchId.value && <RecipeLaunchDialog key={recipeLaunchId.value} id={recipeLaunchId.value} />}
+      {recipeSaveOpen.value && <RecipeSaveDialog />}
       <KitMount />
       <ShareLayoutDialog />
       <PassingPaperMount />

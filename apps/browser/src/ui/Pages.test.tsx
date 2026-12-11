@@ -186,6 +186,15 @@ const mount = async (privateTab = false) => { await act(() => { render(<P.StartP
 const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
 const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+/** The import preview (ONB-18), drawn on the page's body. */
+const preview = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+const dlgBtn = (text: string) => [...(preview()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+/** Wait for the preview, then press its Import. */
+const importNow = async () => {
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(async () => { must(dlgBtn("Import"), "Import").click(); });
+  await flush();
+};
 const type = async (text: string) => {
   const input = q<HTMLInputElement>('input[aria-label="Search or enter address"]')!;
   await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -351,9 +360,37 @@ describe("StartPage", () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
     await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  });
+
+  it("previews the file's folders first: an unticked folder stays out, Cancel imports nothing (ONB-18)", async () => {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    const pick = async () => {
+      Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    };
+    await pick();
+    await act(async () => { must(dlgBtn("Cancel"), "Cancel").click(); });
+    await flush();
+    expect(preview()).toBeNull();
+    expect(q(".imp-status")?.textContent).toBe("Nothing imported");
+    expect(S.bookmarks.value.items).toEqual([]);
+    await pick();
+    const rows = [...must(preview(), "the preview").querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+    expect(rows).toEqual(["Bookmarks bar 3", "Work 2", "Deep 1", "Other bookmarks 1", "Recipes 1"]);
+    const recipes = must([...must(preview(), "the preview").querySelectorAll<HTMLLabelElement>(".imp-tree label")].find((l) => l.textContent?.startsWith("Recipes"))?.querySelector("input"), "the Recipes box");
+    await act(async () => { recipes.click(); });
+    await importNow();
+    expect(preview()).toBeNull();
+    expect(S.bookmarks.value.items.map((b) => b.title)).toEqual(["GitHub", "Linear & Co", "Deep link"]);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work"]);
+    expect(q(".imp-status")?.textContent).toBe("Imported 3 bookmarks into 1 new folder");
   });
 
   it("says so when the file holds no bookmarks", async () => {
@@ -551,12 +588,18 @@ it("finishes the selected bookmarks import before accepting another file", async
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
     expect(btn("Import bookmarks…")?.disabled).toBe(true);
-    expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+    expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
+  // While the preview waits for an answer, another file is not read either.
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(() => { pick(second); });
+  expect(readSecond).not.toHaveBeenCalled();
+  await importNow();
   await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
   expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
   await act(() => { pick(second); });
+  await importNow();
   await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
   expect(readSecond).toHaveBeenCalledTimes(1);
 });
@@ -576,6 +619,7 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     const file = new File([CHROME], "bookmarks.html");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
     await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
     expect(store.get(key)).toEqual(saved);
     expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
@@ -594,6 +638,7 @@ it("reports bookmarks already saved by another view without rewriting them", asy
     const file = new File([`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="${url}">Import title</A></DL>`], "bookmarks.html");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
     await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Those bookmarks are already here"));
     expect(write.mock.calls.filter(([key]) => key === "browser.bookmarks")).toEqual([]);
     expect(store.get("browser.bookmarks")).toEqual(saved);
@@ -620,6 +665,7 @@ it("merges an import with a bookmark saved after the first storage read", async 
     const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
     Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
     await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
     expect(S.bookmarks.value.items).toHaveLength(5);
     expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]);
