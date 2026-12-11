@@ -8,6 +8,9 @@ export const RING_KEY = "rh:ring";
 export const ISSUES_KEY = "rh:issues";
 /** When "Clear run health data" last ran (a number): a sweep does not stamp a run that started before it. */
 export const FLOOR_KEY = "rh:floor";
+/** What the failure alerts last saw of one bot (a number of ids and times, no text), and when this device last sent one. */
+export const alertBotKey = (botId: string) => `rh:alert:${botId}`;
+export const ALERT_DEVICE_KEY = "rh:alert-device";
 
 export interface Ring { v: 1; rows: RingRow[] }
 

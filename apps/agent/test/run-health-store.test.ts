@@ -1,7 +1,8 @@
 // Run-health storage: the stamp, the recent ring and the Issue book, written once per run, safely, and never for a chat
 // that was deleted while the run was being stamped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FLOOR_KEY } from "../src/core/run-health-records";
+import { ALERT_DEVICE_KEY, FLOOR_KEY, alertBotKey } from "../src/core/run-health-records";
+import { planBotAlert } from "../src/core/run-health-alerts";
 import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, readRing, recordCircuitClosed, recordCircuitOpened, runHealthSettingOf, runStampKey, stampRun } from "../src/core/run-health-store";
 import { THRESHOLDS } from "../src/core/run-health";
 import type { RunStamp } from "../src/core/run-health";
@@ -773,6 +774,53 @@ describe("clearRunHealth", () => {
     expect(await clearRunHealth(store, noDelete, () => 9000)).toEqual({ removed: 2 });
     expect((await readIssues(kv)).issues).toEqual([]);
     expect((await readRing(kv)).rows).toEqual([]);
+  });
+
+  describe("alert state", () => {
+    const alertState = { v: 1, deadLetters: ["d1"], runs: ["r1"], sent: {} };
+    const seedAlerts = async () => {
+      const { kv, store } = await stampTwo();
+      await store.saveConversation(bot("b2"));
+      for (const id of ["b1", "b2", "b9"]) await kv.set(alertBotKey(id), alertState); // b9 has no conversation
+      await kv.set(ALERT_DEVICE_KEY, { v: 1, sent: [9000], suppressed: 0 });
+      await kv.set("bot-runs:b1", { keep: 1 });
+      await kv.set("run:r1", { keep: 2 });
+      return { kv, store };
+    };
+    it("removes the alert state of every known bot and of the device, and nothing else", async () => {
+      const { kv, store } = await seedAlerts();
+      expect(await clearRunHealth(store, kv, () => 9000)).toEqual({ removed: 2 });
+      for (const k of [alertBotKey("b1"), alertBotKey("b2"), ALERT_DEVICE_KEY, RING_KEY, ISSUES_KEY]) expect(await kv.get(k)).toBeUndefined();
+      expect(await kv.get("bot-runs:b1")).toEqual({ keep: 1 });
+      expect(await kv.get("run:r1")).toEqual({ keep: 2 });
+    });
+    it("leaves the state of a bot with no conversation to expire by retention", async () => {
+      const { kv, store } = await seedAlerts();
+      await clearRunHealth(store, kv, () => 9000);
+      expect(await kv.get(alertBotKey("b9"))).toEqual(alertState);
+    });
+    it("a delete that fails for one alert key does not stop the others and does not throw", async () => {
+      const { kv, store } = await seedAlerts();
+      const flaky = {
+        get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v), compareExchange: (k: string, a: unknown, b: unknown) => kv.compareExchange(k, a, b),
+        delete: (k: string) => (k === alertBotKey("b1") ? Promise.reject(new Error("locked")) : kv.delete(k)),
+      } as unknown as KvStore;
+      await expect(clearRunHealth(store, flaky, () => 9000)).resolves.toEqual({ removed: 2 });
+      expect(await kv.get(alertBotKey("b1"))).toEqual(alertState);
+      for (const k of [alertBotKey("b2"), ALERT_DEVICE_KEY, RING_KEY, ISSUES_KEY]) expect(await kv.get(k)).toBeUndefined();
+    });
+    it("a circuit that opens after a Clear alerts again, from a fresh state", async () => {
+      const { kv, store } = await seedAlerts();
+      await kv.set(alertBotKey("b1"), { ...alertState, circuitAt: 500, sent: {} });
+      await clearRunHealth(store, kv, () => 9000);
+      const fresh = await kv.get<never>(alertBotKey("b1"));
+      expect(fresh).toBeUndefined();
+      const baseline = planBotAlert(fresh, { id: "b1", title: "Scout" }, { circuitAt: 600, deadLetterIds: [] }, 9500);
+      expect(baseline.candidate).toBeUndefined(); // what is already open after a Clear is the baseline
+      const later = planBotAlert(baseline.next, { id: "b1", title: "Scout" }, { circuitAt: 700, deadLetterIds: [] }, 9600);
+      expect(later.candidate?.kind).toBe("circuit_opened");
+      expect(await kv.get(FLOOR_KEY)).toBe(9000);
+    });
   });
 });
 

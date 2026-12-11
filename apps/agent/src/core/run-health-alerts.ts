@@ -3,7 +3,7 @@
 // one per bot per hour, at most 3-5 an hour per device (4 here); "per issue" is kept per bot and kind.
 import { THRESHOLDS } from "./run-health";
 import { hasOpenCircuitIssue } from "./run-health-issues";
-import { isNewerValue } from "./run-health-records";
+import { ALERT_DEVICE_KEY, alertBotKey, isNewerValue } from "./run-health-records";
 import { HEALTH_ALERT_EVENT } from "./run-health-sweep";
 import { readHealthChecked, recordCircuitClosed, recordCircuitOpened } from "./run-health-store";
 import { updateKvAtomic } from "./store";
@@ -20,8 +20,7 @@ export interface BotAlertState { v: 1; circuitAt?: number; deadLetters: string[]
 export interface DeviceAlertState { v: 1; sent: number[]; suppressed: number }
 export interface BotSeen { circuitAt?: number; deadLetterIds: readonly string[]; failedRunId?: string }
 
-export const alertBotKey = (botId: string) => `rh:alert:${botId}`;
-export const ALERT_DEVICE_KEY = "rh:alert-device";
+export { ALERT_DEVICE_KEY, alertBotKey } from "./run-health-records";
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
