@@ -127,8 +127,8 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "btn-sh": "none",
       "btn-hov-sh": "0px 1px 3px 0px #1111111f",
       "field-r": "34px",
-      "field-sh": "0px 0px 0px 1px #6c6c6c, 0px 8px 40px 0px #2f6bd029",
-      "field-hov-sh": "0px 0px 0px 1px #606060, 0px 8px 40px 0px #2f6bd038",
+      "field-sh": "0px 0px 0px 1px #888888, 0px 8px 40px 0px #2f6bd029",
+      "field-hov-sh": "0px 0px 0px 1px #7a7a7a, 0px 8px 40px 0px #2f6bd038",
       "card-r": "16px",
       "card-sh": "0px 0px 0px 1px #0000000f, 0px 1px 1px 0px #1111110f",
       "group-c": "#f4f4f4",
@@ -167,8 +167,8 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "btn-sh": "none",
       "btn-hov-sh": "0px 1px 3px 0px #0000001f",
       "field-r": "34px",
-      "field-sh": "0px 0px 0px 1px #999999, 0px 8px 40px 0px #7ba5ee29",
-      "field-hov-sh": "0px 0px 0px 1px #a8a8a8, 0px 8px 40px 0px #7ba5ee38",
+      "field-sh": "0px 0px 0px 1px #747474, 0px 8px 40px 0px #7ba5ee29",
+      "field-hov-sh": "0px 0px 0px 1px #888888, 0px 8px 40px 0px #7ba5ee38",
       "card-r": "16px",
       "card-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 1px 0px #0000000f",
       "group-c": "#1f1f1f",
@@ -192,8 +192,8 @@ describe("Mist: the file", () => {
     expect(mist.look).toBeDefined();
   });
 
-  it("has six own tokens in each mode (the limit is 24)", () => {
-    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-chip", "x-fill", "x-lift", "x-pick", "x-shade", "x-soft"]);
+  it("has eight own tokens in each mode (the limit is 24)", () => {
+    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-check-ring", "x-chip", "x-fill", "x-lift", "x-pick", "x-ring", "x-ring-hov", "x-shade", "x-soft"]);
   });
 
   it("draws the selected tab and row from x-pick, and hover from x-soft", () => {
@@ -299,7 +299,7 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "button.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "group.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "tile-accent.rest.fill (worst accent)": [15.84, 13.02, 5.27, 4.40],
-    "field ring (rest, hover) against the worst surface": [4.77, 5.72],
+    "field ring (rest, hover) against the worst surface": [3.22, 3.90],
     "row.selected.ink on row.selected.fill": [16.28],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.10, 1.16],
   },
@@ -326,7 +326,7 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "button.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "group.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "tile-accent.rest.fill (worst accent)": [13.52, 11.46, 6.36, 5.31],
-    "field ring (rest, hover) against the worst surface": [5.31, 6.36],
+    "field ring (rest, hover) against the worst surface": [3.24, 4.27],
     "row.selected.ink on row.selected.fill": [13.17],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.14, 1.25],
   },
@@ -406,6 +406,29 @@ describe("Mist: what an app is sent", () => {
       expect(mb.t).not.toBeNull();
       expect(mb.c).toEqual(EXPECTED[mode].c);
       expect(mb.m).toEqual(MARKS);
+    }
+  });
+});
+
+describe("Mist unchecked check ring and field edge", () => {
+  const KIT = readFileSync(join(__dirname, "../../../../kit/src/tokens.css"), "utf8");
+  const ringRule = /check-dashed"\]:not\(\[data-contrast="more"\]\) \.mini-check > \.box:not\(\[data-checked\]\) \{([^}]*)\}/.exec(KIT)?.[1] ?? "";
+  it("the kit draws the unchecked ring from --x-check-ring, falling back to the hairline it had", () => {
+    expect(ringRule).toContain("border: 1.5px dashed var(--x-check-ring, var(--hair3))");
+    expect(KIT).not.toMatch(/check-dashed[^{]*\.dark[^{]*\{[^}]*border-color/);
+  });
+  it("the ring reaches 3:1 on every surface and fill of its mode", () => {
+    for (const mode of MODES) {
+      const ring = mist[mode].x["x-check-ring"] as string;
+      for (const s of SURFACES) expect(contrastRatio(ring, mist[mode][s]), `${mode} ${s}`).toBeGreaterThanOrEqual(MARK_MIN);
+      for (const [name, fill] of plainFills(mode)) expect(contrastRatio(ring, fill), `${mode} ${name}`).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+  it("the field edge is the x-ring colour at rest and x-ring-hov on hover, and holds 3:1", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(ringOf(c["field-sh"] as string), `${mode} rest`).toBe(mist[mode].x["x-ring"]);
+      expect(ringOf(c["field-hov-sh"] as string), `${mode} hover`).toBe(mist[mode].x["x-ring-hov"]);
     }
   });
 });
