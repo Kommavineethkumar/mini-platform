@@ -4083,3 +4083,50 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the Browser's agent action `browser.bookmarks.import.v1` (Moving day) still imports the whole file; it has no
   folder choice. The preview does not open a folder to list its bookmarks, and two same-named sibling folders are one row
   (the import merges them by name anyway). Not looked at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows BRW-06, BRW-16, BRW-17 and BRW-18: zoom per site, the bookmark sheet, rename in the manager, ⌘Y and deleting a range (`browse.html#flow=BRW-06`, `#flow=BRW-16`, `#flow=BRW-17`, `#flow=BRW-18`; on by default, no Labs entry)
+
+- Was on main: zoom lived on the tab (⌘+ ⌘− ⌘0, the chip, the menu's Zoom row) and was forgotten by the next site. ⌘D on
+  an unsaved page already opened a name-and-folder sheet (Enter saves, Escape cancels), but the name was not selected and
+  ⌘D (or the star) on a saved page removed it at once. The Bookmarks page had folders, move, delete and import, but no
+  rename and no search. History had search, the You/Agent filter, remove one row and Delete all, but no key and no range.
+- Built, BRW-06: a zoom change on an ordinary tab is kept for its site (host name, the layout store's `siteKey`) in the
+  Browser's own store (`browser.siteZoom`, at most 500 sites, oldest change dropped first) and reaches the site's other
+  ordinary tabs; a tab that moves to a site opens at that site's zoom (100% where none is kept). A restored tab keeps its
+  own zoom unless its site has one kept. Reset (⌘0, the zoom chip, the menu's percent) puts the site back to 100% and
+  forgets it. Private and agent tabs neither read nor write the store: their zoom stays on the tab, as before.
+- Built, BRW-16: the sheet's name opens selected, so typing replaces it. On a saved page ⌘D or the star (now labelled
+  "Edit bookmark") opens the same sheet as "Edit bookmark", with the bookmark's name and folder filled in, Save, Cancel and
+  Remove.
+- Built, BRW-17: Rename (pencil) on each bookmark and each folder turns the name into a field, selected; Enter or leaving
+  the field saves, Escape puts it back, a blank name saves nothing. A folder name another folder has (letter case aside) is
+  refused in words. "Renamed “A” to “B”." with Undo stands above the list until the next rename. A search field finds
+  bookmarks by name or address within the chosen folder.
+- Built, BRW-18: ⌘Y on a Mac, Ctrl+H elsewhere, opens History (the open History tab if there is one); the menu's History
+  row shows the key. Checked first: ⌘H is the system's Hide on a Mac and Ctrl+Y is Redo in every text field elsewhere
+  (`reservedChords`), neither key was bound in Main.tsx, the shell's `browserShortcutCommand`, `DEFAULT_KEYS` or the
+  manifest; Mod+Shift+H (Commons) has Shift. On a Latin layout the letter counts, on another the physical key, so ⌘Z on a
+  German keyboard stays Undo. Clear history now asks "Delete: Last hour / Today / Everything" (a range with no pages is
+  greyed), then a confirm that names the count ("Delete 12 pages from the last hour?"; "400+" when the page holds only the
+  host's newest 400). The last hour and today go through Delete Browsing Data with `since` (the host's history and the
+  Browser's list in every workspace, plus visits still waiting to be saved or mirrored); Everything is the old Delete all.
+  Undo: shown only when the host said it deleted none of the rows, and it puts back the Browser's own entries; the host's
+  sealed rows cannot come back, so after an ordinary range deletion there is no Undo, and Everything has none.
+- On by default: all four work fully in the web UI, need nothing from the Rust host (the range uses the existing
+  `/api/v1/data/clear-browsing` `since`), send nothing new off the device and give the agent nothing new.
+- Code: apps/browser/src/core/siteZoom.ts, apps/browser/src/siteZoom.ts (`zoomTab`, `applySiteZoom`, `startSiteZoom`),
+  core/types.ts (`KV.siteZoom`), ui/Main.tsx (zoom calls, `browser.history`, the History key, the edit sheet);
+  ui/BookmarkDialog.tsx (`editing`), core/toolbar.ts (star title); core/bookmarks.ts (`renameBookmark`, `renameFolder`),
+  ui/RenameField.tsx, ui/Pages.tsx (`BookmarksPage` rename, Undo and search; `HistoryPage` ranges); core/history.ts
+  (`HistoryRange`, `rangeStart`, `countSince`, `rangeConfirm`, `rangeDone`, `restoreEntries`, `isHistoryShortcut`),
+  state.ts (`clearHistorySince`, `restoreHistory`); tools/e2e/browser.e2e.mjs (the bookmark step presses Save).
+- Tests: apps/browser/src/core/siteZoom.test.ts, src/siteZoom.test.ts (siblings follow, arriving on a site, Reset,
+  private and agent tabs, a restored tab), src/core/historyRange.test.ts (ranges, words, Undo merge, the key on each
+  platform and layout), src/history.host.test.ts (last hour on host and here, Cancel, Undo, waiting visits, greyed ranges;
+  the Delete all tests now pick Everything), src/ui/Pages.test.tsx (rename with Enter and Undo, Escape, folder name taken,
+  search), src/ui/BookmarkDialog.test.tsx (selected name, edit with Remove), src/ui/Main.shortcuts.test.ts (⌘Y or Ctrl+H,
+  ⌘D on a saved page), src/core/toolbar.test.ts.
+- Left: the shell does not know the History key: with focus outside the Browser's frame (the shell's own
+  `browserShortcutCommand`, the native app menu and the ⌘/ sheet's reserved list) ⌘Y and Ctrl+H do nothing yet. Zoom is
+  per host, not per project profile. Undo after a range deletion is rare (only when the host held none of the rows). Not
+  looked at in a running Mini window. BUILD.md's four rows still say Partial.

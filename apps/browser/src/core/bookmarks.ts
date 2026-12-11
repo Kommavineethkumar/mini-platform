@@ -30,3 +30,19 @@ export const removeFolder = (s: BookmarksState, id: string): BookmarksState => (
 export const moveBookmark = (s: BookmarksState, id: string, folder: string | null): BookmarksState => ({
   ...s, items: s.items.map((b) => (b.id === id ? { ...b, folder } : b)),
 });
+
+/** BRW-17: a bookmark's new name (blank keeps the old one). */
+export function renameBookmark(s: BookmarksState, id: string, title: string): BookmarksState {
+  const t = title.trim();
+  const b = s.items.find((x) => x.id === id);
+  if (!t || !b || b.title === t) return s;
+  return { ...s, items: s.items.map((x) => (x.id === id ? { ...x, title: t } : x)) };
+}
+
+/** BRW-17: a folder's new name; refused (the state unchanged) when blank or another folder already has it. */
+export function renameFolder(s: BookmarksState, id: string, name: string): BookmarksState {
+  const n = name.trim();
+  const f = s.folders.find((x) => x.id === id);
+  if (!n || !f || f.name === n || s.folders.some((x) => x.id !== id && x.name.toLowerCase() === n.toLowerCase())) return s;
+  return { ...s, folders: s.folders.map((x) => (x.id === id ? { ...x, name: n } : x)) };
+}

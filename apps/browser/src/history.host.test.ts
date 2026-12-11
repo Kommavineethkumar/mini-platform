@@ -21,6 +21,11 @@ const request = vi.fn(async (method: string, path: string, body?: any) => {
   }
   if (method === "GET" && path.startsWith("/api/v1/history")) return { entries: [...hostRows].reverse() };
   if (method === "DELETE") { const id = new URL(path, "http://x").searchParams.get("id"); hostRows = hostRows.filter((r) => r.id !== id); return { cleared: 1 }; }
+  if (path === "/api/v1/data/clear-browsing" && typeof body?.since === "number") {
+    const n = hostRows.filter((r) => r.visitedAt >= body.since).length;
+    hostRows = hostRows.filter((r) => r.visitedAt < body.since);
+    return { cleared: n, host: n, browserApp: 0 };
+  }
   if (path === "/api/v1/data/clear-browsing") { hostRows = []; store.delete("browser.history"); return { cleared: 1 }; }
   return {};
 });
@@ -147,6 +152,7 @@ describe("the History page", () => {
     };
     const clears = () => calls.filter(call => call.path === "/api/v1/data/clear-browsing");
     await act(() => button("Clear history").click());
+    await act(() => button("Everything").click());
     const stale = button("Delete");
     await act(() => { button("Cancel").click(); stale.click(); });
     await settle();
@@ -155,6 +161,7 @@ describe("the History page", () => {
     expect(text()).toContain("Mine");
 
     await act(() => button("Clear history").click());
+    await act(() => button("Everything").click());
     await act(() => { const remove = button("Delete"); remove.click(); remove.click(); });
     await settle();
     expect(clears()).toHaveLength(1);
@@ -212,6 +219,7 @@ describe("the History page", () => {
     S.history.value = [{ url: "https://old.example/", title: "Old", visitedAt: 1, by: "you" }];
     await store.set("browser.history", S.history.value);
     await act(() => { buttons().find((b) => /Clear history/.test(b.textContent ?? ""))?.click(); });
+    await act(() => { buttons().find((b) => b.textContent === "Everything")?.click(); });
     await act(() => { buttons().find((b) => b.textContent === "Delete")?.click(); });
     await settle();
     expect(calls.some((c) => c.method === "POST" && c.path === "/api/v1/data/clear-browsing")).toBe(true);
@@ -233,6 +241,7 @@ describe("the History page", () => {
     const stale = S.loadHostHistory();
     if (kind === "all history") {
       await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+      await act(() => { buttons().find(b => b.textContent === "Everything")?.click(); });
       await act(() => { buttons().find(b => b.textContent === "Delete")?.click(); });
     } else {
       await act(() => { root.querySelector<HTMLButtonElement>('button[aria-label="Remove Fares from history"]')!.click(); });
@@ -256,6 +265,7 @@ describe("the History page", () => {
       return await new Promise<never>((_resolve, fail) => { reject = fail; });
     });
     await act(() => { buttons().find(b => /Clear history/.test(b.textContent ?? ""))?.click(); });
+    await act(() => { buttons().find(b => b.textContent === "Everything")?.click(); });
     const remove = buttons().find(b => b.textContent === "Delete")!;
     await act(() => { remove.click(); remove.click(); });
     await settle();
@@ -275,6 +285,102 @@ describe("the History page", () => {
     expect(calls.some((c) => c.method === "DELETE" && c.path === "/api/v1/history?id=host_2")).toBe(true);
     expect(hostRows.map((r) => r.id)).toEqual(["host_1"]);
     expect(text()).not.toContain("Fares");
+  });
+});
+
+describe("BRW-18: delete the last hour or today", () => {
+  let root: HTMLDivElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+  afterEach(() => { render(null, root); root.remove(); });
+  const settle = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing History action: ${label}`);
+    return found;
+  };
+  const clears = () => calls.filter(c => c.path === "/api/v1/data/clear-browsing");
+  const hour = 3_600_000;
+
+  it("names the count, deletes only the last hour here and on the host, and offers no Undo for what the host held", async () => {
+    const now = Date.now();
+    hostRows = [
+      { id: "old", url: "https://old.example/", title: "Yesterday's page", visitedAt: now - 30 * hour, actor: { kind: "person" } },
+      { id: "recent1", url: "https://r1.example/", title: "Recent one", visitedAt: now - 10 * 60_000, actor: { kind: "person" } },
+      { id: "recent2", url: "https://r2.example/", title: "Recent two", visitedAt: now - 5 * 60_000, actor: { kind: "agent", run: "run_1" } },
+    ];
+    await act(() => { render(h(HistoryPage, { onOpen: () => {} }), root); });
+    await settle();
+    await act(() => button("Clear history").click());
+    expect(root.querySelector('fieldset[aria-label="Delete history from"]')).toBeTruthy();
+    await act(() => button("Last hour").click());
+    expect(root.textContent).toContain("Delete 2 pages from the last hour?");
+    await act(() => button("Delete").click());
+    await settle();
+    expect(clears()).toHaveLength(1);
+    const since = clears()[0]?.body.since;
+    expect(since).toBeGreaterThan(now - hour - 1000);
+    expect(since).toBeLessThanOrEqual(Date.now() - hour);
+    expect(hostRows.map(r => r.id)).toEqual(["old"]);
+    expect(root.textContent).toContain("Yesterday's page");
+    expect(root.textContent).not.toContain("Recent one");
+    expect(root.textContent).toContain("Deleted 2 pages from the last hour.");
+    expect([...root.querySelectorAll("button")].some(b => b.textContent === "Undo")).toBe(false);
+  });
+
+  it("Cancel in the range choice or the confirm deletes nothing", async () => {
+    hostRows = [{ id: "r", url: "https://r.example/", title: "Recent", visitedAt: Date.now() - 1000, actor: { kind: "person" } }];
+    await act(() => { render(h(HistoryPage, { onOpen: () => {} }), root); });
+    await settle();
+    await act(() => button("Clear history").click());
+    await act(() => button("Cancel").click());
+    await act(() => button("Clear history").click());
+    await act(() => button("Last hour").click());
+    expect(root.textContent).toContain("Delete 1 page from the last hour?");
+    await act(() => button("Cancel").click());
+    await settle();
+    expect(clears()).toEqual([]);
+    expect(root.textContent).toContain("Recent");
+  });
+
+  it("puts back the Browser's own entries with Undo when the host held none of them", async () => {
+    const now = Date.now();
+    const local = [
+      { url: "https://kept.example/", title: "Long ago", visitedAt: now - 48 * hour, by: "you" as const },
+      { url: "https://offline.example/", title: "Visited offline", visitedAt: now - 60_000, by: "you" as const },
+    ];
+    store.set("browser.history", local);
+    S.history.value = local;
+    await act(() => { render(h(HistoryPage, { onOpen: () => {} }), root); });
+    await settle();
+    await act(() => button("Clear history").click());
+    await act(() => button("Last hour").click());
+    await act(() => button("Delete").click());
+    await settle();
+    expect(store.get("browser.history")).toEqual([local[0]]);
+    expect(root.textContent).not.toContain("Visited offline");
+    await act(() => button("Undo").click());
+    await settle();
+    expect(store.get("browser.history")).toEqual(local);
+    expect(root.textContent).toContain("Visited offline");
+    expect([...root.querySelectorAll("button")].some(b => b.textContent === "Undo")).toBe(false);
+  });
+
+  it("drops visits waiting to be mirrored in that range, so they never reach the host", async () => {
+    S.noteVisit(tab(), "https://just-now.example/", "Just now");
+    S.clearHistorySince(Date.now() - hour);
+    await S.flushHistory();
+    expect(posts()).toEqual([]);
+    expect(S.history.value).toEqual([]);
+  });
+
+  it("offers a range only when it holds pages", async () => {
+    hostRows = [{ id: "old", url: "https://old.example/", title: "Old", visitedAt: Date.now() - 72 * hour, actor: { kind: "person" } }];
+    await act(() => { render(h(HistoryPage, { onOpen: () => {} }), root); });
+    await settle();
+    await act(() => button("Clear history").click());
+    expect(button("Last hour").disabled).toBe(true);
+    expect(button("Today").disabled).toBe(true);
+    expect(button("Everything").disabled).toBe(false);
   });
 });
 
@@ -364,6 +470,7 @@ it.skipIf(!process.env.MINI_P192_HOST)("clears real Browser history before older
     S.noteVisit(tab(), queued, "Waiting to sync");
     S.noteVisit(tab({ private:true }), secret, "Private");
     await act(() => button("Clear history").click());
+    await act(() => button("Everything").click());
     await act(() => button("Delete").click());
     await vi.waitFor(() => expect(root.textContent).toContain("No history yet"));
     expect(await observer()).toEqual([]);

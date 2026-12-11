@@ -6,12 +6,13 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { Badge, Button, Chip, Empty, Field, Icon, IconButton, PageHead, Pill, Segmented, Select, inShell } from "@mini/kit";
 import { IMPORT_MAX, mergeBookmarkImport, parseBookmarkHtml, type BookmarkImport } from "../core/bookmarkImport";
 import { ImportPreviewDialog } from "./ImportPreview";
+import { RenameField } from "./RenameField";
 import { createPortal } from "preact/compat";
-import { groupByDay, searchHistory } from "../core/history";
+import { HISTORY_RANGES, countSince, groupByDay, rangeConfirm, rangeDone, rangeStart, searchHistory, type HistoryRange } from "../core/history";
 import type { HistoryEntry, SearchEngine } from "../core/types";
 import { hostOf, parseInput, urlKey } from "../core/url";
 import { mini } from "../mini";
-import { allHistory, bm, bookmarks, clearHistory, history, loadHostHistory, mutateBookmarks, settings, uid } from "../state";
+import { allHistory, bm, bookmarks, clearHistory, clearHistorySince, history, hostHistory, loadHostHistory, mutateBookmarks, restoreHistory, settings, uid } from "../state";
 import { SiteBadge, SiteTile } from "./common";
 import { LookAgainForget } from "./LookAgainForget";
 import { lookAgainOn, snapshots } from "../lookAgain";
@@ -274,7 +275,9 @@ const sameVisit = (a: HistoryEntry, b: HistoryEntry) => a.id && b.id ? a.id === 
 export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: string, profile?: string): void; onOpenAtChange?(url: string, profile?: string): void; viewer?: HistoryViewer }) {
   const [q, setQ] = useState("");
   const [by, setBy] = useState<"all" | "you" | "agent">("all");
-  type HistoryClearReview = { workspace: string | undefined };
+  // BRW-18: Clear history asks which range (the last hour, today, everything), then a confirm that names the count.
+  type HistoryClearReview = { workspace: string | undefined; range: HistoryRange; since: number; count: number; more: boolean };
+  const [choosing, setChoosing] = useState(false);
   const [confirm, paintConfirm] = useState<HistoryClearReview>();
   const activeConfirm = useRef<HistoryClearReview>();
   const setConfirm = (review?: HistoryClearReview) => {
@@ -285,12 +288,15 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const deleting = useRef(false);
   const [busy, setBusy] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
+  /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
+  const [done, setDone] = useState<{ text: string; undo?: HistoryEntry[] }>();
   const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
     if (deleting.current) return;
     deleting.current = true;
     activeConfirm.current = undefined;
     setBusy(true);
     setDeleteProblem(false);
+    setDone(undefined);
     try {
       setDeleteProblem(!await clearHistory(pred));
       // Look again: clearing all history forgets every page's text too; a removed row forgets that page's text.
@@ -299,6 +305,47 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
+  const review = (range: HistoryRange) => {
+    if (deleting.current || activeConfirm.current) return;
+    const since = rangeStart(range);
+    const host = hostHistory.value;
+    // The page reads the host's newest 400: past that, the count is a floor (the deletion itself is not limited).
+    const more = host.length >= 400 && (range === "all" || (host[0]?.visitedAt ?? 0) >= since);
+    setChoosing(false);
+    setConfirm({ workspace: mini.context?.workspace, range, since, count: countSince(allHistory.value, since), more });
+  };
+  const removeRange = async (r: HistoryClearReview) => {
+    if (r.range === "all") { await remove(); return; }
+    if (deleting.current) return;
+    deleting.current = true;
+    activeConfirm.current = undefined;
+    setBusy(true);
+    setDeleteProblem(false);
+    setDone(undefined);
+    const gone = allHistory.value.filter((h) => h.visitedAt >= r.since && h.by === "you");
+    try {
+      const res = await clearHistorySince(r.since);
+      setDeleteProblem(!res.ok);
+      if (res.ok) setDone({ text: rangeDone(r.range, r.count), ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
+      // Look again: a removed page's kept text goes with it, as for one row.
+      for (const h of gone) void snapshots().forgetPage(h.url, h.profile).catch(() => {});
+    }
+    catch { setDeleteProblem(true); }
+    finally { deleting.current = false; setBusy(false); setConfirm(); }
+  };
+  const undo = async (back: HistoryEntry[]) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setBusy(true);
+    try { await restoreHistory(back); setDone(undefined); }
+    catch { setDone({ text: "Couldn’t put those pages back." }); }
+    finally { deleting.current = false; setBusy(false); }
+  };
+  const headRight = confirm
+    ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">{rangeConfirm(confirm.range, confirm.count, confirm.more)}</span><Button size="sm" kind="danger" disabled={busy} onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void removeRange(confirm); }}>Delete</Button><Button size="sm" disabled={busy} onClick={() => { if (activeConfirm.current === confirm) setConfirm(); }}>Cancel</Button></span>
+    : choosing
+      ? <fieldset aria-label="Delete history from" style={{ display: "flex", gap: "var(--sp-1)", alignItems: "center", border: 0, margin: 0, padding: 0 }}><span class="muted">Delete:</span>{HISTORY_RANGES.map((r) => <Button key={r.value} size="sm" disabled={busy || !countSince(allHistory.value, rangeStart(r.value))} onClick={() => review(r.value)}>{r.label}</Button>)}<Button size="sm" kind="ghost" onClick={() => setChoosing(false)}>Cancel</Button></fieldset>
+      : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) { setDone(undefined); setChoosing(true); } }} disabled={busy || !allHistory.value.length}>Clear history</Button>;
   // The host keeps who opened each page (and for the agent, which run): read it again whenever the page is opened.
   useEffect(() => { void loadHostHistory(); }, []);
   const rows = useMemo(() => searchHistory(allHistory.value, q, 400, by === "all" ? undefined : by), [allHistory.value, q, by]);
@@ -312,9 +359,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   return (
     <div class="int"><div class="int-in">
       <PageHead icon="history" title="History" sub={`mini://history · ${allHistory.value.length.toLocaleString()} pages`}
-        right={confirm ? <span style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><span class="muted">Delete all history?</span><Button size="sm" kind="danger" disabled={busy} onClick={() => { if (activeConfirm.current === confirm && confirm.workspace === mini.context?.workspace) void remove(); }}>Delete</Button><Button size="sm" disabled={busy} onClick={() => { if (activeConfirm.current === confirm) setConfirm(); }}>Cancel</Button></span> : <Button size="sm" icon="trash" onClick={() => { if (!deleting.current && !activeConfirm.current) setConfirm({ workspace: mini.context?.workspace }); }} disabled={busy || !allHistory.value.length}>Clear history</Button>} />
+        right={headRight} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
+      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo); }}>Undo</Button>}</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>
@@ -358,9 +406,29 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
   const folderWrite = useRef(false);
   const removalFlights = useRef(new Set<string>());
   const [removing, setRemoving] = useState<ReadonlySet<string>>(new Set());
+  // BRW-17: search, and rename in place (a bookmark or a folder) with an Undo that stands until the next change.
+  const [search, setSearch] = useState("");
+  type Renamed = { kind: "bookmark" | "folder"; id: string; from: string; to: string };
+  const [renaming, setRenaming] = useState<{ kind: Renamed["kind"]; id: string } | null>(null);
+  const [renamed, setRenamed] = useState<Renamed | null>(null);
   const b = bookmarks.value;
   const folder = selectedFolder === "none" || b.folders.some(f => f.id === selectedFolder) ? selectedFolder : "all";
-  const items = b.items.filter((x) => folder === "all" || (folder === "none" ? !x.folder : x.folder === folder));
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const items = b.items.filter((x) => (folder === "all" || (folder === "none" ? !x.folder : x.folder === folder))
+    && words.every((w) => `${x.title} ${x.url}`.toLowerCase().includes(w)));
+  const rename = async (r: Renamed, undoing = false) => {
+    setRenaming(null);
+    setFolderProblem("");
+    try {
+      const next = await mutateBookmarks((s) => (r.kind === "bookmark" ? bm.rename(s, r.id, r.to) : bm.renameFolder(s, r.id, r.to)));
+      const now = r.kind === "bookmark" ? next.items.find((x) => x.id === r.id)?.title : next.folders.find((f) => f.id === r.id)?.name;
+      if (now === undefined) { setRenamed(null); setFolderProblem(`That ${r.kind} is no longer there.`); return; }
+      if (now !== r.to) { setFolderProblem(r.kind === "folder" ? "A folder with that name already exists." : "Couldn’t rename the bookmark."); return; }
+      setRenamed(undoing ? null : r);
+    } catch {
+      setFolderProblem(`Couldn’t rename the ${r.kind}. Check its name before retrying.`);
+    }
+  };
   const nav = (id: string | "all" | "none", label: string, count: number) => (
     <button type="button" class="row" aria-current={folder === id ? "page" : undefined} onClick={() => setFolder(id)} style={{ border: 0, textAlign: "left", width: "100%", background: folder === id ? "var(--sel)" : "transparent", fontWeight: folder === id ? 600 : 400 }}>
       <Icon name={id === "all" ? "bookmark" : "folder"} size={14} /><span class="t">{label}</span><span class="muted" style={{ fontSize: 11.5 }}>{count}</span>
@@ -425,7 +493,10 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
           {nav("none", "Unfiled", b.items.filter((x) => !x.folder).length)}
           {b.folders.map((f) => (
             <div style={{ display: "flex", alignItems: "center" }} key={f.id}>
-              <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, b.items.filter((x) => x.folder === f.id).length)}</div>
+              {renaming?.kind === "folder" && renaming.id === f.id
+                ? <RenameField value={f.name} label={`New name for folder ${f.name}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "folder", id: f.id, from: f.name, to })} />
+                : <div style={{ flex: 1, minWidth: 0 }}>{nav(f.id, f.name, b.items.filter((x) => x.folder === f.id).length)}</div>}
+              <IconButton icon="edit" label={`Rename folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => setRenaming({ kind: "folder", id: f.id })} />
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
@@ -438,11 +509,23 @@ export function BookmarksPage({ onOpen }: { onOpen(url: string): void }) {
           </div>
         </nav>
         <div style={{ flex: 1, minWidth: 0 }}>
-          {!items.length && <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />}
+          <div style={{ maxWidth: 320, marginBottom: "var(--sp-2)" }}><Field icon="search" value={search} onInput={setSearch} placeholder="Search bookmarks" /></div>
+          {renamed && (
+            <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>
+              {`Renamed “${renamed.from}” to “${renamed.to}”.`}
+              <Button size="sm" kind="ghost" onClick={() => void rename({ ...renamed, from: renamed.to, to: renamed.from }, true)}>Undo</Button>
+            </p>
+          )}
+          {!items.length && (words.length
+            ? <Empty icon="search" title="No matching bookmarks" sub="Try fewer words." />
+            : <Empty icon="bookmark" title="No bookmarks here" sub="Use the star in the address bar to bookmark the page you're on." />)}
           {items.map((x) => (
             <div class="hist-row" key={x.id}>
               <SiteTile url={x.url} title={x.title} />
-              <button type="button" class="lnk" onClick={() => onOpen(x.url)} title={x.url}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span></button>
+              {renaming?.kind === "bookmark" && renaming.id === x.id
+                ? <RenameField value={x.title} label={`New name for bookmark ${x.title}`} onCancel={() => setRenaming(null)} onSave={(to) => void rename({ kind: "bookmark", id: x.id, from: x.title, to })} />
+                : <button type="button" class="lnk" onClick={() => onOpen(x.url)} title={x.url}><span class="ti">{x.title}</span><span class="ho">{hostOf(x.url)}</span></button>}
+              <IconButton icon="edit" label={`Rename bookmark ${x.title}`} size={13} onClick={() => setRenaming({ kind: "bookmark", id: x.id })} />
               {b.folders.length > 0 && (
                 <div style={{ width: 130 }}><Select value={x.folder ?? ""} onChange={(v) => void moveToFolder(x.id, v || null)} options={[{ value: "", label: "Unfiled" }, ...b.folders.map((f) => ({ value: f.id, label: f.name }))]} /></div>
               )}

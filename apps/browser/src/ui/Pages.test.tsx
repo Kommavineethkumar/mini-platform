@@ -697,3 +697,84 @@ it("does not move a bookmark into a folder another view already deleted", async 
   await vi.waitFor(() => expect(store.get(key)).toEqual({ folders:[other], items:[{ ...bookmark, folder: other.id }] }));
   expect(q('[role="alert"]')).toBeNull();
 });
+
+describe("BRW-17: rename and search in the Bookmarks manager", () => {
+  const key = "browser.bookmarks";
+  const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };
+  const seed = async () => {
+    const saved = {
+      folders: [{ id: "f1", name: "Travel" }, { id: "f2", name: "Work" }],
+      items: [
+        { id: "b1", url: "https://ferry.example/times", title: "Ferry timetable", folder: "f1", addedAt: 1 },
+        { id: "b2", url: "https://docs.example/", title: "Team docs", folder: "f2", addedAt: 2 },
+      ],
+    };
+    S.bookmarks.value = saved;
+    store.set(key, structuredClone(saved));
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  };
+  const key_ = async (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
+  const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("renames a bookmark in place: the name opens selected, Enter saves, Undo puts it back", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    expect(field.value).toBe("Ferry timetable");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Ferry timetable".length]);
+    await typeIn(field, "  Ferries  ");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferries"));
+    expect(q('input[aria-label^="New name"]')).toBeNull();
+    await vi.waitFor(() => expect(statusText()).toContain("Renamed “Ferry timetable” to “Ferries”."));
+    await act(() => must(btn("Undo"), "Undo").click());
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferry timetable"));
+    await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
+  });
+
+  it("Escape leaves the name as it was and writes nothing", async () => {
+    await seed();
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => must(byLabel("Rename bookmark Team docs"), "rename").click());
+      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'), "field");
+      await typeIn(field, "Something else");
+      await key_(field, "Escape");
+      await flush();
+      expect(q('input[aria-label^="New name"]')).toBeNull();
+      expect(write).not.toHaveBeenCalled();
+      expect(btn("Team docsdocs.example")).toBeTruthy();
+    } finally { write.mockRestore(); }
+  });
+
+  it("renames a folder, and refuses a name another folder has", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    let field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "work");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("A folder with that name already exists."));
+    expect(saved().folders[0].name).toBe("Travel");
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "Trips");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().folders[0].name).toBe("Trips"));
+    expect(byLabel("Delete folder Trips")).toBeTruthy();
+    expect(q('[role="alert"]')).toBeNull();
+    expect(statusText()).toContain("Renamed “Travel” to “Trips”.");
+  });
+
+  it("finds bookmarks by name or address", async () => {
+    await seed();
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");
+    await typeIn(search, "ferry");
+    expect(byLabel("Rename bookmark Ferry timetable")).toBeTruthy();
+    expect(byLabel("Rename bookmark Team docs")).toBeNull();
+    await typeIn(search, "docs.example");
+    expect(byLabel("Rename bookmark Team docs")).toBeTruthy();
+    await typeIn(search, "nothing like it");
+    expect(root.textContent).toContain("No matching bookmarks");
+  });
+});
