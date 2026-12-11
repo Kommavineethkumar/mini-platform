@@ -26,9 +26,10 @@ fn parse_osascript(stdout: &str) -> Answer {
     }
 }
 
-/// `zenity --question`: 0 is the OK button (Keep running), 1 the cancel button (End them); anything else (closed, no zenity) keeps.
-fn parse_zenity(code: Option<i32>) -> Answer {
-    if code == Some(1) {
+/// `zenity --question --extra-button "End them"`: the extra button prints its label on stdout (and exits 1). Closing the window or
+/// pressing Esc also exits 1 but prints nothing, so only the printed label counts as "End them"; everything else keeps.
+fn parse_zenity(stdout: &str) -> Answer {
+    if stdout.trim() == "End them" {
         Answer::End
     } else {
         Answer::Keep
@@ -49,13 +50,15 @@ pub fn ask(count: usize) -> Answer {
     }
     #[cfg(target_os = "linux")]
     {
-        let status = Command::new("zenity")
-            .args(["--question", "--title=Mini", &format!("--text={text}"), "--ok-label=Keep running", "--cancel-label=End them"])
+        let out = Command::new("zenity")
+            .args(["--question", "--title=Mini", &format!("--text={text}"), "--ok-label=Keep running", "--cancel-label=Keep running", "--extra-button=End them"])
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
-        return parse_zenity(status.ok().and_then(|s| s.code()));
+            .output();
+        return match out {
+            Ok(out) => parse_zenity(&String::from_utf8_lossy(&out.stdout)),
+            Err(_) => Answer::Keep,
+        };
     }
     #[allow(unreachable_code)]
     {
@@ -79,9 +82,8 @@ mod tests {
         assert_eq!(parse_osascript("button returned:End them\n"), Answer::End);
         assert_eq!(parse_osascript("button returned:Keep running\n"), Answer::Keep);
         assert_eq!(parse_osascript(""), Answer::Keep, "a dismissed dialog prints nothing");
-        assert_eq!(parse_zenity(Some(1)), Answer::End);
-        assert_eq!(parse_zenity(Some(0)), Answer::Keep);
-        assert_eq!(parse_zenity(Some(255)), Answer::Keep);
-        assert_eq!(parse_zenity(None), Answer::Keep);
+        assert_eq!(parse_zenity("End them\n"), Answer::End);
+        assert_eq!(parse_zenity(""), Answer::Keep, "Esc or a closed window exits 1 with no output");
+        assert_eq!(parse_zenity("Keep running\n"), Answer::Keep);
     }
 }
