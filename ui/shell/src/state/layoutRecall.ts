@@ -632,6 +632,31 @@ export function weakestClue(r: RecallRecord, clues: RecallClues, now: number, o:
   return null;
 }
 
+/**
+ * After "Not it" in the clue form, while layouts are still left (command.html#recall: "Not it loosens your weakest clue
+ * instead of starting over"; the sketch's `notItLoosening` in state/recallSketch.ts does the same for one thing): the one
+ * sure clue whose loosening, made a maybe, adds the most layouts that do not fit now. A maybe only ranks, so it is never
+ * offered, and nothing is dropped this way. `back` counts only layouts new to the list: ones already fitting, and ones in
+ * `hidden` (said "Not it" in this search), are not counted. On a tie, the clue picked first. Null when no sure clue adds
+ * any. It only offers; the clues change on the person's press (frame/RecallClue.tsx).
+ */
+export function notItClueLoosening(r: RecallRecord, clues: RecallClues, now: number, o: { hidden?: ReadonlySet<string>; notIt?: NotItMarks; appName?: (appId: string, recorded: string) => string } = {}): Loosening | null {
+  const sure = pickedClueKeys(clues).filter((k) => clueLevel(clues, k) === "sure");
+  if (!sure.length) return null;
+  const opts = { hidden: o.hidden, notIt: o.notIt, appName: o.appName, limit: Number.POSITIVE_INFINITY };
+  const fitting = new Set(rankRecall(r, clues, now, opts).map((x) => x.entry.sig));
+  const total = rankRecall(r, noClues, now, opts).length;
+  let best: Loosening | null = null;
+  for (const key of sure) {
+    const next = setClueLevel(clues, key, "maybe");
+    const back = rankRecall(r, next, now, opts).filter((x) => !fitting.has(x.entry.sig)).length;
+    if (back && (!best || back > best.back)) best = { key, to: "maybe", clues: next, ruledOut: total - rankRecall(r, onlyClue(clues, key), now, opts).length, back };
+  }
+  return best;
+}
+/** The offer after "Not it": "Not that one? Make “yesterday” a maybe and 2 more layouts fit." */
+export const notItClueOffer = (name: string, back: number): string => `Not that one? Make “${name}” a maybe and ${back} more layout${back === 1 ? " fits" : "s fit"}.`;
+
 /** The offer: "Nothing left. Loosen “yesterday”?" */
 export const loosenOffer = (name: string): string => `Nothing left. Loosen “${name}”?`;
 /** What a loosening did, said after the press: "Made “yesterday” a maybe." or "Dropped “Notes”." */

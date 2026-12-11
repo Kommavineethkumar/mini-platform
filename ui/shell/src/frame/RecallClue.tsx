@@ -21,6 +21,11 @@
 // clue becomes a maybe, a maybe is dropped, only on the person's press, and "Put it back" undoes it. Layouts said "Not it"
 // to stay hidden for this search.
 //
+// Round forty-nine, Not it loosens a clue here too (`notItClueLoosening`): after "Not it" on a result, while layouts are
+// still left, one line names the sure clue whose loosening adds the most layouts that do not fit now ("Not that one? Make
+// “yesterday” a maybe and 2 more layouts fit."). Maybes are never offered and nothing is dropped this way. Only on the
+// person's press, with Put it back; nothing is restored until a layout is picked.
+//
 // The sketch (frame/RecallSketch.tsx): "Sketch where it was" in the head swaps the chips for a miniature screen, to find
 // one thing (a page, a note, a file) by where it stood and what stood beside it. It opens on its own when the search
 // already said what stood beside the thing ("the pdf left of notes"). A pick there is handed on as `thing:<id>/<n>`
@@ -28,8 +33,8 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
-  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, loosenOffer, loosenedLine, pruneClueLevels, rankRecall, recallApps, recallChoices, recallWhen,
-  setClueLevel, weakestClue, type RecallClues, type RecallEntry, type RecallWhenChip,
+  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
+  recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip,
 } from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
 import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
@@ -136,6 +141,8 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const [note, setNote] = useState("");
   // The last loosening, so one press puts the clue back (offered while the clues are still the loosened ones).
   const [loosened, setLoosened] = useState<{ before: RecallClues; after: RecallClues; name: string } | null>(null);
+  // The clues a "Not it" was said under: the offer to loosen shows only while they are unchanged.
+  const [notItOn, setNotItOn] = useState<RecallClues | null>(null);
   // The result whose panes are being picked for a partial restore, and the picks so far.
   const [picking, setPicking] = useState<{ id: string; picks: number[] } | null>(null);
   const pickingRef = useRef(picking);
@@ -182,17 +189,23 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
   const loosen = useMemo(() => (!results.length && record.entries.length && anyClue ? weakestClue(record, clues, now, { hidden, notIt: marks, appName: recallAppName }) : null),
     [results.length, record, clues, now, hidden, marks, anyClue]);
   const loosenName = loosen ? clueName(clues, loosen.key, appName) : "";
-  const doLoosen = () => {
-    if (!loosen) return;
-    setLoosened({ before: clues, after: loosen.clues, name: loosenName });
-    setClues(loosen.clues);
-    setNote(loosenedLine(loosenName, loosen.to));
+  // After "Not it", with layouts still left: the sure clue whose loosening adds the most new layouts (only offered).
+  const notItOffer = useMemo(() => (notItOn === clues && results.length && record.entries.length ? notItClueLoosening(record, clues, now, { hidden, notIt: marks, appName: recallAppName }) : null),
+    [notItOn, clues, results.length, record, now, hidden, marks]);
+  const doLoosen = (l: Loosening | null = loosen) => {
+    if (!l) return;
+    const name = clueName(clues, l.key, appName);
+    setNotItOn(null);
+    setLoosened({ before: clues, after: l.clues, name });
+    setClues(l.clues);
+    setNote(loosenedLine(name, l.to));
     list.current?.focus({ preventScroll: true });
   };
   const canPutBack = !!loosened && loosened.after === clues;
   const putBack = () => {
     if (!loosened) return;
     setClues(loosened.before);
+    setNotItOn(null);
     setNote(`Put “${loosened.name}” back.`);
     setLoosened(null);
     list.current?.focus({ preventScroll: true });
@@ -208,6 +221,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     noteNotIt(sig);
     if (pickedEntry?.sig === sig) setPicking(null);
     setHidden((h) => new Set([...h, sig]));
+    setNotItOn(clues);
     setNote("Not it, noted. It is hidden here and will rank lower next time.");
     list.current?.focus({ preventScroll: true });
   };
@@ -276,6 +290,14 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
         {picked.length > 0 && <div class="rcl-row"><span /><div class="rcl-sure-note muted">Sure leaves out layouts that miss it. Maybe only changes the order.</div></div>}
       </div>
       <div class="rcl-count muted" role="status" aria-live="polite">{count}{note ? ` ${note}` : ""}</div>
+      {notItOffer && (
+        <div class="rcl-loosened">
+          <div class="rcl-loosen rcl-notit">
+            <span class="muted">{notItClueOffer(clueName(clues, notItOffer.key, appName), notItOffer.back)}</span>
+            <Button size="sm" onClick={() => doLoosen(notItOffer)}>Make it a maybe</Button>
+          </div>
+        </div>
+      )}
       {canPutBack && (
         <div class="rcl-loosened">
           <Button size="sm" kind="ghost" onClick={putBack} aria-label={`Put “${loosened!.name}” back`}>Put it back</Button>
@@ -309,7 +331,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
         {!results.length && loosen && (
           <div class="rcl-empty rcl-loosen">
             <span class="muted">{loosenOffer(loosenName)}</span>
-            <Button size="sm" onClick={doLoosen}>{loosen.to === "maybe" ? "Make it a maybe" : "Drop it"}</Button>
+            <Button size="sm" onClick={() => doLoosen()}>{loosen.to === "maybe" ? "Make it a maybe" : "Drop it"}</Button>
           </div>
         )}
         {!results.length && !loosen && (

@@ -331,18 +331,26 @@ pub fn read_json(state: &S, ctx: &Context, id: &str) -> MiniResult<Value> {
 static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Who may use `skills.write` (CONTRACT § 3.9): the first-party Agent app's own window (the same test as the
-/// `skillsForResume` op, so a run, an external agent or any other app is refused whatever it declares), in a context
-/// with no organisation.
-pub(crate) fn check_caller_context(app: &InstalledApp, actor: &Actor, ctx: &Context) -> MiniResult<()> {
+/// `skillsForResume` op, so a run, an external agent or any other app is refused whatever it declares), on this
+/// computer (`remote` is a call that came in over a remote session), in a context with no organisation.
+pub(crate) fn check_caller_context(app: &InstalledApp, actor: &Actor, ctx: &Context, remote: bool) -> MiniResult<()> {
     if app.id != "dev.mini.agent" || !apps::is_first_party(app)
         || !matches!(actor, Actor::App { app_id } if app_id == &app.id)
     {
         return Err(MiniError::forbidden("Only Mini Agent can save a skill."));
     }
+    if remote {
+        return Err(MiniError::forbidden("A skill can only be saved on the computer itself.").with_detail(json!({ "reason": "remote_session" })));
+    }
     if ctx.org.is_some() {
         return Err(MiniError::forbidden("A skill can only be saved from your personal workspace.").with_detail(json!({ "reason": "org_context" })));
     }
     Ok(())
+}
+
+/// A real folder with nothing in it: what a save that was cut short leaves behind. It holds no skill, so its name is free.
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
 }
 
 fn name_taken() -> MiniError {
@@ -407,7 +415,7 @@ pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body
     let folder_taken = std::fs::read_dir(&root)
         .map_err(|e| MiniError::internal(format!("Could not read the skills folder: {e}")))?
         .filter_map(Result::ok)
-        .any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name);
+        .any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name && !is_empty_dir(&e.path()));
     if folder_taken || collect(state, ctx)?.iter().any(|s| s.name == name) {
         return Err(name_taken());
     }
@@ -419,13 +427,15 @@ pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body
     let dir = root.join(name);
     match std::fs::create_dir(&dir) {
         Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && is_empty_dir(&dir) => {}
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(name_taken()),
         Err(e) => return Err(MiniError::internal(format!("Could not create the skill folder: {e}"))),
     }
     let written = (|| -> MiniResult<Value> {
         use std::io::Write;
         let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
-        let mut tmp = tempfile::NamedTempFile::new_in(&dir).map_err(io)?;
+        // written beside the skill folder, so a save cut short leaves that folder empty (and its name free)
+        let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(io)?;
         tmp.write_all(text.as_bytes()).map_err(io)?;
         tmp.as_file().sync_all().map_err(io)?;
         tmp.persist(dir.join("SKILL.md")).map_err(|e| io(e.error))?;

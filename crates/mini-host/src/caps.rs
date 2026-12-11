@@ -181,11 +181,11 @@ pub(crate) async fn call_in(
         return Err(MiniError::forbidden("Only the bound local Agent view can use this progress request."));
     }
 
-    // `skills.write` is only for the first-party Agent's own window. A run is refused here, before the rules and agent
+    // `skills.write` is only for the first-party Agent's own window on this computer. A run is refused here, before the rules and agent
     // mode below, so the person is never asked to approve a save that is certain to fail. The refusal is logged here
     // (the dispatcher's own log below runs only for calls that get past this point).
     if cap == "skills.write" && matches!(op, "check" | "save") {
-        if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx) {
+        if let Err(e) = crate::skills::check_caller_context(&app, &actor, &ctx, relay_session.is_some()) {
             state.log(&actor, Some(&app.id), "capability.call", Some(&rule_id), format!("Refused skills.write.{op}"), "error", json!({ "error": e }), task_of(&actor), Some(&ctx));
             return Err(e);
         }
