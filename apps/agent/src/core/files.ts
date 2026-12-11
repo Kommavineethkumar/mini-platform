@@ -24,7 +24,8 @@ export function fileRecord(action: Pick<ActionInfo, "id" | "appId" | "title">, i
   if (PATH_WRITERS.has(action.id)) {
     const path = str(out.path) ?? writePath(action.id, input);
     if (!path) return undefined;
-    return { action: action.id, app: action.appId, path, title: path.split("/").pop() || path, existed: existed !== false, at };
+    const bytes = typeof out.bytes === "number" && Number.isSafeInteger(out.bytes) && out.bytes >= 0 ? out.bytes : undefined;
+    return { action: action.id, app: action.appId, path, title: path.split("/").pop() || path, ...(bytes !== undefined ? { bytes } : {}), existed: existed !== false, at };
   }
   const m = /^(.+)\.create\.v1$/.exec(action.id);
   if (!m) return undefined;

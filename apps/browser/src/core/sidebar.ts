@@ -10,6 +10,7 @@ import { hostOf, pageTitle } from "./url";
 import { UNDO_PLACE, atPlace, canAddPlace, canRestorePlace, canTakeBackPlace, hasSpot, isAway, isMoved, morePlaceNames, morePlaces, placeName, type Spot } from "./place";
 import { ASKING_BADGE } from "./askPulse";
 import { foundLinkOf } from "./kinFound";
+import { closedToday, type ClosedTab } from "./closed";
 import { openedByLinkOf } from "./kinOpened";
 
 export interface SidebarAction { id: string; label: string; destructive?: boolean }
@@ -250,6 +251,41 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   return entries;
 }
 
+// ---------------------------------------------------------------- today's closed tabs (flows TAB-33, TAB-11)
+
+/** The words a closed tab's entry carries; also what an older shell, which does not know `closed:` entries, shows under it. */
+export const CLOSED_SUBTITLE = "Closed";
+/** The one action on a closed tab's entry: open it again, the way Shift+Cmd+T does. */
+export const REOPEN_ACTION = "reopen";
+const groupColor = (c: string) => (/^#[0-9a-f]{3}([0-9a-f]{3}([0-9a-f]{2})?)?$/i.test(c) || /^[a-z]{3,7}$/i.test(c) ? c : undefined);
+
+/**
+ * Today's closed tabs as sidebar entries (`closed:` ids), newest first, so the shell can list them in its Earlier fold and
+ * say what was open at an hour of the day. Built from the closed ring only, which never holds a private tab, an agent tab or
+ * a blank page; at most `room` of them, so live tabs and closed ones together stay within the host's limit.
+ */
+export function closedEntries(list: readonly ClosedTab[], env: { now: number; icons?: Readonly<Record<string, string>>; room?: number }): SidebarEntry[] {
+  const room = Math.max(0, env.room ?? MAX_ENTRIES);
+  return closedToday(list, env.now).slice(0, room).map(({ id, tab }) => {
+    const host = hostOf(tab.url);
+    const real = host ? env.icons?.[host] : undefined;
+    const color = tab.group ? groupColor(tab.group.color) : undefined;
+    const e: SidebarEntry = {
+      id,
+      kind: "tab",
+      title: cut(pageTitle(tab), 200),
+      subtitle: CLOSED_SUBTITLE,
+      url: cut(tab.url, 2000),
+      icon: validIcon(real) ? real : fallbackIcon(tab.url, { title: tab.title }),
+      openedAt: tab.openedAt ?? tab.closedAt,
+      lastActiveAt: tab.closedAt,
+      actions: [{ id: REOPEN_ACTION, label: "Reopen tab" }],
+    };
+    if (tab.group) e.group = { id: tab.group.id, title: cut(tab.group.name, 80), ...(color ? { color } : {}) };
+    return e;
+  });
+}
+
 /**
  * What the host holds for one entry: the entry's JSON without its thumbnail, plus the thumbnail string itself. The
  * thumbnail is most of an entry's bytes and rarely changes, so it is compared by reference (the same `thumbs` string
@@ -401,13 +437,36 @@ function idList(v: unknown, what: string): string[] {
  * closed, went private, was pinned or grouped since the shell looked is left out; fewer than two left is refused.
  */
 function kinStackPlan(s: TabsState, t: Tab, withIds: unknown, env: PlanEnv): Plan {
+  return groupPlan(s, t, withIds, `${cut(pageTitle(t), 40)} thread`, 2, env);
+}
+
+/** The tab and those tabs, in one new group of that name: the tabs a group may take, the press's tab first. */
+function groupPlan(s: TabsState, t: Tab, withIds: unknown, name: string, least: number, env: PlanEnv): Plan {
   const rest = idList(withIds, "with").filter((id) => id !== t.id);
   const tabs = [t, ...rest.flatMap((id) => s.tabs.filter((x) => x.id === id))].filter(stackable);
-  if (!tabs.some((x) => x.id === t.id) || tabs.length < 2) throw new CommandError("conflict", "There are not two tabs left to stack: pinned, private and grouped tabs stay where they are.");
+  if (!tabs.some((x) => x.id === t.id) || tabs.length < least) {
+    throw new CommandError("conflict", least > 1 ? "There are not two tabs left to stack: pinned, private and grouped tabs stay where they are." : "This tab can't go in a stack: pinned, private and grouped tabs stay where they are.");
+  }
   const groupId = env.uid("g");
-  const actions: TabAction[] = [{ type: "createGroup", id: groupId, name: `${cut(pageTitle(t), 40)} thread`, tabId: t.id }];
+  const actions: TabAction[] = [{ type: "createGroup", id: groupId, name, tabId: t.id }];
   for (const x of tabs.slice(1)) actions.push({ type: "setGroup", id: x.id, group: groupId });
   return { actions, effects: [], result: { groupId, ids: tabs.map((x) => x.id) } };
+}
+
+/**
+ * `sidebar.action {id, action: "stack:make", with: [tab ids], name}` (flow TAB-05, "Make a stack…"): the person named a stack
+ * and picked its tabs. The tab and those tabs go in one new group under that name; the answer is the group's id and the tabs
+ * it holds, and Undo is `kin:unstack:<groupId>` (taken back only while it holds exactly those tabs). The same tabs a stack from
+ * kin may take: a pinned, private, grouped or agent-driven tab is left where it is.
+ */
+export const MAKE_STACK_ACTION = "stack:make";
+/** A stack's name, at most this long (longer is cut). */
+export const MAX_STACK_NAME = 60;
+
+function makeStackPlan(s: TabsState, t: Tab, withIds: unknown, name: unknown, env: PlanEnv): Plan {
+  const n = typeof name === "string" ? name.replace(/\s+/g, " ").trim() : "";
+  if (!n || n.length > 200) throw new CommandError("invalid_input", "Give the stack a name.");
+  return groupPlan(s, t, withIds ?? [], cut(n, MAX_STACK_NAME), 1, env);
 }
 
 /** Undo a stack from kin: the group goes and its tabs are loose again, only while it holds exactly the tabs it was made with. */
@@ -456,6 +515,7 @@ function snoozePlan(t: Tab, until: number, env: PlanEnv): Plan {
 export function planAction(s: TabsState, t: Tab, action: string, env: PlanEnv, args: Record<string, unknown> = {}): Plan {
   const one = (x: TabAction): Plan => ({ actions: [x], effects: [] });
   if (action === KIN_STACK_ACTION) return kinStackPlan(s, t, args.with, env);
+  if (action === MAKE_STACK_ACTION) return makeStackPlan(s, t, args.with, args.name, env);
   if (action.startsWith(KIN_UNSTACK_ACTION)) return kinUnstackPlan(s, action.slice(KIN_UNSTACK_ACTION.length), args.expect);
   if (action.startsWith(KIN_RECLOSE_ACTION)) return kinReclosePlan(t, action.slice(KIN_RECLOSE_ACTION.length));
   if (action.startsWith("snooze:")) {

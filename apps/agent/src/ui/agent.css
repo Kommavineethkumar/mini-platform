@@ -275,10 +275,13 @@ a.chip:hover { background: var(--sel); color: var(--ink); }
 .trow .acts { display: flex; gap: var(--sp-15); flex: none; flex-wrap: wrap; justify-content: flex-end; }
 .mem-item { align-items: flex-start !important; }
 .mem-item.dormant, .mem-item.superseded { opacity: .7; }
+.mem-item.held { border-left: 3px solid var(--danger-ink); background: var(--danger-wash); }
+.mem-held-source { color: var(--danger-ink); }
 .mem-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin-top: var(--sp-1); }
 .mem-acts { display: flex; align-items: center; gap: var(--sp-1); flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; max-width: 210px; }
 /* Memory as files, and its history: a row opens a file or a commit's changes, shown as the plain text the agent reads. */
 .mem-list li.mem-commit { flex-direction: column; align-items: stretch; gap: 0; }
+.mem-tidy-setting { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-1) 0 var(--sp-2); }
 .mem-commit-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .mem-filerow { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: 0; border: 0; background: transparent; color: var(--ink); font-size: var(--fs-body); text-align: left; }
 .mem-filerow .muted { flex: none; font-size: 11.5px; }
@@ -883,7 +886,7 @@ button.bot-working-open:hover { background: var(--wash); }
 @media (forced-colors: active) {
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
-  .diff-card, .plan-card, .review-card, .review-finding, .term-view, .read-view, .subagent-card, .sub-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .sub-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"], .ag-imode-seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }
@@ -1023,6 +1026,20 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind li .mini-check, .ag-replay-side li .mini-check { flex: 1; min-width: 0; align-items: center; }
 .ag-rewind li .mini-check > span:last-child, .ag-replay-side li .mini-check > span:last-child { flex: 1; min-width: 0; }
 .ag-rewind-conflict { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); }
+/* AGT-22: the checkpoint picker under the header (ui/Checkpoints.tsx). */
+.ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; }
+.ag-cp-head, .ag-cp-name, .ag-cp-undo, .ag-cp-row, .ag-cp-mark { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-cp-name .inp { flex: 1; min-width: 0; }
+.ag-cp-undo { padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--agent-wash); }
+.ag-cp-undo-text { flex: 1; min-width: 0; }
+.ag-cp-turns, .ag-cp-marks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-cp-turn { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); border: var(--bw) solid var(--hair); }
+.ag-cp-turn[data-picked] { border-color: var(--agent-line); background: var(--agent-wash); }
+.ag-cp-turn[data-later], .ag-cp-mark[data-later] { opacity: var(--op-soft); }
+.ag-cp-n { flex: none; font-weight: var(--fw-semibold); }
+.ag-cp-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-cp-files { font-size: var(--fs-meta); }
+.ag-cp-mark { padding-left: var(--sp-2); color: var(--agent-ink); }
 .ag-ctx-file { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); }
 .explore-head:focus-visible, .out-match:focus-visible, .turn-branch button:focus-visible, button.todo-strip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
@@ -1261,6 +1278,14 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-commit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font: inherit; }
 .ag-commit-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .ag-worktree-box { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+/* AGT-25: the "Done in the worktree" card at the end of a worktree thread (WorktreeDoneCard.tsx). */
+.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--agent-line); border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-sm); }
+.ag-wt-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.ag-wt-done-where { overflow-wrap: anywhere; }
+.ag-wt-done-files { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ag-wt-done-files li { max-width: 100%; padding: 1px var(--sp-15); overflow: hidden; border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-family: var(--mono); font-size: var(--fs-micro); text-overflow: ellipsis; white-space: nowrap; }
+.ag-wt-done-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.review-count-dot { color: var(--muted); }
 .ag-changes-sep { height: 1px; background: var(--hair); margin: var(--sp-15) 0; }
 .ag-wt-badge { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-wt-pill { border: 0; background: transparent; padding: 0; cursor: pointer; }
@@ -1312,6 +1337,10 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-mail-from { font-family: var(--mono); font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-subject { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-mail-acts { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+/* AGT-49: Inbox / Answers / Held with their counts, and the Undo line after a delete. */
+.ag-mail-count { margin-left: var(--sp-15); color: var(--muted); font-variant-numeric: tabular-nums; }
+.ag-mail-undo { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ag-mail-undo-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ag-rules { width: 100%; border-collapse: collapse; }
 .ag-rules th { text-align: left; font-weight: var(--fw-medium); padding: var(--sp-15) var(--sp-2) var(--sp-15) 0; vertical-align: top; }
 .ag-rules td { padding: var(--sp-15) 0; display: flex; gap: var(--sp-15); flex-wrap: wrap; }
@@ -1536,3 +1565,38 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-receipt .add { color: var(--ok-ink); }
 .ag-receipt .del { color: var(--danger-ink); }
 .ag-receipt-confirm { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+
+/* A bot's version history (flow AGT-43): each row can open one version on its own, with Removed / Added cards per
+   changed part and everything the version holds. */
+.bs-history-item { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.bs-version-open { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); min-width: 0; }
+.bs-version-label { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--ink2); }
+.bs-version-diff { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.bs-version-part { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
+.bs-version-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-2); }
+.bs-version-card { padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); font-size: var(--fs-sm); min-width: 0; }
+.bs-version-card p { margin: var(--sp-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-version-card.removed { background: var(--danger-wash); color: var(--danger-ink); }
+.bs-version-card.added { background: var(--ok-wash); color: var(--ok-ink); }
+.bs-version-facts { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.bs-version-facts dt { font-size: var(--fs-meta); color: var(--muted); }
+.bs-version-open .bs-version-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bs-version-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* AGT-07: the task graph as node boxes in dependency layers (TaskGraphCard, `layoutGraph`). Layers run left to right
+   with a connector between them; a graph wider than the pane scrolls sideways inside its own box. A box's edge takes
+   its status tone; the focused box (one roving tab stop, arrow keys between boxes) shows the focus ring. */
+.tg-graph { list-style: none; margin: 0; display: flex; align-items: stretch; gap: var(--sp-15); overflow-x: auto; padding: var(--sp-05); min-width: 0; }
+.tg-layer { display: flex; align-items: center; gap: var(--sp-15); flex: 1 0 11rem; max-width: 19rem; min-width: 0; }
+.tg-col { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); flex: 1; min-width: 0; }
+.tg-link { flex: none; display: flex; align-items: center; color: var(--muted); }
+.tg-link-line { display: block; width: var(--sp-2); border-top: 1px solid var(--hair3); }
+.tg-node { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); min-width: 0; }
+.tg-node[data-tone="ok"] { border-color: var(--ok); }
+.tg-node[data-tone="danger"] { border-color: var(--danger); }
+.tg-node[data-tone="warn"] { border-color: var(--warn); }
+.tg-node[data-tone="agent"], .tg-node[data-tone="progress"] { border-color: var(--agent); }
+.tg-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tg-node-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tg-node-pills { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tg-node-waits { font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }

@@ -218,9 +218,9 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "bot";
 /** Bot Studio's tabs. */
-export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
+export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
 /** The composer's context review (Prompt 35, `controllerContextReview.ts`): what a run of the typed message would read. */
 export interface ContextReviewState {
@@ -253,6 +253,8 @@ export interface UiState {
    * The chat view takes it and clears it; nothing changes until the person presses Rewind there.
    */
   replayFocus?: { convId: string; turn: number; step?: string; rewind?: boolean; n: number };
+  /** AGT-22: the open chat's checkpoint picker is shown (its turns, "Rewind to here", "Add a checkpoint"). */
+  checkpointsOpen?: boolean;
   /** The open context review, if any (Prompt 35). */
   contextReview?: ContextReviewState;
   schedules?: import("../core/types").ChatSchedule[];
@@ -289,7 +291,7 @@ export interface UiState {
   research: boolean;
   attachments: ContextAttachment[];
   /** Text another view asked us to put in the composer; `n` changes on every hand-off so the composer notices. */
-  prefill?: { text: string; n: number };
+  prefill?: { text: string; n: number; /** A skill started from a palette (SRC-21): `/skill ` goes at the start of the box, as "/" puts it, not after the draft. */ skill?: string };
   /** Patch cables (labs): text a cable put in the composer that the person took back; the composer removes it if it is still there.
    *  Living seams (labs): with `put`, the composer swaps `text` for `put` only where `text` stands exactly once (`swapOnce`). */
   takeBack?: { text: string; n: number; put?: string; tidy?: boolean };

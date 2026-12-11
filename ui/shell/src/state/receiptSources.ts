@@ -13,6 +13,7 @@ import { dissolve } from "./journal";
 import { TAPE_DAYS } from "./deskTape";
 import { forgetTape, keptTape } from "./deskTapeStore";
 import { loadUsage } from "./usage";
+import { forgetAllKept, keptWorkspaces } from "./keptWorkspacesStore";
 import { appById } from "./store";
 import { createReceiptRegistry, startOfDay, type Receipt, type ReceiptContext, type ReceiptLine, type ReceiptSource } from "./receipt";
 
@@ -68,6 +69,23 @@ export const layoutsSource: ReceiptSource = {
         ? "Which apps were open, how they were split, and the titles they showed (Keep titles too). No page text."
         : "Only which apps were open and how they were split. No page text or titles.",
       forget: async () => { forgetLayoutHistory(); return { forgot: true }; },
+    };
+  },
+};
+
+/** Removed workspaces whose name, folder and layout Mini kept so they can be added back (flow ACC-08). */
+export const keptWorkspacesSource: ReceiptSource = {
+  id: "removed-workspaces", order: 25,
+  read(ctx) {
+    const all = keptWorkspaces.peek();
+    if (!all.length) return null;
+    const since = startOfDay(ctx.now);
+    return {
+      id: "removed-workspaces", label: "Removed workspaces kept to add back", count: all.length, unit: ["workspace", "workspaces"],
+      today: all.filter((e) => e.removedAt >= since).length,
+      where: onDevice(ctx), keepsFor: "until you add them back or forget them", undoable: false, forgetWhat: "the removed workspaces Mini kept",
+      note: "Each one's name, folder path and layout. Files in their folders are not part of it.",
+      forget: async () => { forgetAllKept(); return { forgot: true }; },
     };
   },
 };
@@ -209,7 +227,7 @@ export const agentMemorySource: ReceiptSource = {
   },
 };
 
-export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
+export const RECEIPT_SOURCES: readonly ReceiptSource[] = [historySource, layoutsSource, keptWorkspacesSource, journalSource, tapeSource, stonesSource, usageSource, activitySource, lookAgainSource, downloadsSource, cookiesSource, agentMemorySource];
 
 let wired = false;
 /** Add the built-in sources. Idempotent. */

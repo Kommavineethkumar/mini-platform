@@ -783,6 +783,10 @@ export interface Layout {
 export interface BridgeRect { x: number; y: number; w: number; h: number }
 
 // Bridge messages (app iframe <-> shell)
+/** The Lasso card's built-in text shortcuts the Browser's right-click menu offers too (flow BRW-21). */
+export const LASSO_RUN_ACTIONS = ["summarize", "translate", "explain"] as const;
+export type LassoRunAction = (typeof LASSO_RUN_ACTIONS)[number];
+
 export type BridgeMessage =
   // The layout editor (docs/design/layout-editor/DESIGN.md): `./layoutEdit` has the shapes, both directions.
   | ({ mini: 1 } & LayoutEditToApp)
@@ -931,6 +935,9 @@ export type BridgeMessage =
   | { mini: 1; type: "occlude"; on: boolean }
   // App → shell: the text selected in the app and where it is, in the app viewport's CSS pixels (`mini.ui.reportSelection`, CONTRACT § 5). Empty text: cleared; `private`: never carries text.
   | { mini: 1; type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  // App → shell, first-party Browser only (flow BRW-21): its right-click menu ran a Lasso shortcut on the selected text, as a press on the
+  // Lasso card's same row would. `rect` is where the menu was, in the app viewport's CSS pixels. Any other app's is ignored.
+  | { mini: 1; type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   // App → shell: something was pasted or dropped into the app from outside it (`mini.seam.crossed`, `./seam`, CONTRACT § 5 "Seam crossings").
   // Kinds only, never the content; at most one a second per frame; ignored unless the Living seams lab is on. The shell answers nothing.
   // `landing` (a token, ids only) names where the app put it, when the app can take it back out on the shell's `seam.undo`.

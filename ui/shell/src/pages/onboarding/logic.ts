@@ -35,6 +35,24 @@ export const prevStep = (start: Start, step: Step, express = false): Step | unde
   return step === "done" ? f[f.length - 1] : f[f.indexOf(step) - 1];
 };
 
+// ---------------------------------------------------------------- welcome: three paths as cards (flow ONB-02)
+export interface WelcomePath { v: Start; icon: string; title: string; sub: string; detail: string; lead?: true }
+/** Welcome's cards, lead first: For me is the large card, the two team paths sit beside it. */
+export const WELCOME_PATHS: WelcomePath[] = [
+  { v: "me", icon: "user", title: "For me", sub: "Your own workspace on this computer. Nothing leaves it.", detail: "Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.", lead: true },
+  { v: "org", icon: "org", title: "Join my organisation", sub: "Use an invite, a link or your work email.", detail: "Next you name your personal workspace, then sign in. You see what your organisation manages before anything changes." },
+  { v: "portal", icon: "server", title: "Set up a team portal", sub: "Start one on this computer in one click, or on your own server.", detail: "Next you name your personal workspace, then start the portal and create its first account." },
+];
+
+/** Where an arrow, Home or End key moves the choice in a group of `n` (wrapping); undefined for any other key. */
+export function moveChoice(key: string, i: number, n: number): number | undefined {
+  if (n <= 0) return undefined;
+  if (key === "Home") return 0;
+  if (key === "End") return n - 1;
+  const d = key === "ArrowDown" || key === "ArrowRight" ? 1 : key === "ArrowUp" || key === "ArrowLeft" ? -1 : 0;
+  return d ? (i + d + n) % n : undefined;
+}
+
 // ---------------------------------------------------------------- resume after a quit
 /** What first run remembers between launches: the path, the step, quick start or not, the apps and the workspace name. */
 export interface JoinedDestination { org: string; workspace: string }

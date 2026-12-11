@@ -627,6 +627,8 @@ describe("4 · Images in the composer and in the thread", () => {
     await show(c);
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { btn("Add")!.click(); });
+    expect(root.querySelector('[role="menu"]')?.getAttribute("aria-label")).toBe("Add to this message");
+    await act(() => { btnStarting("Add an image")?.click(); });
     await act(() => { btnStarting("Image or screenshot…")!.click(); });
     expect(click).toHaveBeenCalled();
     const input = root.querySelector<HTMLInputElement>("input[data-image-picker]")!;
@@ -636,6 +638,7 @@ describe("4 · Images in the composer and in the thread", () => {
     await attaching(c, () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(c.state.attachments.map((x) => x.label)).toEqual(["diagram.png"]);
     await act(() => { btn("Add")!.click(); });
+    await act(() => { btnStarting("Add an image")?.click(); });
     await attaching(c, () => { btnStarting("Browser screenshot")!.click(); });
     expect(invoked.map((x) => x.action)).toContain("browser.screenshot.v1");
     expect(c.state.attachments[1]).toMatchObject({ kind: "image", label: "Browser screenshot", mediaType: "image/png", data: shot });

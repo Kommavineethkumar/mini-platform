@@ -328,7 +328,7 @@ Team messages: chat channels, direct messages, @mentions and mail between people
 
 ## channels.read and channels.send
 
-Chat channels: the chat apps (Telegram today) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
+Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) through which the person talks to Mini's agent. Use them through [`mini.channels`](sdk-reference.md#minichannels).
 
 ```json
 { "id": "channels.send", "reason": "Tell you in your chat when an export is ready" }

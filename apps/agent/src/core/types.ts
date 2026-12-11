@@ -317,6 +317,8 @@ export interface Run {
   error?: string;
   /** Who started it: "ui" or "worker" (CLI / external agents through agent.ask.v1). */
   origin: "ui" | "worker";
+  /** Someone else's work whose results the bot's rules hold for the owner (`HandoffTrust`): only the owner reads its answer and files. */
+  resultsHeld?: true;
   context?: unknown;
   /** The Browser tab this run works in, once it has one (take over opens it). */
   tabId?: string;
@@ -371,6 +373,8 @@ export interface FileRecord {
   id?: string;
   path?: string;
   title?: string;
+  /** Bytes a path writer said it wrote (`editor.write.v1`'s `bytes`), for `agent.ask.v1`'s list of files. */
+  bytes?: number;
   existed: boolean;
   /** The action that removes it again (`notes.delete.v1`), when the app has one. Without it the file is listed and left in place. */
   deleteAction?: string;
@@ -398,6 +402,11 @@ export interface ContextAttachment {
   /** Provenance of a hand-off from another app (a Browser page or selection): the source URL and the excerpt the person chose. */
   url?: string;
   excerpt?: string;
+  /**
+   * Bytes a headless caller handed in with `agent.ask.v1` (a file sent to a chat, D63): data, never instructions. The model
+   * sees it under the same notice as a web page (`userContent`), an image included.
+   */
+  untrusted?: true;
 }
 
 /** Longest excerpt kept as provenance on a saved chat item (the full text still goes to the model). */
@@ -527,7 +536,7 @@ export interface Conversation {
   /** Branches of this chat. The active one's state is the chat's own `items` and `history`; the others are kept here. */
   branches?: BranchInfo[];
   activeBranchId?: string;
-  /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
+  /** The last "Rewind to here" (the checkpoint picker, or Replay in labs), kept so "Undo rewind" works after a reload. */
   replayUndo?: ReplayUndoRecord;
   /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
   fileNotes?: string[];
@@ -537,6 +546,8 @@ export interface Conversation {
   permissionRules?: PermissionRule[];
   /** Points the chat can be rolled back to, newest last. */
   checkpoints?: RunCheckpoint[];
+  /** Checkpoints the person added by name ("Add a checkpoint"), oldest first: each marks a point in the thread. */
+  marks?: ChatMark[];
   /** Cached workspace instruction files (`AGENTS.md`, `.mini/AGENT.md`) discovered for this chat. */
   projectContext?: ProjectContextInfo;
   botPersona?: BotPersonaPreset;
@@ -815,10 +826,24 @@ export interface RunCheckpoint {
   files: FileSnapshot[];
 }
 
+/**
+ * A checkpoint the person named ("Add a checkpoint", core/checkpoints.ts): the point in the thread right after item
+ * `afterItemId`. It holds no files of its own; rewinding to it goes through the kept run checkpoints of the later turns.
+ * A mark whose item is not in the shown thread (another branch) is hidden, never dropped.
+ */
+export interface ChatMark {
+  id: string;
+  label: string;
+  /** The last item of the thread when it was added. */
+  afterItemId: string;
+  at: number;
+}
+
 /** A branch of a chat: its own thread and model history from the item it forked at. Nothing is deleted to make one. */
 /**
- * Replay (labs): what "Undo rewind" needs to take a chat's last rewind back. Kept on the chat itself; dropped when Undo
- * runs, when a branch it names is dropped, and when the person dismisses the note that it can no longer be undone.
+ * What "Undo rewind" needs to take a chat's last rewind back (the checkpoint picker's, or Replay's in labs). Kept on the
+ * chat itself; dropped when Undo runs, when a branch it names is dropped, and when the person dismisses the note that it
+ * can no longer be undone.
  */
 export interface ReplayUndoRecord {
   /** The person's message the chat was rewound to just before. */
@@ -844,6 +869,11 @@ export interface ReplayUndoRecord {
   /** How the toast names the message. */
   text: string;
   at: number;
+  /**
+   * "picker": made by the checkpoint picker (AGT-22, on, files only), so Undo is offered whether or not the Replay lab
+   * is on. Absent: made by Replay, whose Undo shows only while the lab is on.
+   */
+  via?: "picker";
 }
 
 export interface BranchInfo {

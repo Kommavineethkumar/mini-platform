@@ -1,6 +1,6 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
-import { COLLAB_ROLES, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
 import { parseModeRequest, type TakeoverMode } from "./island";
@@ -104,6 +104,8 @@ export type AppMessage =
   /** Phone as a remote hand (labs): what the frame's press did, answering the shell's `hand.press`. */
   | HandDoneMessage
   | { type: "selection"; text: string; rect?: { x: number; y: number; w: number; h: number }; editable?: boolean; url?: string; title?: string; private?: boolean }
+  /** Flow BRW-21: the Browser's right-click menu ran one of the Lasso card's text shortcuts (the shell acts on it only from the Browser's frame). */
+  | { type: "lasso.run"; action: LassoRunAction; text: string; rect?: { x: number; y: number; w: number; h: number }; url?: string; title?: string }
   /** Liquid Glass: the app's `data-glass` elements, in its viewport (state/glassBridge.ts, CONTRACT § 5). */
   | { type: "glass.panels"; panels: GlassPanelReport[] }
   | { type: "contextMenu"; id?: string; items: MenuSpec[]; x?: number; y?: number }
@@ -373,6 +375,21 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
         ...(isPrivate ? { private: true } : {}),
       };
     }
+    case "lasso.run": { // flow BRW-21: a Lasso shortcut from the Browser's right-click menu, on the text it names
+      if (typeof d.action !== "string" || !(LASSO_RUN_ACTIONS as readonly string[]).includes(d.action)) return null;
+      if (typeof d.text !== "string") return null;
+      const text = d.text.trim().slice(0, 4000);
+      if (!text) return null;
+      const r = isObj(d.rect) ? d.rect : undefined;
+      const [x, y, w, h] = [num(r?.x), num(r?.y), num(r?.w), num(r?.h)];
+      const rect = x !== undefined && y !== undefined && w !== undefined && h !== undefined && w >= 0 && h >= 0 ? { x, y, w, h } : undefined;
+      let url: string | undefined;
+      if (typeof d.url === "string" && d.url.length <= 2048) { try { if (/^https?:$/.test(new URL(d.url).protocol)) url = d.url; } catch { /* not a URL: dropped */ } }
+      return {
+        type: "lasso.run", action: d.action as LassoRunAction, text,
+        ...(rect ? { rect } : {}), ...(url ? { url } : {}), ...(typeof d.title === "string" ? { title: d.title.slice(0, 300) } : {}),
+      };
+    }
     case "glass.panels": {
       const panels = parseGlassPanels(d.panels);
       return panels ? { type: "glass.panels", panels } : null;
@@ -637,6 +654,8 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
       return { type: "layoutEdit.sitesWanted" };
     case "layoutEdit.siteRevert":
       return isSiteKey(d.site) ? { type: "layoutEdit.siteRevert", site: d.site } : null;
+    case "layoutEdit.siteEdit":
+      return { type: "layoutEdit.siteEdit" };
     case "layoutEdit.page": {
       const msg = parsePageMessage(d.msg);
       return isSiteKey(d.site) && msg ? { type: "layoutEdit.page", site: d.site, msg } : null;

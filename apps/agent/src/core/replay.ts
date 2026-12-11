@@ -58,7 +58,7 @@ function outsideOf(run: Run, runs: Readonly<Record<string, Run | undefined>>, co
 }
 
 /** True when a run changed something in Mini (a write that was not simulated). */
-const wroteLocally = (run: Run) => run.steps.some((s) => s.status === "ok" && !s.simulated && s.kind === "tool" && (s.risk === "write_local" || s.risk === "destructive"));
+export const wroteLocally = (run: Run) => run.steps.some((s) => s.status === "ok" && !s.simulated && s.kind === "tool" && (s.risk === "write_local" || s.risk === "destructive"));
 
 /**
  * What a rewind to just before the person's message `itemId` covers: the message and every turn after it, the files

@@ -133,14 +133,14 @@ try {
   /** The view again after a reload: the run record is what it shows. */
   const card = (f) => f.locator('section[aria-label="Change set"]');
   const button = (f, name) => card(f).getByRole("button", { name, exact: true });
-  const outcomes = async (f) => Object.fromEntries(await card(f).locator('ul[aria-label="Write set"] li').evaluateAll((lis) => lis.map((li) => [li.querySelector("code")?.textContent ?? "", li.textContent ?? ""])));
+  const outcomes = async (f) => Object.fromEntries(await card(f).locator('table[aria-label="Write set"] tbody tr').evaluateAll((rows) => rows.map((tr) => [tr.querySelector("code")?.textContent ?? "", tr.textContent ?? ""])));
 
   // First, on a clean repo: rejecting a proposal writes nothing.
   const runId2 = await dryRun();
   const c2 = await runView(runId2);
   await check("rejecting a whole proposal writes nothing", async () => {
     await button(c2.frame, "Review the change set").click({ timeout: 30000 }).catch(async (e) => { throw new Error(`${e.message.split("\n")[0]}\n  card: ${await card(c2.frame).textContent().catch(() => "none")}`); });
-    await button(c2.frame, "Reject").click();
+    await button(c2.frame, "Don’t allow").click();
     await waitFor("the rejection", async () => /Rejected/.test(await card(c2.frame).textContent()) || undefined, 20000);
     assert(status().length === 0, `the repo changed: ${status()}`);
   });
@@ -156,7 +156,7 @@ try {
     await card(a.frame).waitFor();
     assert((await card(a.frame).textContent()).includes("Not atomic"), "no Not atomic label");
     await button(a.frame, "Review the change set").click();
-    await card(a.frame).locator('ul[aria-label="Write set"]').waitFor({ timeout: 30000 });
+    await card(a.frame).locator('table[aria-label="Write set"]').waitFor({ timeout: 30000 });
     const o = await outcomes(a.frame);
     assert(JSON.stringify(Object.keys(o).sort()) === JSON.stringify(WRITES.map((w) => w.path).sort()), `write set: ${JSON.stringify(o)}`);
     assert(status().length === 0, "reviewing wrote something");
