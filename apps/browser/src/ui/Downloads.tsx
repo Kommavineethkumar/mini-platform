@@ -44,7 +44,7 @@ export function DownloadsPopover({ x, y, onClose }: { x: number; y: number; onCl
           {d.path && d.state === "completed" && <IconButton icon="copy" label={`Copy the location of ${d.name}`} size={14} onClick={() => {
             if (!live.current) return;
             const path = reviewedDownload(d)?.path;
-            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location");
+            if (path) void copyAndToast(path, "Location copied", "Couldn't copy the location", () => live.current && reviewedDownload(d)?.path === path);
           }} />}
           {d.state === "started" && <Button size="sm" kind="ghost" disabled={cancelling.includes(d.id)} onClick={() => actOnList(() => void cancelDownload(d.id))}>{cancelling.includes(d.id) ? "Cancelling…" : "Cancel"}</Button>}
           <IconButton icon="x" label={`Remove ${d.name} from the list`} size={13} onClick={() => actOnList(() => removeDownload(d.id))} />
