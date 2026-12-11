@@ -70,6 +70,8 @@ All other keys (`id`, `name`, `material`, `radius`, `layout`, `frame`, `frameOpt
 
 The last row is intended. An older shell refuses the file whole; it never draws half of it.
 
+The person's own format 2 packs are stored under `mini.themePacks.v2`, not in `mini.themePacks`. An older shell reads and rewrites only `mini.themePacks` (an add or a drop saves it without any file it refused), so a format 2 pack kept there would be erased by one run of that shell. Under a key it never reads, the pack survives a rollback and is there when the person returns, and the older shell is never handed a file it would mis-read. Format 1 packs stay in `mini.themePacks`. A format 2 pack found in `mini.themePacks` is still read and is moved to the new key at the next save. `mini.themePacks.installed` is a cache rebuilt from the installed apps and needs no care.
+
 `pack.format` is stored on the parsed pack (`1 | 2`). `pack.look` is `{ scales, components } | undefined`.
 
 ### 1.3 `scales`

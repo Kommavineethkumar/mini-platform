@@ -688,17 +688,27 @@ export const PACK_LS = "mini.themePack";
 export const USER_PACKS_LS = "mini.themePacks";
 export const USER_PACKS_MAX = 24;
 
-function readUserPacks(): ThemePack[] {
+/** Format 2 packs are kept apart from `USER_PACKS_LS`. A shell from before format 2 refuses such a file whole, and its next add or drop rewrites its own key without what it refused; a key it never reads cannot be rewritten by it, so rolling back and returning keeps the person's themes. */
+export const USER_PACKS_V2_LS = "mini.themePacks.v2";
+
+function readUserPackKey(key: string, only2: boolean): ThemePack[] {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(USER_PACKS_LS) ?? "[]");
+    const v: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     if (!Array.isArray(v)) return [];
     const out: ThemePack[] = [];
     for (const raw of v.slice(0, USER_PACKS_MAX)) {
       const r = parseThemePack(raw);
-      if (r.ok && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
+      if (r.ok && (!only2 || r.pack.format === 2) && !isBuiltinId(r.pack.id) && !out.some((p) => p.id === r.pack.id)) out.push(r.pack);
     }
     return out;
   } catch { return []; }
+}
+/** Both keys. A format 2 pack still in `USER_PACKS_LS` (written before they had a key of their own) is read, and moves at the next save; the same id in both keys is the one in `USER_PACKS_V2_LS`. */
+function readUserPacks(): ThemePack[] {
+  const byId = new Map<string, ThemePack>();
+  for (const p of readUserPackKey(USER_PACKS_LS, false)) byId.set(p.id, p);
+  for (const p of readUserPackKey(USER_PACKS_V2_LS, true)) byId.set(p.id, p);
+  return [...byId.values()].slice(0, USER_PACKS_MAX);
 }
 /** The packs a person has added on this device. */
 export const userPacks = signal<readonly ThemePack[]>(readUserPacks());
@@ -761,7 +771,12 @@ export const packFrame = computed<PackFrame>(() => {
 
 function saveUserPacks(next: readonly ThemePack[]): void {
   userPacks.value = next;
-  try { localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.map(packFile))); } catch { /* private mode: kept for this window only */ }
+  const two = next.filter((p) => p.format === 2);
+  try {
+    // The key an older shell does not read goes first: if the second write fails, a format 2 pack is still stored.
+    if (two.length) localStorage.setItem(USER_PACKS_V2_LS, JSON.stringify(two.map(packFile))); else localStorage.removeItem(USER_PACKS_V2_LS);
+    localStorage.setItem(USER_PACKS_LS, JSON.stringify(next.filter((p) => p.format !== 2).map(packFile)));
+  } catch { /* private mode: kept for this window only */ }
 }
 
 /**
