@@ -23,6 +23,8 @@ export interface InstallTarget {
   icon?: string;
   category?: string;
   appId?: string;
+  /** Programs the listing says the app runs on this computer; checked when the flow opens. */
+  needs?: string[];
   /** Set when updating: the install keeps its scope and new permissions are marked. */
   updating?: ShellApp;
   updateOffer?: { version: string; expectedSource?: string; expectedSha256?: string };
@@ -107,8 +109,33 @@ export function InstallFlow(props: {
           ))}
         </div>
       )}
+      {!target.updating && <NeedsNote names={target.needs} />}
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+/**
+ * The programs the app runs on this computer (`needs` in its listing) and which of them the host found. Information only: it
+ * never blocks an install, and when the host cannot say it just lists them.
+ */
+export function NeedsNote({ names }: { names: string[] | undefined }) {
+  const [found, setFound] = useState<Record<string, boolean> | undefined>();
+  const key = names?.join(",") ?? "";
+  useEffect(() => {
+    setFound(undefined);
+    if (!key) return;
+    let live = true;
+    api.programsOnPath(key.split(",")).then((r) => { if (live) setFound(r.programs); }, () => undefined);
+    return () => { live = false; };
+  }, [key]);
+  if (!names?.length) return null;
+  const missing = found ? names.filter((n) => !found[n]) : [];
+  return (
+    <p role="status" data-testid="install-needs" style={{ margin: 0, fontSize: textPx(12.5), color: missing.length ? "var(--warn-ink)" : undefined }} class={missing.length ? undefined : "muted"}>
+      {`Runs ${names.join(", ")} on this computer. `}
+      {!found ? null : missing.length ? `Not found: ${missing.join(", ")}. Install ${missing.length === 1 ? "it" : "them"} first, or this app will not work.` : "Found on this computer."}
+    </p>
   );
 }
 
@@ -255,6 +282,7 @@ export function ReviewDialog(props: {
           {capabilitySummary(lines.map((l) => ({ ...(l.constraints as object), id: l.id, reason: l.reason ?? "" })))}
         </p>
       )}
+      <NeedsNote names={props.target.needs} />
       {lab ? <CapabilityMap lines={mapLines} appName={review.app.name} onToggle={stale ? undefined : toggle} busy={props.busy} /> : (
         <div>
           <div class="cap">Permissions</div>

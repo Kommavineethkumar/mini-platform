@@ -578,6 +578,8 @@ export const api = {
     return req<ShellApp[]>("GET", `/api/v1/apps?${q}`);
   },
   app: (id: string) => req<InstalledApp & { grants: Grant[]; settings: Record<string, unknown>; storageBytes?: number; uninstallReview?: { keep: string; purge: string } }>("GET", `/api/v1/apps/${id}`),
+  /** Which of these program names are on this computer, found the way Mini finds the programs it starts. */
+  programsOnPath: (names: string[]) => req<{ programs: Record<string, boolean> }>("GET", `/api/v1/catalog/programs${q({ names: names.join(",") })}`),
   catalog: (search?: string) => req<CatalogEntry[]>("GET", `/api/v1/catalog${q({ context: "current", q: search })}`),
   catalogWithStatus: async (): Promise<CatalogWithStatus> => {
     const catalog = await req<CatalogWithStatus | CatalogEntry[]>("GET", "/api/v1/catalog?context=current&includeStatus=1");

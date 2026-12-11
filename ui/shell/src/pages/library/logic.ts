@@ -16,7 +16,7 @@ export type RichEntry = CatalogEntry & {
   summary?: string | null;
   keywords?: string[];
   /** The publisher's own listing text, as the packer wrote it (`listing/listing.json`); only the web address is read here. */
-  listing?: { homepage?: string | null } | null;
+  listing?: { homepage?: string | null; needs?: unknown } | null;
   screenshots?: Screenshot[];
   whatsNew?: string | null;
   installedVersion?: string | null;
@@ -75,6 +75,12 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
   return out;
+}
+
+/** The programs a listing says the app runs on this computer (`needs` in listing.json): plain program names only, whatever else a catalogue sent. */
+export function programsOf(e: { listing?: { needs?: unknown } | null }): string[] {
+  const raw = e.listing?.needs;
+  return Array.isArray(raw) ? [...new Set(raw.filter((n): n is string => typeof n === "string" && /^[a-z0-9][a-z0-9._+-]{0,63}$/.test(n)))].slice(0, 8) : [];
 }
 
 /** The publisher's website, only when it is an ordinary web address: a listing is the publisher's text and must not become a script or file link. */

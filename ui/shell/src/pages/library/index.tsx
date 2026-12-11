@@ -32,7 +32,7 @@ import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
 import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { KIND_CHIPS, canSummary, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
+import { KIND_CHIPS, canSummary, programsOf, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 type GrowView = "garden" | "list";
 const GROW_VIEW_KEY = "mini.grow.view";
@@ -90,12 +90,12 @@ export function LibraryPage(props: PageProps) {
       openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })} />;
   }
 
-  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined });
+  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined, needs: programsOf(e) });
   const update = (e: RichEntry) => {
     if (catalog.error) return;
     const cur = apps.data?.find((a) => a.id === e.packageId);
     if (!cur) { props.toast("Mini couldn’t verify the installed copy. Check for updates again.", undefined, "error"); return; }
-    setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, updating: cur,
+    setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.packageId, needs: programsOf(e), updating: cur,
       updateOffer: { version: e.version, expectedSource: e.source, expectedSha256: e.sha256 } });
   };
   const openSettings = (id: string) => { setSelected(undefined); props.navigate("library", { appId: id }); };
