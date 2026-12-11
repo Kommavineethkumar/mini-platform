@@ -79,6 +79,31 @@ it("discards the earlier selected order’s response after opening another timel
   expect(root.textContent).toContain("earlier milestones are not shown");
 });
 
+it("does not open work order rows retired by an explicit refresh", async () => {
+  let lists = 0;
+  let finish!: (data: unknown) => void;
+  const refreshed = new Promise(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (_account, method, path) => {
+    expect(method).toBe("GET");
+    if (!path.endsWith("/work-orders")) return timeline("fresh", "delivery-fresh");
+    return ++lists === 1 ? { sent: [row("old", "Old fixture")], received: [] } : refreshed;
+  });
+  await show();
+  const control = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label || b.getAttribute("aria-label") === label);
+  await vi.waitFor(() => expect(control("Refresh work orders")).toBeTruthy());
+  const refresh = need(control("Refresh work orders"), "refresh work orders");
+  const old = need(control("View timeline for Old fixture (old)"), "old timeline");
+  await act(() => { refresh.click(); old.click(); refresh.click(); });
+  expect(root.textContent).toContain("Loading work orders");
+  expect(fx.request.mock.calls.some(call => String(call[2]).includes("/old/"))).toBe(false);
+  expect(lists).toBe(2);
+
+  await act(async () => { finish({ sent: [row("fresh", "Fresh fixture")], received: [] }); });
+  await click("View timeline for Fresh fixture (fresh)");
+  await vi.waitFor(() => expect(root.querySelector('section[aria-label="Work order timeline"]')?.textContent).toContain("Fresh fixture"));
+  expect(fx.request.mock.calls.filter(call => String(call[2]).endsWith("/timeline"))).toHaveLength(1);
+});
+
 it("opens only the original read-only delivery when this Portal lacks the timeline route", async () => {
   fx.request.mockImplementation(async (_account, method, path) => {
     expect(method).toBe("GET");
