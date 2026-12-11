@@ -13759,8 +13759,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "59b4e9263555b2bfce3541c91413c872e5f0fd2a0e2053a8e786cb23e6f411b4",
-    "size": 159249,
+    "sha256": "f3f1f5a95bb7fd21397777aa91fea432032893641a4241404a39472a99ee0b1b",
+    "size": 159263,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",

@@ -158,6 +158,28 @@ describe("the River in Schedule", () => {
     expect(root.textContent).toContain("back off the river");
   });
 
+  it("does not plan a task from the River control after the lab is turned off", async () => {
+    await act(async () => render(<App />, root));
+    const openRiver = async () => {
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      await act(() => need(button("River"), "River").click());
+      await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+      await act(() => need(buttonStarting("Write the release notes"), "task").click());
+      return need(buttonStarting("Plan here"), "Plan here");
+    };
+    const oldPlan = await openRiver();
+    await act(async () => { mock.onSettings?.({ labsRiver: false }); oldPlan.click(); });
+    expect(mineUpdate).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+
+    await act(() => mock.onSettings?.({ labsRiver: true }));
+    const plan = await openRiver();
+    await act(async () => { plan.click(); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+  });
+
   it("shows no undo from a plan that finished after the lab was turned off", async () => {
     let finish: () => void = () => {};
     mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
