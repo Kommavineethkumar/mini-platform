@@ -179,3 +179,43 @@ describe("menu rows highlight at once", () => {
     expect((rules["tokens.css"] ?? []).some((r) => parts(r.sel).some((p) => p.startsWith(".mi:hover")))).toBe(true);
   });
 });
+
+describe("plain and ghost buttons answer a press with a colour at every motion level", () => {
+  const tok = rules["tokens.css"] ?? [];
+  const idx = (re: RegExp) => tok.findIndex((r) => !r.at && parts(r.sel).some((p) => re.test(p)));
+  const GHOST = /^\.btn\.ghost:active:not\(:disabled\):where\(:not\(\[aria-disabled="true"\]\)\)$/;
+  const PLAIN = /^\.btn:not\(\.primary, \.danger, \.ghost, \.mini-linkbtn\):active:not\(:disabled\):where\(:not\(\[aria-disabled="true"\]\)\)$/;
+
+  it("a ghost button presses to --press, after its hover rule so the press wins over the hover", () => {
+    const at = idx(GHOST);
+    expect(at, "a .btn.ghost:active rule").toBeGreaterThan(-1);
+    expect(tok[at]?.body).toMatch(/^background-color:\s*var\(--press\);?$/);
+    expect(at).toBeGreaterThan(idx(/^\.btn\.ghost:hover:not\(:disabled\)$/));
+  });
+
+  it("a plain button presses a step past its own fill and keeps its shadow, so the ring does not jump", () => {
+    const at = idx(PLAIN);
+    expect(at, "a plain .btn:active rule").toBeGreaterThan(-1);
+    expect(tok[at]?.body).toMatch(/^background-color:\s*color-mix\(in srgb, var\(--pill\), var\(--ink\) 8%\);?$/);
+    expect(tok[at]?.body).not.toMatch(/box-shadow|filter|background-image|!important/);
+    // after the plain hover rule (which only sets the shadow), so it wins over it
+    expect(at).toBeGreaterThan(idx(/^\.btn:hover:not\(:disabled\)$/));
+  });
+
+  it("--pill, the plain fill, is a colour in every scheme and material (so the mix is defined), never a gradient", () => {
+    const defs = [...(sources["tokens.css"] ?? "").matchAll(/--pill\s*:\s*([^;]+);/g)].map((m) => (m[1] ?? "").trim());
+    expect(defs.length).toBeGreaterThanOrEqual(4);
+    for (const d of defs) expect(d).toMatch(/^(#[0-9a-f]{3,8}|rgba?\([^)]*\))$/i);
+  });
+
+  it("the colour rides the button's own transition, which lists background-color, and no motion block turns it off", () => {
+    const rest = tok.filter((r) => !r.at && parts(r.sel).includes(".btn") && /(?<![-\w])transition\s*:/.test(r.body));
+    expect(rest.length).toBeGreaterThan(0);
+    expect(rest.map((r) => /(?<![-\w])transition\s*:\s*([^;]+)/.exec(r.body)?.[1] ?? "").some((t) => /background-color var\(--dur-fast\) var\(--ease\)/.test(t))).toBe(true);
+    // reduced and off keep the colour (the transform is what they drop): no rule scoped to a motion level touches .btn's background
+    const motion = tok.filter((r) => /data-motion/.test(r.sel) && /\.btn/.test(r.sel) && /:active/.test(r.sel));
+    expect(motion.length).toBeGreaterThan(0);
+    for (const r of motion) expect(r.body, r.sel).toMatch(/^transform:\s*none;?$/);
+  });
+});
+

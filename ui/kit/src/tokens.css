@@ -522,6 +522,11 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
+/* A plain or ghost button answers a press with a colour at every motion level (the scale above is 1 under reduced and off, so nothing
+   else would): the ghost takes the press fill, after its hover rule; the plain one a step past its own fill, and keeps its shadow so the
+   ring does not jump. Not the link button (it has no fill), not a button that only looks disabled. */
+.btn.ghost:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--press); }
+.btn:not(.primary, .danger, .ghost, .mini-linkbtn):active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--pill), var(--ink) 8%); }
 .ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--fill2); }
 /* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
 .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }

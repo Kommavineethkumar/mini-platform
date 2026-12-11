@@ -132,8 +132,9 @@ tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
   (the frame packs keep their own, see the follow-ups in the P1 notes).
 - Rows (`.row`, table and list rows, widget rows), segments, tabs, checkboxes, radios, switches and chips answer a press with a
   colour change and do not scale, so a sliding indicator is never pulled out of line.
-- Under reduced and off `--press-scale` is `1`. Icon buttons, primary and danger buttons still show a colour step; a plain or
-  ghost `.btn` has no colour rule for a press, so it shows nothing then (measured in the motion lab, P1 notes, Follow-up).
+- Under reduced and off `--press-scale` is `1`, so every press is a colour step then: icon buttons, primary and danger buttons
+  as before, a ghost `.btn` to `--press`, a plain `.btn` a step past its own fill (`--pill` mixed 8% toward the ink), with its
+  shadow unchanged. The colour is the same at all three motion levels; only the scale goes.
 
 **Tooltip**: icon-only controls in the shell show the kit tooltip (`ui/kit/src/tooltip.tsx`, `tooltip.css`) instead of the OS
 `title`: the label and, where there is one, the shortcut as keycaps. It opens after the pointer rests for `TOOLTIP_REST_MS`
