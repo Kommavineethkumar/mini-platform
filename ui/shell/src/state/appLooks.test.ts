@@ -5,8 +5,10 @@ import { signal } from "@preact/signals";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { markReady, registerFrame } from "../frame/bridge";
 import { APP_LOOKS_KEY, APP_LOOKS_LS, APP_LOOKS_MAX, appTextSize, appearanceMessage, appLooks, appLooksFromSettings, effectiveLook, isAppId, lookMessages, parseAppLooks, resetAllAppLooks, resetAppLook, setAppLook, startAppLookBridge } from "./appLooks";
-import { packById, setThemePack, userPacks } from "./themePack";
-import { ACCENTS, APPEARANCE_GRACE_MS, densityPref, setAppearanceDepsForTests, syncAppearance, transparencyPref } from "./appearance";
+import { withBoot } from "../frame/AppFrame";
+import { BUILTIN_PACKS, packById, packLook, setThemePack, userPacks, type ThemePack } from "./themePack";
+import { themePref } from "./store";
+import { ACCENTS, APPEARANCE_GRACE_MS, contrastPref, densityPref, setAppearanceDepsForTests, syncAppearance, transparencyPref } from "./appearance";
 
 let saved: [string, unknown][] = [];
 let clock = 1_000_000;
@@ -117,6 +119,82 @@ describe("effectiveLook and lookMessages", () => {
     expect(lookMessages("dev.c.app", "dark", looks, "system", "system", any, false).pack.tokens).toHaveProperty("ground");
   });
 
+});
+
+describe("the look a format 2 theme sends to apps", () => {
+  const looks = { "dev.a.app": { accent: "pink" as const } };
+  /** Night with a look: one fill that follows the accent and one that does not, so a wrong accent shows in `c`. */
+  const lookPack = (): ThemePack => ({
+    ...nightPack(), format: 2,
+    look: { scales: { radii: { btn: 12 } }, components: { "tile-accent": { rest: { fill: "$accent@8" } }, button: { rest: { radius: "$btn" } } } },
+  });
+  const pink = () => ACCENTS.find((a) => a.id === "pink") ?? ACCENTS[0];
+
+  it("a format 1 pack's message has no look key", () => {
+    const m = lookMessages("dev.c.app", "dark", looks, "system", "system", nightPack(), false);
+    expect("look" in m.pack).toBe(false);
+    expect(Object.keys(m.pack)).toEqual(["tokens", "layout", "frame"]);
+  });
+
+  it("a format 2 pack's message has look: { c, m }", () => {
+    const m = lookMessages("dev.c.app", "dark", looks, "system", "system", lookPack(), false);
+    expect(m.pack.look).toEqual({ c: expect.objectContaining({ "btn-r": "12px" }), m: [] });
+    expect(m.pack.look).toEqual(packLook(lookPack(), "dark"));
+  });
+
+  it("sends neither look nor c and m under Increase contrast", () => {
+    const m = lookMessages("dev.c.app", "dark", looks, "system", "more", lookPack(), false);
+    expect("look" in m.pack).toBe(false);
+    expect(m.pack.tokens).not.toBeNull();
+    const mb = JSON.parse(decodeURIComponent(withBootFor("dev.c.app", "dark", lookPack(), "more").split("&mb=")[1] ?? "{}")) as Record<string, unknown>;
+    expect(Object.keys(mb).sort()).toEqual(["d", "t"]);
+  });
+
+  it("a pack with no components sends no look", () => {
+    expect("look" in lookMessages("dev.c.app", "dark", looks, "system", "system", { ...nightPack(), format: 2, look: { scales: { radii: { btn: 12 } } } }, false).pack).toBe(false);
+  });
+
+  it("with a chosen accent the $accent values use the person's, not the pack's", () => {
+    const night = lookPack();
+    const chosen = lookMessages("dev.c.app", "dark", looks, "pink", "system", night, false);
+    expect(chosen.pack.look).toEqual(packLook(night, "dark", pink().dark));
+    expect(chosen.pack.look?.c["tilea-c"]).not.toEqual(packLook(night, "dark").c["tilea-c"]);
+    // An app's own choice counts the same way.
+    expect(lookMessages("dev.a.app", "dark", looks, "system", "system", night, false).pack.look).toEqual(packLook(night, "dark", pink().dark));
+  });
+
+  it("with the system accent the look uses the pack's own accent, and with none there is no accent option", () => {
+    const night = lookPack();
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", night, false).pack.look).toEqual(packLook(night, "dark", night.dark.accent ?? undefined));
+    // A pack with no accent of its own cannot use $accent (the file would be refused), so its look has none and still compiles.
+    const bare = { ...night, look: { components: { button: { rest: { radius: 12 } } } }, dark: { ...night.dark, accent: null, onAccent: null } } as ThemePack;
+    expect(lookMessages("dev.c.app", "dark", looks, "system", "system", bare, false).pack.look).toEqual(packLook(bare, "dark"));
+  });
+
+  /** `withBoot` for one theme, pack and contrast, as the frame builds its address. */
+  function withBootFor(appId: string, mode: "light" | "dark", pack: ThemePack, contrast: "system" | "more"): string {
+    const before = [themePref.value, contrastPref.value] as const;
+    userPacks.value = [...userPacks.value.filter((u) => u.id !== pack.id), pack];
+    setThemePack(pack.id);
+    themePref.value = mode;
+    contrastPref.value = contrast;
+    try { return withBoot("http://x/app?view=a", appId); } finally { themePref.value = before[0]; contrastPref.value = before[1]; userPacks.value = userPacks.value.filter((u) => u.id !== pack.id); setThemePack(null); }
+  }
+
+  it("the boot parameter carries c and m beside d and t, only when the look says something", () => {
+    const mb = (u: string) => JSON.parse(decodeURIComponent(u.split("&mb=")[1] ?? "{}")) as Record<string, unknown>;
+    const withLook = mb(withBootFor("dev.c.app", "dark", { ...lookPack(), id: "look-boot" }, "system"));
+    expect(Object.keys(withLook).sort()).toEqual(["c", "d", "t"]);
+    expect(withLook.d).toBe(1);
+    expect(Object.keys(mb(withBootFor("dev.c.app", "dark", nightPack(), "system"))).sort()).toEqual(["d", "t"]);
+  });
+
+  it("the encoded boot parameter stays within 4096 for every built-in pack and both modes (spec 4.5)", () => {
+    for (const pack of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
+      const u = withBootFor("dev.c.app", mode, pack, "system");
+      expect(encodeURIComponent(JSON.stringify(JSON.parse(decodeURIComponent(u.split("&mb=")[1] ?? "{}")))).length, `${pack.id} ${mode}`).toBeLessThanOrEqual(4096);
+    }
+  });
 });
 
 describe("setAppLook, resetAppLook, resetAllAppLooks", () => {

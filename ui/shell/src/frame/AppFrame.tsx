@@ -71,8 +71,12 @@ export function frameSrc(app: ShellApp, viewId: string, instance: string): strin
  */
 export function withBoot(url: string, appId: string): string {
   const theme = resolvedTheme.peek();
-  const tokens = lookMessages(appId, theme).pack.tokens;
-  return `${url}&mb=${enc(JSON.stringify({ d: theme === "dark" ? 1 : 0, t: tokens }))}`;
+  const { tokens, look } = lookMessages(appId, theme).pack;
+  // `c` and `m` only beside a look that says something; lookMessages leaves the look out under Increase contrast.
+  const mb: { d: number; t: Record<string, string> | null; c?: Record<string, string>; m?: string[] } = { d: theme === "dark" ? 1 : 0, t: tokens };
+  if (look && Object.keys(look.c).length > 0) mb.c = look.c;
+  if (look && look.m.length > 0) mb.m = look.m;
+  return `${url}&mb=${enc(JSON.stringify(mb))}`;
 }
 
 const GRANT_PATH = /^\/_grant\/[^\s?#\\]+$/;
