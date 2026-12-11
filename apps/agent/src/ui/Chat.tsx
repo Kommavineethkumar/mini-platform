@@ -648,7 +648,6 @@ function heroTagline(s: UiState): string {
   return apps ? `works through ${apps} ${apps === 1 ? "app" : "apps"}` : "works through your apps";
 }
 
-/** The chat's branches (when it has more than one) and where it was forked from. */
 /** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
 export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
   const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
@@ -662,6 +661,7 @@ export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversatio
   );
 }
 
+/** The chat's branches (when it has more than one) and where it was forked from. */
 export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
