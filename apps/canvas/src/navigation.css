@@ -1,7 +1,7 @@
 /* Command menu, presenting and links (navigation.tsx). Kept apart from styles.css so features can land side by side. */
 
 /* Command menu: a field over a list, inside the kit's dialog. */
-.canvas-app .canvas-cmd-input { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--ground); color: var(--ink); font: inherit; }
+.canvas-app .canvas-cmd-input { box-sizing: border-box; width: 100%; padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair); border-radius: var(--c-field-r, var(--r-md)); background: var(--ground); color: var(--ink); font: inherit; }
 .canvas-app .canvas-cmd-input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .canvas-app .canvas-cmd-list { margin: var(--sp-15) 0 0; max-height: min(50vh, 360px); overflow-y: auto; }
 .canvas-app .canvas-cmd-row { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-row-r, var(--r-sm)); cursor: default; }
