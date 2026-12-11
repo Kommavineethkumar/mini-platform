@@ -170,7 +170,7 @@ The homepage's Numbers section states the binary size and its limit. `node tools
 
 `pnpm test:tools` (the CI "Tool tests" step) runs this check on the committed page, so the page cannot drift from the record or from the catalog versions. It cannot see a new release build, so the `--binary` run above stays a manual release step until the figure below is settled. The homepage figure (19,324,864 bytes) trails the release builds that measured over the limit on 2026-12-05 and must be refreshed from a clean `node tools/binary-budget.mjs --json` run.
 
-The size budget is not yet a CI gate: `tools/binary-budget.mjs --strict` is not run by `.github/workflows`, because release builds measured over the 26,214,400-byte limit on 2026-12-05 and the gate would fail every release. Making it a gate means first either shrinking the binary or raising `DEFAULTS.budget` (a decision for the maintainers), then adding the `--strict` run after the release build.
+The release workflow's Linux job reports the binary against the size budget (`tools/binary-budget.mjs`, written to the job summary), but the step is `continue-on-error`, so it is not yet a gate: it is not run with `--strict` and cannot fail a release, because release builds measured over the 26,214,400-byte limit on 2026-12-05 and the gate would fail every release. Making it a gate means first either shrinking the binary or raising `DEFAULTS.budget` (a decision for the maintainers), then deleting `continue-on-error` from the "Binary size budget" step in `.github/workflows/release.yml` and adding `--strict`.
 
 ## Before publishing the direct beta
 

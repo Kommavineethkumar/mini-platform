@@ -394,6 +394,14 @@ jobs:
       - name: Package
         run: scripts/package-linux.sh
 
+      # Reports the release binary against the size budget in the job summary. It does not
+      # block the release yet: release builds measure over the 25 MiB limit (docs/RELEASING.md,
+      # "Size budget"). Once the binary is under its limit, or the limit is raised in
+      # tools/binary-budget.mjs, delete the continue-on-error line and add --strict.
+      - name: Binary size budget
+        continue-on-error: true
+        run: node tools/binary-budget.mjs --no-tools
+
       # The checks the .deb should always pass.
       - name: Check the packages
         run: |
