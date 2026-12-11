@@ -274,6 +274,27 @@ describe("Trash", () => {
     expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith(action === "cancel" ? "n_1" : "n_2", "local:ws_1");
   });
 
+  it("does not start a Notes delete after navigation while the draft is saving", async () => {
+    let finish!: (note: Awaited<ReturnType<typeof apiMocks.update>>) => void;
+    apiMocks.update.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await mount();
+    const input = host.querySelector("textarea");
+    if (!input) throw new Error("Missing Notes editor");
+    await act(() => { input.value = `${PLAN_TEXT}\nNew words`; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click(buttons(/^Delete note$/)[0]);
+    await act(() => { buttons(/^Delete$/)[0]?.click(); });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
+    const road = [...host.querySelectorAll<HTMLButtonElement>("button.item")].find(b => b.querySelector(".title")?.textContent === "Roadmap");
+    await click(road);
+    await act(async () => { finish({ ...PLAN, text: input.value }); });
+    await vi.waitFor(() => expect(host.querySelector(".bar .grow")?.textContent).toBe("Roadmap"));
+    expect(apiMocks.remove).not.toHaveBeenCalled();
+    expect([...host.querySelectorAll(".item .title")].map(t => t.textContent)).toEqual(["Plan", "Roadmap"]);
+    await click(buttons(/^Delete note$/)[0]);
+    await click(buttons(/^Delete$/)[0]);
+    expect(apiMocks.remove).toHaveBeenCalledExactlyOnceWith("n_2", "local:ws_1");
+  });
+
   it("delete moves the note to Trash and the toast's Undo restores it", async () => {
     await mount();
     await click(buttons(/^Delete note$/)[0]);
