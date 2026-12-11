@@ -11,11 +11,14 @@
 // A cut site can be cut on every site ("Cut everywhere", BRW-20 content blocking), on a press, and lifted the same way;
 // a site's pause holds those too, and a site its own company runs is never cut on that company's pages. A site cut on
 // every site can be let through on this one ("Let through here", BRW-20 per-site toggle), on a press, and cut here again.
+// Sites Mini's list knows as ads, analytics, session recording or marketing are gathered in one line, "Cut these 3"
+// (core/xrayTrackers.ts): one press cuts them on this site, Which lists them first, and Undo lifts exactly that press.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type StoredResult } from "../webview";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
+import { trackersButton, trackersDone, trackersLine, trackersOf, trackersTitle } from "../core/xrayTrackers";
 import { cuts, cutsForPage, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setLetThrough, setPaused } from "../xrayCuts";
 
 /** Rows shown before "Show all". */
@@ -64,6 +67,7 @@ export function XraySection({ wvId }: { wvId: string }) {
       {failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{failed}</div>}
       {x && <div style={{ fontSize: "var(--fs-sm)" }}>{xraySummary(x)}</div>}
       {grouped && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{grouped}</div>}
+      {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
@@ -132,6 +136,44 @@ function OwnerItem({ row, page, cut, onCut }: { row: OwnerRow; page: string; cut
         </ul>
       )}
     </li>
+  );
+}
+
+/** Known trackers in one line: "Mini knows 3 of these sites as ads and analytics." with Which and "Cut these 3". The press
+ *  cuts them on this site only, like each row's Cut; Undo then lifts the ones that press cut and this site still cuts. */
+function TrackersPart({ x, page, here, cut, letThrough, onCut, onReload }: { x: Xray; page: string; here: string[]; cut: string[]; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onReload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState<string[] | null>(null);
+  const t = trackersOf(x, page, cut, letThrough);
+  const undoable = done ? done.filter((s) => here.includes(s)) : [];
+  if (done && undoable.length) {
+    return (
+      <div class="xray-trackers" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", paddingTop: "var(--sp-1)" }}>
+        <span>{trackersDone(undoable.length, page)}</span>
+        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+          <Button size="sm" kind="ghost" title="Reload this page" onClick={onReload}>Reload</Button>
+          <Button size="sm" kind="ghost" title={`Let pages of ${page} load from ${undoable.length === 1 ? "it" : "them"} again`} onClick={() => { onCut(undoable, false); setDone(null); }}>Undo</Button>
+        </span>
+      </div>
+    );
+  }
+  if (!t.sites.length) return null;
+  return (
+    <div class="xray-trackers" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", paddingTop: "var(--sp-1)" }}>
+      <div style={rowStyle}>
+        <span style={nameStyle}>{trackersLine(t)}</span>
+        <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
+          <Button size="sm" kind="ghost" expanded={open} title="The sites this would cut" onClick={() => setOpen(!open)}>Which</Button>
+          <Button size="sm" kind="ghost" title={trackersTitle(t, page)} onClick={() => { const sites = t.sites; onCut(sites, true); setDone(sites); setOpen(false); }}>{trackersButton(t)}</Button>
+        </span>
+      </div>
+      {open && (
+        <ul aria-label="Sites this would cut" style={{ listStyle: "none", margin: 0, padding: "0 0 0 var(--sp-2)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
+          {t.sites.map((site) => <li key={site} style={rowStyle}><CutName site={site} /></li>)}
+        </ul>
+      )}
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{`From Mini's own list, on ${page} only. Files, fonts, video, payments and chat stay.`}</div>
+    </div>
   );
 }
 
