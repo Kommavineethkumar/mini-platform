@@ -34,6 +34,7 @@ import { RunSummaryCard } from "./RunSummaryCard";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
+import { WorktreeDoneCard, showsWorktreeDone } from "./WorktreeDoneCard";
 
 // The bot pages, sheets and header carry the bot catalog, pack and test code; a plain chat never needs them.
 const BotCreateSheet = lazyModule(() => import("./bots/Create").then((m) => m.BotCreateSheet));
@@ -943,6 +944,9 @@ export function Chat({ c }: { c: Controller }) {
                 ) : (
                   <Skeleton key={it.id} width="50%" />
                 ),
+              )}
+              {c.mini.git && currentRun && showsWorktreeDone(conv, currentRun, !!s.sessions[conv.id]?.running) && (
+                <WorktreeDoneCard key={`${conv.id}:${currentRun.id}`} c={c} conv={conv} run={currentRun} running={!!s.sessions[conv.id]?.running} />
               )}
               {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
               {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}

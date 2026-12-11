@@ -3942,3 +3942,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   (the per-run "Rewind files" panel still has the box). The mock's "Add a checkpoint" in Files and an automatic checkpoint
   "before the agent edits" are not built; the Agent keeps its run checkpoints as before. Not looked at in a running Mini
   window.
+
+## Flows AGT-06 and AGT-25: review report chips, and the "Done in the worktree" card (`agent.html#flow=AGT-06`, `#flow=AGT-25`; on by default, no Labs entry)
+
+- Already on main: the review report card (findings by severity, Critical / Warning / Suggestion / Praise, each finding
+  with a prompt offering a fix button), the worktree thread dialog, and in the Inspector's Changes pane, Create PR (after a
+  commit there) and "Remove worktree…" (with "Also delete the branch"). Missing: the count chip row that filters the
+  findings, the vision's button wording, and any card in the thread when a worktree run is done.
+- Built, AGT-06: the counts over a review report are a row of toggle chips, "1 critical · 2 warnings · 3 suggestions"
+  (the shipped severity names kept). Pressing one shows only that severity's findings, pressing it again (or "Show all")
+  shows them all. The row is a named group ("Show findings by severity"); each chip is a button with `aria-pressed`;
+  Left/Right/Up/Down, Home and End move between chips; a status line reads "Showing 2 warnings of 6 findings." and the list
+  is named "Findings: warnings". A filter whose severity leaves the report is dropped. The fix button reads "Ask for the
+  fix" (named "Ask for the fix: <title>"), then "Asked for the fix", as before.
+- Built, AGT-25: when the last run of a worktree thread finishes (`done`) and nothing runs on it, the thread ends with a
+  card "Done in the worktree · N files changed" that names the branch, its base and folder, and the changed files (commits
+  since the base commit, then edits not committed, each once; the first 8 named, the rest counted). It offers Review
+  changes (opens the Changes pane), Create PR (held until everything is committed, then the same `gitCreatePR` push the
+  Changes pane uses, on the person's click) and "Remove worktree…" (the same confirm, "Also delete the branch", and
+  `removeWorktree` call). Nothing shows when the worktree has no changes.
+- Not offered: Merge into the base branch, and a separate Discard. host.git (sdk/js/src/git.ts) has no merge operation,
+  so a merge would need the Rust host; the card says a PR brings the work into the base branch, and removing the worktree
+  with its branch is the discard. No new permission: every git write is one the Changes pane already makes.
+- On by default: both parts work fully inside the Agent, need nothing from the Rust host, send nothing new off the device
+  (Create PR's push is the existing one, on a click) and give the agent nothing new.
+- Code: apps/agent/src/ui/PlanReviewCards.tsx (`ReviewCard` filter, `severityCount`, `filterLine`), apps/agent/src/ui/
+  WorktreeDoneCard.tsx (`WorktreeDoneCard`, `worktreeDone`, `showsWorktreeDone`), apps/agent/src/ui/Chat.tsx (renders the
+  card after the thread's items), apps/agent/src/ui/agent.css (`.ag-wt-done*`, `.review-count-dot`).
+  Tests: apps/agent/test/review-card-filter.test.tsx (counts, filter and Show all, keys, fix label, dropped filter, words),
+  test/worktree-done-card.test.tsx (files, no card without changes, more count, Create PR held then pushed once, Remove
+  confirm, no merge, no base), test/ui-v2-workspace.test.tsx ("AGT-25 · Done in the worktree", card in the thread; the
+  fix test renamed), test/review-card-single-fix.test.tsx (new label).
+- Left: Merge into the base branch (needs a host.git merge op in crates/mini-caps); a Repository field in the worktree
+  dialog (BUILD.md); the card is not dismissible on its own (it goes when the worktree is removed). Not looked at in a
+  running Mini window.

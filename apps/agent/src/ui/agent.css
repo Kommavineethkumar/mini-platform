@@ -883,7 +883,7 @@ button.bot-working-open:hover { background: var(--wash); }
 @media (forced-colors: active) {
   .bs-sidebar, .bs-card, .bs-stat, .bs-trigger-card, .bs-handoff-row, .bs-dlq-row, .bs-preview-card, .bs-circuit, .bs-badge, .bs-table-wrap,
   .ag-inspector, .ag-inspector-sheet, .ag-palette, .ag-plus-menu, .ag-mention-menu, .ag-queue-chip, .ag-fork-badge, .ag-ctx-bar,
-  .diff-card, .plan-card, .review-card, .review-finding, .term-view, .read-view, .subagent-card, .sub-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
+  .diff-card, .plan-card, .review-card, .review-finding, .ag-wt-done, .term-view, .read-view, .subagent-card, .sub-card, .ask-part, .md-table-wrap { border: 1px solid CanvasText; box-shadow: none; }
   .bs-bot[aria-current="true"], .bs-tpl[aria-pressed="true"], .bs-day[aria-pressed="true"], .ag-palette-item[aria-selected="true"], .ag-filter-bar button[aria-pressed="true"], .ag-imode-seg button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .bs-dot, .ag-status-dot { border: 1px solid CanvasText; }
   .diff-add { border-left: 3px solid Highlight; }
@@ -1275,6 +1275,14 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-commit textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font: inherit; }
 .ag-commit-acts { display: flex; align-items: center; gap: var(--sp-15); }
 .ag-worktree-box { display: flex; flex-direction: column; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+/* AGT-25: the "Done in the worktree" card at the end of a worktree thread (WorktreeDoneCard.tsx). */
+.ag-wt-done { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; margin-top: var(--sp-2); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--agent-line); border-radius: var(--r-xl); background: var(--raised); font-size: var(--fs-sm); }
+.ag-wt-done-head { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
+.ag-wt-done-where { overflow-wrap: anywhere; }
+.ag-wt-done-files { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
+.ag-wt-done-files li { max-width: 100%; padding: 1px var(--sp-15); overflow: hidden; border-radius: var(--r-pill); background: var(--wash); color: var(--muted); font-family: var(--mono); font-size: var(--fs-micro); text-overflow: ellipsis; white-space: nowrap; }
+.ag-wt-done-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.review-count-dot { color: var(--muted); }
 .ag-changes-sep { height: 1px; background: var(--hair); margin: var(--sp-15) 0; }
 .ag-wt-badge { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag-wt-pill { border: 0; background: transparent; padding: 0; cursor: pointer; }
