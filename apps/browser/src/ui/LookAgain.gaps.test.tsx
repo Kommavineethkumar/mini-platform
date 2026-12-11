@@ -209,7 +209,7 @@ describe("A step for removed paragraphs", () => {
     for (const r of runs) { expect(r.script).not.toContain("Bravo"); expect(r.script).not.toContain("Echo"); }
   });
 
-  it("offers Show in page in the panel for removals only, and keeps no quiet marks for such a page", async () => {
+  it("offers Show in page in the panel for removals only", async () => {
     await visit("t1", P("Alpha"), P("Bravo"), P("Charlie"), P("Echo"));
     t += DAY * 2;
     await visit("t1", P("Alpha"), P("Charlie"));
@@ -219,9 +219,92 @@ describe("A step for removed paragraphs", () => {
     await click(show);
     expect(root.querySelector(".la-panel .la-before-gap")?.textContent).toContain("Removed here:");
     expect(root.querySelector(".la-panel li.la-cur")?.classList.contains("la-removed")).toBe(true);
-    // Leaving with one still unseen keeps nothing to draw again: there are no marks on that page.
+  });
+});
+
+describe("Removal stops kept until every one is seen", () => {
+  const ONLY = [P("Alpha"), P("Charlie")];
+  /** A page whose only changes are two removed paragraphs; the person steps to the first (Bravo) and leaves. */
+  const leftOneUnseen = async () => {
+    await visit("t1", P("Alpha"), P("Bravo"), P("Charlie"), P("Echo"));
+    t += DAY * 2;
+    await visit("t1", ...ONLY);
+    await click(must(button("Show where text was removed")));
+    expect(count()).toBe("1 of 2");
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+  };
+
+  it("come back as controls only on the next look, with the page asked nothing, and Next settles the page", async () => {
+    await leftOneUnseen();
+    // A reload: the page is read again and still has the removal not seen.
+    t += 60_000; runs = [];
+    await visit("t1", ...ONLY);
+    expect(M.marksKeptFor(URL_)).toBe(true);
+    // Nothing to draw, so no marks script ran in the page at all.
+    expect(runs).toEqual([]);
+    expect(L.pageMarks.value).toMatchObject({ tabId: "t1", quiet: true, passages: [] });
+    expect(L.pageMarks.value?.gap).toBeUndefined();
+    expect(count()).toBe("1 not seen");
+    expect(live()).toBe("1 removed paragraph hasn’t been seen yet. Next change shows where it was.");
+    // Quiet: no strip, nothing more counted as seen.
+    expect(strip()).toBeNull();
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+
+    // Next goes to Echo, the removal not seen yet, scrolls to where it stood, and settles the page.
+    await next();
+    expect(count()).toBe("2 of 2");
+    expect(live()).toContain("removed: Echo");
+    expect(runs.at(-1)).toMatchObject({ passages: [], place: { t: P("Charlie").trim(), e: true } });
+    for (const r of runs) { expect(r.script).not.toContain("Bravo"); expect(r.script).not.toContain("Echo"); }
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+    expect(M.marksKeptFor(URL_)).toBe(false);
+
+    // Settled: the next look brings nothing back.
+    t += 60_000;
+    await visit("t1", ...ONLY);
+    expect(L.pageMarks.value).toBeNull();
+  });
+
+  it("come back after a restart from the flag on the saved copy", async () => {
+    await leftOneUnseen();
     await act(async () => { tabs.value = { ...tabs.value, activeId: "t2", rev: 2 }; });
     await act(async () => { L.dropMarks("t1", true, true); });
+    expect(M.keptMarks.value.size).toBe(1);
+    await settle();
+    // Mini restarts: what this view held in memory is gone; the device still has the flag with the page's reading.
+    M.resetKeptMarksForTests();
+    await act(async () => { tabs.value = { ...tabs.value, activeId: "t1", rev: 3 }; });
+    t += 60_000; runs = [];
+    await visit("t1", ...ONLY);
+    expect(L.changeNotes.value.t1.marksKept).toBe(true);
+    expect(runs).toEqual([]);
+    expect(count()).toBe("1 not seen");
+  });
+
+  it("go on Clear marks and are not brought back", async () => {
+    await leftOneUnseen();
+    t += 60_000;
+    await visit("t1", ...ONLY);
+    expect(count()).toBe("1 not seen");
+    await click(must(button("Clear marks", must(steps()))));
+    expect(L.pageMarks.value).toBeNull();
+    expect(M.marksKeptFor(URL_)).toBe(false);
+    t += 60_000;
+    await visit("t1", ...ONLY);
+    expect(L.pageMarks.value).toBeNull();
+  });
+
+  it("are not kept when every removal was seen, or with the switch off", async () => {
+    await leftOneUnseen();
+    await next();
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+    t += 60_000;
+    await visit("t1", ...ONLY);
+    expect(L.pageMarks.value).toBeNull();
+
+    await act(async () => { settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: false }; });
+    await settle();
     expect(M.keptMarks.value.size).toBe(0);
+    expect(steps()).toBeNull();
   });
 });

@@ -13,6 +13,8 @@
 // the turn scrubber follows through `onTurn`; it only moves this view. A workspace file's "Show beside in the Editor"
 // ghosts what a rewind to this point would do onto the real file (core/replay-ghost.ts): one fresh read, then the Editor
 // opens in a pane beside the chat with that change shown read only. Nothing is written; rewinding stays on its own buttons.
+// At the foot, "What this chat keeps" (ReplayKept) lists each run's kept copies and their size, and lets the person let go
+// of one run's copies on a second press, with Undo.
 import { Button, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { timelineIndex } from "../core/replay-timeline";
@@ -22,6 +24,7 @@ import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
 import { markOf, ReplayApps } from "./ReplayApps";
 import { ReplayInverse, type InverseSource } from "./ReplayInverse";
+import { ReplayKept, type KeptSource } from "./ReplayKept";
 import { ReplayStepScrub } from "./ReplayStepScrub";
 import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
 import { ReplayToStep, type ToStepSource } from "./ReplayToStep";
@@ -53,6 +56,11 @@ export interface WorldSource {
   replayUndoToStep?: ToStepSource["replayUndoToStep"];
   /** Undo for the later steps it took back through their apps; without it, those steps are not offered. */
   replayUndoToStepApps?: ToStepSource["replayUndoToStepApps"];
+  /** "What this chat keeps": each run's kept copies and their size, and letting go of them with Undo (ReplayKept). */
+  replayKept?: KeptSource["replayKept"];
+  replayLetGoCheck?: KeptSource["replayLetGoCheck"];
+  replayLetGo?: KeptSource["replayLetGo"];
+  replayUndoLetGo?: KeptSource["replayUndoLetGo"];
 }
 
 export interface ReplayWorldProps {
@@ -314,6 +322,9 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }
             ) : <span class="muted">No kept file changes in this chat.</span>}
           </div>
         </div>
+      )}
+      {c.replayKept && c.replayLetGoCheck && c.replayLetGo && c.replayUndoLetGo && (
+        <ReplayKept conv={conv} c={{ replayKept: c.replayKept.bind(c), replayLetGoCheck: c.replayLetGoCheck.bind(c), replayLetGo: c.replayLetGo.bind(c), replayUndoLetGo: c.replayUndoLetGo.bind(c) }} />
       )}
     </section>
   );
