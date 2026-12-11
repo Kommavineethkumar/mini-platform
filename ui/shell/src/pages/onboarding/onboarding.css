@@ -42,6 +42,19 @@
 .onb-hello-acts { --i: 3; display: flex; gap: var(--sp-2); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-25); }
 .onb-hello > .onb-fine { --i: 4; max-width: 46ch; text-align: center; }
 :root[data-motion="reduced"] .onb-hello > * { animation-name: mini-fade; }
+/* Welcome's paths (flow ONB-02): For me is the lead card, two rows tall beside the two team paths where the card has room,
+   one column when it is narrow. The chosen card opens in place below its own row. */
+.onb-bento { --i: 3; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--sp-2); width: 100%; max-width: 620px; align-items: start; text-align: left; margin-top: var(--sp-15); }
+.onb-bento > .lead { grid-row: span 2; align-self: stretch; }
+.onb-path .onb-mode-hit { flex: none; }
+.onb-path.lead .onb-mode-hit { min-height: 96px; }
+.onb-path.lead .onb-mode-tx b { font-size: var(--fs-lead); }
+.onb-lead-tag { align-self: flex-start; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--sys-accent); }
+.onb-path-more { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-15) var(--sp-15); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.onb-path-more > p { margin: 0; text-align: left; }
+.onb-path-more .onb-hello-acts { justify-content: flex-start; margin-top: 0; }
+:root[data-motion="reduced"] .onb-path-more { animation-name: mini-fade; }
+@media (max-width: 640px) { .onb-bento { grid-template-columns: minmax(0, 1fr); } .onb-bento > .lead { grid-row: auto; } }
 
 /* ---------------------------------------------------------------- team: one choice of three */
 /* Choices are selectable cards (team, engine): two columns where the body has room, one when it is narrow. The selected

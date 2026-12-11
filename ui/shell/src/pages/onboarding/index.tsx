@@ -41,7 +41,7 @@ import { LookPicker, OnboardingBackdrop } from "./Backdrop";
 import {
   DEFAULT_LISTEN, DEFAULT_WORKSPACE, NO_MODEL_APPS, PROGRESS_KEY, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection, envKeySub, envKeyState, flowOf,
   agentSummary, destinationKey, foundSummary, groupAgents, groupSummary, hasModel, isConnected, listenProblem, pendingEnvKeys, shownEnvKeys, usableEnvKeys, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pendingAgents, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel, usableAgents,
-  settledCount, sortFirstParty, stepInfo, workspacePlan, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
+  settledCount, sortFirstParty, stepInfo, workspacePlan, WELCOME_PATHS, moveChoice, teamDestinations, type JoinedDestination, type AgentGroup, type AutoConnect, type RowState, type Start, type Step,
 } from "./logic";
 
 const readProgress = () => { try { return parseProgress(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "null")); } catch { return undefined; } };
@@ -151,7 +151,12 @@ export function OnboardingPage(props: PageProps) {
     if (connected) props.toast(`Connected ${connected}. The agent is ready.`);
     setStart("me"); setExpress(true); setPicked(undefined); go("done", 1);
   };
-  const begin = () => { clearPending(); setExpress(false); go(nextStep(start, "welcome", false), 1); };
+  /** A Welcome card's Continue (or For me's Get started): the guided steps of that path, starting with the workspace name. */
+  const begin = (s: Start = start) => {
+    clearPending(); setExpress(false);
+    if (s !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); setStart(s); }
+    go(nextStep(s, "welcome", false), 1);
+  };
   /** Fifteen seconds: That's it keeps the sentence for the last step, which installs the starter pack and then applies it. */
   const keepFifteen = (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => {
     savePending(answers, undone, startedAt);
@@ -205,7 +210,7 @@ export function OnboardingPage(props: PageProps) {
         <div class={`card onb-card${wide && stepsOf(start, step, express) ? " has-rail" : ""}`}>
           <OnboardingStepper start={start} step={step} express={express} wide={wide} />
           <div key={step} ref={stepRef} tabIndex={-1} class={`onb-step ${dir.current > 0 ? "fwd" : "back"}`} aria-label={label}>
-            {step === "welcome" && <Welcome {...ctx} next={begin} onQuick={quickStart} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
+            {step === "welcome" && <Welcome {...ctx} next={() => begin()} onPath={begin} onQuick={quickStart} note={quickNote} catalog={cat.data} installed={installedIds} onFifteen={keepFifteen} />}
             {step === "workspace" && <Workspace {...ctx} name={name} onName={setName} />}
             {step === "team" && <Team {...ctx} value={start} onChange={(value) => { if (value !== start) { setConnectedAccount(undefined); setJoinedDestination(undefined); } setStart(value); }} />}
             {step === "engine" && <BrowserEngine {...ctx} />}
@@ -289,25 +294,71 @@ const stepText = (c: Ctx) => `Step ${c.info.index - 1} of ${c.info.total - 1}`;
 /** An icon that settles in (scale and blur, no bounce) every time `k` changes: Copy -> Check, Installing -> Ready. */
 export const SwapIcon = ({ k, name, size = 13 }: { k: string; name: string; size?: number }) => <span key={k} class="onb-swap" aria-hidden="true"><Icon name={name} size={size} /></span>;
 
-// ------------------------------------------------------------------ welcome: one way in, plus Quick start
-function Welcome(c: Ctx & { onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
+// ------------------------------------------------------------------ welcome: three paths as cards (flow ONB-02)
+// For me is the large lead card and starts chosen and open, so Quick start stays one press away. The cards are one radio
+// group: the arrow keys (and Home, End) move the choice, Enter, Space or a click opens the chosen card in place with its
+// short detail and its buttons, and Enter on an open card runs its first button.
+function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<void>; note?: string; catalog?: CatalogEntry[]; installed?: string[]; onFifteen?: (answers: FifteenAnswers, undone: ChoiceId[], startedAt: number) => void }) {
   const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<Start>(c.start);
+  const [open, setOpen] = useState<Start>(c.start);
+  const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
+  const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else c.onPath(v); };
+  const choose = (v: Start) => { setSel(v); setOpen(v); };
+  const onKey = (e: KeyboardEvent, i: number) => {
+    const v = WELCOME_PATHS[i]!.v;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (open === v && sel === v && e.key === "Enter") primary(v); else choose(v);
+      return;
+    }
+    const n = moveChoice(e.key, i, WELCOME_PATHS.length);
+    if (n === undefined) return;
+    e.preventDefault();
+    setSel(WELCOME_PATHS[n]!.v);
+    refs.current[n]?.focus();
+  };
   return (
     <div class="onb-hello">
       <span class="onb-mark" aria-hidden="true">mi</span>
       <h1 class="t-head">Welcome to Mini</h1>
-      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. Quick start sets everything up in one step. Get started lets you choose.</p>
-      <div class="onb-hello-acts">
-        <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy} aria-describedby="onb-quick-what">
-          {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
-        </button>
-        <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={c.next} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
+      <p class="muted onb-desc">A calm browser, an agent that asks first, and apps that work together. How do you want to use it? For me with Quick start sets everything up in one step.</p>
+      <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
+        {WELCOME_PATHS.map((p, i) => {
+          const on = sel === p.v, shown = on && open === p.v;
+          return (
+            <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${shown ? " open" : ""}`} data-path={p.v}>
+              <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
+                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
+                <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
+                <span class="onb-mode-tx">{p.lead && <span class="onb-lead-tag">Recommended</span>}<b>{p.title}</b><span class="muted onb-desc">{p.sub}</span></span>
+                <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>
+              </button>
+              {shown && (
+                <div class="onb-path-more" id={`onb-path-${p.v}`} data-onb-path-open={p.v}>
+                  <p class="muted onb-desc onb-fine">{p.detail}</p>
+                  {p.v === "me" ? (
+                    <div class="onb-hello-acts">
+                      <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-quick onClick={() => void quick()} disabled={busy}>
+                        {busy ? <><Spinner size={12} />Setting up…</> : <>Quick start<Icon name="right" size={13} /></>}
+                      </button>
+                      <button type="button" class="btn ghost onb-act onb-press" data-onb-guided onClick={() => c.onPath("me")} disabled={busy} aria-describedby="onb-guided-what">Get started</button>
+                    </div>
+                  ) : (
+                    <div class="onb-hello-acts">
+                      <button type="button" class="btn primary onb-act onb-press" data-onb-primary data-onb-continue={p.v} onClick={() => c.onPath(p.v)} disabled={busy}>Continue<Icon name="right" size={13} /></button>
+                    </div>
+                  )}
+                  {p.v === "me" && <p id="onb-guided-what" class="muted onb-desc onb-fine">Get started walks you through the workspace name, browser engine, starter apps and model.</p>}
+                </div>
+              )}
+            </div>
+          );
+        })}
       </div>
       {labBackdrop.value && <LookPicker />}
       <div class="muted onb-desc onb-fine" role="status" aria-live="polite">{c.note}</div>
-      <div id="onb-quick-what" class="muted onb-desc onb-fine">Quick start skips the questions: every built-in app, a model if Mini finds one on this computer, and your Dashboard.</div>
-      <div id="onb-guided-what" class="muted onb-desc onb-fine">Choose Get started to pick apps, join your organisation, or set up a team portal.</div>
       {labFifteen.value && c.onFifteen && <FifteenSentence entries={c.catalog ?? []} installed={c.installed ?? []} onKeep={c.onFifteen} busy={busy} />}
     </div>
   );
