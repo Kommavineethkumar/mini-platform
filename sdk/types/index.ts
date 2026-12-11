@@ -645,6 +645,19 @@ export interface TrustExport { format: "mini-trust.v1"; exportedAt: number; devi
  * vouches and a median under 2 seconds.
  */
 export interface StainStats { days: number; stained: number; allowed: number; denied: number; vouched: number; vouchShare: number | null; medianVouchMs: number | null; theatre: boolean }
+/**
+ * One entry of `GET /api/v1/trust/stain-origins` (Labs "Stain", shell only): something the host's origin index keeps from a web
+ * page an agent run or a guest read, one entry per token and site whatever runs read it. `id` is opaque (made with a key the
+ * host keeps in memory only) and is what `POST /api/v1/trust/stain-origins/forget {id}` takes. `display` is the token as a
+ * stain lists it (an email address, a link, `EUR 22.00`, an IBAN, a phone number); a card number is `••••` and a routing
+ * number `••••••`, since the host keeps only their hash. `display` is null for a site's overflow: its content held more of
+ * `kind` than the index keeps (an overflow of addresses is `address` and covers links too), so any value of that kind the run
+ * sends is stained from it. `seenAt` is when a run last saw it there; `overflowed` says the site held more of its kind than is
+ * kept.
+ */
+export interface StainKept { id: string; kind: TrustStainValue["kind"]; display: string | null; site: string; seenAt: number; overflowed: boolean }
+/** `GET /api/v1/trust/stain-origins`: at most 2000 entries, sorted by site and then the latest seen first; `more` counts the rest. */
+export interface StainKeptList { entries: StainKept[]; more: number }
 
 export type RequestKind = "action" | "capability" | "credential" | "agent_connect" | "install" | "update" | "question";
 export type RequestStatus = "pending" | "allowed" | "denied" | "expired";
