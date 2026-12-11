@@ -244,7 +244,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
               {site && <Select width={220} label="Where" value={limits.where} onChange={(v) => setLimits({ ...limits, where: v })}
                 options={[{ value: "default", label: "As asked" }, { value: "site", label: `Only ${site}` }, { value: "any", label: "Any site" }]} />}
             </div>
-            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Deny.</div>
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Don't allow.</div>
           </div>
         )}
         {routed && r.status === "pending" && (

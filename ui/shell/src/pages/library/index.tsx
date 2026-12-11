@@ -26,11 +26,13 @@ import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
 import { OfflineNote, useOnline } from "./OfflineNote";
 import { ProbationNotes } from "./ProbationNotes";
-import { CatalogSources } from "./CatalogSources";
+import { CatalogSources, CatalogSourcesDialog } from "./CatalogSources";
+import { LibraryMenu } from "./LibraryMenu";
 import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
 import { activeContext } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdatesList } from "./UpdatesList";
+import { UpdateStatus } from "./UpdateStatus";
 import { askedOf } from "./installSteps";
 import { PublishDialog } from "./PublishDialog";
 import { MyListings } from "./MyListings";
@@ -58,6 +60,7 @@ export function LibraryPage(props: PageProps) {
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [fileDlg, setFileDlg] = useState(false);
   const [publishDlg, setPublishDlg] = useState(false);
+  const [sourcesDlg, setSourcesDlg] = useState(false);
   const [listings, setListings] = useState<{ account?: string; outcome?: PublishOutcome } | undefined>();
   const toggle = useAction();
   const growOn = labGrow.value;
@@ -201,13 +204,7 @@ export function LibraryPage(props: PageProps) {
   return (
     <Page>
       <Body max={1180}>
-        <PageHead icon="grid" title="Library" sub="Apps you can add to Mini"
-          right={<div class="lib-actions" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", minWidth: 0, maxWidth: "100%" }}>
-            <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
-            <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
-            <Button icon="list" onClick={() => setListings({})}>My listings</Button>
-            <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
-          </div>} />
+        <PageHead icon="grid" title="Library" sub="Apps you can add to Mini" />
         <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Tabs<LibTab> label="Library sections" value={tab} onChange={setTab} items={[
             { value: "apps", label: "Apps" },
@@ -217,6 +214,8 @@ export function LibraryPage(props: PageProps) {
           <span style={{ flex: 1 }} />
           {tab !== "installed" && <Select width={190} value={scope} onChange={setScope} options={scopeFilterOptions(tree.data)} />}
           <Field width={240} icon="search" value={query} onInput={setQuery} placeholder="Search library" />
+          <LibraryMenu installFile={() => setFileDlg(true)} publish={() => setPublishDlg(true)} sources={() => setSourcesDlg(true)}
+            listings={() => setListings({})} developer={() => props.navigate("settings", { section: "developer" })} />
         </div>
         {tab !== "installed" && (
           <div class="kind-chips" role="group" aria-label="Kind">
@@ -256,6 +255,8 @@ export function LibraryPage(props: PageProps) {
         openApp={(id, view, params) => props.openApp(id, view, params)} onChanged={refresh} toast={props.toast} />}
       {flow && <InstallFlow target={flow} tree={tree.data} toast={props.toast} onClose={() => setFlow(undefined)} onCheckUpdates={() => { setFlow(undefined); refresh(); }} onDone={() => { setFlow(undefined); refresh(); }} />}
       {fileDlg && <FileDialog onClose={() => setFileDlg(false)} onInstall={(path) => { setFileDlg(false); setFlow({ source: { kind: "file", path }, name: path.split(/[\\/]/).pop()?.replace(/\.minipkg$/i, "") || "package" }); }} />}
+      {sourcesDlg && <CatalogSourcesDialog rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} onClose={() => setSourcesDlg(false)}
+        goAccounts={() => { setSourcesDlg(false); props.navigate("settings", { section: "accounts" }); }} />}
       {publishDlg && <PublishDialog tree={tree.data} onClose={() => setPublishDlg(false)} goAccounts={() => props.navigate("settings", { section: "accounts" })}
         onSubmitted={(account, outcome) => setListings({ account, outcome })} />}
       {listings && <MyListings tree={tree.data} account={listings.account} outcome={listings.outcome} onClose={() => setListings(undefined)} />}
@@ -316,6 +317,7 @@ function CatalogCard({ entry: e, sources, tree, installedApp, onOpen, onGet, onU
         </>}
       </div>
       <div id={`${id}-sum`} class="lib-sum muted">{e.summary || e.description}</div>
+      {e.installed && !dev && <UpdateStatus appId={e.packageId} name={e.name} offer={offerFromEntry(e)} />}
       {block && <BlockWords id={`${id}-blk`} block={block} />}
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
