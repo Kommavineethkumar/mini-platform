@@ -74,34 +74,35 @@ export type BarTarget =
  * `onNote` (Typeset Reader): the bar also offers a margin note. On a selection it marks the passage yellow first; either way the
  * note is then written in the margin beside the passage (it is the highlight's thought).
  */
-export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(): void; onNote?(id: string): void }) {
+export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarget; page: HighlightPage; onDone(target: BarTarget): boolean; onNote?(id: string): void }) {
   const handled = useRef<BarTarget>();
   const claim = () => {
     if (handled.current === target) return false;
     handled.current = target;
     return true;
   };
+  const finishSelection = (id: string | null) => {
+    if (!onDone(target)) return false;
+    if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
+    else document.getSelection()?.removeAllRanges();
+    return true;
+  };
+  const fail = (e: unknown) => { if (onDone(target)) quietToast((e as Error).message); };
   const note = async () => {
     if (!claim()) return;
     try {
       if (target.kind === "selection") {
         const id = await highlight(page, target.parts, "yellow");
-        if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
-        else { document.getSelection()?.removeAllRanges(); onNote?.(id); }
-      } else onNote?.(target.id);
-    } catch (e) { quietToast((e as Error).message); }
-    onDone();
+        if (finishSelection(id) && id) onNote?.(id);
+      } else if (onDone(target)) onNote?.(target.id);
+    } catch (e) { fail(e); }
   };
   const pick = async (color: HighlightColor) => {
     if (!claim()) return;
     try {
-      if (target.kind === "selection") {
-        const id = await highlight(page, target.parts, color);
-        if (!id) quietToast("This page has as many highlights as it can keep. Remove one to add another.");
-        else document.getSelection()?.removeAllRanges();
-      } else await setHighlightColor(page, target.id, color);
-    } catch (e) { quietToast((e as Error).message); }
-    onDone();
+      if (target.kind === "selection") finishSelection(await highlight(page, target.parts, color));
+      else { await setHighlightColor(page, target.id, color); onDone(target); }
+    } catch (e) { fail(e); }
   };
   return (
     <div class="hl-bar" role="toolbar" aria-label={target.kind === "selection" ? "Highlight the selection" : "Change this highlight"}
@@ -111,7 +112,7 @@ export function HighlightBar({ target, page, onDone, onNote }: { target: BarTarg
           aria-pressed={target.kind === "mark" ? target.color === c : undefined} onClick={() => void pick(c)} />
       ))}
       {onNote && <IconButton icon="edit" label={target.kind === "selection" ? "Add a margin note" : "Margin note"} size={14} onClick={() => void note()} />}
-      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { if (!claim()) return; void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); onDone(); }} />}
+      {target.kind === "mark" && <IconButton icon="trash" label="Remove highlight" size={14} onClick={() => { if (!claim() || !onDone(target)) return; void forgetHighlight(page, target.id).catch((e) => quietToast((e as Error).message)); }} />}
     </div>
   );
 }
@@ -457,7 +458,9 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
  * on a mark puts the bar over that highlight. Positions are in the scrolling element's content box.
  */
 export function useHighlightBar(scroller: () => HTMLElement | null, blocks: readonly Pick<Block, "text">[], marks: Map<string, HighlightColor>, enabled: boolean) {
-  const [bar, setBar] = useState<BarTarget | null>(null);
+  const [bar, paintBar] = useState<BarTarget | null>(null);
+  const activeBar = useRef<BarTarget | null>(null);
+  const setBar = (target: BarTarget | null) => { activeBar.current = target; paintBar(target); };
   const blocksRef = useRef(blocks);
   blocksRef.current = blocks;
   const marksRef = useRef(marks);
@@ -485,7 +488,12 @@ export function useHighlightBar(scroller: () => HTMLElement | null, blocks: read
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setBar(null); else check(e); };
     el.addEventListener("mouseup", check);
     el.addEventListener("keyup", esc);
-    return () => { el.removeEventListener("mouseup", check); el.removeEventListener("keyup", esc); };
+    return () => { activeBar.current = null; el.removeEventListener("mouseup", check); el.removeEventListener("keyup", esc); };
   }, [enabled, scroller]);
-  return [bar, () => setBar(null)] as const;
+  const close = (target: BarTarget) => {
+    if (activeBar.current !== target) return false;
+    setBar(null);
+    return true;
+  };
+  return [bar, close] as const;
 }
