@@ -197,10 +197,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const geom = paged ? pageGeom(pane.width, pane.height, scale) : null;
   const wide = paged ? false : scrollWide;
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
-  const [level, setLevel] = useState<ZoomLevel>("full");
-  useEffect(() => setLevel("full"), [article.url]);
-  // Pinch to shorten switched off: back to the article as written, so turning it on again does not start shortened.
-  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
+  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
+  const level = length?.url === article.url ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  // Do not let the previous article's selection start a request before this reset.
+  useEffect(() => setLength(undefined), [article.url, !!zoom]);
   const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const justify = prefs.justify !== false && canJustify(article.lang);
