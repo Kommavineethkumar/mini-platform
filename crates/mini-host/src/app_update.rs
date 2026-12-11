@@ -3,11 +3,10 @@
 //! **What it does, and what it deliberately does not.** It asks the project's release repository (the one the release workflow
 //! publishes to and `About` already links to, baked in at build time from `MINI_RELEASE_REPO`; a build without one never
 //! makes a request) for its published releases, compares versions, and tells the person when a newer one exists: a toast, a
-//! native notification and a row in Settings > About that links to the release page. It never downloads or installs anything.
-//! The design in docs/RELEASING.md ("Update strategy") installs only after verifying an ed25519 signature over a signed feed and the
-//! download's SHA-256; no such feed, public key or update-signing step exists yet (releases carry `SHA256SUMS` signed with
-//! minisign, whose public key is not compiled into the app), so installing from here would mean trusting the network. The
-//! check is a notice only, and the person installs from the release page as before.
+//! native notification and a row in Settings > About that links to the release page. Fetching the update is the next step and
+//! lives in `app_update_stage.rs`: it downloads the file for this computer only after the release's `SHA256SUMS` passes its
+//! minisign signature against the public key compiled into the build (`MINI_MINISIGN_PUBKEY`), keeps it only if its SHA-256
+//! matches, and stops there. It never replaces the running app; the swap belongs to the desktop shell.
 //!
 //! * Off switch: the core setting [`SETTING`] (default on). It stops the scheduled check; "Check now" is the person's own request
 //!   and always works.
@@ -17,6 +16,7 @@
 //! * Channel: a stable build hears only about stable releases; a pre-release build (`0.1.1-beta.2`) also hears about
 //!   pre-releases, since that is how it was published.
 
+use crate::app_update_stage::{self as stage, StageRecord};
 use crate::state::{HostState, S};
 use mini_contract::{now_ms, Event, MiniResult};
 use semver::Version;
@@ -111,7 +111,7 @@ fn feed_url(repo: &str) -> String {
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Stored {
+pub(crate) struct Stored {
     #[serde(default)]
     attempt_at: i64,
     #[serde(default)]
@@ -125,13 +125,16 @@ struct Stored {
     /// The version the person was last told about (once per version).
     #[serde(default)]
     notified: Option<String>,
+    /// How far the download of `available` has got (see `app_update_stage.rs`).
+    #[serde(default)]
+    pub(crate) stage: Option<StageRecord>,
 }
 
-fn load(state: &HostState) -> Stored {
+pub(crate) fn load(state: &HostState) -> Stored {
     state.store.kv_get(NS, KEY).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
 }
 
-fn save(state: &HostState, s: &Stored) {
+pub(crate) fn save(state: &HostState, s: &Stored) {
     if let Ok(v) = serde_json::to_value(s) {
         let _ = state.store.kv_set(NS, KEY, &v);
     }
@@ -149,16 +152,29 @@ pub fn due(attempt_at: i64, ok: bool, now: i64) -> bool {
 /// What the shell shows. An available version that the running build has since caught up with is dropped.
 pub fn status(state: &HostState) -> Value {
     let s = load(state);
-    let current = Version::parse(current_version()).ok();
-    let available = s.available.filter(|a| Version::parse(&a.version).ok().zip(current).is_some_and(|(v, c)| v > c));
+    let available = available_of(&s);
+    let (available, stage) = match stage::preview() {
+        Some((a, view)) => (Some(a), Some(view)),
+        None => {
+            let view = available.as_ref().map(|a| stage::view(s.stage.as_ref(), a));
+            (available, view)
+        }
+    };
     json!({
         "current": current_version(),
         "configured": release_repo().is_some(),
         "enabled": enabled(state),
         "checkedAt": (s.checked_at > 0).then_some(s.checked_at),
         "available": available,
+        "stage": stage,
         "error": s.error,
     })
+}
+
+/// The newer version the last check found, unless the running build has since caught up with it.
+pub(crate) fn available_of(s: &Stored) -> Option<Available> {
+    let current = Version::parse(current_version()).ok()?;
+    s.available.clone().filter(|a| Version::parse(&a.version).is_ok_and(|v| v > current))
 }
 
 // ---------------------------------------------------------------- checking
@@ -221,6 +237,7 @@ pub async fn check(state: &S, manual: bool) -> MiniResult<Value> {
 
 /// The background schedule: a first look after a few minutes, then hourly ticks that check only when [`due`] and enabled.
 pub fn spawn(state: S, mut stop: tokio::sync::watch::Receiver<bool>) {
+    stage::settle_interrupted(&state);
     if release_repo().is_none() {
         return;
     }

@@ -13,7 +13,8 @@ pub use mini_seal as seal;
 
 mod api;
 mod blob;
-pub mod app_update; // Mini's own update check: a notice and a link, never an install
+pub mod app_update; // Mini's own update check: a notice and a link
+pub mod app_update_stage; // a newer Mini fetched, checked against the release key and held ready (the swap is the desktop's)
 pub mod apps;
 mod assets;
 pub use assets::{LICENSE_TEXT, NOTICE_TEXT, THIRD_PARTY_JSON}; // for `mini --licenses`

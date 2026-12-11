@@ -2600,6 +2600,7 @@ dependencies = [
  "anyhow",
  "axum",
  "base64 0.22.1",
+ "blake2",
  "bytes",
  "ed25519-dalek",
  "flate2",

@@ -90,6 +90,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/updates", get(updates_list))
         .route("/app-update", get(app_update_status))
         .route("/app-update/check", post(app_update_check))
+        .route("/app-update/download", post(app_update_download))
         .route("/apps/{id}/update", post(update_app))
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
@@ -1266,6 +1267,13 @@ async fn app_update_status(State(s): State<S>, c: Caller) -> ApiResult<Json<Valu
 async fn app_update_check(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     ok(app_update::check(&s, true).await?)
+}
+
+/// `POST /api/v1/app-update/download`: fetch the newer Mini, check it against the release key and hold it ready. Returns at once with
+/// the stage `downloading`; the end arrives as an `app.update.stage` event.
+async fn app_update_download(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_shell()?;
+    ok(crate::app_update_stage::download(&s).await?)
 }
 
 /// `GET /api/v1/updates`: the updates on offer for the installed apps (with the permissions each adds and the policy in force)

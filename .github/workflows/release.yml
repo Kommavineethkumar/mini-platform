@@ -33,6 +33,8 @@ env:
   CARGO_INCREMENTAL: "0"
   # About links to the downloads index, including prereleases. Keep private source-only builds unlinked.
   VITE_MINI_RELEASE_REPO: ${{ vars.MINI_RELEASE_REPO || (github.event.repository.visibility == 'public' && github.repository) || '' }}
+  # Compiled into the app so it can check a downloaded update's signature (crates/mini-host/src/app_update_stage.rs).
+  MINI_MINISIGN_PUBKEY: ${{ vars.MINISIGN_PUBKEY }}
 
 jobs:
   check:
