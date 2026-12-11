@@ -25,6 +25,7 @@ import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { installedCells } from "./reviewCells";
+import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
@@ -55,6 +56,8 @@ export function AppSettings(props: {
   const a = app.data;
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  // "Don't allow any of it": one press takes back every permission given on a request, with one Undo for 10 minutes.
+  const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
   // what the line says. A host or app without such rows shows no line.
   // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
@@ -183,16 +186,18 @@ export function AppSettings(props: {
         <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
-              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
               {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
               <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
                 lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
-                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id),
+                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held,
               })} />
+              <DontAllowAll appName={m.name} grants={a.grants} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
             </div>
           )}
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
+          {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <Table
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
