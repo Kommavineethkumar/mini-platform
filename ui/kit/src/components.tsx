@@ -605,10 +605,14 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
- * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last.
+ * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last,
+ * and so does Tab among those that trap it: a layer opened over a trapping one (a confirm over a sheet over a dialog, drawn in
+ * the overlay root or inside the one under it) keeps Tab inside itself, and the one under it waits until it is gone.
  */
 /** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
 const escapeScopes: object[] = [];
+/** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
+const trapScopes: object[] = [];
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
@@ -630,6 +634,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const el = ref.current;
     const me = {};
     if (o.onEscape) escapeScopes.push(me);
+    if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
@@ -653,6 +658,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
+        // Only the trapping layer on top keeps Tab: the one under it would otherwise take the focus back out of it.
+        if (trapScopes[trapScopes.length - 1] !== me) return;
         const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
@@ -675,6 +682,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       document.removeEventListener("keydown", onKey, true);
       const at = escapeScopes.indexOf(me);
       if (at >= 0) escapeScopes.splice(at, 1);
+      const trapAt = trapScopes.indexOf(me);
+      if (trapAt >= 0) trapScopes.splice(trapAt, 1);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

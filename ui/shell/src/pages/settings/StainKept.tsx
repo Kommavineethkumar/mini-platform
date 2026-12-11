@@ -6,7 +6,7 @@
 // a card says what was marked when it was raised.
 import { useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
-import { Button, Empty, ErrorNote, LinkButton, Sheet } from "@mini/kit";
+import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
 import { api } from "../../api/client";
 import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
@@ -49,8 +49,11 @@ export function keptBySite(entries: readonly StainKept[]): [string, StainKept[]]
   return [...out];
 }
 
-/** The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. */
-export function StainKeptSheet({ onClose }: { onClose: () => void }) {
+/**
+ * The sheet itself: entries by site, Forget on each row, and Forget all behind a confirm. `scrim`: dim what is under it and
+ * close on a press there (over an approval card, so nothing on the card can be pressed while the sheet is up).
+ */
+export function StainKeptSheet({ onClose, scrim = false }: { onClose: () => void; scrim?: boolean }) {
   const load = useLoad(() => api.stainKept(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -78,7 +81,7 @@ export function StainKeptSheet({ onClose }: { onClose: () => void }) {
   const empty = !load.loading && !load.error && list.entries.length === 0;
   return (
     <>
-      <Sheet title="What Stain kept" label="What Stain kept" onClose={onClose}
+      <Sheet title="What Stain kept" label="What Stain kept" onClose={onClose} scrim={scrim}
         sub="What the Agent read on web pages in the last day. A request that sends one of these on says which page it came from."
         footer={<>
           <Button onClick={onClose}>Close</Button>
@@ -114,6 +117,12 @@ export function StainKeptSheet({ onClose }: { onClose: () => void }) {
 /**
  * The button that opens the sheet, and the sheet while it is open. `quiet`: the kit's muted link-style button, so on a card
  * it reads as a way to look, not a choice beside Allow once and Don't allow. `onClose` runs once the sheet has closed.
+ *
+ * On a card the sheet and its confirm are drawn in the kit's overlay root (`Portal`), in a layer over the whole window
+ * (`.ac-kept-layer`, frame/approvalCard.css). Inside the review dialog they would be placed and cut by it: the dialog is
+ * transformed and clips (`.mini-dialog`, kit tokens.css), so the confirm's fixed scrim and box would take the dialog as
+ * their window, and the card (`.approval-card`, positioned) would be the sheet's box. Focus still works as in place: the
+ * layer on top keeps Tab and takes Escape (`useFocusScope`), and each gives the focus back to its opener as it closes.
  */
 function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }) {
   const [open, setOpen] = useState(false);
@@ -124,7 +133,9 @@ function KeptOpener({ quiet, onClose }: { quiet: boolean; onClose?: () => void }
       {quiet
         ? <LinkButton tone="muted" size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</LinkButton>
         : <Button size="sm" icon="eye" haspopup="dialog" expanded={open} onClick={show}>See what Stain kept</Button>}
-      {open && <StainKeptSheet onClose={close} />}
+      {quiet
+        ? <Portal><div class="ac-kept-layer">{open && <StainKeptSheet scrim onClose={close} />}</div></Portal>
+        : open && <StainKeptSheet onClose={close} />}
     </div>
   );
 }

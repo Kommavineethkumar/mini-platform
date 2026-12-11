@@ -445,7 +445,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
     const later = setTimeout(() => {
       if (card.risk === "high") return;
       const a = document.activeElement as HTMLElement | null;
-      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, details")) q(".trust-primary")?.focus();
+      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, .ac-kept-layer, details")) q(".trust-primary")?.focus();
     }, CLICK_GUARD_MS + 30);
     return () => { clearTimeout(first); clearTimeout(later); };
   }, [key]);

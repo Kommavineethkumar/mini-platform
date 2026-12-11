@@ -564,6 +564,7 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
   const sheet = () => document.querySelector<HTMLElement>('.mini-sheet[aria-label="What Stain kept"]');
   const rowTexts = () => [...document.querySelectorAll(".ac-stain-values > li")].map((li) => li.querySelector("span")?.textContent);
   const reopen = async (r: ApprovalRequest) => { act(() => { render(null, root); }); await openSettled(r); };
+  const review = () => root.querySelector<HTMLElement>(".mini-dialog");
 
   it("shows a quiet link under the Marked lines only while the lab is on and the card has them", async () => {
     await openSettled(stained());
@@ -623,10 +624,11 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     ]);
     act(() => { opener()?.click(); });
     await settle();
-    // The Settings sheet itself (StainKeptSheet), drawn inside the review dialog, over the card.
+    // The Settings sheet itself (StainKeptSheet), drawn over the card in the overlay root, not inside the review dialog.
     const s = sheet();
     expect(s).not.toBeNull();
-    expect(document.querySelector(".mini-dialog")?.contains(s ?? null)).toBe(true);
+    expect(review()?.contains(s ?? null)).toBe(false);
+    expect(s?.closest("#mini-overlay-root .ac-kept-layer")).not.toBeNull();
     expect(s?.querySelector("[data-stain-kept]")).not.toBeNull();
     expect(kept).toHaveBeenCalledTimes(1);
     expect(opener()?.getAttribute("aria-expanded")).toBe("true");
@@ -648,6 +650,81 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     expect(reviewRequestId.value).toBe("req_a");
     expect(document.querySelector(".ac-stain-values")).not.toBeNull();
     expect(decide).not.toHaveBeenCalled();
+  });
+
+  it("draws the sheet and its confirm where the review dialog can't place or cut them; Tab stays in the top layer, Esc closes only it, focus goes back", async () => {
+    // The review dialog is transformed and clips (kit .mini-dialog), and the card is positioned: drawn inside, the confirm's
+    // fixed scrim and box would take the dialog as their window and the sheet would take the card as its box.
+    const rects = vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList);
+    const esc = () => act(() => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    const must = <T>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error("expected a value"); return v; };
+    const tab = (from: HTMLElement | undefined, shiftKey = false) => {
+      if (!from) throw new Error("expected an element");
+      act(() => { from.focus(); });
+      const ev = new KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true });
+      act(() => { from.dispatchEvent(ev); });
+      return ev;
+    };
+    await openSettled(stained());
+    const link = must(opener());
+    act(() => { link.focus(); link.click(); });
+    await settle();
+
+    // The sheet: in the overlay root's layer over the whole window, with a scrim of its own over the card; focus inside it.
+    const s = must(sheet());
+    const layer = must(s.parentElement);
+    expect(layer.classList.contains("ac-kept-layer")).toBe(true);
+    expect(layer.closest("#mini-overlay-root")).not.toBeNull();
+    expect(review()?.contains(s)).toBe(false);
+    expect(review()?.querySelector(".mini-sheet, .ac-kept-layer .mini-dialog")).toBeNull();
+    expect(layer.querySelector(":scope > .mini-sheet-scrim")).not.toBeNull();
+    expect(s.contains(document.activeElement)).toBe(true);
+    // Tab wraps inside the sheet, never out into the review dialog under it.
+    const inSheet = [...s.querySelectorAll<HTMLButtonElement>("button:not([disabled])")];
+    const forgetAll = must(inSheet.find((b) => b.textContent?.trim() === "Forget all"));
+    expect(inSheet.at(-1)).toBe(forgetAll);
+    expect(tab(forgetAll).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inSheet[0]);
+    expect(tab(inSheet[0], true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(forgetAll);
+
+    // Forget all: the confirm, in the same layer beside the sheet (not in it, not in the review dialog), with focus inside.
+    act(() => { forgetAll.focus(); forgetAll.click(); });
+    await settle();
+    const confirm = must([...layer.querySelectorAll<HTMLElement>(":scope > .mini-dialog")].find((d) => d.getAttribute("aria-label") === "Forget everything Stain kept?"));
+    expect(confirm).toBeTruthy();
+    expect(layer.querySelector(":scope > .mini-scrim")).not.toBeNull();
+    expect(s.contains(confirm)).toBe(false);
+    expect(review()?.contains(confirm)).toBe(false);
+    expect(confirm.contains(document.activeElement)).toBe(true);
+    // Tab stays in the confirm: the middle is the browser's (neither the sheet nor the review dialog pulls focus out), the ends wrap.
+    const inConfirm = [...confirm.querySelectorAll<HTMLButtonElement>("button")];
+    expect(inConfirm.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim())).toEqual(["Close", "Cancel", "Forget all"]);
+    expect(tab(inConfirm[1]).defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(inConfirm[1]);
+    expect(tab(inConfirm[2]).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inConfirm[0]);
+    expect(tab(inConfirm[0], true).defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(inConfirm[2]);
+
+    // Esc closes the confirm only, forgets nothing, and gives focus back to the sheet's Forget all.
+    esc();
+    expect(confirm.isConnected).toBe(false);
+    expect(sheet()).toBe(s);
+    expect(forget).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(forgetAll);
+    // Esc again closes the sheet only; focus goes back to the link on the card, and the card still waits, undecided.
+    esc();
+    expect(sheet()).toBeNull();
+    expect(layer.isConnected).toBe(true);
+    expect(layer.childElementCount).toBe(0);
+    expect(document.activeElement).toBe(link);
+    expect(reviewRequestId.value).toBe("req_a");
+    // Esc once more is the review dialog's own: it closes without deciding.
+    esc();
+    expect(reviewRequestId.value).toBeNull();
+    expect(decide).not.toHaveBeenCalled();
+    rects.mockRestore();
   });
 
   it("leaves the card's decision as it was: the grant waits the guard again after the sheet closes, then decides as usual", async () => {

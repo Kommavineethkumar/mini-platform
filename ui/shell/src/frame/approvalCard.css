@@ -58,6 +58,10 @@
 .ac-swap-list { margin: 0; padding: 0; list-style: none; }
 /* "See what Stain kept" (Labs Stain): a quiet look under the marked lines, set in from the card's edge as they are. */
 .ac-stain-kept { padding: 0 var(--sp-25); }
+/* Its sheet and confirm, drawn in the overlay root (pages/settings/StainKept.tsx): a layer the size of the window over the
+   review dialog, so neither is placed or cut by the dialog. Presses go through it while it is empty; its children take them. */
+.ac-kept-layer { position: fixed; inset: 0; z-index: 42; pointer-events: none; } /* style-ok: over the review dialog (41), under menus (69) */
+.ac-kept-layer > * { pointer-events: auto; }
 
 .ac-preview { margin: 0; max-height: 180px; overflow: auto; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); font-family: var(--mono); font-size: var(--fs-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 
