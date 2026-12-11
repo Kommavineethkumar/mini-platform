@@ -15,13 +15,19 @@
 // counts as seen until the person steps (Next starts at the first change not seen yet). Only pages where the person put marks up
 // themselves, since a page can read its own highlights. "Clear marks" or Escape, every change seen, forgetting, "Never keep this
 // site" and the switch going off all end it.
+//
+// Across a restart: the same fact is written onto the page's kept reading (core/lookAgain.ts `Snapshot.marksKept`, through
+// `keepMarks`), so after Mini restarts, or in another Browser view, the page's change note says `marksKept` and its marks are drawn
+// again quietly in the same way. Only a flag beside the text Mini already keeps; it goes with the baseline (every change seen,
+// Clear marks) and with the reading itself (Forget, Never keep this site, 30 days, the switch going off).
 import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { changeIds } from "./core/lookAgainSeen";
 import { hasStops, stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
 import {
-  changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, type ChangeNote, type PageMarks,
+  changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, snapshots, type ChangeNote,
+  type PageMarks,
 } from "./lookAgain";
 import { tabs } from "./state";
 
@@ -155,19 +161,36 @@ export async function clearMarks(tabId: string): Promise<void> {
 /** Most pages whose marks are kept for the next look; the oldest goes first. */
 export const MAX_KEPT_MARKS = 200;
 const keyOf = (url: string, profile?: string) => `${profile ?? ""}\n${url}`;
-/** Pages (profile and normalised address) whose marks the person left up with changes unseen. In memory only. */
+/**
+ * Pages (profile and normalised address) whose marks the person left up with changes unseen, in this Browser view. The device
+ * keeps the same fact with each page's reading (`marksKept` on its change note), so it outlasts a restart.
+ */
 export const keptMarks = signal<ReadonlySet<string>>(new Set());
 
+const sameProfile = (a?: string, b?: string) => (a ?? "") === (b ?? "");
+/** Whether a page's change note says its marks were kept on the device (an earlier visit, perhaps before Mini restarted). */
+const noteKept = (n: ChangeNote | undefined, url: string, profile?: string) => !!n && n.marksKept === true && n.url === url && sameProfile(n.profile, profile);
+
+/** The page's marks are no longer kept: here, on every change note about it, and on the device. */
 function forgetKept(url: string, profile?: string): void {
   const k = keyOf(url, profile);
-  if (!keptMarks.peek().has(k)) return;
-  const next = new Set(keptMarks.peek());
-  next.delete(k);
-  keptMarks.value = next;
+  const inMemory = keptMarks.peek().has(k);
+  if (inMemory) { const next = new Set(keptMarks.peek()); next.delete(k); keptMarks.value = next; }
+  const notes = changeNotes.peek();
+  const flagged = Object.entries(notes).filter(([, n]) => noteKept(n, url, profile));
+  if (flagged.length) {
+    const next = { ...notes };
+    for (const [id, n] of flagged) { const { marksKept: _m, ...rest } = n; next[id] = rest; }
+    changeNotes.value = next;
+  }
+  if ((inMemory || flagged.length) && lookAgainOn.peek()) void snapshots().keepMarks(url, profile, null, false).catch(() => false);
 }
 
 /** Whether a page's marks are kept for the next look. */
-export const marksKeptFor = (url: string, profile?: string): boolean => keptMarks.value.has(keyOf(normalisePageUrl(url) ?? url, profile));
+export const marksKeptFor = (url: string, profile?: string): boolean => {
+  const u = normalisePageUrl(url) ?? url;
+  return keptMarks.value.has(keyOf(u, profile)) || Object.values(changeNotes.value).some((n) => noteKept(n, u, profile));
+};
 
 const unseenLeft = (n: ChangeNote) => !n.seen && (n.unseen ?? n.entries.length) > 0;
 
@@ -180,6 +203,8 @@ lookAgainListeners.add({
     const next = [...keptMarks.peek()].filter((x) => x !== k);
     next.push(k);
     keptMarks.value = new Set(next.slice(-MAX_KEPT_MARKS));
+    // And on the device, with the page's reading, for a look after Mini restarts.
+    void snapshots().keepMarks(m.url, note.profile, note.at, true).catch(() => false);
   },
   forgot(match) {
     const cur = keptMarks.peek();
@@ -204,12 +229,13 @@ export function startKeptMarks(): () => void {
     const tab = frontTab();
     const m = pageMarks.value;
     if (!on) { if (kept.size) keptMarks.value = new Set(); return; }
-    if (!tab || !kept.size) return;
+    if (!tab) return;
     const url = normalisePageUrl(tab.url);
     const note = notes[tab.id];
     if (!url || !note || note.url !== url) return;
     const k = keyOf(url, note.profile);
-    if (!kept.has(k)) return;
+    // Kept in this view, or on the device from an earlier visit (after a restart, or in another Browser view).
+    if (!kept.has(k) && note.marksKept !== true) return;
     // Every change seen: nothing left to keep marked.
     if (!unseenLeft(note)) { forgetKept(url, note.profile); return; }
     if (m && m.tabId === tab.id) return;
@@ -221,7 +247,7 @@ export function startKeptMarks(): () => void {
       const n = t ? changeNotes.peek()[t.id] : undefined;
       const now = pageMarks.peek();
       if (!t || t.id !== tab.id || !n || n.url !== url || normalisePageUrl(t.url) !== url || !lookAgainOn.peek()) return;
-      if (!keptMarks.peek().has(k) || !unseenLeft(n) || (now && now.tabId === t.id) || !evaluatorFor(t.id)) return;
+      if ((!keptMarks.peek().has(k) && n.marksKept !== true) || !unseenLeft(n) || (now && now.tabId === t.id) || !evaluatorFor(t.id)) return;
       if (!mayKeep(t, true, neverHosts.peek())) { forgetKept(url, n.profile); return; }
       const look = lookingAgain.peek();
       if (look && look.tabId === t.id && look.state === "reading") return;

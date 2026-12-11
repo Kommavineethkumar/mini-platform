@@ -46,6 +46,7 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { noteCustomsLab } from "../core/customs-lab";
+import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
 import { MAX_CUSTOMS_NOTE, type CustomsStop, cleanCustomsNote, cleanStop, crossingAskedText, crossingDoneText, crossingQuestion, crossingRefusedText } from "../core/memory/customs";
@@ -75,7 +76,7 @@ import { scheduleSuggestion } from "./bot";
 import type { PlaybookActions, SharedPlaybookSelection } from "./controllerPlaybooks";
 import { IMAGE_ERRORS, MAX_IMAGES, blobOf, imageAttachment, imageFromOutput, imageLabel, readImage, uniqueLabel } from "./images";
 import { botOwned, settledToast } from "./attention";
-import { toastOpenRun } from "./common";
+import { sendReviewToEditor, toastOpenRun } from "./common";
 import { LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible, type LiveInputs } from "./livesync";
 import { rewindTo } from "./rewind";
 import type { ChangeSetActionResult, ChangeSetDeps } from "./changeSetActions";
@@ -84,6 +85,7 @@ import { reviewRequest } from "./askBridge";
 import { actionMessage, type SurfaceActed, type SurfaceShown } from "../core/surface";
 import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
+import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
 import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackDone, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
@@ -486,6 +488,8 @@ export class Controller {
       const on = !!roomFromShell(raw);
       if (!this.disposed && on !== !!this.state.customsLab) this.set({ customsLab: on });
       void noteCustomsLab(platform.store, on).catch(() => undefined);
+      // Round forty-two: what the person put in each Room, so runs are walled off from tabs and notes in another Room.
+      void notePanes(platform.store, raw).catch(() => undefined);
     };
     try {
       labHeard((mini as { room?: unknown }).room);
@@ -3224,6 +3228,8 @@ export class Controller {
     if (stop.kind === "notes") return fail("A note in Notes is not brought across. Ask in its room instead.");
     // Round thirty-eight: nor is a workspace file; it belongs to the workspace, and the person can open it themselves.
     if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
+    // Round forty-two: a tab or note the person put in another Room stays there; the one way is to ask in its Room.
+    if (stop.kind === "panes") return fail("What you put in another room is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3255,7 +3261,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
@@ -4951,6 +4957,28 @@ export class Controller {
     const p = this.platform;
     const store = p.store;
     return readOnDisk({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } }, conv, label, cache ? { cache } : {});
+  }
+
+  /**
+   * Replay's "Show beside in the Editor": what a rewind to the world view's point would do to one workspace file, from
+   * the file as it is on disk now (one read, reads only), shown read-only in the Editor in a pane beside the chat
+   * (core/replay-ghost.ts). Nothing is written; rewinding stays on Replay's own buttons.
+   */
+  async replayGhost(conv: Conversation, label: string, cut: WorldCut, cache?: WorldCache): Promise<GhostSent> {
+    if (!this.replayEnabled()) return { ok: false, error: "Replay is off." };
+    const at = await this.replayWorld(conv, cut, cache);
+    const f = at.files.find((x) => x.label === label);
+    if (!f) return { ok: false, error: "This chat kept no copy of that file." };
+    const p = this.platform;
+    const store = p.store;
+    const ctx = this.mini.context ? { workspace: this.mini.context.workspace, project: this.mini.context.project } : undefined;
+    const g = await ghostRewind({ invoke: p.invoke.bind(p), ...(typeof p.listTools === "function" ? { listTools: p.listTools.bind(p) } : {}), store: { get: store.get.bind(store) } },
+      conv, at, f, { ...(cache ? { cache } : {}), ...(ctx ? { context: ctx } : {}) });
+    if (!g.ok) return { ok: false, error: g.reason, ...(g.same ? { same: true } : {}) };
+    // The lab may have gone off, or another chat opened, while the file was read: then nothing is sent.
+    if (!this.replayEnabled() || this.state.conv?.id !== conv.id) return { ok: false, error: "Nothing was shown: Replay was turned off or the chat changed." };
+    const sent = await sendReviewToEditor(this, g.review);
+    return sent.ok ? { ok: true, text: ghostShownText(g, sent.status === "duplicate") } : { ok: false, error: sent.error };
   }
 
   /**

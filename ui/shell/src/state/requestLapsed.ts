@@ -25,6 +25,7 @@ import { api, explain } from "../api/client";
 import { labTide, labTideSnooze } from "./labSignals";
 import { getPages } from "./pages";
 import { appById, eventTaps, layout, navigate, pendingRequests, toast } from "./store";
+import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
 
 /** Mini's own Agent app and its steer action (apps/agent/manifest.json). */
 export const AGENT_APP = "dev.mini.agent";
@@ -153,14 +154,16 @@ export function tellLapsed(r: ApprovalRequest): boolean {
   return true;
 }
 
-/** Watch host events for lapsed requests while Tide is on. Returns the way to stop. */
+/** Watch host events for lapsed requests while Tide is on. With several Mini windows, one window tells
+ *  (state/tideOneWindow.ts). Returns the way to stop. */
 export function watchLapsedRequests(): () => void {
+  const windows = watchTideWindows();
   const tap = (ev: MiniEvent) => {
     const r = lapsedOf(ev, pendingRequests.peek(), Date.now());
-    if (r) tellLapsed(r);
+    if (r) tellFromOneWindow(r.id, () => { tellLapsed(r); });
   };
   eventTaps.add(tap);
-  return () => { eventTaps.delete(tap); };
+  return () => { eventTaps.delete(tap); windows(); };
 }
 
 /** Forget which requests were told (tests). */

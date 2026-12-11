@@ -1,4 +1,4 @@
-import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
+import type { Actor, AudienceContext, CapabilityAvailability, Context, RoomContext, RoomPanes, HostStatus, InvokeResponse, MiniEvent, MiniError, OrgPolicyInfo, RedactedWidget, RequestStatus, Slot, TrustStain, WidgetSurface } from "@mini/types";
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -178,6 +178,28 @@ function defaultEnv(): MiniEnv {
     document: g.document,
     matchMedia: typeof g.matchMedia === "function" ? (q: string) => g.matchMedia(q) : undefined,
   };
+}
+
+/** At most this many Rooms, and items per Room, are read from a `room` message's `panes` (Customs). */
+const MAX_ROOM_PANES = 50;
+const MAX_ROOM_ITEMS = 400;
+const ROOM_ITEM = /^[\x21-\x7e]{1,200}$/;
+
+/** A `room` message's `panes`, kept only where well formed: undefined when nothing is left. */
+function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: RoomPanes[] = [];
+  for (const p of raw.slice(0, MAX_ROOM_PANES)) {
+    if (!p || typeof p !== "object") continue;
+    const q = p as { id?: unknown; name?: unknown; items?: unknown };
+    if (typeof q.id !== "string" || !q.id || q.id.length > 64 || !Array.isArray(q.items)) continue;
+    const items = q.items.slice(0, MAX_ROOM_ITEMS).flatMap((x) => {
+      const it = x as { app?: unknown; id?: unknown } | null;
+      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ROOM_ITEM.test(it.app) && ROOM_ITEM.test(it.id) ? [{ app: it.app, id: it.id }] : [];
+    });
+    if (items.length) out.push({ id: q.id, name: typeof q.name === "string" ? q.name.slice(0, 200) : "", items });
+  }
+  return out.length ? out : undefined;
 }
 
 export function createMini(envOverride?: Partial<MiniEnv>) {
@@ -457,11 +479,15 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
    * false, and changes nothing, when it is the same as before.
    */
   function setRoom(r: unknown): boolean {
-    const next: RoomContext | null = !isRecord(r) ? null
+    const base: RoomContext | null = !isRecord(r) ? null
       : typeof r.id === "string" && r.id ? { id: r.id, name: typeof r.name === "string" ? r.name : "" }
       : r.hallway === true ? { id: "", name: "", hallway: true }
       : null;
-    if (next?.id === room?.id && next?.name === room?.name && next?.hallway === room?.hallway) return false;
+    // Customs, walls on panes: what each Room holds, by app and entry id. Anything malformed is left out.
+    const panes = base && isRecord(r) ? roomPanesOf(r.panes) : undefined;
+    const next: RoomContext | null = base && panes ? { ...base, panes } : base;
+    const wire = (x: RoomContext | null) => (x ? JSON.stringify([x.id, x.name, !!x.hallway, x.panes ?? null]) : "");
+    if (wire(next) === wire(room)) return false;
     room = next;
     return true;
   }

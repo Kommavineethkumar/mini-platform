@@ -7,8 +7,8 @@
 // - A widget's action button sends what the widget's app put in it, which is the app's data and not the person's to share: its
 //   line takes placeholders from the action's schema only, as the shell's sidebar widgets do.
 // A control whose action the catalog does not have shows nothing: a line is never made up.
-import { schemaCallLine, schemaControlLine } from "@mini/types/callLine";
-import type { ActionDef, ActionTile } from "./types";
+import { sameInput, schemaCallLine, schemaControlLine } from "@mini/types/callLine";
+import type { ActionDef, ActionTile, Instance } from "./types";
 
 /** What a control runs: its line, and the action's title for the chip's label. */
 export interface DashCall { line: string; title: string }
@@ -30,6 +30,22 @@ export function tileCall(defs: readonly ActionDef[], tile: Pick<ActionTile, "app
 export function buttonCall(defs: readonly ActionDef[], actionId: string, app?: string): DashCall | null {
   const def = findDef(defs, actionId, app);
   return def ? { line: schemaCallLine(def.id, def.input), title: def.title } : null;
+}
+
+/** A pinned tile that runs a pasted line's action: its id, its label, and whether it sends exactly that input. */
+export interface TileMatch { id: string; label: string; exact: boolean }
+
+/**
+ * The pinned action tiles that run `action` of `app`, best first: one that sends exactly `input` (so Mini's hand may press it for
+ * a pasted line) before one that runs the same action with its own values. A preview is not a tile on the Dashboard.
+ */
+export function matchTiles(items: readonly Instance[], app: string, action: string, input: unknown): TileMatch[] {
+  const out: TileMatch[] = [];
+  for (const i of items) {
+    if (i.id === "preview" || i.ref.t !== "action" || i.ref.app !== app || i.ref.action !== action) continue;
+    out.push({ id: i.id, label: i.ref.label, exact: sameInput(i.ref.input ?? {}, input ?? {}) });
+  }
+  return out.sort((a, b) => Number(b.exact) - Number(a.exact));
 }
 
 type KeyLike = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "altKey" | "shiftKey" | "metaKey"> & { repeat?: boolean };

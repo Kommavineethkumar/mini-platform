@@ -260,7 +260,7 @@ export interface IntentDataMap {
   "share.file": { path: string; mime?: string } | { name: string; mime: string; base64: string };
   "open.url": { url: string; /** Kin: the sender's own sidebar entry the link was followed from (`KIN_SOURCE_FIELD`); the Browser's tab reads "Opened from" it. */ kinFrom?: string };
   "open.file": { path: string; mime?: string; page?: Record<string, unknown>; /** Kin: the sender's own sidebar entry it came from (`KIN_SOURCE_FIELD`). */ kinFrom?: string };
-  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`); Notes cites it. */ kinFrom?: string };
+  "create.note": { text: string; title?: string; /** Kin: the sender's own sidebar entry the text was captured from (`KIN_SOURCE_FIELD`), by id only; Notes cites it when the host-stamped sender is the Browser (a tab). */ kinFrom?: string };
   "create.task": { title: string; notes?: string; due?: string | number };
   "ask.agent": { prompt: string; attachments?: { kind: string; title: string; text?: string; url?: string }[] };
 }
@@ -329,7 +329,19 @@ export interface Context { account?: string; org?: string; workspace: string; pr
  * hallway (the lab on and the window in no Room) the shell sends `{ id: "", name: "", hallway: true }`: the Agent then
  * reads only what belongs to no Room. An SDK or app that does not know `hallway` sees an empty id, which is no Room.
  */
-export interface RoomContext { id: string; name: string; hallway?: true }
+export interface RoomContext {
+  id: string;
+  name: string;
+  hallway?: true;
+  /**
+   * Customs, walls on panes (CONTRACT § 5): what the person put in each Room of the workspace (its panes' tabs, its pile and
+   * its members), by app and entry id only, so the Agent can wall a run off from what sits in another Room. Absent when no
+   * Room holds anything. Never a title, an address or any content.
+   */
+  panes?: RoomPanes[];
+}
+/** One Room's items for Customs: the Room's id and name, and each item as `{app, id}` (an app id and its sidebar entry id). */
+export interface RoomPanes { id: string; name: string; items: { app: string; id: string }[] }
 /**
  * Customs, the crossing (`room.ask`, CONTRACT § 5): why the shell did not take a question to another Room. `declined`: the
  * person pressed Cancel on the shell's card. `refused`: the shell will not ask (not the Agent, the lab off, a hidden view,
@@ -816,6 +828,9 @@ export type BridgeMessage =
   // Copy as call (labs.copycall), the Agent → shell: "Open in the bar" pressed on a `mini call` line it shows. The shell puts the
   // line in ⌘K's bar as if pasted, only while that frame has the keyboard; its confirm step's own press is what runs it.
   | { mini: 1; type: "calls.open"; line: string }
+  // Copy as call (labs.copycall), the Dashboard → shell: where a pinned tile the shell marked for a pasted line is now, in the
+  // frame's viewport, or that it went (null), so the shell's note and Mini's hand follow it. Read only from the frame that named it.
+  | { mini: 1; type: "calls.tile"; tile: string; rect: { x: number; y: number; w: number; h: number } | null }
   // Shell → app: which lab keys (./shellKeys `LAB_KEYS`) the shell keeps in this frame right now: those whose lab is on, less any
   // this app uses for itself. Sent with `init` when there are any, and again whenever the list changes (an empty list: none).
   | { mini: 1; type: "shell.keys"; keys: LabKey[] }

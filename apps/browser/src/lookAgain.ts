@@ -172,6 +172,11 @@ export interface ChangeNote {
    * of their own while stepping through the marks. Absent = none.
    */
   gaps?: GapStop[];
+  /**
+   * The person left the marks up on this page with changes unseen, on an earlier visit, perhaps before Mini restarted (the
+   * snapshot's `marksKept`): src/lookAgainMarks.ts draws them again quietly. Absent = not kept on the device.
+   */
+  marksKept?: true;
 }
 /** Change notes by tab id. Empty with the switch off. */
 export const changeNotes = signal<Record<string, ChangeNote>>({});
@@ -509,7 +514,7 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const note: ChangeNote = {
     url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false,
     ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen, ...(Object.keys(replaces).length ? { replaces } : {}),
-    ...(gaps.length ? { gaps } : {}),
+    ...(gaps.length ? { gaps } : {}), ...(c.marksKept ? { marksKept: true as const } : {}),
   };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }

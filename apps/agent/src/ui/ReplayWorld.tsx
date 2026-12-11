@@ -10,10 +10,13 @@
 // shows that app at the cut, marked when something there changed after it; each step in the list carries a mark saying
 // whether what it did can be taken back ("Can't be taken back" for a step that left Mini). Both only show. With the chat's
 // steps given, "Scrub the steps" (ReplayStepScrub) lays them on one timeline across turns: moving it picks a step, and
-// the turn scrubber follows through `onTurn`; it only moves this view.
+// the turn scrubber follows through `onTurn`; it only moves this view. A workspace file's "Show beside in the Editor"
+// ghosts what a rewind to this point would do onto the real file (core/replay-ghost.ts): one fresh read, then the Editor
+// opens in a pane beside the chat with that change shown read only. Nothing is written; rewinding stays on its own buttons.
 import { Button, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { timelineIndex } from "../core/replay-timeline";
+import { canGhost, type GhostSent } from "../core/replay-ghost";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
@@ -34,6 +37,8 @@ export interface WorldSource {
   replayWorld(conv: Conversation, cut: WorldCut, cache?: WorldCache): Promise<WorldAt>;
   /** A fresh read of one file from disk, compared with how the runs left it. Reads only; absent where it can't. */
   replayReadNow?(conv: Conversation, label: string, cache?: WorldCache): Promise<DiskRead>;
+  /** "Show beside in the Editor": what a rewind to this point would do to the file now, read only in the Editor. Absent where it can't. */
+  replayGhost?(conv: Conversation, label: string, cut: WorldCut, cache?: WorldCache): Promise<GhostSent>;
   /** "Take back this step": check, then on a second press put back only that step's files, with Undo. Absent where it can't. */
   replayStepCheck?: TakeBackSource["replayStepCheck"];
   replayTakeBackStep?: TakeBackSource["replayTakeBackStep"];
@@ -126,7 +131,37 @@ function DiskNow({ label, id, readNow }: { label: string; id: string; readNow: (
   );
 }
 
-function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead> }) {
+/** "Show beside in the Editor": on the press, the Editor opens beside the chat with what a rewind here would do. Writes nothing. */
+function GhostInEditor({ label, id, where, ghost }: { label: string; id: string; where: string; ghost: () => Promise<GhostSent> }) {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<GhostSent | undefined>(undefined);
+  const show = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setSaid(await ghost());
+    } catch (e) {
+      setSaid({ ok: false, error: `Nothing was shown: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div class="ag-replay-world-ghost" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-1)" }}>
+        <Button size="sm" kind="ghost" icon="popout" describedBy={`${id}-l`} disabled={busy} onClick={() => void show()}
+          title={`Open the Editor beside this chat and show what rewinding ${where} would do to ${label} as it is now. Nothing is written.`}>
+          {busy ? "Showing…" : "Show beside in the Editor"}
+        </Button>
+      </div>
+      <div role="status" style={said && !said.ok && !said.same ? { color: "var(--warn-ink)" } : undefined}>
+        {said ? (said.ok ? said.text : said.error) : ""}
+      </div>
+    </div>
+  );
+}
+
+function FileThen({ f, id, readNow, ghost, where }: { f: WorldFile; id: string; readNow?: () => Promise<DiskRead>; ghost?: () => Promise<GhostSent>; where: string }) {
   const [diffOpen, setDiffOpen] = useState(false);
   const [textOpen, setTextOpen] = useState(false);
   const pill = f.state === "same" ? undefined : f.state === "changed" ? "warn" : f.state === "unknown" ? "neutral" : "agent";
@@ -136,7 +171,7 @@ function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () =
         <span class="p" style={{ fontFamily: "var(--mono)", overflowWrap: "anywhere" }}>{f.label}</span>
         {pill ? <Pill kind={pill}>{f.summary}</Pill> : <span class="muted">{f.summary}</span>}
       </div>
-      {readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+      {(readNow || ghost) && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
       {(f.diff || f.then !== undefined) && (
         <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
           {f.diff && (
@@ -149,7 +184,7 @@ function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () =
               {textOpen ? "Hide the file as it was" : "Show the file as it was"}
             </Button>
           )}
-          {!readNow && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
+          {!readNow && !ghost && <span id={`${id}-l`} class="sr-only">{f.label}</span>}
         </div>
       )}
       {diffOpen && f.diff && (
@@ -164,6 +199,7 @@ function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () =
           {f.then || "(empty)"}
         </pre>
       )}
+      {ghost && <GhostInEditor key={where} label={f.label} id={id} where={where} ghost={ghost} />}
       {readNow && <DiskNow label={f.label} id={id} readNow={readNow} />}
     </li>
   );
@@ -271,8 +307,9 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }
             <b id="ag-replay-world-files">Files then</b>
             {at.files.length ? (
               <ul aria-labelledby="ag-replay-world-files" style={{ margin: 0, padding: 0, listStyle: "none", display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
-                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`}
-                  {...(c.replayReadNow ? { readNow: () => c.replayReadNow!(conv, f.label, cache) } : {})} />)}
+                {at.files.map((f, i) => <FileThen key={f.label} f={f} id={`ag-replay-world-f${i}`} where={where}
+                  {...(c.replayReadNow ? { readNow: c.replayReadNow.bind(c, conv, f.label, cache) } : {})}
+                  {...(c.replayGhost && canGhost(f) ? { ghost: c.replayGhost.bind(c, conv, f.label, { turn: at.turn, ...(at.step ? { step: at.step.id } : {}) }, cache) } : {})} />)}
               </ul>
             ) : <span class="muted">No kept file changes in this chat.</span>}
           </div>

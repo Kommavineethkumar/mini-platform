@@ -34,6 +34,7 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
+import { UNKNOWN_PANES_ROOM, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, wallPanesOutput } from "./customs-panes";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -2695,6 +2696,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${filesCustomsNote(fstop, { refused: true })}` };
       }
     }
+    // Round forty-two: the same for a Browser tab or a Notes note the person put in another Room (walls on panes): a call
+    // that names one (reads it, acts on it, groups it) is not sent at all.
+    if (runRoom && !simulated && !reattach && paneApp(action)) {
+      const pstop = panesCallStop(await readPaneRooms(p.store), action, input, runRoom);
+      if (pstop) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        if (pstop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(pstop))) {
+          customsShown.add(stopKey(pstop));
+          step.customs = pstop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${panesCustomsNote(pstop, { refused: true })}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -2891,6 +2911,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         }
         await recordFileWrite(p.store, action.id, input, res.output, filesHere, now());
       }
+      // Round forty-two: Browser tabs and Notes notes the person put in another Room are taken out of what the Browser and
+      // Notes return (counted per Room, never a title, an address or an id).
+      if (runRoom && !simulated && paneApp(action)) {
+        const wall = wallPanesOutput(await readPaneRooms(p.store), action, res.output, runRoom);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
+      }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;
       step.summary = summarize(res.output);
@@ -2962,12 +2991,13 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       }
       for (const ns of notesKept) {
         const file = ns.kind === "files";
-        content += `\nCustoms: ${file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
-        if (ns.room === (file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
+        const pane = ns.kind === "panes";
+        content += `\nCustoms: ${pane ? panesCustomsNote(ns) : file ? filesCustomsNote(ns) : notesCustomsNote(ns)}`;
+        if (ns.room === (pane ? UNKNOWN_PANES_ROOM : file ? UNKNOWN_FILES_ROOM : UNKNOWN_ROOM) || customsShown.has(stopKey(ns))) continue;
         if (!step.customs) {
           customsShown.add(stopKey(ns));
           step.customs = ns;
-        } else customsBorder(ns, file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
+        } else customsBorder(ns, pane ? `${panesWords(ns)} you put in ${ns.roomName ?? "another room"}` : file ? `${ns.count === 1 ? "a workspace file" : `${ns.count} workspace files`} from ${ns.roomName ?? "another room"}` : `${ns.count === 1 ? "a note" : `${ns.count} notes`} in Notes from ${ns.roomName ?? "another room"}`);
       }
       // Labs (Stain): a value copied from a page into Mini earlier, read back from Mini now, is marked again; and a write into
       // Mini that carries marked values is remembered, so they come back marked in a later run.
