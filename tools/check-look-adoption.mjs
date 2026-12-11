@@ -3,7 +3,15 @@
 //   node tools/check-look-adoption.mjs [--structure] [--report] [file.css ...]
 //
 // An app stylesheet adopts the look by reading some values as `var(--c-NAME, fallback)`. With no file arguments this checks every tracked
-// `apps/*` stylesheet. Exit 1 on any failure.
+// `apps/*` stylesheet and every shell stylesheet (ui/shell/src/**/*.css outside themes/ and frame/frames/, isShellStylesheet). Exit 1 on
+// any failure.
+//
+// THE SHELL PROFILE. The shell is not an app: it draws fills from its own palette (`--sb-sel`, `--raised`...) on top of the kit's, so for a shell
+// stylesheet the fallback of a hooked fill is the declaration's own old value, whatever token or literal that is, and the kit slot's token
+// (FILL_FALLBACKS) is not required. Everything else holds as for an app: rule 4 is exactly as strict, every `--c-*` is a slot the SDK emits and
+// has a fallback, every pair of PAIRS is strict (a list radius counts as a radius the control must hook), and the radius size rules apply. The
+// other stylesheets of the shell play the part of an app's sibling stylesheets (a token one declares is read by the others). `--report` gives
+// the shell its own section and totals row.
 //
 //   (no flag)    everything below. Needs git history: it reads each file at `git merge-base HEAD origin/main` (or LOOK_ADOPTION_BASE).
 //   --structure  everything below except the zero-change rule. Needs no git history, so it runs on a shallow clone: this is what the gate
@@ -20,7 +28,8 @@
 //        stylesheet or another stylesheet of `apps/<app>/`, or a `calc()` of kit and local tokens; localRadiusTokens in
 //        tools/look-adoption-fills.mjs). Every declaration of a local token must be of that kind. The exception to the next rule: a pill
 //        today may fall back to `var(--r-pill)` on a chip, badge, button, segmented control or its thumb, and a badge to `var(--r-round)`
-//        (PILL_SLOTS, isPillFallback). Not a list (`0 14px 14px 0`), not a percentage, and not a pill or a circle on any other slot (dots,
+//        (PILL_SLOTS, isPillFallback). Or a list of two to four literal lengths (`8px 8px 10px 10px`) that is text-identical to the base
+//        value (rule 4): a var() inside the list is a mixed form and fails. Not a percentage, and not a pill or a circle on any other slot (dots,
 //        avatars and swatches stay literal). A local token whose value is not made of those (a variable set elsewhere) does not count,
 //        and its size is unknown, so it cannot be clamped. The one wrapper allowed is the CLAMP FORM below.
 //   -sh  box-shadow. FALLBACK is the shadow the rule has today, whole. Not `currentcolor`, `canvas`, `canvastext` or a focus ring (they are
@@ -79,7 +88,9 @@ import {
   FILL_ALSO,
   FILL_FALLBACKS,
   isPillFallback,
+  isFlatRadiusList,
   isRadiusFallback,
+  isRadiusList,
   localRadiusTokens,
   isRingLayer,
   PAIRS,
@@ -247,6 +258,8 @@ export function reduceValue(value) {
 
 // ---------------------------------------------------------------- the checks
 
+const UNSET_GATE = /^color-mix\(\s*in srgb,\s*var\(--c-[A-Za-z0-9_-]+\)\s+0%,\s*var\(--[A-Za-z0-9_-]+\)\s*\)$/;
+
 const show = (n) => (n.atStack.length ? `${n.atStack.join(" ")} { ${n.selector} }` : n.selector);
 
 /**
@@ -264,6 +277,8 @@ function reducedForm(value) {
   return { clamp: null, r, text: r.text };
 }
 
+/** The last compound selector of a selector: `.a > .b:hover` -> `.b:hover`. */
+const lastCompound = (selector) => collapse(selector).split(/\s*[>+~]\s*|\s+/).pop();
 const keyOf = (node, prop) => `${node.atStack.join("\n")}\n${node.selector}\n${prop}`;
 /** The same key for one selector of a comma list: a rule split out of a shared rule is proved against each part of the merge-base's rule. */
 const partKeyOf = (node, part, prop) => `part\n${node.atStack.join("\n")}\n${collapse(part)}\n${prop}`;
@@ -289,9 +304,12 @@ function indexBase(base) {
  * selector and property with that value. The one thing it may lack is a `box-shadow` that the hook adds with the fallback `none`.
  * Returns the failure as text, or null.
  */
-function zeroChange(baseValues, node, prop, text, isShadowHook) {
+function zeroChange(baseValues, node, prop, text, isShadowHook, kitValues = null) {
   const values = baseValues.get(keyOf(node, prop));
   if (values?.has(text)) return null;
+  // A rule with no counterpart at the merge-base that restates what the kit draws for the element it names (`.lead-tile > .mini-tile`
+  // restating the kit's `.mini-tile`) changes nothing with no look: its fallback is the kit's own declaration, at the merge-base.
+  if (!values && kitValues && node.kind === "rule" && node.atStack.length === 0 && topLevel(node.selector).every((part) => kitValues.get(`\n${lastCompound(part)}\n${prop}`)?.has(text))) return null;
   // A rule split out of a shared one (`.a, .b { r: 7px }` became `.a { r: hook } .b, .c { r: hook }`) has the merge-base's value for every
   // selector it names, each in some rule of the base, even though no base rule has this exact selector list.
   if (node.kind === "rule" && topLevel(node.selector).every((part) => baseValues.get(partKeyOf(node, part, prop))?.has(text))) return null;
@@ -307,7 +325,14 @@ function zeroChange(baseValues, node, prop, text, isShadowHook) {
  * Only what a name is declared as matters, so the siblings are never checked here; they are checked as stylesheets of their own.
  */
 function appDecls(parsed, siblings) {
-  return [...parsed, ...siblings.flatMap((text) => parseCss(text))].flatMap((n) => n.decls);
+  return [...parsed, ...siblings.flatMap((text) => parseMemo(text))].flatMap((n) => n.decls);
+}
+
+/** parseCss of a sibling stylesheet, remembered: the shell's 110 stylesheets are each the sibling of the other 109. */
+const parsedSiblings = new Map();
+function parseMemo(text) {
+  if (!parsedSiblings.has(text)) parsedSiblings.set(text, parseCss(text));
+  return parsedSiblings.get(text);
 }
 
 const FOCUS = /:focus/;
@@ -383,7 +408,7 @@ function growable(node) {
   return has("min-height") && !has("height") && !has("block-size");
 }
 
-function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls }) {
+function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls, profile = "app" }) {
   const out = [];
   const name = hook.name;
   if (!slots.has(name)) return [`--c-${name} is not a slot of LOOK_SLOTS (sdk/js/src/themeLook.ts)`];
@@ -408,10 +433,12 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls 
   }
   if (node.atStack.some((a) => KEYFRAMES.test(a))) out.push(`--c-${name} is inside @keyframes: animated values are excluded (spec 7.2)`);
   if (node.atStack.some((a) => FORCED.test(a))) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
-  if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !isPillFallback(name, hook.fallback)) {
-    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length, one kit radius token (--r-2xs to --r-3xl) or one radius token this stylesheet declares: a radius hook replaces exactly one length (spec 7.1)`);
+  if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !isPillFallback(name, hook.fallback) && !(isRadiusList(hook.fallback) && !clamp)) {
+    out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length, one kit radius token (--r-2xs to --r-3xl), one radius token this stylesheet declares or a list of two to four literal lengths: a radius hook replaces the whole radius, and a list holds only literal lengths (spec 7.1)`);
   }
-  if (suffix === "c" && decl.prop.startsWith("background")) {
+  // The shell draws fills from its own palette (`--sb-sel`, `--raised`...), so its fallback is the declaration's own old value, whatever it is;
+  // rule 4 proves that value is unchanged. Only an app is held to the kit slot's token.
+  if (suffix === "c" && decl.prop.startsWith("background") && profile !== "shell") {
     const want = FILL_FALLBACKS[name];
     if (!want) out.push(`--c-${name} has no fill fallback in FILL_FALLBACKS: an app stylesheet may not hook it`);
     else if (collapse(hook.fallback) !== want && !(FILL_ALSO[name] ?? []).includes(collapse(hook.fallback)) && !aliasResolvesTo(collapse(hook.fallback), want, customDecls)) out.push(`--c-${name} fallback "${hook.fallback}" must be exactly ${want}${FILL_ALSO[name] ? ` or ${FILL_ALSO[name].join(" or ")}` : ""} (the kit token it draws today)`);
@@ -430,7 +457,7 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls 
  * Checks one stylesheet. `current` and `base` are its text now and at the merge-base. Returns the failures as strings, each starting
  * with the file; empty when the file passes.
  */
-export function checkText({ file, current, base, slots, structure = false, siblings = [], baseSiblings = [] }) {
+export function checkText({ file, current, base, slots, structure = false, siblings = [], baseSiblings = [], profile = "app", kit = null }) {
   const errors = [];
   const fail = (rule, message) => errors.push(`${file}: ${rule ? `rule "${rule}": ` : ""}${message}`);
   const parsed = parseCss(current);
@@ -438,6 +465,7 @@ export function checkText({ file, current, base, slots, structure = false, sibli
   const customDecls = appDecls(parsed, siblings);
   const locals = localRadiusTokens(customDecls);
   const baseValues = structure ? null : indexBase(base ?? "");
+  const kitValues = structure || kit == null ? null : indexBase(kit);
   const baseDecls = structure ? null : appDecls(parseCss(base ?? ""), baseSiblings);
 
   const entries = [];
@@ -447,14 +475,17 @@ export function checkText({ file, current, base, slots, structure = false, sibli
         fail(node.selector, `declares ${decl.prop}: only the shell sets look variables`);
         continue;
       }
+      // The unset gate: `--x: color-mix(in srgb, var(--c-N) 0%, <colour>)` is invalid while --c-N is unset, so a reader `var(--x, <old value>)`
+      // keeps the old value with no look. A fallback inside it would make it always valid, so it has none, and the rule must read it with one.
+      if (UNSET_GATE.test(decl.value.trim()) && decl.prop.startsWith("--") && node.decls.some((d) => d.value.includes(`var(${decl.prop},`))) continue;
       const { clamp, r, text } = reducedForm(decl.value);
       for (const p of r.problems) fail(show(node), `declaration "${decl.prop}": ${p}`);
       const bare = stripImportant(r.text);
       for (const hook of r.hooks) {
         const whole = bare === hook.fallback;
-        for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+        for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls, profile })) fail(show(node), `declaration "${decl.prop}": ${m}`);
       }
-      if (baseDecls) {
+      if (baseDecls && profile !== "shell") {
         // An alias fallback (`var(--tb-pill)` for `var(--pill)`) is the kit token only through what the alias is declared as. Rule 4 compares
         // the fallback's text, so the alias must also have meant the same at the merge-base: the same declarations, in this stylesheet and in
         // the other stylesheets of the app, as they were there.
@@ -469,7 +500,7 @@ export function checkText({ file, current, base, slots, structure = false, sibli
         }
       }
       if (baseValues && r.hooks.length) {
-        const message = zeroChange(baseValues, node, decl.prop, text, r.hooks.length === 1 && r.hooks[0].name.endsWith("-sh"));
+        const message = zeroChange(baseValues, node, decl.prop, text, r.hooks.length === 1 && r.hooks[0].name.endsWith("-sh"), kitValues);
         if (message) fail(show(node), message);
       }
       if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0, names: r.hooks.map((h) => h.name), noSlot: isFillReset(decl) });
@@ -499,7 +530,9 @@ export function checkText({ file, current, base, slots, structure = false, sibli
       }
     }
   }
-  for (const f of pairFindings(parsed, siblings)) if (f.strict) fail(f.rule, f.message);
+  // `lists`: in the shell a list radius is a radius a hook could take, so a control that hooks its fill must hook it. (An app stylesheet is
+  // judged as it always was, where a list radius leaves a control that reads a fill alone: apps/island `.vbtn` is the one such control.)
+  for (const f of pairFindings(parsed, siblings, { lists: profile === "shell" })) if (f.strict) fail(f.rule, f.message);
   return errors;
 }
 
@@ -513,12 +546,13 @@ function excludedContext(node) {
 }
 
 /** Whether a declaration is a radius or a shadow that a hook could still take (the same test the report counts): "r", "sh" or null. */
-function hookable(decl, locals) {
+function hookable(decl, locals, lists) {
   const { r, text } = reducedForm(decl.value);
   if (r.hooks.length) return null;
   const value = stripImportant(text);
   if (propertyFits("x-r", decl.prop)) {
     if (isRadiusFallback(value, locals) && radiusPx(value) !== 0) return "r";
+    if (lists && isRadiusList(value) && !isFlatRadiusList(value)) return "r";
     // a pill or a circle is a radius too: a slot of PILL_SLOTS may hook it, so a control that has one is not "nothing to hook" for those
     return /^var\(\s*(--r-pill|--r-round)\s*\)$/.test(value) ? `r:${value}` : null;
   }
@@ -533,7 +567,7 @@ function hookable(decl, locals) {
  * a shadow of its own that the hook could take: an element with no radius, or only a pill, has nothing to hook. Returns
  * `{ rule, strict, message }`; only the strict pairs of PAIRS fail the check, the others are counted by `--report`.
  */
-export function pairFindings(parsed, siblings = []) {
+export function pairFindings(parsed, siblings = [], { lists = false } = {}) {
   const locals = localRadiusTokens(appDecls(parsed, siblings));
   const findings = [];
   const elements = [];
@@ -544,7 +578,7 @@ export function pairFindings(parsed, siblings = []) {
     for (const decl of node.decls) {
       const { r } = reducedForm(decl.value);
       for (const h of r.hooks) hooks.add(h.name);
-      const kind = hookable(decl, locals);
+      const kind = hookable(decl, locals, lists);
       if (kind) open.add(kind);
     }
     for (const part of topLevel(node.selector)) elements.push({ node, part, stem: elementStem(stemOf(part)), hooks, open });
@@ -574,6 +608,16 @@ export function pairFindings(parsed, siblings = []) {
 }
 
 // ---------------------------------------------------------------- the base file and the command
+
+const SHELL_SRC = "ui/shell/src/";
+
+/**
+ * A shell stylesheet: ui/shell/src/**.css outside themes/ (the theme packs) and frame/frames/ (the other window frames). Its checks are the
+ * shell profile of checkText: a fill falls back to the declaration's own old value rather than to the kit slot's token.
+ */
+export function isShellStylesheet(rel) {
+  return rel.startsWith(SHELL_SRC) && /\.css$/.test(rel) && !rel.startsWith(`${SHELL_SRC}themes/`) && !rel.startsWith(`${SHELL_SRC}frame/frames/`);
+}
 
 function git(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "pipe"] });
@@ -642,11 +686,24 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
   const slots = readSlots(root);
   if (!structure && baseIsHead({ cwd })) log("look adoption: the merge-base is HEAD (a push to main), so the zero-change rule has nothing to compare; run it on a branch");
   const args = argv.filter((a) => !a.startsWith("--"));
-  const listTracked = () => git(["ls-files", "--", "apps"], cwd).split("\n").filter((f) => /\.css$/.test(f));
-  const tracked = args.length ? (() => { try { return listTracked(); } catch { return []; } })() : listTracked();
-  const files = args.length ? args : tracked;
+  const listTracked = () => git(["ls-files", "--", "apps", SHELL_SRC], cwd).split("\n").filter((f) => /\.css$/.test(f));
+  const allTracked = args.length ? (() => { try { return listTracked(); } catch { return []; } })() : listTracked();
+  const tracked = allTracked.filter((f) => !isShellStylesheet(f) && !f.startsWith(SHELL_SRC));
+  const shellTracked = allTracked.filter(isShellStylesheet);
+  const relOf = (file) => path.relative(cwd, path.resolve(cwd, file)).split(path.sep).join("/");
+  // A stylesheet named on the command line that belongs to a theme or to another window frame is not guarded: say so rather than check it as an app.
+  const outOfScope = (args.length ? args : []).filter((f) => relOf(f).startsWith(SHELL_SRC) && !isShellStylesheet(relOf(f)));
+  for (const f of outOfScope) log(`look adoption: ${f} is a theme or window-frame stylesheet (ui/shell/src/themes, ui/shell/src/frame/frames): not guarded, skipped`);
+  const files = args.length ? args.filter((f) => !outOfScope.includes(f)) : [...tracked, ...shellTracked];
   const appOf = (rel) => /^apps\/[^/]+\//.exec(rel)?.[0] ?? null;
+  const shellTexts = new Map();
+  const shellText = (f) => {
+    if (!shellTexts.has(f)) shellTexts.set(f, fs.readFileSync(path.resolve(cwd, f), "utf8"));
+    return shellTexts.get(f);
+  };
   const siblingsOf = (rel) => {
+    // The shell is one program of many stylesheets: a radius token or palette name one declares is read by the others.
+    if (isShellStylesheet(rel)) return shellTracked.filter((f) => f !== rel && fs.existsSync(path.resolve(cwd, f))).map(shellText);
     const app = appOf(rel);
     return app ? tracked.filter((f) => f !== rel && f.startsWith(app) && fs.existsSync(path.resolve(cwd, f))).map((f) => fs.readFileSync(path.resolve(cwd, f), "utf8")) : [];
   };
@@ -658,6 +715,7 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
     try { names = git(["ls-tree", "-r", "--name-only", git(["merge-base", "HEAD", process.env.LOOK_ADOPTION_BASE || "origin/main"], cwd).trim(), "--", app], cwd).split("\n"); } catch { return []; }
     return names.filter((f) => /\.css$/.test(f) && f !== rel).map((f) => readBase(f, { cwd })).filter((t) => t != null);
   };
+  const kit = structure ? null : readBase("ui/kit/src/tokens.css", { cwd });
   let failed = false;
   const rows = [];
   for (const file of files) {
@@ -667,10 +725,11 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
     const base = structure ? null : readBase(rel, { cwd });
     const siblings = siblingsOf(rel);
     const baseSiblings = structure ? [] : baseSiblingsOf(rel);
-    const errors = checkText({ file, current, base, slots, structure, siblings, baseSiblings });
+    const profile = isShellStylesheet(rel) ? "shell" : "app";
+    const errors = checkText({ file, current, base, slots, structure, siblings, baseSiblings, profile, kit });
     for (const e of errors) log(e);
     if (errors.length) failed = true;
-    if (flags.includes("--report")) rows.push({ file, ...reportText(current, siblings) });
+    if (flags.includes("--report")) rows.push({ file, shell: profile === "shell", ...reportText(current, siblings) });
   }
   if (!failed) log(`look adoption${structure ? " (structure only)" : ""}: ${files.length} stylesheet${files.length === 1 ? "" : "s"} ok`);
   if (rows.length) printReport(rows, log);
@@ -678,11 +737,23 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
 }
 
 function printReport(rows, log) {
+  const apps = rows.filter((r) => !r.shell);
+  const shellRows = rows.filter((r) => r.shell);
+  if (apps.length) printTable(apps, log, [
+    "look adoption report: declarations an app could still hook (upper bounds; the control a rule draws is not checked)",
+    '"half" counts the controls that read a fill but not the radius or shadow that goes with it (the non-strict pairs of PAIRS)',
+  ]);
+  // The shell has its own section and its own totals row, so the app totals stay comparable from one run to the next.
+  if (shellRows.length) printTable(shellRows, log, [
+    "shell stylesheets (ui/shell/src, outside themes/ and frame/frames/): declarations the shell could still hook (upper bounds; the fills counted are the kit's tokens only)",
+  ]);
+}
+
+function printTable(rows, log, heading) {
   const sum = (k) => rows.reduce((n, r) => n + r[k], 0);
   const total = (r) => r.radius + r.shadow + r.fill + r.half;
   const open = rows.filter((r) => total(r) > 0).sort((a, b) => total(b) - total(a) || a.file.localeCompare(b.file));
-  log("look adoption report: declarations an app could still hook (upper bounds; the control a rule draws is not checked)");
-  log('"half" counts the controls that read a fill but not the radius or shadow that goes with it (the non-strict pairs of PAIRS)');
+  for (const line of heading) log(line);
   log("radius shadow fill half  stylesheet");
   for (const r of open) log(`${String(r.radius).padStart(6)} ${String(r.shadow).padStart(6)} ${String(r.fill).padStart(4)} ${String(r.half).padStart(4)}  ${r.file}`);
   log(`${String(sum("radius")).padStart(6)} ${String(sum("shadow")).padStart(6)} ${String(sum("fill")).padStart(4)} ${String(sum("half")).padStart(4)}  total: ${open.length} of ${rows.length} stylesheets have some`);

@@ -154,6 +154,27 @@ export function isRadiusFallback(text, locals = EMPTY) {
 }
 const EMPTY = new Set();
 
+/**
+ * A radius list: two to four corners, each a literal length or a kit radius token (`8px 8px 10px 10px`, `0 14px`, `var(--r-md) var(--r-md)
+ * var(--r-lg) var(--r-lg)`), or the slash form of two such lists (`A B C D / E F G H`, one to four corners either side). Nothing else is in
+ * it: no other var(), no percentage, no hook. A hooked radius may fall back to one when the fallback is the declaration's own value text
+ * for text (rule 4 proves that), so a card with unequal corners can read the card radius. A hook inside the list is a mixed form and stays
+ * refused.
+ */
+const radiusCorner = (part) => isLiteralLength(part) || KIT_RADIUS_VAR.test(part);
+export function isRadiusList(text) {
+  const halves = text.trim().split(/\s+\/\s+/);
+  if (halves.length > 2) return false;
+  const lists = halves.map((half) => half.split(/\s+/));
+  if (!lists.every((parts) => parts.length <= 4 && parts.every(radiusCorner))) return false;
+  return halves.length === 2 || lists[0].length >= 2;
+}
+
+/** A radius list whose every corner is `0`: nothing for a look to round. */
+export function isFlatRadiusList(text) {
+  return isRadiusList(text) && text.trim().split(/\s+/).every((part) => part === "/" || Number.parseFloat(part) === 0);
+}
+
 /** The one pill fallback a chip may have: a chip that is a pill today reads its radius from the look and falls back to the pill. */
 export function isChipPillFallback(text) {
   return /^var\(\s*--r-pill\s*\)$/.test(text.trim());

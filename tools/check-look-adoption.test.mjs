@@ -6,7 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { baseIsHead, checkText, main, pairFindings, parseClamp, parseCss, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
+import { baseIsHead, checkText, isShellStylesheet, main, pairFindings, parseClamp, parseCss, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
 import { elementStem, FILL_FALLBACKS, isChipPillFallback, isPillFallback, isRadiusFallback, localRadiusTokens, PAIRS, radiusPx, sameElement } from "./look-adoption-fills.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -103,10 +103,10 @@ test("a hook that covers only part of the value fails", () => {
 
 const adopt = (decl, hooked) => check(`.b { ${decl} }`, `.b { ${hooked} }`);
 
-test("radius: one literal length passes; a multi-value radius and 50% fail", () => {
+test("radius: one literal length passes; a list with a percentage and 50% fail", () => {
   assert.deepEqual(adopt("border-radius: 14px;", "border-radius: var(--c-card-r, 14px);"), []);
   assert.deepEqual(adopt("border-radius: 0.5rem;", "border-radius: var(--c-card-r, 0.5rem);"), []);
-  assert.match(adopt("border-radius: 0 14px 14px 0;", "border-radius: var(--c-card-r, 0 14px 14px 0);").join("\n"), /one literal length/);
+  assert.match(adopt("border-radius: 0 14px 14px 0%;", "border-radius: var(--c-card-r, 0 14px 14px 0%);").join("\n"), /one literal length/);
   assert.match(adopt("border-radius: 50%;", "border-radius: var(--c-card-r, 50%);").join("\n"), /one literal length/);
 });
 
@@ -233,7 +233,7 @@ test("radius: a kit radius token is a fallback; the shapes and unknown tokens ar
   for (const token of ["2xs", "xs", "sm", "md", "lg", "xl", "2xl", "3xl"]) {
     assert.deepEqual(adopt(`border-radius: var(--r-${token});`, `border-radius: var(--c-card-r, var(--r-${token}));`), [], token);
   }
-  for (const bad of ["var(--r-round)", "var(--r-pill)", "var(--r-4xl)", "var(--radius)", "var(--r-md) var(--r-md)"]) {
+  for (const bad of ["var(--r-round)", "var(--r-pill)", "var(--r-4xl)", "var(--radius)", "var(--r-md) var(--mine)"]) {
     assert.match(adopt(`border-radius: ${bad};`, `border-radius: var(--c-card-r, ${bad});`).join("\n"), /one literal length, one kit radius token/, bad);
   }
   assert.equal(isRadiusFallback("var(--r-md)"), true);
@@ -561,8 +561,23 @@ test("baseIsHead is true when the merge-base is HEAD, and the command says so", 
 
 test("the checker passes on the real app stylesheets in the structure mode (the same command as the gate and CI)", () => {
   const out = [];
-  assert.equal(main(["--structure"], { cwd: root, root, log: (s) => out.push(s) }), 0, out.join("\n"));
+  const apps = execFileSync("git", ["ls-files", "--", "apps"], { cwd: root, encoding: "utf8" }).split("\n").filter((f) => f.endsWith(".css"));
+  assert.equal(main(["--structure", ...apps], { cwd: root, root, log: (s) => out.push(s) }), 0, out.join("\n"));
   assert.match(out.join("\n"), /look adoption \(structure only\): \d+ stylesheets ok/);
+});
+
+test("the default run reads the real shell stylesheets too, in their own report section; a failure there never names an app", () => {
+  const out = [];
+  main(["--structure", "--report"], { cwd: root, root, log: (s) => out.push(s) });
+  const text = out.join("\n");
+  const failures = out.filter((l) => /^(apps|ui)\/.*: /.test(l));
+  assert.ok(failures.every((l) => !l.startsWith("apps/")), failures.join("\n"));
+  const [appPart, shellPart] = text.slice(text.indexOf("look adoption report")).split(/^shell stylesheets/m);
+  assert.ok(shellPart, "the report has a shell section");
+  assert.match(shellPart, /total: \d+ of \d+ stylesheets have some/);
+  assert.doesNotMatch(text, /ui\/shell\/src\/(themes|frame\/frames)\//);
+  assert.doesNotMatch(appPart, /ui\/shell\//);
+  assert.doesNotMatch(shellPart, /apps\//);
 });
 
 // ---------------------------------------------------------------- cross-checks (S1 and K1b)
@@ -758,4 +773,198 @@ test("twins: a hooked hover with a hooked selected twin of the same element keep
   const base = ".r { border-radius: 8px; background: var(--fill2); } .r:hover { background: var(--hover); }";
   const now = ".r { border-radius: var(--c-row-r, 8px); background: var(--c-btn-c, var(--fill2)); } .r:hover { background: var(--c-row-hov-c, var(--hover)); }";
   assert.match(check(base, now).join("\n"), /btn-c|must be exactly/);
+});
+
+// ---------------------------------------------------------------- four-value radius lists (apps and shell)
+
+test("radius list: a hooked radius may fall back to a list when the fallback is the base value text for text", () => {
+  const base = ".c { border-radius: 8px 8px 10px 10px; background: var(--raised); box-shadow: 0 1px 2px #0003; }";
+  const now = ".c { border-radius: var(--c-card-r, 8px 8px 10px 10px); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, 0 1px 2px #0003); }";
+  assert.deepEqual(check(base, now), []);
+  assert.deepEqual(checkText({ file: "s.css", base, current: now, slots, profile: "shell" }), []);
+  // two and three values are lists too
+  assert.deepEqual(check(".c { border-radius: 0 14px; }", ".c { border-radius: var(--c-card-r, 0 14px); }"), []);
+});
+
+test("radius list: a fallback that differs from the base value fails the zero-change proof, in a list as anywhere", () => {
+  const base = ".c { border-radius: 8px 8px 10px 10px; }";
+  const errors = check(base, ".c { border-radius: var(--c-card-r, 8px 8px 10px 12px); }");
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /border-radius: 8px 8px 10px 12px/);
+  assert.match(errors[0], /"border-radius: 8px 8px 10px 10px"/);
+});
+
+test("radius list: a hook inside the list, or a variable that is not a kit radius token, stays refused", () => {
+  assert.match(check(".c { border-radius: 8px 8px; }", ".c { border-radius: var(--c-card-r, 8px var(--mine)); }").join("\n"), /not one literal length/);
+  assert.match(check(".c { border-radius: 8px 8px; }", ".c { border-radius: 8px var(--c-card-r, 8px); }").join("\n"), /replaces only part of the value/);
+  assert.match(check(".c { border-radius: 8px 8px; }", ".c { border-radius: var(--c-card-r, 8px 8px) 8px; }").join("\n"), /replaces only part of the value/);
+  assert.match(check(".c { border-radius: 8px 8px; }", ".c { border-radius: var(--c-card-r, 8px 8%); }").join("\n"), /not one literal length/);
+  assert.deepEqual(check(".c { border-radius: 8px / 4px; }", ".c { border-radius: var(--c-card-r, 8px / 4px); }"), []);
+  assert.match(check(".c { border-radius: 8px / 4px / 2px; }", ".c { border-radius: var(--c-card-r, 8px / 4px / 2px); }").join("\n"), /not one literal length/);
+});
+
+test("radius list: in the shell, an un-hooked list radius on a control that hooks its fill is a half-converted control", () => {
+  const css = ".c { border-radius: 8px 8px 10px 10px; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }";
+  assert.match(checkText({ file: "s.css", base: css, current: css, slots, profile: "shell" }).join("\n"), /--c-card-r/);
+  // a list radius that is all zeros has nothing to round
+  const flat = ".c { border-radius: 0 0; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); }";
+  assert.deepEqual(checkText({ file: "s.css", base: flat, current: flat, slots, profile: "shell" }).filter((e) => /card-r/.test(e)), []);
+});
+
+// ---------------------------------------------------------------- the shell profile
+
+const shell = (base, current, extra = {}) => checkText({ file: "ui/shell/src/a.css", base, current, slots, profile: "shell", ...extra });
+
+test("shell: a fill falls back to the declaration's own old value, whatever token or literal that is", () => {
+  const base = ".r { border-radius: 6px; } .r.sel { background: var(--sb-sel); } .k { border-radius: 8px; box-shadow: 0 1px 2px #0003; background: rgba(0, 0, 0, 0.04); }";
+  const now = ".r { border-radius: var(--c-row-r, 6px); } .r.sel { background: var(--c-row-sel-c, var(--sb-sel)); } .k { border-radius: var(--c-card-r, 8px); box-shadow: var(--c-card-sh, 0 1px 2px #0003); background: var(--c-card-c, rgba(0, 0, 0, 0.04)); }";
+  assert.deepEqual(shell(base, now), []);
+  // the same file is refused as an app stylesheet: the kit slot's own token is the app's fallback
+  assert.match(check(base, now).join("\n"), /must be exactly var\(--sel\)/);
+});
+
+test("shell: the kit slot's token is not a requirement, but the zero-change proof is as strict as for apps", () => {
+  const base = ".r { border-radius: 6px; } .r.sel { background: var(--sb-sel); }";
+  const wrong = ".r { border-radius: var(--c-row-r, 6px); } .r.sel { background: var(--c-row-sel-c, var(--sel)); }";
+  const errors = shell(base, wrong);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /background: var\(--sel\)/);
+  assert.match(errors[0], /"background: var\(--sb-sel\)"/);
+});
+
+test("shell: --c-tab-sel-c on a selected layout button is not 'no fallback entry', and neither is any other fill slot", () => {
+  const base = ".tb-layouts .ib[data-on] { background: var(--sb-sel); border-radius: 6px; }";
+  const now = ".tb-layouts .ib[data-on] { background: var(--c-tab-sel-c, var(--sb-sel)); border-radius: 6px; }";
+  assert.deepEqual(shell(base, now), []);
+  const tile = ".t { background: var(--c-tilea-c, var(--sb-x)); border-radius: 6px; }";
+  assert.doesNotMatch(shell(".t { background: var(--sb-x); border-radius: 6px; }", tile).join("\n"), /FILL_FALLBACKS|no fill fallback/);
+});
+
+test("shell: a fill hooked without the radius of its control still fails (the pair table is strict for the shell)", () => {
+  const css = ".k { border-radius: 8px; box-shadow: 0 1px 2px #0003; background: var(--c-card-c, var(--sb-card)); }";
+  const base = ".k { border-radius: 8px; box-shadow: 0 1px 2px #0003; background: var(--sb-card); }";
+  const errors = shell(base, css).join("\n");
+  assert.match(errors, /does not hook --c-card-r/);
+  assert.match(errors, /does not hook --c-card-sh/);
+});
+
+test("shell: an unknown --c- name, a read without a fallback, and a declared --c- variable are refused", () => {
+  assert.match(shell(".k { background: var(--sb-x); }", ".k { background: var(--c-nope-c, var(--sb-x)); }").join("\n"), /not a slot/);
+  assert.match(shell(".k { background: var(--sb-x); }", ".k { background: var(--c-card-c); }").join("\n"), /no fallback/);
+  assert.match(shell(".k { top: 0 }", ".k { --c-card-r: 3px; }").join("\n"), /only the shell sets look variables/);
+});
+
+test("shell: a radius keeps the size rules: a clamp on a tall box, a fallback that is one length, no pill on a card", () => {
+  assert.match(shell("textarea { border-radius: 7px; }", "textarea { border-radius: var(--c-field-r, 7px); }").join("\n"), /must be clamped/);
+  assert.deepEqual(shell("textarea { border-radius: 7px; }", "textarea { border-radius: min(var(--c-field-r, 7px), 16px); }"), []);
+  assert.match(shell(".k { border-radius: 50%; }", ".k { border-radius: var(--c-card-r, 50%); }").join("\n"), /not one literal length/);
+});
+
+test("shell: a radius token another shell stylesheet declares is a fallback, as an app's sibling stylesheet's is", () => {
+  const css = ".k { border-radius: var(--sb-r); }";
+  const now = ".k { border-radius: var(--c-card-r, var(--sb-r)); }";
+  assert.deepEqual(shell(css, now, { siblings: [":root { --sb-r: var(--r-md); }"] }), []);
+  assert.match(shell(css, now).join("\n"), /not one literal length/);
+});
+
+test("shell: which stylesheets are shell stylesheets: ui/shell/src, but not the themes and the window frames", () => {
+  assert.ok(isShellStylesheet("ui/shell/src/styles.css"));
+  assert.ok(isShellStylesheet("ui/shell/src/frame/sidebar/lanes.css"));
+  assert.ok(isShellStylesheet("ui/shell/src/pages/settings/settingsUi.css"));
+  assert.ok(!isShellStylesheet("ui/shell/src/themes/x/theme.css"));
+  assert.ok(!isShellStylesheet("ui/shell/src/frame/frames/dial/dial.css"));
+  assert.ok(!isShellStylesheet("apps/notes/src/app.css"));
+  assert.ok(!isShellStylesheet("ui/kit/src/controls.css"));
+});
+
+const shellRepo = (files) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "look-shell-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { encoding: "utf8" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  for (const [rel, text] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), text);
+  }
+  git("add", ".");
+  git("commit", "-q", "-m", "base");
+  return dir;
+};
+
+test("main: with no file arguments it reads the shell stylesheets as well, and --report gives the shell its own section and totals", () => {
+  const dir = shellRepo({
+    "apps/x/a.css": ".b { border-radius: 6px; box-shadow: 0 1px 2px #0003; background: var(--pill); }\n",
+    "ui/shell/src/s.css": ".r { border-radius: 6px; } .r.sel { background: var(--sb-sel); } .q { border-radius: 4px; }\n",
+    "ui/shell/src/themes/t/t.css": ".t { border-radius: 9px; }\n",
+    "ui/shell/src/frame/frames/f/f.css": ".f { border-radius: 9px; }\n",
+  });
+  const r = run(["--structure", "--report"], dir);
+  assert.equal(r.code, 0, r.out);
+  assert.match(r.out, /look adoption \(structure only\): 2 stylesheets ok/);
+  assert.match(r.out, /^ +1 +1 +1 +0 {2}apps\/x\/a\.css$/m);
+  assert.match(r.out, /total: 1 of 1 stylesheets have some/);
+  const [apps, shellPart] = r.out.split(/^shell stylesheets/m);
+  assert.doesNotMatch(apps, /ui\/shell/);
+  assert.match(shellPart, /^ +2 +0 +0 +0 {2}ui\/shell\/src\/s\.css$/m);
+  assert.match(shellPart, /total: 1 of 1 stylesheets have some/);
+  assert.doesNotMatch(r.out, /themes\/t|frames\/f/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("main: a half-converted shell control fails the default run, and a fill that falls back to the shell's own value passes", () => {
+  const base = ".r { border-radius: 6px; } .r.sel { background: var(--sb-sel); }\n";
+  const dir = shellRepo({ "ui/shell/src/s.css": base });
+  fs.writeFileSync(path.join(dir, "ui/shell/src/s.css"), ".r { border-radius: var(--c-row-r, 6px); } .r.sel { background: var(--c-row-sel-c, var(--sb-sel)); }\n");
+  assert.equal(run(["--structure"], dir).code, 0);
+  fs.writeFileSync(path.join(dir, "ui/shell/src/s.css"), ".r { border-radius: 6px; } .r.sel { background: var(--c-row-sel-c, var(--sb-sel)); }\n");
+  const bad = run(["--structure"], dir);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /ui\/shell\/src\/s\.css: .*--c-row-r/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------- a new rule that restates the kit, and the unset gate
+
+const kitCss = ".mini-tile { color: var(--ink); background: var(--c-tile-c, var(--raised)); box-shadow: var(--c-tile-sh, var(--pill-shadow)); }";
+const leadRule = (bg, ink) => `.lead-tile > .mini-tile { --lead-ink: ${ink}; background: ${bg}; color: var(--lead-ink, var(--ink)); }`;
+const GATE = "color-mix(in srgb, var(--c-tilea-c) 0%, var(--accent-text))";
+const lead = (bg, ink = GATE, kit = kitCss) => checkText({ file: "l.css", base: null, current: leadRule(bg, ink), slots, kit, profile: "shell" });
+
+test("a rule with no merge-base counterpart passes when its fallback is the kit's own declaration for the element it names", () => {
+  assert.deepEqual(lead("var(--c-tilea-c, var(--c-tile-c, var(--raised)))"), []);
+});
+
+test("a rule with no merge-base counterpart fails when its fallback is not what the kit draws, or the kit is not given", () => {
+  assert.match(lead("var(--c-tilea-c, var(--fill2))").join("\n"), /not in the merge-base version/);
+  assert.match(lead("var(--c-tilea-c, var(--c-tile-c, var(--raised)))", GATE, null).join("\n"), /not in the merge-base version/);
+});
+
+test("the unset gate passes only when the rule reads it with a fallback", () => {
+  assert.deepEqual(lead("var(--c-tilea-c, var(--c-tile-c, var(--raised)))").filter((e) => /lead-ink/.test(e)), []);
+  const bare = checkText({ file: "l.css", base: null, current: `.x > .mini-tile { --lead-ink: ${GATE}; color: var(--lead-ink); }`, slots, kit: kitCss, profile: "shell" });
+  assert.match(bare.join("\n"), /--c-tilea-c has no fallback/);
+  const other = checkText({ file: "l.css", base: null, current: ".x > .mini-tile { --lead-ink: color-mix(in srgb, var(--c-tilea-c) 50%, red); color: var(--lead-ink, var(--ink)); }", slots, kit: kitCss, profile: "shell" });
+  assert.match(other.join("\n"), /--c-tilea-c has no fallback/);
+});
+
+// ---------------------------------------------------------------- list radii with kit tokens
+
+const listRadius = (value) => checkText({ file: "l.css", base: `.c { border-radius: ${value}; }`, current: `.c { border-radius: var(--c-card-r, ${value}); }`, slots, profile: "shell" });
+
+test("a radius hook may fall back to a list of kit radius tokens, or to its slash form, when it is the declaration's own text", () => {
+  assert.deepEqual(listRadius("var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)"), []);
+  assert.deepEqual(listRadius("var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)"), []);
+  assert.deepEqual(listRadius("8px var(--r-lg)"), []);
+});
+
+test("a radius list with another variable, a percentage or five corners is still refused", () => {
+  assert.match(listRadius("var(--mine) var(--r-lg)").join("\n"), /fallback/);
+  assert.match(listRadius("50% 8px").join("\n"), /fallback/);
+  assert.match(listRadius("1px 2px 3px 4px 5px").join("\n"), /fallback/);
+});
+
+test("a hooked list radius that is not the merge-base's text fails the zero-change proof", () => {
+  const r = checkText({ file: "l.css", base: ".c { border-radius: var(--r-md) var(--r-lg); }", current: ".c { border-radius: var(--c-card-r, var(--r-lg) var(--r-lg)); }", slots, profile: "shell" });
+  assert.match(r.join("\n"), /merge-base/);
 });
