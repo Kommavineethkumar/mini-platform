@@ -13,17 +13,17 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Start (`start.html`) | 28 | 0 | 13 | 5 | 0 | 46 |
 | Agent (`agent.html`) | 33 | 10 | 33 | 3 | 0 | 79 |
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
-| Browse (`browse.html`) | 67 | 0 | 31 | 9 | 0 | 107 |
+| Browse (`browse.html`) | 68 | 0 | 30 | 9 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 37 | 1 | 56 | 4 | 1 | 99 |
 | Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **334** | **15** | **250** | **40** | **1** | **640** |
+| **All flows** | **335** | **15** | **249** | **40** | **1** | **640** |
 | New in the vision only (31) | 0 | 0 | 7 | 23 | 1 | 31 |
 
 Read it honestly:
 
-- **52% of flows are Shipped** (334), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 334 Shipped flows, 235 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **52% of flows are Shipped** (335), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 335 Shipped flows, 236 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -385,7 +385,7 @@ Normalising the labels:
 | [VOI-15](command.html#flow=VOI-15) Redacted while locked or presenting | Shipped | — | read | start-command.md |
 | [VOI-16](command.html#flow=VOI-16) Lock-screen widgets | Partial | No "Locked: unlock Mini to open anything here" toast (widgets are inert); the default auto-lock (5 min in the vision) was not confirmed | read | start-command.md |
 
-### Browse (`browse.html`): Shipped 67 · Partial 31 · Missing 9
+### Browse (`browse.html`): Shipped 68 · Partial 30 · Missing 9
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -420,20 +420,20 @@ Normalising the labels:
 | [BRW-17](browse.html#flow=BRW-17) Bookmarks manager | Partial | Search, folders, move, delete and import exist. No rename of a bookmark or folder in the page. Web only, S | read | browse.md |
 | [BRW-18](browse.html#flow=BRW-18) History page | Partial | No ⌘Y binding (grep of Main.tsx keys and manifest); delete a range (last hour/day) missing, only one entry or all. Web only, S | read | browse.md |
 | [BRW-19](browse.html#flow=BRW-19) Extensions: the v1 answer and the v2 guest (new) | Partial | v2 guest with the four-cell card and dated grants: native/host (an engine that loads extensions, plus grant plumbing in crates/mini-host), L. The hole itself stays a Labs idea (not yet looked at against the live store pages). "Make the recipe" not built | read | browse.md |
-| [BRW-20](browse.html#flow=BRW-20) Content blocking per site (new) | Missing | All. Native needed: request filtering in the host (WKContentRuleList on macOS, WebResourceRequested on WebView2) with a blocked count per page, then the shield button and per-site toggle. L | read | browse.md |
+| [BRW-20](browse.html#flow=BRW-20) Content blocking per site (new) | Missing | All. Native needed: request filtering in the host (WKContentRuleList on macOS, WebResourceRequested on WebView2) with a blocked count per page, then the shield button and per-site toggle. Not built in round 40: no Rust changes allowed. L | read | browse.md |
 | [BRW-21](browse.html#flow=BRW-21) Ask about a selection | Partial | Right-click offers only Ask; Summarize/Translate/Explain live in the lasso card. Web only, S | read | browse.md |
 | [BRW-22](browse.html#flow=BRW-22) Lasso a region (new) | Missing | page | read | browse.md |
 | [BRW-23](browse.html#flow=BRW-23) Change a site's layout (Page layout) | Partial | Save per site and "Revert This Site's Layout" exist. Entry differs: edit mode starts from the shell (⇧⌘E / palette "Edit layout", ui/shell/src/frame/commands.ts:129-130,184), not from Page actions, which only shows the edit count once edits exist. S | read | browse.md |
 | [BRW-24](browse.html#flow=BRW-24) Open a link sent from another app | Partial | No "which handler" chooser. Web only, S | read | browse.md |
 | [BRW-25](browse.html#flow=BRW-25) Live walkthrough: presenter | Shipped | none | read | browse.md |
-| [BRW-26](browse.html#flow=BRW-26) Live walkthrough: follower | Partial | Join, own sign-in, pause-to-explore/Rejoin and the cannot-open problem are shipped. Different: the invite does not "arrive": the follower pastes a code the presenter copied (:897); and each shared page reuses one walkthrough tab (:164-172 navigates nav.tab)… | read | browse.md |
+| [BRW-26](browse.html#flow=BRW-26) Live walkthrough: follower | Partial | Different: the invite does not "arrive": the follower pastes a code the presenter copied. Delivering it to the teammate needs a server-side push to that person, which the walkthrough room does not have (no new routes in round 40). S | read | browse.md |
 | [BRW-27](browse.html#flow=BRW-27) Send a research packet | Shipped | none | read | browse.md |
 | [BRW-28](browse.html#flow=BRW-28) Review a teammate's research packet | Shipped | none | read | browse.md |
-| [BRW-29](browse.html#flow=BRW-29) Tabs sleep and wake | Partial | Works as described, but the default is 30 min (manifest.json sleepAfterMinutes default 30), not the vision's 3 min. Restore is reload of the address; scroll restore via restorePageScroll (pages.ts:2050). S | read | browse.md |
+| [BRW-29](browse.html#flow=BRW-29) Tabs sleep and wake | Shipped | The "freed 142 MB" figure on the sleep note is not shown: the host reports no per-page memory. | read | browse.md |
 | [BRW-30](browse.html#flow=BRW-30) Choose search engine and home page | Shipped | none | read | browse.md |
-| [BRW-31](browse.html#flow=BRW-31) Autofill a login from the Vault | Partial | No offer on focusing a login field (no focus hook in apps/browser/src, no autofill in crates/mini-desktop/src); no save-new-login offer (grep saveLogin/vault.create in browser: none). Touch ID gate not traced. Native: focus detection needs a page script/host… | read | browse.md |
-| [BRW-32](browse.html#flow=BRW-32) Passkey handoff (new) | Missing | All. Native needed: the macOS browser passkey entitlement and WebAuthn delegation in WKWebView (WebView2 hands to Windows Hello itself), then the "reference and hand to the person" note. M | read | browse.md |
-| [BRW-33](browse.html#flow=BRW-33) Open a PDF link | Partial | Clicking a PDF link is not intercepted: no open.pdf sender in apps/browser/src, so the page engine shows or downloads it, and Reader opens only from the Downloads panel. No "ask which handler". Native needed to see a PDF response before it renders… | read | browse.md |
+| [BRW-31](browse.html#flow=BRW-31) Autofill a login from the Vault | Partial | Missing: the save-new-login offer: reading a typed password into the Browser to hand to vault.create would put the secret in app memory; it needs a host-side capture so the password goes page → Vault directly. The Touch ID gate is the host's per-use vault… | read | browse.md |
+| [BRW-32](browse.html#flow=BRW-32) Passkey handoff (new) | Missing | All. Native needed: the macOS browser passkey entitlement and WebAuthn delegation in WKWebView (WebView2 hands to Windows Hello itself), then the "reference and hand to the person" note. Not built in round 40: no Rust changes allowed. M | read | browse.md |
+| [BRW-33](browse.html#flow=BRW-33) Open a PDF link | Partial | Missing: a PDF the page engine shows inline (WebKit and WebView2 draw most PDFs in the page) never becomes a download, so it is not handed over. Native needed to see a PDF response before it renders (navigation-response MIME; crates/mini-desktop/src has no… | read | browse.md |
 | [BRW-34](browse.html#flow=BRW-34) Pop-up window.open handling | Shipped | none | read | browse.md |
 | [APP-READER-01](browse.html#flow=APP-READER-01) Open a PDF | Shipped | All three entry points shipped. No native work | read | browse.md |
 | [APP-READER-02](browse.html#flow=APP-READER-02) Read and navigate | Partial | Different: the position is kept only for workspace PDFs. A file picked or dropped from the computer "has no path, so no saved position" (session.ts:119-124), and a workspace PDF opened after a workspace change is not saved either (session.ts:112-113). So the… | read | browse.md |
