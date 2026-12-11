@@ -5,6 +5,14 @@ import type { Step } from "./types";
 export const REPORT_KINDS = ["missing_context", "tool_broken", "instruction_unclear", "blocked", "other"] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 export const isReportKind = (v: unknown): v is ReportKind => typeof v === "string" && (REPORT_KINDS as readonly string[]).includes(v);
+/** The closed words a report step shows as its summary: the kind in plain language, never the model's note. */
+export const REPORT_KIND_WORDS: Record<ReportKind, string> = {
+  missing_context: "missing context",
+  tool_broken: "a tool is broken",
+  instruction_unclear: "unclear instructions",
+  blocked: "blocked",
+  other: "something else",
+};
 
 /**
  * The model's words made safe to keep and show: a string only; control characters out; runs of white space one

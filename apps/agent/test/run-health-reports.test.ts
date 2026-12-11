@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { THRESHOLDS, factsOf, isTrackedToolId } from "../src/core/run-health";
 import { evaluateRules } from "../src/core/run-health-rules";
-import { REPORT_KINDS, cleanNote, isReportKind, reportScopeOf, reportsOf } from "../src/core/run-health-reports";
+import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportScopeOf, reportsOf } from "../src/core/run-health-reports";
 import type { Conversation, Run, Step } from "../src/core/types";
 import { REPORT_ISSUE, SELF_NOTE_TOOLS } from "../src/core/virtual-names";
 
@@ -90,5 +90,11 @@ describe("a report never changes a stamp", () => {
     expect(factsOf(reported, conv)).toEqual(factsOf(plain, conv));
     expect(factsOf(reported, conv).loopTool).toBeUndefined();
     expect(evaluateRules(factsOf(reported, conv), [])).toEqual(evaluateRules(factsOf(plain, conv), []));
+  });
+
+  it("has a plain-language summary word for every kind, never the note", () => {
+    expect(Object.keys(REPORT_KIND_WORDS).sort()).toEqual([...REPORT_KINDS].sort());
+    expect(REPORT_KIND_WORDS.tool_broken).toBe("a tool is broken");
+    for (const kind of REPORT_KINDS) expect(REPORT_KIND_WORDS[kind]).toMatch(/^[a-z ]+$/);
   });
 });
