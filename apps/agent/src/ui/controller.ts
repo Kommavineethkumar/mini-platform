@@ -2801,8 +2801,9 @@ export class Controller {
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
-    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`).
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
+    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
+    // are the bot's work under its own role and limits, and are never counted.
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);
