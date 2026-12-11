@@ -45,6 +45,14 @@ const find = (value, keys, depth = 0) => {
 /** Per app: the view to open, then [action, input] in order. An input may be a function of the earlier outputs. */
 const PLAN = [
   { app: "agent", calls: [["agent.chat.new", {}]] },
+  {
+    // No team board is open in the exercise, so reading answers no frames and drawing is refused.
+    app: "canvas",
+    calls: [
+      ["canvas.liveboard.read", {}],
+      ["canvas.liveboard.apply", { doc: { v: 1, task: "exercise-task", title: "Exercise task", status: "active", steps: [{ id: "s1", text: "Exercise step", status: "todo" }] } }],
+    ],
+  },
   { app: "editor", calls: [["editor.open", { path: "exercise/edit.md", line: 1 }]] },
   { app: "files", calls: [["files.find.open", {}], ["files.checkpoint.open", {}], ["files.checkpoint.create.open", {}]] },
   { app: "notes", calls: [["notes.new", {}], ["notes.search.open", {}]] },
