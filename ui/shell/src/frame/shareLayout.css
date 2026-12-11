@@ -6,13 +6,13 @@
 .sl-sub { color: var(--muted); line-height: 1.4; }
 .sl-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sl-people { display: flex; flex-direction: column; gap: 1px; max-height: 160px; overflow: auto; }
-.sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: 7px; }
+.sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: var(--r-md); }
 .sl-opt:hover { background: var(--hover); }
 .sl-opt input { margin: 0; accent-color: var(--sys-accent); }
 .sl-opt small { color: var(--muted); margin-left: auto; }
 .sl-ft { display: flex; align-items: center; gap: var(--sp-2); }
 .sl-ft .grow { flex: 1; }
-.sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: 7px; background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
+.sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
 .sl-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); box-shadow: none; font-weight: var(--fw-semibold); }
 .sl-btn:disabled { opacity: var(--op-disabled); }
 .sl-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }

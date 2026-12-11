@@ -103,7 +103,7 @@ html[data-mle-mode] [data-mini-region][data-mle-part] { outline: 1px dashed colo
 .ed-mat { background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); }
 .ed-ui :is(button, input):focus-visible { outline: 2px solid var(--focus-ring, var(--ed)); outline-offset: 1px; }
 .ed-ui button { font: inherit; color: inherit; }
-.ed-btn { min-height: 28px; padding: 0 11px; border-radius: 7px; border: 0; background: var(--pill, var(--raised)); box-shadow: var(--pill-shadow); font-weight: var(--fw-medium); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); white-space: nowrap; color: var(--ink); }
+.ed-btn { min-height: 28px; padding: 0 11px; border-radius: var(--r-md); border: 0; background: var(--pill, var(--raised)); box-shadow: var(--pill-shadow); font-weight: var(--fw-medium); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-15); white-space: nowrap; color: var(--ink); }
 .ed-btn.primary { background: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.12); }
 .ed-btn.ghost { background: transparent; box-shadow: none; }
 .ed-btn.danger { color: var(--danger-ink); }

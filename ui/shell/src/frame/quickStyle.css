@@ -42,7 +42,7 @@
 .qs-look-x { display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); margin-left: -6px; padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: default; }
 .qs-look-x:hover { color: var(--danger-ink); }
 .qs-save { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
-.qs-input { flex: 1; min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: 7px; background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-sm)); }
+.qs-input { flex: 1; min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-2); border: 1px solid var(--ns-glass-border, var(--hair2)); border-radius: var(--r-md); background: var(--field, var(--raised)); color: var(--ink); font: inherit; font-size: max(var(--field-fs), var(--fs-sm)); }
 .qs-input:focus { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
 .qs-err { flex-basis: 100%; color: var(--danger-ink); }
 
@@ -97,7 +97,7 @@
 
 /* Footer: the way to the layout editor and Settings (shell chrome, never an editable region) */
 .qs-foot { flex: none; display: flex; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25) var(--sp-25); border-top: 1px solid var(--ns-glass-border, var(--hair)); }
-.qs-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: 7px; background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; cursor: default; }
+.qs-btn { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill2, var(--hover)); color: var(--ink); font: inherit; cursor: default; }
 .qs-btn:hover { background: var(--ns-row-active, var(--hover)); }
 .qs-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); font-weight: var(--fw-semibold); }
 
