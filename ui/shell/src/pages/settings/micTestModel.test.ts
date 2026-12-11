@@ -46,18 +46,19 @@ describe("localRecognizer", () => {
     expect(Later.available).toHaveBeenCalledWith({ langs: ["en-US"], processLocally: true });
   });
   it("runs on this device when it is available, and passes on the words heard", async () => {
-    let made: FakeRec | undefined;
-    class Here extends FakeRec { static override available = vi.fn(async () => "available"); constructor() { super(); made = this; } }
+    const made: FakeRec[] = [];
+    class Here extends FakeRec { static override available = vi.fn(async () => "available"); constructor() { super(); made.push(this); } }
     const r = await localRecognizer({ SpeechRecognition: Here }, "en-GB");
-    expect(r).not.toBeNull();
-    expect(made!.processLocally).toBe(true);
-    expect(made!.lang).toBe("en-GB");
+    const m = made[0] as FakeRec;
+    if (!r) throw new Error("no recognizer");
+    expect(m.processLocally).toBe(true);
+    expect(m.lang).toBe("en-GB");
     const heard: string[] = [];
-    r!.start((t) => heard.push(t));
-    expect(made!.start).toHaveBeenCalled();
-    made!.onresult!({ results: [[{ transcript: "hello there" }]] });
+    r.start((t) => heard.push(t));
+    expect(m.start).toHaveBeenCalled();
+    m.onresult?.({ results: [[{ transcript: "hello there" }]] });
     expect(heard).toEqual(["hello there"]);
-    r!.stop();
-    expect(made!.abort).toHaveBeenCalled();
+    r.stop();
+    expect(m.abort).toHaveBeenCalled();
   });
 });

@@ -52,10 +52,10 @@ describe("Settings search finds the new rows", () => {
   it("maps the words to the rows they light up", async () => {
     const { ROW_IDS, SECTION_KEYWORDS, searchSettings } = await import("./search");
     expect(SECTION_KEYWORDS.about).toContain("Copy version");
-    expect(ROW_IDS.about!["copy version"]).toBe("about-version");
-    expect(ROW_IDS.about!["open release page"]).toBe("app-update-manual");
-    expect(ROW_IDS.voice!["test the microphone"]).toBe("voice-test");
-    expect(ROW_IDS.privacy!["whose visits"]).toBe("delete-history-who");
+    expect(ROW_IDS.about?.["copy version"]).toBe("about-version");
+    expect(ROW_IDS.about?.["open release page"]).toBe("app-update-manual");
+    expect(ROW_IDS.voice?.["test the microphone"]).toBe("voice-test");
+    expect(ROW_IDS.privacy?.["whose visits"]).toBe("delete-history-who");
     expect(searchSettings([{ value: "about", label: "About", icon: "info" }], "copy version")[0]).toMatchObject({ value: "about", row: "about-version" });
     expect(searchSettings([{ value: "voice", label: "Voice", icon: "mic" }], "mic test")[0]).toMatchObject({ value: "voice", row: "voice-test" });
   });

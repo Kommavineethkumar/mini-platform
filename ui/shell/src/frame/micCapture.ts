@@ -88,7 +88,7 @@ export async function openLevelMeter(deviceId: string): Promise<{ level(): numbe
       level() {
         an.getByteTimeDomainData(buf);
         let s = 0;
-        for (let i = 0; i < buf.length; i++) { const v = (buf[i]! - 128) / 128; s += v * v; }
+        for (const b of buf) { const v = (b - 128) / 128; s += v * v; }
         return Math.sqrt(s / buf.length);
       },
       stop,

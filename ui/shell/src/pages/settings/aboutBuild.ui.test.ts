@@ -9,6 +9,7 @@ import { status } from "../../state/store";
 
 const SHA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 let root: HTMLElement;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 let copied: string[];
 let deps: BuildDeps;
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
@@ -40,7 +41,7 @@ it("shows Version, Build, Host and Engine from what the shell already knows", as
 it("Copy version puts the build facts on the clipboard, says so, and sends nothing", async () => {
   act(() => render(h(BuildRows, { deps }), root));
   await settle();
-  await act(async () => { row("about-version")!.querySelector("button")!.click(); });
+  await act(async () => { must(row("about-version")?.querySelector("button")).click(); });
   await settle();
   expect(copied).toHaveLength(1);
   expect(copied[0]).toContain("Mini 1.4.2");
@@ -56,15 +57,15 @@ it("says when the clipboard refused, and hides the Engine row when the host list
   act(() => render(h(BuildRows, { deps }), root));
   await settle();
   expect(row("about-engine")).toBeNull();
-  await act(async () => { row("about-version")!.querySelector("button")!.click(); });
+  await act(async () => { must(row("about-version")?.querySelector("button")).click(); });
   await settle();
   expect(root.querySelector('[role="status"]')?.textContent).toBe("Mini could not copy to the clipboard.");
 });
 
 it("the Updates row says updates are manual and links the release page it already has", () => {
   act(() => render(h(ManualUpdates, { repo: "mini/mini", available: null }), root));
-  const a = row("app-update-manual")!.querySelector("a")!;
-  expect(row("app-update-manual")!.textContent).toContain("Updates are manual today");
+  const a = must(row("app-update-manual")?.querySelector("a"));
+  expect(row("app-update-manual")?.textContent).toContain("Updates are manual today");
   expect(a.textContent).toBe("Open release page");
   expect(a.getAttribute("href")).toBe("https://github.com/mini/mini/releases");
   expect(a.getAttribute("rel")).toContain("noopener");
@@ -72,8 +73,8 @@ it("the Updates row says updates are manual and links the release page it alread
 
 it("links the newer version's page when there is one, and offers no link when the build names no release page", () => {
   act(() => render(h(ManualUpdates, { repo: "mini/mini", available: { url: "https://github.com/mini/mini/releases/tag/v1.5.0" } }), root));
-  expect(row("app-update-manual")!.querySelector("a")!.getAttribute("href")).toBe("https://github.com/mini/mini/releases/tag/v1.5.0");
+  expect(must(row("app-update-manual")?.querySelector("a")).getAttribute("href")).toBe("https://github.com/mini/mini/releases/tag/v1.5.0");
   act(() => render(h(ManualUpdates, { repo: undefined, available: null }), root));
-  expect(row("app-update-manual")!.querySelector("a")).toBeNull();
-  expect(row("app-update-manual")!.textContent).toContain("names no release page");
+  expect(row("app-update-manual")?.querySelector("a")).toBeNull();
+  expect(row("app-update-manual")?.textContent).toContain("names no release page");
 });

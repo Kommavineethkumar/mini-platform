@@ -9,9 +9,10 @@ import { ClearHistory } from "./Privacy";
 import { CLEAR_NOT_COVERED, clearBody, clearQuestion, clearedLine } from "./privacyModel";
 
 let root: HTMLElement;
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing"); return v; };
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 const button = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === t);
-const click = async (b: HTMLElement | undefined) => { await act(async () => { b!.click(); }); await settle(); };
+const click = async (b: HTMLElement | undefined) => { await act(async () => { must(b).click(); }); await settle(); };
 
 beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
@@ -38,7 +39,7 @@ it("offers no cookie or site data kind, and says why in the Kinds row's help", a
   act(() => render(h(ClearHistory, {}), root));
   expect(root.querySelector('[data-setting="delete-history-kinds"]')?.textContent).toContain("Browsing history");
   expect([...root.querySelectorAll("input[type=checkbox]")]).toHaveLength(0);
-  await click(root.querySelector<HTMLElement>('[data-setting="delete-history-kinds"] .set-help-btn')!);
+  await click(root.querySelector<HTMLElement>('[data-setting="delete-history-kinds"] .set-help-btn') ?? undefined);
   expect(root.textContent).toContain(CLEAR_NOT_COVERED);
 });
 

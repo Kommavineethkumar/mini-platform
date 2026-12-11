@@ -47,8 +47,8 @@ export function hostLine(f: BuildFacts): string {
 
 /** The engine new pages open in, with its version when the host gives one; the others are counted. */
 export function engineLine(engines: readonly EngineInfo[] | undefined): string {
-  if (!engines?.length) return "";
-  const cur = engines.find((e) => e.current) ?? engines.find((e) => e.builtIn) ?? engines[0]!;
+  const cur = engines?.find((e) => e.current) ?? engines?.find((e) => e.builtIn) ?? engines?.[0];
+  if (!engines || !cur) return "";
   const name = cur.builtIn ? "System web view" : cur.label || cur.id;
   const v = cur.version ? ` ${cur.version}` : "";
   const packs = engines.filter((e) => !e.builtIn && e.installed && e !== cur).length;
@@ -59,8 +59,8 @@ export function engineLine(engines: readonly EngineInfo[] | undefined): string {
 /** What Copy version puts on the clipboard: the same rows, one per line, for a bug report. */
 export function versionText(f: BuildFacts, os: ShellOs, engine: string): string {
   const lines = [versionLine(f)];
-  const id = shortBuild(f.shellBuild);
-  lines.push(`Build: ${[id ? `shell ${f.shellBuild!.trim().toLowerCase()}` : "unknown", OS_NAME[os], f.dev ? "development" : ""].filter(Boolean).join(", ")}`);
+  const full = shortBuild(f.shellBuild) ? (f.shellBuild ?? "").trim().toLowerCase() : "";
+  lines.push(`Build: ${[full ? `shell ${full}` : "unknown", OS_NAME[os], f.dev ? "development" : ""].filter(Boolean).join(", ")}`);
   lines.push(`Host: ${hostLine(f)}`);
   if (engine) lines.push(`Engine: ${engine}`);
   return lines.join("\n");

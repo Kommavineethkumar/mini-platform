@@ -11,7 +11,7 @@ let root: HTMLElement;
 let stopped: number;
 let onText: ((t: string) => void) | undefined;
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
-const testButton = () => root.querySelector<HTMLButtonElement>('[data-setting="voice-test"] button:not(.set-help-btn)')!;
+const testButton = () => root.querySelector<HTMLButtonElement>('[data-setting="voice-test"] button:not(.set-help-btn)') as HTMLButtonElement;
 const deps = (o: Partial<MicTestDeps> = {}): MicTestDeps => ({
   openLevel: vi.fn(async () => ({ level: () => 0.25, stop: () => { stopped++; } })),
   recognizer: vi.fn(async () => null),
@@ -29,8 +29,8 @@ it("shows a level meter from the chosen device and says heard text needs on-devi
   expect(d.openLevel).toHaveBeenCalledWith("usb-1");
   expect(d.recognizer).toHaveBeenCalledWith("en-US");
   await act(async () => { await new Promise((r) => setTimeout(r, 120)); });
-  const meter = root.querySelector('[aria-label="Microphone level"]')!;
-  expect(Number(meter.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
+  const meter = root.querySelector('[aria-label="Microphone level"]');
+  expect(Number(meter?.getAttribute("aria-valuenow"))).toBeGreaterThan(0);
   expect(root.textContent).toContain(HEARD_NEEDS_LOCAL);
   expect(root.textContent).not.toContain("Heard:");
   await act(async () => { testButton().click(); });
@@ -45,7 +45,7 @@ it("shows what was heard when a recognizer runs on this device, and stops both w
   await act(async () => { testButton().click(); });
   await settle();
   expect(root.textContent).toContain("nothing yet");
-  await act(async () => { onText!("Remind me to review Dusk contrast on Friday."); });
+  await act(async () => { onText?.("Remind me to review Dusk contrast on Friday."); });
   expect(root.querySelector("[data-heard]")?.textContent).toBe("“Remind me to review Dusk contrast on Friday.”");
   act(() => render(null, root));
   expect(stopped).toBe(1);
