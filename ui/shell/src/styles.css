@@ -400,6 +400,8 @@ button { -webkit-tap-highlight-color: transparent; }
 
 /* ---- settings navigation and search (G4) ---- */
 .set-responsive { flex: 1; min-width: 0; min-height: 0; display: flex; container-type: inline-size; }
+/* The section beside the list. Its box is drawn here, not inline, so the phone-width drill-down below can hide it. */
+.set-layout > .set-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 @container (max-width: 620px) {
   .set-layout { flex-direction: column; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
@@ -418,7 +420,8 @@ button { -webkit-tap-highlight-color: transparent; }
   /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
   .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
   .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
-  .set-responsive[data-drill="page"] .set-layout > nav { display: none; }
+  /* biome-ignore lint/complexity/noImportantStyles: the kit's SubNav sets `display: flex` inline, which only !important can hide */
+  .set-responsive[data-drill="page"] .set-layout > nav { display: none !important; }
   .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
 }
 /* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps

@@ -179,8 +179,9 @@ export function SettingsPage(props: PageProps) {
   }, [jump, section]);
   const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
   // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own
-  // row on the list. Escape on a section goes back to the list.
-  useEffect(() => {
+  // row on the list. Escape on a section goes back to the list. A layout effect, so the keyboard moves in the same commit as the
+  // view and never rests for a frame on the control that was just hidden.
+  useLayoutEffect(() => {
     const to = moveFocus.current;
     moveFocus.current = null;
     const scope = body.current?.parentElement;
@@ -230,7 +231,7 @@ export function SettingsPage(props: PageProps) {
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
-          <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+          <div ref={body} class="set-pane">
             <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
