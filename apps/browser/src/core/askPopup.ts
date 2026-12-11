@@ -15,8 +15,11 @@
 import type { AskAnchor, AskFrom } from "./askAnchor";
 import { askFromOf } from "./askAnchor";
 
-/** Where one pop-up tab came from: the opener page's host and what was used there, if it was found. */
-export interface PopupFrom { tabId: string; opener: string; from?: AskFrom; at: number }
+/**
+ * Where one pop-up tab came from: the opener page's host and what was used there, if it was found. `origin` is the origin of the
+ * page the pop-up opened (round fifty-four), so the mark in the address shows only while the tab is still on that site.
+ */
+export interface PopupFrom { tabId: string; opener: string; from?: AskFrom; at: number; origin?: string }
 export type PopupFroms = readonly PopupFrom[];
 
 export const MAX_POPUP_FROMS = 30;
@@ -57,10 +60,11 @@ export function popupFromLine(p: Pick<PopupFrom, "opener" | "from">): string {
 }
 
 /** Keep where a pop-up tab came from (replacing an earlier entry for that tab). Nothing for a private tab or without a host. */
-export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean }, now: number): PopupFroms {
+export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean; url?: string }, now: number): PopupFroms {
   if (e.private || !e.tabId || !e.opener) return list;
   const from = askFromOf(e.anchor && e.anchor.kind === "element" ? e.anchor : null, null, e.agent);
-  const next: PopupFrom = { tabId: e.tabId, opener: e.opener, at: now, ...(from ? { from } : {}) };
+  const origin = e.url ? webOrigin(e.url) : "";
+  const next: PopupFrom = { tabId: e.tabId, opener: e.opener, at: now, ...(from ? { from } : {}), ...(origin ? { origin } : {}) };
   return [...list.filter((x) => x.tabId !== e.tabId), next].slice(-MAX_POPUP_FROMS);
 }
 
@@ -70,4 +74,36 @@ export function endPopupFroms(list: PopupFroms, tabs: readonly { id: string; pri
   const open = new Set(tabs.filter((t) => !t.private).map((t) => t.id));
   const keep = list.filter((x) => open.has(x.tabId));
   return keep.length === list.length ? list : keep;
+}
+
+// Round fifty-four, the pop-up's mark in the address (browse.html#ask-where: "Pop-ups from scripts with no element fall back to the
+// address"). Round fifty-two put where a pop-up came from in site information only, so nothing in view said a tab was a pop-up once
+// the quiet note had gone. Now the new tab's address carries one quiet mark, a pop-out glyph and "from news.example", that opens
+// site information. It shows only while the tab is still on the site the pop-up opened (a pop-up that moved on is a page the person
+// went to), and goes with the entry (tab closed, switch off). It only shows: it opens site information and nothing else.
+
+/** The origin of an http or https address; "" for anything else. */
+function webOrigin(url: string): string {
+  try { const u = new URL(url); return u.protocol === "http:" || u.protocol === "https:" ? u.origin : ""; } catch { return ""; }
+}
+
+/** Whether the pop-up's mark belongs in the address of a tab now at `url`: only on the site the pop-up opened. */
+export function popupMarkShows(p: Pick<PopupFrom, "origin"> | undefined, url: string): boolean {
+  if (!p?.origin) return false;
+  return webOrigin(url) === p.origin;
+}
+
+/** The mark's short words beside the glyph: "from news.example". */
+export const popupMarkShort = (p: Pick<PopupFrom, "opener">): string => `from ${p.opener || "another page"}`;
+
+/**
+ * The mark's full name, for its tooltip and screen readers: "A pop-up from news.example, opened when you used “Directions”. Opens
+ * site information." Not found: "A pop-up from news.example. Mini couldn't tell which part of the page opened it. Opens site
+ * information."
+ */
+export function popupMarkLabel(p: Pick<PopupFrom, "opener" | "from">): string {
+  const by = p.opener || "another page";
+  if (p.from?.kind !== "control") return `A pop-up from ${by}. Mini couldn't tell which part of the page opened it. Opens site information.`;
+  const who = p.from.agent ? "the agent" : "you";
+  return `A pop-up from ${by}, opened when ${who} used ${quoted(p.from.name)}. Opens site information.`;
 }
