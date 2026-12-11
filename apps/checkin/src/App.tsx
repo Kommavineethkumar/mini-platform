@@ -361,7 +361,7 @@ export function App() {
               if (revision === draftRevision.current) setForm(empty);
             }
             if (shareSnapshot && isCurrent()) {
-              try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
+              try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
             if (isCurrent()) setNotice("Check-in posted.");
@@ -395,15 +395,32 @@ export function App() {
           }));
         }}>Add sign-off</Button></div>
         {!personal(ctx) && ctx.org && <Button kind="primary" disabled={busy || loadingSigns || !gatesLoaded || !signsLoaded} onClick={() => {
-          if (capturingRelease.current) return;
+          if (capturingRelease.current || activeContext.current !== ctx) return;
           capturingRelease.current = true;
-          void run(async () => { const title = `Release · ${chosen.title}`; await snapshot(client, ctx, "report", title, [
-          ready.ready ? "Ready for release" : "Not ready",
-          ready.done + " / " + ready.total + " tasks complete",
-          ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
-          ready.unapproved + " unapproved high-risk tasks",
-          ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
-        ].join("\n")); if (ctx.project) { try { await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, { health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false, body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.` }); } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); } } setNotice("Release snapshot captured."); }).finally(() => { capturingRelease.current = false; });
+          const scope = contextRevision.current;
+          const isCurrent = () => scope === contextRevision.current;
+          void run(async () => {
+            const title = `Release · ${chosen.title}`;
+            try {
+              await snapshot(client, ctx, "report", title, [
+                ready.ready ? "Ready for release" : "Not ready",
+                `${ready.done} / ${ready.total} tasks complete`,
+                `${ready.blocked} blocked tasks`, `${ready.overdue} overdue tasks`,
+                `${ready.unapproved} unapproved high-risk tasks`,
+                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : " (not reviewed)")),
+              ].join("\n"));
+              if (!isCurrent()) return;
+              if (ctx.project) {
+                try {
+                  await client.request("POST", `projects/${encodeURIComponent(bare(ctx.project))}/updates`, {
+                    health: ready.ready ? "on_track" : "at_risk", title, syncProjectHealth: false,
+                    body: `Release snapshot captured. ${ready.done} of ${ready.total} tasks complete; ${ready.blocked} blocked, ${ready.overdue} overdue, ${ready.unapproved} unapproved high-risk, ${ready.unsigned} unsigned.`,
+                  });
+                } catch (e) { throw new Error(`Release snapshot captured, but the project update was not posted. ${explain(e)}`); }
+              }
+              if (isCurrent()) setNotice("Release snapshot captured.");
+            } catch (e) { if (isCurrent()) throw e; }
+          }).finally(() => { capturingRelease.current = false; });
         }}>Capture release snapshot</Button>}
       </>}
     </section>}

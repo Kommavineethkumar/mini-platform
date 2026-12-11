@@ -3,6 +3,7 @@ import { reviveVisual } from "./visual";
 import { blueprint, draftOf, tailoredFiles } from "./blueprints";
 import { newCapability } from "./capabilities";
 import { reviveIntro } from "./intro";
+import { reviveWidgetDesign } from "./widgetDesign";
 import type { CapDraft, Draft, FileKey, SurfaceId, Tailor } from "./types";
 
 export const hasCapability = (d: Draft, id: string) => d.capabilities.some((c) => c.id === id);
@@ -54,6 +55,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     : base.capabilities;
   const tailor = reviveTailor(r.tailor);
   const intro = reviveIntro(r.intro); // drafts kept before First look have none
+  const widgetDesign = reviveWidgetDesign(r.widgetDesign);
   return {
     blueprint: base.blueprint,
     ...(typeof r.projectId === "string" ? { projectId: r.projectId } : {}),
@@ -64,6 +66,7 @@ export function revive(raw: unknown, fallback: string): Draft {
     files: { view: str(files.view, base.files.view), styles: str(files.styles, base.files.styles), worker: str(files.worker, base.files.worker), skill: str(files.skill, base.files.skill), bot: str(files.bot, base.files.bot) },
     ...(tailor ? { tailor } : {}),
     ...(intro ? { intro } : {}),
+    ...(widgetDesign ? { widgetDesign } : {}),
   };
 }
 

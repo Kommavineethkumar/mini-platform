@@ -123,10 +123,17 @@ export function App() {
   const setConfirmDelete = (next: DeleteReview | null) => { deleteReview.current = next; paintDeleteReview(next); };
   const [deleting, setDeleting] = useState<string | null>(null);
   const [width, setWidth] = useState(9999);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, paintHistoryOpen] = useState(false);
+  const historyView = useRef<{ open: boolean }>({ open: false });
+  const setHistoryOpen = (open: boolean) => {
+    historyView.current = { open };
+    paintHistoryOpen(open);
+  };
   const historyRequest = useRef(0);
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
-  const [revSel, setRevSel] = useState(CURRENT_REVISION);
+  const [revSel, paintRevSel] = useState(CURRENT_REVISION);
+  const currentRevision = useRef(revSel);
+  const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
   const [restoring, setRestoring] = useState(false);
   const restoringRevision = useRef(false);
   const [mode, setMode] = useState<Mode>("write");
@@ -1658,7 +1665,7 @@ export function App() {
   useEffect(() => { if (historyOpen && save === "saved" && selId) void loadRevisions(selId); }, [save, historyOpen, selId]);
   const toggleHistory = async () => {
     const request = ++historyRequest.current;
-    if (historyOpen) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
+    if (historyView.current.open) { setHistoryOpen(false); setRevSel(CURRENT_REVISION); return; }
     if (!selId) return;
     const ws = workspace.current;
     setHistoryOpen(true); setRevSel(CURRENT_REVISION);
@@ -1666,7 +1673,9 @@ export function App() {
     await loadRevisions(selId);
   };
   const restoreRevision = async (revisionId: string) => {
-    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current) return;
+    const view = historyView.current;
+    const currentOffer = () => historyView.current === view && view.open && currentRevision.current === revisionId;
+    if (!current || revisionId === CURRENT_REVISION || restoringRevision.current || !currentOffer()) return;
     const ws = workspace.current;
     const nav = navigation.current;
     const id = current.id;
@@ -1677,7 +1686,7 @@ export function App() {
     setError(null);
     try {
       // unsaved typing is saved first, so it becomes a version that can be brought back too
-      if (!await flush() || !sameNote()) return;
+      if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
       upsert(note);
@@ -1686,7 +1695,7 @@ export function App() {
       if (pending.current === null) {
         setDraft(note.text); setSave("saved"); setSaveErr(null);
       }
-      setRevSel((selected) => selected === revisionId ? CURRENT_REVISION : selected);
+      if (currentOffer()) setRevSel(CURRENT_REVISION);
       await loadRevisions(id);
       if (sameNote()) mini.ui.toast("Earlier version restored");
     } catch (e) { if (sameNote()) setError(explain(e)); }

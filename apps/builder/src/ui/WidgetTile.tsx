@@ -5,7 +5,7 @@ import { checkWidgetData, checkWidgetDef, sparkPath, tileModel, widgetDataOk, ty
 import type { RunResult } from "./usePreview";
 
 type Source = "live" | "sample";
-const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium" };
+const SIZE_NAME: Record<TileSize, string> = { s: "small", m: "medium", l: "large" };
 
 /** A row's face: drawn in place of an icon, at the size the Dashboard draws it, so the row keeps its height. A row without a usable seed draws as before. */
 function rowFace(a: WidgetItem["avatar"]) {
@@ -91,7 +91,7 @@ export function WidgetSimulator({ widgets, run }: { widgets: WidgetDef[]; run: (
     <div class="stage pad" data-widget-sim>
       <div class="row-gap">
         {widgets.length > 1 && <Segmented label="Widget" value={w.id} onChange={setId} items={widgets.map((x) => ({ value: x.id, label: x.title }))} />}
-        <Segmented<TileSize> label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "sm" }, { value: "m", label: "md" }]} />
+        <Segmented<TileSize> label="Tile size" value={size} onChange={setSize} items={[{ value: "s", label: "sm" }, { value: "m", label: "md" }, { value: "l", label: "lg" }]} />
         <Segmented<Source> label="Widget data" value={source} onChange={setSource} items={[{ value: "live", label: "Live" }, { value: "sample", label: "Sample" }]} />
         {live && <IconButton icon="refresh" label="Refresh widget" size={13} onClick={refresh} />}
       </div>

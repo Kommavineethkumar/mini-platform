@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canSave, crumbs, entryFolderLabel, shouldPoll, entryTags, entryUrlPath, freshness, mergeLabels, normEntry, normHits, normStatus, normTree, parentPath, repoBody, repoForm, safeLink, searchTerm, staleNote, statusLine,
+  ACCESS_NOTE, refreshedLine, treeChanges,
   type RepoStatus,
 } from "./knowledge";
 import { fmtTime } from "./util";
@@ -419,5 +420,27 @@ describe("entryFolderLabel", () => {
     expect(entryFolderLabel("workspaces/acme/a.md", { "workspaces/acme": "Acme" })).toBe("Acme");
     expect(entryFolderLabel("workspaces/acme/a.md", {})).toBe("workspaces/acme");
     expect(entryFolderLabel("a.md", {})).toBe("Knowledge");
+  });
+});
+
+describe("treeChanges (PTL-10)", () => {
+  const head = (path: string, updatedAt = 1, title = path) => ({ path, title, kind: "note" as const, share: "portal" as const, state: "reviewed" as const, pin: null, url: null, author: "", updatedAt });
+  const tree = (entries: ReturnType<typeof head>[], path = "org", connected = true) => ({ connected, path, entries });
+  it("counts added, removed and updated entries of the same folder", () => {
+    const before = tree([head("org/a.md"), head("org/b.md"), head("org/c.md")]);
+    const after = tree([head("org/a.md"), head("org/b.md", 2), head("org/c.md", 1, "Renamed"), head("org/d.md")]);
+    expect(treeChanges(before, after)).toBe(3);
+    expect(treeChanges(before, tree([head("org/a.md")]))).toBe(2);
+    expect(treeChanges(before, before)).toBe(0);
+  });
+  it("says nothing across folders or while disconnected", () => {
+    expect(treeChanges(tree([]), tree([], "workspaces/eng"))).toBeNull();
+    expect(treeChanges(tree([], "org", false), tree([]))).toBeNull();
+  });
+  it("words the result and the access rule", () => {
+    expect(refreshedLine(0)).toBe("Refreshed just now: nothing changed in this folder.");
+    expect(refreshedLine(1)).toBe("Refreshed just now: 1 entry changed in this folder.");
+    expect(refreshedLine(3)).toBe("Refreshed just now: 3 entries changed in this folder.");
+    expect(ACCESS_NOTE).toContain("ACCESS files");
   });
 });

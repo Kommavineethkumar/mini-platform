@@ -5508,6 +5508,7 @@ entitlement and WebAuthn delegation), and round 40 allows no Rust changes.
   About, with per-app update marks in the sidebar, but nothing in the band.
 - Built: while a newer Mini is known (`appUpdate.available`), the band's right side shows one update icon, "Mini 1.5.0 is
   available. Open About", which opens Settings › About where the release link is. It goes away once the status says none.
+  (Round 41, UPD-04: the icon now opens a small sheet instead; see "Update and demo flows" below.)
 - On by default: it reads a status the shell already holds; no Rust host change, nothing new fetched or sent, nothing for
   the agent.
 - Code: ui/shell/src/frame/AppUpdateBand.tsx, frame/TopBand.tsx.
@@ -5627,4 +5628,270 @@ agent anything new, so all of it is on by default.
   reaching the shell; stopping or rolling back an installed copy). Rows updated.
 - VOI-18: the "Mini started in the background" login card needs the host to say a start came from the login item, and the card is
   the menu-bar icon's. Not built.
+- Not looked at in a running Mini window.
+
+## Flows BLD-05, BLD-06, BLD-15, BLD-16 and BLD-21: widget tile design, the Visual studio's generated code, the version diff and own-submission note in Approvals, and the private catalog on the Server page (`portal.html#flow=BLD-05`, `#flow=BLD-06`, `#flow=BLD-15`, `#flow=BLD-16`, `#flow=BLD-21`; on by default, no new Labs entry)
+
+Each flow was checked against main first. Main already had the Builder's side nav with a Widget tab and "Add a widget" (BLD-05),
+drag reorder in the Visual studio (BLD-06), and the Approvals queue's Listings / Agent requests / Devices chips with the scan and
+permissions cards (BLD-15, from PTL-37), so the BUILD.md rows were stale there. Only the gaps were built. All of it fully works in
+the existing UI with existing client calls (no Rust, no new routes or host messages), sends nothing new off the device and gives the
+agent nothing new, so it is on by default.
+
+### BLD-05: design the widget tile (on by default)
+- What: the Builder's Widget tab has a design row above the simulator: Data action (the app's own actions that change nothing; a
+  widget is run by the Dashboard on its own), Default size, and the sizes it offers (Small, Medium, Large; the last one cannot be
+  taken away). The choices go into manifest.json and the tile preview follows; the simulator now draws Large (two by two, seven
+  rows, as the Dashboard's large card).
+- Code: apps/builder/src/core/widgetDesign.ts (`dataActions`, `designWidget`, `setWidgetDesign`, `toggleSize`,
+  `reviveWidgetDesign`), core/generate.ts (`applyWidgetDesign`), core/edit.ts (revive), core/types.ts (`Draft.widgetDesign`),
+  core/widget.ts (`TileSize` "l"), ui/WidgetDesign.tsx, ui/WidgetTile.tsx, ui/App.tsx, ui/PreviewPane.tsx, styles.css (`.wd`).
+- Tests: apps/builder/test/widgetDesign.test.tsx; test/studio.test.tsx (tile sizes).
+- Left: a Face picker. The face (number, sparkline, ring) is the `kind` of data the action returns, so it is set in the worker
+  code; a picker that did not change the code would mislead. The tab says so.
+
+### BLD-06: the Visual studio's generated code (on by default)
+- What: a Code button on the canvas toolbar opens the files the canvas generates, read only, under the canvas: src/main.tsx and
+  src/worker.ts for an app, SKILL.md for a skill, bot.json and SKILL.md for a bot. It follows every change (a reorder moves the
+  blocks in the code), has Copy, and "Edit as code" opens the Code tool. It says plainly that a change on the canvas writes the files
+  again.
+- Code: apps/builder/src/core/visual.ts (`generatedFiles`), ui/VisualStudio.tsx (`GeneratedCode`), studio.css (`.studio-code`).
+- Tests: apps/builder/test/visualCode.test.tsx.
+- Left: the vision's Parts / Canvas model (the studio keeps its intent chooser and blocks) and two-way editing (code edits do not
+  flow back onto the canvas).
+
+### BLD-15: changes from the version before, in Approvals (on by default)
+- What: a listing in Portal › Approvals › Listings now has a "Changes from 0.0.9" card beside Scan and Permissions: a table of
+  permissions added, removed or reaching further (new hosts or folders, read to read-and-change), then actions, widgets and views
+  added or removed, and the package's size change. It reads the two manifests with the existing `GET /packages/{id}/versions`.
+- Code: apps/portal/src/listingChanges.ts (`compareVersions`, `previousVersion`, `manifestChanges`, `versionChanges`,
+  `sizeWords`), sections/ListingFacts.tsx (`ChangesCard`), sections/ApprovalsQueue.tsx, portal.css (`.pt-changes`).
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-15 cases).
+- Left: a file-by-file diff and the "signature valid" and "no obfuscated code" lines: the portal keeps each version's manifest,
+  digest, size and scan, not its files, and signs nothing (ListingFacts.tsx already says so).
+
+### BLD-16: the self-approve note (on by default; the setting left out)
+- What: when an approver opens a listing they submitted themselves, Approvals says "You submitted this. You can approve it yourself
+  because you approve for this place; your decision is kept in the audit log under your name." Approve stays available, as the
+  portal allows it.
+- Code: apps/portal/src/listingChanges.ts (`ownSubmissionNote`), sections/ApprovalsQueue.tsx.
+- Tests: apps/portal/src/listing-changes.test.ts, approvals-queue.test.ts (BLD-16 cases).
+- Left: the organisation's `sharing.selfApprove` switch and the "You can't approve your own submission" block. The portal has no
+  such field and its listing decision never refuses a self-approval (crates/mini-portal/src/service/packages.rs `decide`), so a
+  switch or a blocked note in the Portal would not be true. It needs the server field first.
+
+### BLD-21: the private catalog on the Server page (on by default)
+- What: Server (operator only) has a Private catalog section from the existing `GET /catalog/bundle`: how many app versions came
+  from a signed bundle and the newest bundle version, the last import (Imported or Refused, when, the portal's reason), its four
+  checks in the order the portal runs them (signature; manifest and Mini version; every package present with its sha256; newer, not
+  expired, no changed version) as passed, failed or not reached, and the apps it brought. "Import signed bundle…" opens a dialog
+  that fills in `mini portal import-bundle DIR --trusted-key HEX --operator EMAIL` from three fields (the operator's email filled
+  in, a key that is not 64 hex characters flagged), with Copy, and says to run it on the server with the portal stopped.
+- Code: apps/portal/src/catalogbundle.ts (`verifySteps`, `importCommand`, `keyLooksRight`), sections/Server.tsx
+  (`PrivateCatalog`, `ImportBundleDialog`), portal.css (`.pt-bundle`).
+- Tests: apps/portal/src/private-catalog.ui.test.tsx.
+- Left: importing from the Portal itself (opening the bundle, Confirm import, "works offline: N apps" straight after). The portal
+  has no upload route for a bundle; import runs only from the command line on the server. It needs a POST import route first.
+
+### Not done
+
+## Flows PTL-03, PTL-10, PTL-18, PTL-19, PTL-20 and PTL-22: outside-the-org route, knowledge refresh result, follow-up message, run desk needs and blocked jobs, partner replies (`portal.html#flow=PTL-03`, `#flow=PTL-10`, `#flow=PTL-18`, `#flow=PTL-19`, `#flow=PTL-20`, `#flow=PTL-22`; on by default, no new Labs entry)
+
+All six are on by default: each new part works with existing client calls (portal routes and Team messages), needs nothing from
+the Rust host, sends nothing new off the device and gives the Agent nothing new. What each one leaves out needs the server.
+
+### PTL-03: "Outside <org>" and how a message travels (on by default)
+- What: in a new direct message or mail, as soon as a recipient is on another portal, a warn pill "Outside <org>" with the route
+  "your portal → signed → their portal" and "the other portal keeps its own copy; nothing else from <org> goes with it". A DM or
+  mail thread with someone outside shows the pill over its composer. Nothing shows for people inside the org.
+- Code: apps/portal/src/messages.ts (`outsideHosts`), sections/Messages.tsx (`OutsideRoute`), sections/messages.css (`.msg-outside`,
+  `.msg-route`).
+- Tests: messages.test.ts "outside hosts (PTL-03)", messages-ui.test.ts "sending outside (PTL-03)" and the remote-mail test.
+- Left: "Delivered to Riverbend ✓ · Not read yet". The portal keeps no remote delivery or read state per message (only the
+  "not delivered" notice), so receipts need server work.
+
+### PTL-10: what a Refresh changed (on by default)
+- What: Refresh in Knowledge ends with "Refreshed just now: N entries changed in this folder" (added, removed, or a new title or
+  date, compared with the rows on screen before); a failed read says nothing about changes. Every member sees "Last refresh from
+  the repository …", and the page says read access comes from the ACCESS files and that unreadable entries are not listed.
+- Code: apps/portal/src/knowledge.ts (`treeChanges`, `refreshedLine`, `ACCESS_NOTE`), sections/Knowledge.tsx (`refreshNow`).
+- Tests: knowledge.test.ts "treeChanges (PTL-10)", knowledge-refresh.ui.test.tsx.
+- Left: listing unreadable entries with "You can't read this" and their ACCESS-file reason; the server returns readable entries only.
+
+### PTL-18: follow up by message (on by default)
+- What: the list (access, listings, devices), decider, status, note and Withdraw were already there (the BUILD row was stale). A
+  pending request now offers "Message <decider>" for each named decider (up to three), which opens Messages with a new direct
+  message addressed to that name; the requester checks it and presses Message. It never says anyone was nudged.
+- Code: apps/portal/src/myRequests.ts (`deciders`, `followUpNames`), sections/MyRequests.tsx (`FollowUp`), sections/Messages.tsx
+  (the `to` nav param prefills the new DM's To field).
+- Tests: myrequests.test.tsx (follow-up rows and the button), messages-ui.test.ts "follow-up from My requests (PTL-18)".
+- Left: the vision's "Priya was nudged ✓". The portal has no reminder notification; docs/design/design-system/research/
+  my-requests-follow-up.md lists what the server would need.
+
+### PTL-19: Needs and Open run on the run desk (on by default)
+- What: the runs table of a work order gains a Needs column (An approver, Its owner) and "Open run", which opens the run's task on
+  the Team board in its team's workspace; runs in teams the caller cannot read get no button.
+- Code: apps/portal/src/controlRoomRuns.ts (`runNeeds`, `runWorkspace`), sections/ControlRoom.tsx.
+- Tests: control-room-desk.ui.test.tsx; control-room-ui.test.ts still passes.
+- Left: a per-run Stop (the portal only pauses new dispatch per work order; no route stops one run) and the approver's name (a run
+  reports only the kind of decision it waits on).
+
+### PTL-20: blocked jobs on the run desk (on by default)
+- What: a work order with a decision past its deadline reads "Blocked" in the State column; opening it shows the existing blocked-job
+  card (why, who it was escalated to, the acknowledgement both teams see, Acknowledge or decide where allowed). Blocked jobs that
+  match no run-desk row are counted at the top with "Open Approvals". An older portal without the escalation route only loses the pills.
+- Code: apps/portal/src/controlRoomRuns.ts (`isBlocked`, `decisionsByOrder`, `blockedOrderIds`, `blockedElsewhere`),
+  sections/ControlRoom.tsx (uses `BlockedEscalation` with `workOrderId`).
+- Tests: control-room-desk.ui.test.tsx.
+- Left: a row matches when the escalation's work order id is the work order's root task id; the escalation API takes any id, so
+  orders registered under another id are only reachable through Approvals. The vision lists both team leads; the portal routes to
+  one owner.
+
+### PTL-22: the partner's comments on the sharing record (on by default)
+- What: for the person who shared it, each share has "Replies": the partner's own messages in the share's direct message since it
+  was shared (not the sender's, not waiting sends, not the portal's notices), with "Open the conversation". The record also says a
+  share has no end date and opens until it is revoked, its snapshot is deleted or partner review is turned off.
+- Code: apps/portal/src/partnerShare.ts (`partnerReplies`), sections/PartnerReview.tsx (`RecordRow`, `PartnerReplies`).
+- Tests: partner-replies.ui.test.tsx; partnerShare.test.ts still passes.
+- Left: "Mara can read the snapshot until 31 Dec": shares have no expiry on the server. Admins who did not make a share are not in
+  its conversation, so they see no Replies button.
+
+## Flows PTL-40, PTL-43, PTL-46 and NTF-11, with PTL-23 and PTL-37 re-checked: webhook delivery log, who agreed on a joint run, narrow drill-down, inbox kinds (`portal.html#flow=PTL-40`, `#flow=PTL-43`, `#flow=PTL-46`, `#flow=NTF-11`, `#flow=PTL-23`, `#flow=PTL-37`; on by default, no new Labs entry)
+
+Branch build/flow-portalops (round 41). Everything below is in the Portal app, reads only routes the portal already serves,
+needs nothing from the Rust host, sends nothing new off the device and gives the agent nothing new, so all of it is on by
+default.
+
+### PTL-40: SIEM webhook delivery log (on by default)
+- What: each audit webhook on Organisation has a "Delivery log" button. It lists the newest deliveries from the portal's own
+  record (`GET /orgs/{o}/webhooks/{id}/deliveries`, an existing route the UI had not used): when, the event ("Test event" or the
+  audit action) and the result: Delivered, Delivered after N tries, Failed with the receiver's error, Retrying, Waiting to send.
+  "Send test event" opens the log and reads it again, and its toast now says the event was queued when the portal only queued it,
+  instead of claiming it arrived. A portal without the route says it keeps no delivery log.
+- Code: apps/portal/src/governance.ts (`normDelivery`, `deliveryResult`, `deliveryEvent`, `testWebhookWords`), portal.ts
+  (`webhookDeliveries`, `queued` on `testWebhook`), sections/Governance.tsx (`DeliveryLog`).
+- Tests: apps/portal/src/webhook-delivery-log.test.tsx.
+- Left: the portal stores the error text, not the HTTP status, so a row reads "Failed · 503 Service Unavailable" (as the receiver
+  said it), not a bare "503".
+
+### PTL-43: who agreed on a joint run (on by default)
+- What: each joint run card shows "Who agreed": the requesting team (Proposed, by whom and when) and the paying team (Waiting to
+  approve, Approved, Declined, or cancelled before or after approving, by whom and when), from the run's own events. A producing
+  team, which the portal does not show events, sees where each side stands without names.
+- Code: apps/portal/src/jointRun.ts (`agreementRows`), sections/JointRuns.tsx (`Agreement`).
+- Tests: apps/portal/src/jointRun.test.ts ("both approve"), joint-agreement.test.tsx.
+- Left: the per-team consent row (Allow once / Allow for this task / Don't allow). The portal keeps no consent record per team
+  lead, so it needs a server change and was not built.
+
+### PTL-46: drill-down section list on a narrow pane (on by default)
+- What: under 640 px the open section fills the pane under a bar with a "Sections" Back button and the section's name. Back shows
+  the section list, grouped as the side nav (organisation, Admin, Operator), a › on each row, badges kept and the open section
+  marked; a row opens its section. The open section stays mounted behind the list, so going back to it keeps its place. The
+  native section picker is gone. The roadmap's agenda form was already there.
+- Code: apps/portal/src/NarrowNav.tsx (`NarrowSectionList`, `NarrowSectionBar`), app.tsx (`Shell`), portal.css (`.portal-drill*`).
+- Tests: apps/portal/src/narrow-drilldown.test.tsx.
+- Left: nothing for the flow.
+
+### NTF-11: inbox kinds, filters and the new-mention toast (on by default)
+- What: every row of the Mentions inbox has a Mention, Hand-off, Review or Bot work pill. When more than one kind is present,
+  chips (All, Mentions, Hand-offs, Reviews, Bot work) filter the list and count unread rows. A mention that arrives while the inbox
+  is open gives one toast, "Marcus Lee mentioned you in #atlas-release", with Open, which opens its message or task as the row's
+  own button does; the mentions already waiting when the inbox opens are not announced.
+- Code: apps/portal/src/inboxFilter.ts, sections/CollaborationInbox.tsx.
+- Tests: apps/portal/src/inbox-filter.test.tsx (with collaboration-inbox-scope.test.ts unchanged).
+- Left: Accept or Decline on a hand-off (an assigned task has no accept or decline record on the portal; needs a server change),
+  and moving the inbox from Home into Messages › Inbox beside Channels and DMs.
+
+### PTL-23 and PTL-37: re-checked, already shipped
+- PTL-23: the "You lost access · Removed" row, the notice with who removed you and when, Request access again (then Withdraw) and
+  Dismiss were all in main (sections/AccessNotices.tsx, sections/Projects.tsx; accessnotice.test.tsx). Row updated in portal.md.
+- PTL-37: the queue's chips cover listings, agent requests, devices, joint runs and project access, and Send back or Deny needs a
+  reason (sections/ApprovalsQueue.tsx, approvalsQueue.ts; approvals-queue.test.ts). Row updated in portal.md.
+
+## Relay and sync flows (round 41: SYN-01, SYN-12 to SYN-18)
+
+### SYN-01: choose the Relay connection on cards (on by default)
+- What: Settings › Mini Relay has a group "How devices reach this computer" with two cards, Quick tunnel and Named tunnel (a radio
+  group named Tunnel mode; arrow keys move between them; locked while a save or stop runs). Choosing Named shows the public
+  hostname and tunnel token fields under the cards (moved out of Advanced, behaviour unchanged: the token is never read back and
+  clears when the card changes). The choice is a draft until Save settings or Start tunnel, as before. Settings search finds it by
+  "Quick tunnel", "Named tunnel" and "Choose your connection". Advanced keeps the tunnel transport, DNS and diagnostics.
+- Why on: it uses the existing config field (`mode`) and save route, needs nothing from the Rust host, sends nothing new and gives
+  the agent nothing.
+- Code: ui/shell/src/pages/relay/model.ts (`CONNECTION_KINDS`), pages/relay/index.tsx (group `relay-kind`), pages/settings/search.ts.
+- Tests: pages/relay/relay.test.ts ("Choose your connection (SYN-01)", and the existing named-tunnel tests now pick the card).
+- Left: the vision's third card, "This network only" (no tunnel, phones on the same Wi-Fi): the host serves Relay only through
+  cloudflared, so it needs a Rust host change and is not offered. The vision's single connection test (reach relay, TLS, round
+  trip) stays the separate DNS and WARP tests.
+
+### SYN-17: hide, don't break, in the command bar and the sidebar (behind the existing `labs.phoneshell`)
+- What: with the phone shell on and the window under 520 px, an app whose manifest says `needsComputer` is no longer offered by the
+  command bar (its actions, its views and its app row are left out, not greyed) or drawn in the sidebar. A line under the bar's
+  list names it and why: "Lathe needs a computer, so its commands are left out here. Make the window wider, or open Mini on a
+  computer, to use it." The pins themselves are not changed, so a wider window shows the app where it was. This joins what the
+  phone shell already did for such an app's panes (left out of the steps, a line under the strip, "(on a computer)" on a room card).
+- No new switch: it only acts while `phoneMode` is on, which needs the existing lab, so with the lab off or a wider window the bar
+  and the sidebar are exactly as before (tested). No bundled app sets the flag.
+- Code: ui/shell/src/state/phoneShell.ts (`offeredHere`, `leftOutLine`), frame/Palette.tsx (`buildItems`, `phoneLeftOut`, the
+  `.pal-left-out` line), frame/Sidebar.tsx, styles.css.
+- Tests: frame/computerOnlyBar.ui.test.ts (pure part, bar rows on and off the mode, the line, the sidebar sheet).
+- Left: capabilities other than screen size (no shells or process spawning on a phone) and the "Pair a computer" step: both need a
+  native phone Mini.
+
+### Checked and left out
+- SYN-13 (continue a task on another device): read on main. Needs You with Don't allow and Allow once ships; run cards with Stop
+  and Steer chips are behind `labs.runcard`. A typed follow-up from the phone is left out on purpose (the phone sends only fixed
+  chips; "Open Mini to steer in your own words"), so nothing was added. Row updated.
+- SYN-18 (phone shell): already built behind `labs.phoneshell` (see "The shell at phone widths"); the row was stale. Native
+  sheets, Face ID on Allow and system back need a mobile host.
+- SYN-12 (personal sync), SYN-14 (phone as a full host, Noise pairing), SYN-15 (route a capability to a paired desktop) and
+  SYN-16 (org workspace runner): each needs a server, the Rust host, a native phone Mini or a Portal policy and audit route. Not
+  built; rows updated with why.
+
+## Update and demo flows, round 41 (UPD-01, UPD-02, UPD-04, UPD-05, SET-42)
+
+### UPD-04: the band's update icon opens a sheet (on by default, no Labs entry)
+- What was there on main: the host's scheduled check finds a newer Mini (`GET /api/v1/app-update`), the shell toasts it, Settings ›
+  About shows it with Open release page, and the band shows one update icon (SHL-02) that jumped to About.
+- Built: the icon ("Mini 1.5.0 is available. Show details") opens a small sheet anchored under it, never a modal: "Mini 1.5.0", the
+  release date and "pre-release" when the host says so, and how it installs today (by hand from the release page, checked against
+  SHA256SUMS, data stays). Later closes it and keeps the icon; Details opens Settings › About; Open release page links only the https
+  page the host built. A sheet left open closes when the status clears and does not come back by itself.
+- On by default: it reads the status the shell already holds; no Rust host change, nothing new fetched or sent (the page opens only
+  on the person's click, the same page About links), nothing for the agent.
+- Code: ui/shell/src/frame/AppUpdateBand.tsx (`appUpdateFacts`, `appUpdatePage`, `APP_UPDATE_HOW`).
+- Tests: ui/shell/src/frame/AppUpdateBand.ui.test.ts.
+- Left: release notes and download size (the host's status carries neither), and the signed download, verify, swap at quit and
+  relaunch. Those need the host: there is no signed update feed, compiled-in key or installer step yet
+  (crates/mini-host/src/app_update.rs says why). Not looked at in a running Mini window.
+
+### SET-42: try the demo organisation from Settings › Accounts (on by default, no Labs entry)
+- What was there on main: `mini portal --seed-demo` builds the Acme org and prints its one-time passwords; Accounts' Connect a
+  portal signs in; the sidebar's workspace switcher moves between Personal and Acme › Engineering › Mini 1.4. The README was the
+  only place that said so.
+- Built: a "Try the demo organisation" group in Settings › Accounts with the command
+  (`mini portal --data ~/mini-demo-portal --listen 127.0.0.1:7421 --seed-demo`, its own folder and a port that does not collide
+  with a local portal on 7420) and a copy button. Sign in to the demo opens the usual Connect a portal dialog with
+  `http://127.0.0.1:7421` and `admin@acme.test` filled in; the password is the one the terminal printed and is never filled in.
+  Once an account is on the demo portal the row says Connected and points at the workspace switcher. Settings search finds it
+  ("Try the demo", "Demo organisation", "Acme demo", "Demo portal").
+- On by default: existing sign-in call only; Mini does not start the demo or read its passwords; nothing new sent; nothing for the
+  agent.
+- Code: ui/shell/src/pages/settings/accountsLogic.ts (`DEMO_COMMAND`, `DEMO_PORTAL_URL`, `demoConnectInitial`,
+  `connectedToDemo`), pages/settings/Accounts.tsx (`DemoOrg`), pages/settings/search.ts.
+- Tests: ui/shell/src/pages/settings/demoOrg.ui.test.ts.
+- Left: a one-click demo inside Mini. The host can start a seeded local portal (`localPortalStart({ seedDemo })`), but it keeps only
+  the setup code from the portal's output, so the demo passwords would be lost; that needs a host change. The README's own demo
+  command still uses 7420.
+
+### Checked and left out
+- UPD-01 (download and verify): already there on main, outside the shell. release.yml builds the universal DMG and ZIP, the Windows
+  installer, portable ZIP and MSIX, the Linux .deb and AppImage, `SHA256SUMS` and (with a key) `SHA256SUMS.minisig`; README § Install
+  gives the minisign and hash steps and the macOS and SmartScreen prompts. Nothing to build in ui/shell; row updated.
+- UPD-02 (command-line install): already there on main. scripts/install.sh takes `--version`, checks the SHA-256 and the minisign
+  signature when a key is set, installs `~/.local/bin/mini` and says when that is not on PATH, and `--uninstall` keeps the data;
+  install.ps1 has `-Uninstall`. Row updated.
+- UPD-05 (org-managed updates): not built. No policy key pins or holds Mini's own version: the host's `ENFORCEMENT` table
+  (crates/mini-host/src/policy.rs) has none, and a new key needs that table, the Portal's mirror and its editor. A shell-only lock
+  would show a policy nothing enforces.
 - Not looked at in a running Mini window.

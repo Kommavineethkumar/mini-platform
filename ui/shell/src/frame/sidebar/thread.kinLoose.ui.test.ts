@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Kin beside Tidy (kinLoose.tsx): under the loose tray of the default sidebar, each set of loose Browser tabs that came from
 // one another gets "4 tabs from the Ring buffers thread" with Stack them and Not now. Nothing is grouped by looking; the
-// stack is made only on the press, with Undo; Tidy's prompt to the Agent carries the sets by tab id. With Kin off: nothing.
+// stack is made only on the press, with Undo; Not now hides the line, with Undo; Tidy's prompt to the Agent carries the sets by
+// tab id. With Kin off: nothing.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -134,6 +135,67 @@ describe("Kin beside Tidy, lab on", () => {
     expect(offers()).toEqual([]);
   });
 
+  it("Not now toasts with Undo for ten seconds, naming no tab or thread", async () => {
+    draw();
+    act(() => btn(must(offers()[0]), ".kin-loose-not").click());
+    await flush();
+    const t = must(toasts.value.at(-1), "toast");
+    expect([t.text, t.action, t.ttl]).toEqual(["Not now. These 3 tabs stay loose.", "Undo", 10_000]);
+    expect(t.undo).toBe(true);
+    expect(t.text).not.toMatch(/Ring|Durable|Back pressure|Lunch|Grouped|Page /);
+    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+  });
+
+  it("Undo on Not now's toast brings the line back and says so, sending nothing to the Browser", async () => {
+    draw();
+    act(() => btn(must(offers()[0]), ".kin-loose-not").click());
+    await flush();
+    expect(offers()).toEqual([]);
+    const t = must(toasts.value.at(-1), "toast");
+    act(() => must(t.onAction, "undo")());
+    await flush();
+    expect(offers()).toHaveLength(1);
+    expect(btn(must(offers()[0]), ".t").textContent).toBe("3 tabs from the Ring buffers thread");
+    expect(politeText.value).toBe("Offered again: Stack 3 tabs from the Ring buffers thread.");
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+  });
+
+  it("Undo takes back only its own Not now", async () => {
+    looseNotNow.value = new Set(["other"]);
+    draw();
+    act(() => btn(must(offers()[0]), ".kin-loose-not").click());
+    await flush();
+    expect(looseNotNow.value.size).toBe(2);
+    act(() => must(must(toasts.value.at(-1), "toast").onAction, "undo")());
+    await flush();
+    expect([...looseNotNow.value]).toEqual(["other"]);
+    expect(offers()).toHaveLength(1);
+  });
+
+  it("Undo does nothing with Kin off, or a second time", async () => {
+    draw();
+    act(() => btn(must(offers()[0]), ".kin-loose-not").click());
+    await flush();
+    const undo = must(must(toasts.value.at(-1), "toast").onAction, "undo");
+    const hidden = looseNotNow.value;
+    labKin.value = false;
+    act(() => undo());
+    await flush();
+    expect(looseNotNow.value).toBe(hidden);
+    expect(politeText.value).toBe("Not now. 3 tabs from the Ring buffers thread stay loose.");
+    labKin.value = true;
+    act(() => undo());
+    await flush();
+    expect(politeText.value).toBe("Offered again: Stack 3 tabs from the Ring buffers thread.");
+    const shown = looseNotNow.value;
+    politeText.value = "";
+    act(() => undo());
+    await flush();
+    expect(looseNotNow.value).toBe(shown);
+    expect(politeText.value).toBe("");
+    expect(offers()).toHaveLength(1);
+  });
+
   it("offers nothing for a thread through a private tab", () => {
     sidebarEntries.value = [tab("p", { private: true }), tab("a", { from: [{ rel: "opened", id: "p" }] }), tab("b", { from: [{ rel: "opened", id: "p" }] })];
     draw();
@@ -198,6 +260,16 @@ describe("the palette", () => {
     draw();
     act(() => btn(must(offers()[0]), ".kin-loose-not").click());
     expect(loose().available()).toBe(false);
+  });
+
+  it("is offered again after Undo on Not now", () => {
+    labKin.value = true;
+    draw();
+    act(() => btn(must(offers()[0]), ".kin-loose-not").click());
+    expect(loose().available()).toBe(false);
+    act(() => must(must(toasts.value.at(-1), "toast").onAction, "undo")());
+    expect(loose().available()).toBe(true);
+    expect(loose().title).toBe("Stack 3 tabs from the Ring buffers thread");
   });
 
   it("is not offered for a thread through a private tab", () => {

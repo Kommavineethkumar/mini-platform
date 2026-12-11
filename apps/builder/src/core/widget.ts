@@ -167,9 +167,9 @@ export function checkWidgetDef(w: WidgetDef): WidgetDiagnostic[] {
 
 // ---- the tile
 
-/** The two sizes the simulator draws: `s` is one Dashboard cell, `m` is two cells wide. */
-export type TileSize = "s" | "m";
-export const TILE_ROWS: Record<TileSize, number> = { s: 3, m: 4 };
+/** The sizes the simulator draws: `s` is one Dashboard cell, `m` is two cells wide, `l` is two by two (as many rows as the Dashboard's large card). */
+export type TileSize = "s" | "m" | "l";
+export const TILE_ROWS: Record<TileSize, number> = { s: 3, m: 4, l: 7 };
 
 export interface TileModel {
   kind: WidgetKind | "invalid";
@@ -201,7 +201,7 @@ export function sparkPath(points: [number | string, number][] | undefined): stri
 /** What a tile of this size draws for a value. A value with errors draws nothing: the host would have refused it. */
 export function tileModel(data: unknown, size: TileSize): TileModel {
   const rows = TILE_ROWS[size];
-  const base: TileModel = { kind: "invalid", items: [], hidden: 0, detail: size === "m", lines: [], tableRows: [], percent: 0, emptyText: "", footer: "" };
+  const base: TileModel = { kind: "invalid", items: [], hidden: 0, detail: size !== "s", lines: [], tableRows: [], percent: 0, emptyText: "", footer: "" };
   if (!widgetDataOk(checkWidgetData(data))) return base;
   const d = data as WidgetData;
   const m: TileModel = { ...base, kind: d.kind, footer: d.footer?.text ?? "" };
