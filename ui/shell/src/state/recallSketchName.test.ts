@@ -75,7 +75,9 @@ describe("the name clue in sketchRecall", () => {
   it("names the clue, and loosening makes it a maybe first, then takes it off", () => {
     const s = setSketchLevel(setName(base, ["pricing", "budget"]), sketchKey.name, "sure");
     expect(sketchClueName(s, sketchKey.name)).toBe("“pricing budget” in its name");
-    const l = weakestSketchClue(R, s, NOW, { appName: name });
+    // A name of one word has no word to spare: it is made a maybe first (several words: recallSketchWord.test.ts).
+    const one = setSketchLevel(setName(base, ["invoice"]), sketchKey.name, "sure");
+    const l = weakestSketchClue(R, one, NOW, { appName: name });
     expect(l).toMatchObject({ key: sketchKey.name, to: "maybe" });
     expect(loosenSketchClue(setSketchLevel(s, sketchKey.name, "maybe"), sketchKey.name).name).toBeUndefined();
     // Clearing the words drops how sure the name was.

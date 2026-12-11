@@ -3,15 +3,24 @@ import { collapse, diffStats, parseUnified } from "./diff";
 import { DiffView } from "./DiffView";
 import type { Review } from "./review";
 
-/** A read-only view of a change the Agent proposed. Approve or deny happens in the Agent; this applies nothing. */
+/**
+ * A read-only view of a change the Agent proposed (approve or deny happens in the Agent), or, for a review of kind
+ * "rewind", of what a Replay rewind would do to the file as it is now (rewinding happens in the Agent). Applies nothing.
+ */
 export function ReviewPanel({ review, onOpenFile, onClose }: { review: Review; onOpenFile: () => void; onClose: () => void }) {
   const { rows, note } = parseUnified(review.diff);
   const view = collapse(rows);
   const { added, removed } = diffStats(view);
+  const rewind = review.kind === "rewind";
+  const label = rewind ? `What a rewind would do to ${review.path}` : `Proposed change to ${review.path}`;
   return (
-    <section class="review" role="region" aria-label={`Proposed change to ${review.path}`} data-mini-region="review" data-mini-region-label="Proposed change">
+    <section class="review" role="region" aria-label={label} data-mini-region="review" data-mini-region-label={rewind ? "What a rewind would do" : "Proposed change"}>
       <div class="ext" role="status"><Icon name="info" size={14} />
-        <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>Proposed change to <b><bdi>{review.path}</bdi></b> (+{added} −{removed}). Read-only: approve or deny it in Agent. Nothing is applied here.</span>
+        {rewind ? (
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>What a rewind would do to <b><bdi>{review.path}</bdi></b> (+{added} −{removed}): back to how it was{review.where ? <> <bdi>{review.where}</bdi></> : " then"}. Read-only: rewinding stays in Agent's Replay. Nothing is applied here.</span>
+        ) : (
+          <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>Proposed change to <b><bdi>{review.path}</bdi></b> (+{added} −{removed}). Read-only: approve or deny it in Agent. Nothing is applied here.</span>
+        )}
         <Button size="sm" onClick={onOpenFile}>Open file</Button>
         <Button size="sm" kind="ghost" onClick={onClose}>Close</Button>
       </div>
@@ -22,7 +31,7 @@ export function ReviewPanel({ review, onOpenFile, onClose }: { review: Review; o
         <dt>Run</dt><dd><code>{review.runId}</code></dd>
         {review.stepId && <><dt>Step</dt><dd><code><bdi>{review.stepId}</bdi></code></dd></>}
       </dl>
-      <DiffView rows={view} note={note} label={`Proposed change to ${review.path}`} />
+      <DiffView rows={view} note={note} label={label} />
     </section>
   );
 }

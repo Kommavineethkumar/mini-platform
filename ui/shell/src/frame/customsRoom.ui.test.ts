@@ -129,4 +129,29 @@ describe("the Room the Agent hears (Customs)", () => {
     expect(other.find((p) => p.type === "init")).not.toHaveProperty("room");
     expect(other.some((p) => p.type === "room")).toBe(false);
   });
+
+  it("lists what the person put in each Room, by app and entry id, and tells the Agent again when a pane moves (walls on panes)", async () => {
+    twoRooms();
+    const tab = (id: string) => ({ appId: "dev.mini.browser", id, title: "Atlas portal", url: "https://atlas.example/portal" });
+    m.rooms.roomsState.value = {
+      ...m.rooms.roomsState.value,
+      rooms: m.rooms.roomsState.value.rooms.map((r) => r.id === "rm_atlas001"
+        ? { ...r, tabs: { c0: { active: tab("t_portal"), recent: [] } }, members: [{ appId: "dev.mini.notes", id: "n_pricing" }] }
+        : r),
+    };
+    m.labs.labCustoms.value = true;
+    const atlas = { id: "rm_atlas001", name: "Client Atlas", items: [{ app: "dev.mini.browser", id: "t_portal" }, { app: "dev.mini.notes", id: "n_pricing" }] };
+    // Every Room is listed (the window's own too); a Room holding nothing is left out. Never a title or an address.
+    expect(m.customs.roomFor("dev.mini.agent")).toEqual({ id: "rm_atlas001", name: "Client Atlas", panes: [atlas] });
+    expect(JSON.stringify(m.customs.customsRoom.value)).not.toContain("atlas.example");
+    expect(JSON.stringify(m.customs.customsRoom.value)).not.toContain("Atlas portal");
+    m.rooms.currentRoomId.value = "rm_birch001";
+    const posted = await open(AGENT);
+    expect(posted.find((p) => p.type === "init")).toMatchObject({ room: { id: "rm_birch001", name: "Client Birch", panes: [atlas] } });
+    // The note moved out to the hallway: the Agent hears the smaller list.
+    await act(() => { m.rooms.roomsState.value = { ...m.rooms.roomsState.value, rooms: m.rooms.roomsState.value.rooms.map((r) => ({ ...r, members: [] })) }; });
+    expect(posted.filter((p) => p.type === "room").map((p) => p.room)).toEqual([{ id: "rm_birch001", name: "Client Birch", panes: [{ ...atlas, items: [atlas.items[0]] }] }]);
+    // Private rows are never listed.
+    expect(m.customs.panesOf(m.rooms.roomsState.value.rooms, [{ appId: "dev.mini.browser", id: "t_portal", private: true }])).toEqual([]);
+  });
 });

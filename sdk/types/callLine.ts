@@ -51,6 +51,27 @@ export function scrubSecrets(v: unknown, key?: string): unknown {
   return v;
 }
 
+/**
+ * Two JSON values are the same call input: objects by their keys in any order, a missing key and `undefined` alike. Used to tell
+ * a control that sends exactly a pasted line's call from one that runs the same action with its own values (the shell's top bar,
+ * the Dashboard's pinned tiles).
+ */
+export function sameInput(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((x, i) => sameInput(x, b[i]));
+  }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    const ra = a as Record<string, unknown>;
+    const rb = b as Record<string, unknown>;
+    const keys = new Set([...Object.keys(ra), ...Object.keys(rb)].filter((k) => ra[k] !== undefined || rb[k] !== undefined));
+    for (const k of keys) if (!sameInput(ra[k], rb[k])) return false;
+    return true;
+  }
+  return false;
+}
+
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** The placeholder for one JSON-schema property: strings and choices in quotes, everything else bare, so the type shows. */

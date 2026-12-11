@@ -34,6 +34,7 @@ import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallK
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { findControl, showPastedHand } from "./PastedHand";
 import { performPasted } from "./PastedPerform";
+import { probeDash } from "./pastedDash";
 import { openedFrom } from "./callOpen";
 import { controlSentence } from "./palette/pastedControl";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
@@ -803,6 +804,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pastedWhere = !standalone && labCopyCall.value && confirm && isPastedRow(confirm.itemId)
     ? findControl({ appId: confirm.action.appId, actionId: confirm.action.id, title: confirm.action.title, input: confirm.input })
     : null;
+  // A pinned tile on the Dashboard is drawn in the Dashboard's frame, so it is asked about once per confirm step (pastedDash.ts);
+  // its answer redraws the step through `dashFound`.
+  const pastedAsk = !standalone && labCopyCall.value && confirm && isPastedRow(confirm.itemId) ? confirm : null;
+  useEffect(() => {
+    if (pastedAsk) void probeDash({ appId: pastedAsk.action.appId, actionId: pastedAsk.action.id, input: pastedAsk.input });
+  }, [pastedAsk]);
   const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
   useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
   // A confirm step belongs to its row: moving to another row or typing puts it away.
