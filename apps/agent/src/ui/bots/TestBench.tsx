@@ -121,6 +121,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   const { triggerId, event, payload, prompt } = draft;
   const [out, setOut] = useState<BotTestOutput | undefined>();
   const [ran, setRan] = useState("");
+  const [resultDraft, setResultDraft] = useState<typeof draft>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -164,15 +165,17 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     try { await fn(); }
     finally { inFlight.current = false; setBusy(false); }
   };
-  const fire = async (input: Omit<BotTestInput, "botId">, label: string, signal: AbortSignal): Promise<BotTestOutput | undefined> => {
+  const fire = async (input: Omit<BotTestInput, "botId">, label: string, signal: AbortSignal, testedDraft?: typeof draft): Promise<BotTestOutput | undefined> => {
+    const current = () => !signal.aborted && (!testedDraft || latestDraft.current === testedDraft);
     try {
       const res = await runSandbox(c, conv, input, signal);
-      if (signal.aborted) return undefined;
+      if (!current()) return undefined;
       setOut(res);
       setRan(label);
+      setResultDraft(testedDraft);
       return res;
     } catch (e) {
-      if (!signal.aborted) setError(errText(e));
+      if (current()) setError(errText(e));
       return undefined;
     }
   };
@@ -193,7 +196,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     if (validatePayload(current.payload)) return;
     const input = formInput(current);
     if (!input.triggerId && !input.event && !input.prompt) { setError("Pick a trigger, or enter an event topic or a prompt."); return; }
-    void test(signal => fire(input, "", signal));
+    void test(signal => fire(input, "", signal, current));
   };
   const runCase = async (t: BotTestCase, signal: AbortSignal) => {
     const res = await fire({ testCaseId: t.id }, t.label, signal);
@@ -321,7 +324,7 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
       )}
       <section class="bs-card bsx-bench-out" aria-label="Sandbox result" aria-live="polite">
         <div class="bs-card-title">Sandbox result{ran ? <span class="muted">{ran}</span> : null}</div>
-        {out ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
+        {out && (!resultDraft || resultDraft === draft) ? <BenchOutput out={out} /> : <div class="muted">{busy ? "Running in the sandbox…" : s.sessions[conv.id]?.running ? `${conv.title} is running for real right now; a sandbox test does not disturb it.` : "Run a test to see the trigger match, the prompt, simulated writes, memory changes and handoffs."}</div>}
       </section>
     </div>
   );
