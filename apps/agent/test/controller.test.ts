@@ -802,7 +802,9 @@ describe("hand-offs to an open view", () => {
     await c.send("Push the release", { literal: true });
     await dispatched(requests, 1);
     await c.session.idle();
-    const chat = c.state.conv!.id;
+    const conv = c.state.conv;
+    if (!conv) throw new Error("no conversation");
+    const chat = conv.id;
     c.newChat();
     expect(c.state.conv?.id).not.toBe(chat);
     const line = "I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.";

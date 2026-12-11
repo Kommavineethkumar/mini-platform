@@ -49,9 +49,7 @@ let disk: Record<string, string>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const click = async (selector: string) => { const el = root.querySelector<HTMLElement>(selector); expect(el).toBeTruthy(); await act(async () => { el?.click(); }); await flush(); };
 const view = () => must(EditorView.findFromDOM(must(root.querySelector<HTMLElement>(".cm-editor"))));
-const pinButton = () => root.querySelector<HTMLButtonElement>('button[aria-label="Pin this file"]');
 const kept = () => kvHost.data.get(`ws-a|${placesKey("ws-a")}`) as { pins: { path: string; spot?: { line: number } }[] } | undefined;
-const lastRows = () => must(sidebar.set.mock.calls.at(-1))[0] as { id: string; subtitle?: string; actions: { id: string }[] }[];
 const command = async (cmd: string, args: { id: string; action?: string }) => {
   let out: unknown;
   await act(async () => { out = await must(sidebar.handlers.get(cmd))(args); });

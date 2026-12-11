@@ -126,7 +126,6 @@ async function setup(settings: Record<string, unknown> = { labsReplay: true }, o
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** Settles until `ready` holds (a fixed wait flakes when the full suite loads the machine). */
 const settleUntil = async (ready: () => boolean, tries = 100) => { for (let i = 0; i < tries && !ready(); i++) await settle(); };
-const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
 
 
 const toasts = () => document.querySelector<HTMLElement>(".mini-toasts");

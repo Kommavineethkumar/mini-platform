@@ -7,6 +7,11 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { LiveHooks } from "../src/live";
 
+function must<T>(value: T | null | undefined): T {
+  if (value == null) throw new Error("missing value");
+  return value;
+}
+
 const fixture = vi.hoisted(() => ({
   panes: new Map<string, { hooks: LiveHooks; keys: string[]; sent: number }>(),
   handlers: new Map<string, (input: unknown) => unknown>(),
@@ -77,16 +82,16 @@ async function start() {
 
 it("reports a paste by kind with a token, and only seam.undo erases it, in that shell", async () => {
   await start();
-  const one = fixture.panes.get("one")!;
+  const one = must(fixture.panes.get("one"));
   act(() => one.hooks.onPasted?.("docker compose up", "one"));
   expect(fixture.crossed).toHaveBeenCalledTimes(1);
-  const msg = fixture.crossed.mock.calls[0]![0] as { kind: string; via: string; landing?: string };
+  const msg = must(fixture.crossed.mock.calls[0])[0] as { kind: string; via: string; landing?: string };
   expect(msg.kind).toBe("text");
   expect(msg.via).toBe("paste");
   expect(msg.landing).toMatch(/^tl[0-9a-f]+\.\d+$/);
   expect(JSON.stringify(msg)).not.toContain("docker");
   expect(one.keys).toEqual([]); // nothing happens without the press
-  const undo = fixture.handlers.get("seam.undo")!;
+  const undo = must(fixture.handlers.get("seam.undo"));
   expect(await undo({ landing: msg.landing })).toEqual({ ok: true });
   expect(one.keys).toEqual(["\x7f".repeat("docker compose up".length)]);
   expect(await undo({ landing: "tl00.9" })).toEqual({ ok: false, reason: "Terminal no longer knows where that went." });
@@ -94,11 +99,11 @@ it("reports a paste by kind with a token, and only seam.undo erases it, in that 
 
 it("a paste after which the person typed is left as it is", async () => {
   await start();
-  const one = fixture.panes.get("one")!;
+  const one = must(fixture.panes.get("one"));
   act(() => one.hooks.onPasted?.("ls", "one"));
-  const { landing } = fixture.crossed.mock.calls[0]![0] as { landing: string };
+  const { landing } = must(fixture.crossed.mock.calls[0])[0] as { landing: string };
   one.sent++; // a key typed since
-  expect(await fixture.handlers.get("seam.undo")!({ landing })).toEqual({ ok: false, reason: "It was changed since, so Terminal left it as it is." });
+  expect(await must(fixture.handlers.get("seam.undo"))({ landing })).toEqual({ ok: false, reason: "It was changed since, so Terminal left it as it is." });
   expect(one.keys).toEqual([]);
 });
 
