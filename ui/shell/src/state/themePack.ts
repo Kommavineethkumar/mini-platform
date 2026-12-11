@@ -110,7 +110,7 @@ const KNOWN = new Set<string>([...REQUIRED, ...OPTIONAL]);
 const OPAQUE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 const WITH_ALPHA = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 /** The kit's radii in px (ui/kit/src/tokens.css), which a pack's one `radius` number scales. */
-const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14]];
+const RADII: readonly (readonly [string, number])[] = [["xs", 4], ["sm", 6], ["md", 8], ["lg", 10], ["xl", 12], ["2xl", 14], ["3xl", 16]];
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const rgbOf = (hex: string): Rgb => { const c = parseColor(hex); if (!c) throw new Error(`${hex} is not a colour`); return c.rgb; };

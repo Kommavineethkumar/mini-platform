@@ -352,8 +352,9 @@ describe("the stylesheet", () => {
     expect(any.match(/--ground:/g)).toHaveLength(2);
   });
 
-  it("scales the kit's six radii by the one number", () => {
-    expect(css.split("\n")[0]).toBe(':root[data-theme-pack="night"]{--r-xs:4px;--r-sm:6px;--r-md:8px;--r-lg:10px;--r-xl:12px;--r-2xl:14px}');
+  it("scales the kit's seven radii by the one number, the palette and stage radius (3xl) included", () => {
+    expect(css.split("\n")[0]).toBe(':root[data-theme-pack="night"]{--r-xs:4px;--r-sm:6px;--r-md:8px;--r-lg:10px;--r-xl:12px;--r-2xl:14px;--r-3xl:16px}');
+    expect(themePackCss(pack(changed((f) => { f.theme.radius = 0.5; }))).split("\n")[0]).toContain("--r-2xl:7px;--r-3xl:8px");
     expect(themePackCss(pack(changed((f) => { f.theme.radius = 0; }))).split("\n")[0]).toContain("--r-xs:0px;--r-sm:0px");
     expect(themePackCss(pack(changed((f) => { f.theme.radius = 0.35; }))).split("\n")[0]).toContain("--r-md:2.8px");
   });

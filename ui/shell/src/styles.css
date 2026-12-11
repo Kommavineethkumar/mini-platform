@@ -536,7 +536,7 @@ body { overscroll-behavior: none; }
    (the kit's --side, let through a little so a wallpaper or the window's vibrancy reads), and the sidebar's tint washes
    the whole plane instead of stopping at the sidebar's edge. The stage sits inside that L-shaped plane with soft corners
    and no dividing border, so the selected sidebar row joins the first pane seamlessly. */
-.shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 64%, transparent); --stage-r: 16px; --pane-r: 14px;
+.shell { --shell-tint: transparent; --shell-glass: color-mix(in srgb, var(--side) 64%, transparent); --stage-r: var(--r-3xl); --pane-r: var(--r-2xl);
   background: linear-gradient(var(--shell-tint), var(--shell-tint)), var(--shell-glass); }
 .shell[data-tint="orange"], .shell:has(> .sidebar[data-tint="orange"]) { --shell-tint: rgba(255, 149, 0, .14); }
 .shell[data-tint="green"], .shell:has(> .sidebar[data-tint="green"]) { --shell-tint: rgba(52, 199, 89, .13); }
