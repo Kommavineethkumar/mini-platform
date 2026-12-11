@@ -37,22 +37,22 @@ export function todayStrips(rooms: readonly Pick<Room, "id" | "visits">[], now: 
   const all = rooms.flatMap((r) => r.visits.filter((t) => Number.isFinite(t) && t <= now).map((t) => ({ id: r.id, t })))
     .sort((x, y) => x.t - y.t);
   const raw: { id: string; from: number; to: number }[] = [];
-  for (let i = 0; i < all.length; i++) {
-    const v = all[i]!;
+  all.forEach((v, i) => {
     const next = all.slice(i + 1).find((w) => w.t > v.t);
     const to = Math.min(next ? next.t : now, v.t + STAY_CAP_MS, now);
-    if (to <= day) continue;
+    if (to <= day) return;
     const from = Math.max(v.t, day);
     if (to > from) raw.push({ id: v.id, from, to });
-  }
-  const first = raw.length ? Math.max(day, hourOf(raw[0]!.from)) : Math.max(day, hourOf(now) - HOUR);
+  });
+  const first = raw[0] ? Math.max(day, hourOf(raw[0].from)) : Math.max(day, hourOf(now) - HOUR);
   const to = hourOf(now) + HOUR;
   const from = Math.min(first, to - HOUR);
   const span = to - from;
   const frac = (t: number) => Math.max(0, Math.min(1, (t - from) / span));
   const stays: Record<string, StaySpan[]> = {};
   for (const s of raw) {
-    const list = stays[s.id] ?? (stays[s.id] = []);
+    let list = stays[s.id];
+    if (!list) { list = []; stays[s.id] = list; }
     const prev = list[list.length - 1];
     // Back-to-back entries into the same room (a reload, a second window) read as one stay.
     if (prev && s.from - prev.to < MIN) { prev.to = s.to; prev.b = frac(s.to); continue; }

@@ -291,8 +291,10 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             </div>
             {!lanes.length && <p class="rm-plane-empty">Nothing in this room's panes yet.</p>}
             {zipped
+              // biome-ignore lint/a11y/useSemanticElements: a list of the room's rows like the one it replaces; a fieldset brings a form's box and disabled semantics
               ? <div class="rm-tabs" role="group" aria-label={`${cur.name}, newest first`}>{zipLanes(lanes).map((x) => rowOf(x.entry, `room:${cur.id}`, paneMark(x.pane, cols)))}</div>
               : lanes.map((lane) => (
+                // biome-ignore lint/a11y/useSemanticElements: a lane of rows, not a form; a fieldset brings a form's box and disabled semantics
                 <div key={lane.pane ?? "rest"} class="rm-plane-lane" role="group" aria-label={`${nameOf(lane)}, ${lane.rows.length} ${lane.rows.length === 1 ? "item" : "items"}`}>
                   <div class="rm-plane-h" aria-hidden="true"><span class="t">{nameOf(lane)}</span><span class="sb-meta num">{lane.rows.length}</span></div>
                   {lane.rows.map((x) => rowOf(x.entry, `room:${cur.id}:${lane.pane ?? "rest"}`))}
@@ -578,7 +580,7 @@ function AllTabs({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     <section class="rm-flat" aria-label="All tabs, newest first"
       onKeyDown={(ev) => { if (ev.key === "Escape" && !ev.defaultPrevented) { ev.preventDefault(); back(); } }}>
       <header class="rm-flat-head">
-        <span class="t">All tabs <span class="sb-meta num">{rows.length}</span></span>
+        <span class="rm-flat-title">All tabs <span class="sb-meta num">{rows.length}</span></span>
         <button type="button" class="rm-ghost rm-flat-back" onClick={back} aria-label="Show rooms again">
           <Icon name="columns" size={12} />Rooms
         </button>

@@ -11,6 +11,12 @@ import { __resetRoomsForTests } from "../../state/roomsStore";
 import { apps, winW } from "../../state/store";
 import { JournalList } from "./Journal";
 
+/** The value, or a failed test that says what was missing (no non-null assertions: the Biome ratchet). */
+function must<T>(v: T | null | undefined, what = "a value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const opened = vi.hoisted(() => [] as { url: string; appId?: string }[]);
 vi.mock("../../state/openUrl", () => ({ openUrl: (url: string, appId?: string) => { opened.push({ url, appId }); return true; } }));
 
@@ -51,18 +57,18 @@ describe("everythingRows", () => {
 describe("Everything in the Journal sidebar", () => {
   it("switches the diary to plain rows and back, and a row opens its page", () => {
     act(() => render(h(JournalList, {}), root));
-    const tgl = [...root.querySelectorAll<HTMLButtonElement>(".jr-tgl")].find((b) => b.textContent?.includes("Everything"))!;
+    const tgl = must([...root.querySelectorAll<HTMLButtonElement>(".jr-tgl")].find((b) => b.textContent?.includes("Everything")));
     expect(tgl.getAttribute("aria-pressed")).toBe("false");
     expect(root.querySelector(".jr-list")).not.toBeNull();
     act(() => tgl.click());
     expect(tgl.getAttribute("aria-pressed")).toBe("true");
     expect(root.querySelector(".jr-list")).toBeNull();
-    const list = root.querySelector<HTMLElement>('ul.jr-all[aria-label="Everything in your entries, newest first"]')!;
+    const list = must(root.querySelector<HTMLElement>('ul.jr-all[aria-label="Everything in your entries, newest first"]'));
     const rows = [...list.querySelectorAll<HTMLButtonElement>(".jr-row")];
     expect(rows.map((r) => r.querySelector(".t")?.textContent)).toEqual(["Queues again", "Standup"]);
-    expect(rows[0]!.querySelector(".m")?.textContent).toBe("example.org/queues");
-    expect(rows[1]!.querySelector(".m")?.textContent).toBe("Notes");
-    act(() => rows[0]!.click());
+    expect(rows[0]?.querySelector(".m")?.textContent).toBe("example.org/queues");
+    expect(rows[1]?.querySelector(".m")?.textContent).toBe("Notes");
+    act(() => rows[0]?.click());
     expect(opened).toEqual([{ url: "https://example.org/queues", appId: B }]);
     act(() => tgl.click());
     expect(root.querySelector(".jr-all")).toBeNull();

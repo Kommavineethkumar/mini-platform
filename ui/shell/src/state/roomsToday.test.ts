@@ -5,6 +5,11 @@ import { allTabs, STAY_CAP_MS, staysWords, startOfDay, todayStrips } from "./roo
 import type { Room } from "./rooms";
 import type { SbEntry } from "./sidebarModel";
 
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("missing a value");
+  return v;
+}
+
 const day = new Date(2026, 11, 11, 0, 0, 0, 0).getTime();
 const at = (h: number, m = 0) => day + h * 3_600_000 + m * 60_000;
 const r = (id: string, visits: number[]) => ({ id, visits });
@@ -12,24 +17,25 @@ const r = (id: string, visits: number[]) => ({ id, visits });
 describe("todayStrips", () => {
   it("ends a stay at the next room you enter, and the last one at now", () => {
     const s = todayStrips([r("a", [at(9)]), r("b", [at(9, 40)])], at(10, 10));
-    expect(s.stays.a!.map((x) => [x.from, x.to])).toEqual([[at(9), at(9, 40)]]);
-    expect(s.stays.b!.map((x) => [x.from, x.to])).toEqual([[at(9, 40), at(10, 10)]]);
+    expect(s.stays.a?.map((x) => [x.from, x.to])).toEqual([[at(9), at(9, 40)]]);
+    expect(s.stays.b?.map((x) => [x.from, x.to])).toEqual([[at(9, 40), at(10, 10)]]);
     // One shared strip from the first stay's hour to the end of this hour.
     expect([s.from, s.to]).toEqual([at(9), at(11)]);
-    expect(s.stays.a![0]!.a).toBe(0);
-    expect(s.stays.b![0]!.b).toBeCloseTo((at(10, 10) - at(9)) / (2 * 3_600_000));
+    expect(s.stays.a?.[0]?.a).toBe(0);
+    expect(s.stays.b?.[0]?.b).toBeCloseTo((at(10, 10) - at(9)) / (2 * 3_600_000));
   });
 
   it("caps a stay that nothing ended, and leaves out rooms not visited today", () => {
     const s = todayStrips([r("a", [at(8)]), r("old", [at(8) - 2 * 86_400_000])], at(14));
-    expect(s.stays.a![0]!.to - s.stays.a![0]!.from).toBe(STAY_CAP_MS);
+    const st = must(s.stays.a?.[0]);
+    expect(st.to - st.from).toBe(STAY_CAP_MS);
     expect(s.stays.old).toBeUndefined();
   });
 
   it("starts at midnight for a stay that began yesterday, and joins back-to-back entries into one stay", () => {
     const s = todayStrips([r("a", [day - 30 * 60_000, at(1, 0), at(1, 0) + 30_000])], at(1, 20));
     expect(s.from).toBe(day);
-    expect(s.stays.a!.map((x) => [x.from, x.to])).toEqual([[day, at(1, 20)]]);
+    expect(s.stays.a?.map((x) => [x.from, x.to])).toEqual([[day, at(1, 20)]]);
   });
 
   it("with no visits today draws the last hour only", () => {

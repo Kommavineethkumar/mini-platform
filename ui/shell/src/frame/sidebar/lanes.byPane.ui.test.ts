@@ -16,6 +16,12 @@ import { apps, focusedId, layout, winW } from "../../state/store";
 import { LANES_PANES, LANES_PANES_OFF, LANES_ZIP, lanesPaletteCommands, runLanesCommand } from "../lanesCommands";
 import { RoomsList } from "./Rooms";
 
+/** The value, or a failed test that says what was missing (no non-null assertions: the Biome ratchet). */
+function must<T>(v: T | null | undefined, what = "a value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 
 const B = "dev.mini.browser";
@@ -78,7 +84,7 @@ describe("By pane in the Rooms sidebar", () => {
     labLanes.value = true;
     saveAsRoom({ name: "Write" });
     draw();
-    const tgl = root.querySelector<HTMLButtonElement>(".rm-panes-tgl")!;
+    const tgl = must(root.querySelector<HTMLButtonElement>(".rm-panes-tgl"));
     expect(tgl.getAttribute("aria-pressed")).toBe("false");
     act(() => tgl.click());
     expect(paneLanesMode.value).toBe("lanes");
@@ -86,16 +92,16 @@ describe("By pane in the Rooms sidebar", () => {
     expect(lanes.map((l) => l.getAttribute("aria-label"))).toEqual(["Left pane · Browser, 1 item", "Right pane · Editor, 1 item"]);
     expect(lanes.map((l) => l.querySelector("[data-entry]")?.getAttribute("data-entry")?.split("\u001f")[1])).toEqual(["Spec", "audit.rs"]);
 
-    act(() => root.querySelector<HTMLButtonElement>(".rm-zip")!.click());
+    act(() => root.querySelector<HTMLButtonElement>(".rm-zip")?.click());
     expect(paneLanesMode.value).toBe("zip");
     expect(root.querySelector(".rm-plane-lane")).toBeNull();
-    const zipped = root.querySelector<HTMLElement>('.rm-plane [role="group"][aria-label="Write, newest first"]')!;
+    const zipped = must(root.querySelector<HTMLElement>('.rm-plane [role="group"][aria-label="Write, newest first"]'));
     expect([...zipped.querySelectorAll("[data-entry]")].map((x) => x.getAttribute("data-entry")?.split("\u001f")[1])).toEqual(["audit.rs", "Spec"]);
     expect([...zipped.querySelectorAll(".th-pane")].map((x) => x.getAttribute("aria-label"))).toEqual(["In right pane", "In left pane"]);
 
-    act(() => root.querySelector<HTMLButtonElement>(".rm-zip")!.click());
+    act(() => root.querySelector<HTMLButtonElement>(".rm-zip")?.click());
     expect(paneLanesMode.value).toBe("lanes");
-    act(() => root.querySelector<HTMLButtonElement>(".rm-panes-tgl")!.click());
+    act(() => root.querySelector<HTMLButtonElement>(".rm-panes-tgl")?.click());
     expect(paneLanesMode.value).toBe("off");
     expect(root.querySelector(".rm-plane")).toBeNull();
   });

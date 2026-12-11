@@ -12,6 +12,12 @@ import { apps, focusedId, layout, winW } from "../../state/store";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "../roomsCommands";
 import { RoomsList } from "./Rooms";
 
+/** The value, or a failed test that says what was missing (no non-null assertions: the Biome ratchet). */
+function must<T>(v: T | null | undefined, what = "a value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn() }));
 const v = (id: string, appId = id): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane", "dock", "sidebar-panel"] }] } }) as never;
@@ -52,14 +58,14 @@ describe("a strip of when you were in each room today", () => {
   it("draws the stay on the other room's row and says it in the row's name", () => {
     twoRooms();
     draw();
-    const row = root.querySelector<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')!;
-    const strip = row.querySelector<HTMLElement>(".rm-today")!;
+    const row = must(root.querySelector<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]'));
+    const strip = must(row.querySelector<HTMLElement>(".rm-today"));
     expect(strip.getAttribute("aria-hidden")).toBe("true");
     const stays = [...strip.querySelectorAll<HTMLElement>(".rm-stay")];
     expect(stays).toHaveLength(1);
     // The strip runs 9:00 to 11:00: Write's stay, 9:00 to 9:40, is its first third.
-    expect(stays[0]!.style.left).toBe("0%");
-    expect(Number.parseFloat(stays[0]!.style.width)).toBeCloseTo(100 / 3, 1);
+    expect(stays[0]?.style.left).toBe("0%");
+    expect(Number.parseFloat(stays[0]?.style.width)).toBeCloseTo(100 / 3, 1);
     expect(row.getAttribute("aria-label")).toMatch(/Here today .+ to .+\.$/);
   });
 
@@ -67,7 +73,7 @@ describe("a strip of when you were in each room today", () => {
     twoRooms();
     roomsState.value = { ...roomsState.value, rooms: roomsState.value.rooms.map((r) => (r.name === "Write" ? { ...r, visits: [T0 - 2 * 86_400_000] } : r)) };
     draw();
-    const row = root.querySelector<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]')!;
+    const row = must(root.querySelector<HTMLElement>('[role="listbox"][aria-label="Rooms"] [role="option"]'));
     expect(row.querySelector(".rm-today")).toBeNull();
     expect(row.getAttribute("aria-label")).not.toContain("Here today");
   });
@@ -82,9 +88,9 @@ describe("All tabs: every room's tabs in one list, newest first", () => {
     twoRooms();
     draw();
     expect(root.querySelector(".rm-flat")).toBeNull();
-    act(() => root.querySelector<HTMLButtonElement>(".rm-flat-tgl")!.click());
+    act(() => root.querySelector<HTMLButtonElement>(".rm-flat-tgl")?.click());
     expect(roomsFlat.value).toBe(true);
-    const flat = root.querySelector<HTMLElement>('section.rm-flat[aria-label="All tabs, newest first"]')!;
+    const flat = must(root.querySelector<HTMLElement>('section.rm-flat[aria-label="All tabs, newest first"]'));
     expect(flat).not.toBeNull();
     // The rooms list and the hallway give way to the one list.
     expect(root.querySelector('[role="listbox"][aria-label="Rooms"]')).toBeNull();
@@ -92,12 +98,12 @@ describe("All tabs: every room's tabs in one list, newest first", () => {
     const rows = [...flat.querySelectorAll<HTMLElement>("[data-entry]")];
     expect(rows.map((x) => x.dataset.entry?.split("\u001f")[1])).toEqual(["zsh", "Old page"]);
     expect([...flat.querySelectorAll(".rm-where")].map((x) => x.textContent)).toEqual(["Run", "Write"]);
-    act(() => flat.querySelector<HTMLButtonElement>(".rm-flat-back")!.click());
+    act(() => flat.querySelector<HTMLButtonElement>(".rm-flat-back")?.click());
     expect(roomsFlat.value).toBe(false);
     expect(root.querySelector('[role="listbox"][aria-label="Rooms"]')).not.toBeNull();
 
-    act(() => root.querySelector<HTMLButtonElement>(".rm-flat-tgl")!.click());
-    act(() => { root.querySelector(".rm-flat")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    act(() => root.querySelector<HTMLButtonElement>(".rm-flat-tgl")?.click());
+    act(() => { root.querySelector(".rm-flat")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(roomsFlat.value).toBe(false);
   });
 
@@ -108,17 +114,17 @@ describe("All tabs: every room's tabs in one list, newest first", () => {
 
   it("the palette flattens and goes back, only in the Rooms sidebar", () => {
     twoRooms();
-    const cmd = (n: string) => ROOMS_PALETTE_COMMANDS.find((c) => c.name === n)!;
+    const cmd = (n: string) => must(ROOMS_PALETTE_COMMANDS.find((c) => c.name === n), n);
     setSidebarLayout("thread", "window");
     expect(cmd("rooms.allTabs").available()).toBe(false);
     setSidebarLayout("rooms", "window");
     expect(cmd("rooms.allTabs").available()).toBe(true);
     expect(cmd("rooms.showRooms").available()).toBe(false);
-    act(() => ROOMS_COMMANDS["rooms.allTabs"]!());
+    act(() => ROOMS_COMMANDS["rooms.allTabs"]?.());
     expect(roomsFlat.value).toBe(true);
     expect(cmd("rooms.allTabs").available()).toBe(false);
     expect(cmd("rooms.showRooms").available()).toBe(true);
-    act(() => ROOMS_COMMANDS["rooms.showRooms"]!());
+    act(() => ROOMS_COMMANDS["rooms.showRooms"]?.());
     expect(roomsFlat.value).toBe(false);
   });
 });

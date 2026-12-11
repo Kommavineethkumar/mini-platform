@@ -11,6 +11,12 @@ import type { ViewItem } from "../../state/layout";
 import { apps, focusedId, layout, winW } from "../../state/store";
 import { PASSING_MS, TapeList } from "./Tape";
 
+/** The value, or a failed test that says what was missing (no non-null assertions: the Biome ratchet). */
+function must<T>(v: T | null | undefined, what = "a value"): T {
+  if (v === null || v === undefined) throw new Error(`missing ${what}`);
+  return v;
+}
+
 const v = (id: string, appId: string): ViewItem => ({ id, appId, viewId: "main", slot: "pane" });
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
 const NOW = new Date(2026, 11, 9, 15, 0).getTime();
@@ -45,7 +51,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); labTape.value = 
 function lay(bottoms: number[]) {
   vi.spyOn(root, "getBoundingClientRect").mockReturnValue({ top: 100, bottom: 400, left: 0, right: 200, width: 200, height: 300, x: 0, y: 100, toJSON: () => ({}) } as DOMRect);
   [...root.querySelectorAll<HTMLElement>("[data-at]")].forEach((f, i) => {
-    vi.spyOn(f, "getBoundingClientRect").mockReturnValue({ top: bottoms[i]! - 40, bottom: bottoms[i]!, left: 0, right: 200, width: 200, height: 40, x: 0, y: bottoms[i]! - 40, toJSON: () => ({}) } as DOMRect);
+    vi.spyOn(f, "getBoundingClientRect").mockReturnValue({ top: (bottoms[i] ?? 0) - 40, bottom: (bottoms[i] ?? 0), left: 0, right: 200, width: 200, height: 40, x: 0, y: (bottoms[i] ?? 0) - 40, toJSON: () => ({}) } as DOMRect);
   });
 }
 const scroll = () => act(() => { root.dispatchEvent(new Event("scroll")); });
@@ -62,12 +68,12 @@ describe("the passing chip on the film", () => {
     // Newest first: 14:30, 10:00, then yesterday's 16:10. The 14:30 frame has scrolled out above the top.
     lay([90, 140, 180]);
     scroll();
-    const chip = root.querySelector<HTMLElement>(".tp-when")!;
+    const chip = must(root.querySelector<HTMLElement>(".tp-when"));
     expect(chip.getAttribute("aria-hidden")).toBe("true");
     expect(chip.textContent).toBe(clock(at(9, 10)));
     lay([20, 60, 130]);
     scroll();
-    expect(root.querySelector(".tp-when")!.textContent).toBe(`Yesterday ${clock(at(8, 16, 10))}`);
+    expect(root.querySelector(".tp-when")?.textContent).toBe(`Yesterday ${clock(at(8, 16, 10))}`);
     act(() => { vi.advanceTimersByTime(PASSING_MS + 10); });
     expect(root.querySelector(".tp-when")).toBeNull();
   });

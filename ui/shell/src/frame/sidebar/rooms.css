@@ -157,7 +157,7 @@
 .rm-flat-tgl { margin: 0 var(--sp-2); }
 .rm-flat { display: flex; flex-direction: column; gap: var(--sp-05); }
 .rm-flat-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); margin: 0 var(--sp-2); padding: var(--sp-1) var(--sp-1) 0; }
-.rm-flat-head .t { color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
+.rm-flat-title { color: var(--sb-label2); font-size: var(--fs-meta); font-weight: 550; }
 .rm-flat .rm-where { color: var(--sb-label3); font-size: var(--fs-meta); white-space: nowrap; }
 .rm-flat-empty { margin: var(--sp-2) var(--sp-3); color: var(--sb-label3); font-size: var(--fs-meta); }
 

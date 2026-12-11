@@ -282,7 +282,9 @@ export function redoEntry(id: string): boolean {
 /** Everything: open one plain row, its address when it has one (the Browser for a Browser pane), else its app's view. */
 export function openJournalPane(p: JournalPane): boolean {
   if (p.address) return openUrl(p.address, p.app === BROWSER_APP ? p.app : undefined);
-  return p.app === CORE ? (openCore(p.view), true) : openView({ appId: p.app, viewId: p.view }) !== null;
+  if (p.app !== CORE) return openView({ appId: p.app, viewId: p.view }) !== null;
+  openCore(p.view);
+  return true;
 }
 
 async function copy(text: string): Promise<boolean> {
