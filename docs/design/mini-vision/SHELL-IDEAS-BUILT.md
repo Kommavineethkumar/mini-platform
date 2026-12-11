@@ -4927,3 +4927,46 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   Turn off, only the two settings written).
 - Left: the vision's own rebinding of ⌘B and ⌘\ was not changed. An Island app that draws its own voice pill is not hidden by the
   Voice button row. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.
+
+## Flows SET-31, UPD-03, SET-23, SET-25 and SET-19: About build rows and Copy version, the manual Updates row, whose visits to delete, the restore report, the mic test (`settings.html#flow=SET-31`, `#flow=UPD-03`, `#flow=SET-23`, `#flow=SET-25`, `#flow=SET-19`; on by default, no Labs entry)
+- What was there on main: About had the version in its header, a "View desktop releases" link, Mini updates (check now, check
+  automatically), Where your data lives and the licences. Delete browsing data already had the time range (hour, day, 7 days, all) and
+  "Cleared N visits." in the row's sub line. Restore already showed the Added / Skipped / Changed report as a table with counts
+  (`restoreRows`, tested in pages/tests/privacy.model.test.ts), so SET-25 needed nothing new; BUILD.md was stale there. Voice had
+  device, engine, noise, autosend, wake, voice, rate, narrate and a speak preview, with no mic test.
+- Built, SET-31: a "This build" group at the top of About: Version ("Mini 1.4.2") with Copy version, Build (the first 12 characters of
+  the embedded shell's SHA-256 the host already reports as `shellBuild`, the platform, "development build" when `dev`), Host
+  ("mini-host 1.4.2 · API v1 · the desktop app", from `version`, `api`, `role`) and Engine (the engine new pages open in, from
+  `GET /api/v1/engines` read without the catalogue, with its version and a count of other packs; hidden when the host lists none).
+  Copy version writes the same lines, with the full build id, to the clipboard and says "Copied the version and build."; nothing is
+  sent. `HostStatus` gained the optional `api`, `shellBuild` and `dev` the host already sends.
+- Built, UPD-03: an Updates row "How updates install": "Updates are manual today…" with Open release page, which is the newer
+  version's own page when the host found one, else the release list About already linked (`VITE_MINI_RELEASE_REPO`); a build with no
+  release page says so and offers no link. The header's duplicate "View desktop releases" link was dropped.
+- Built, SET-23: "Whose visits" (Mine and the agent's / Only the agent's), the two things the host's clear op takes (`since`,
+  `agentOnly`). With Only the agent's the range is hidden, since the op then deletes every agent visit whatever the range, and the
+  confirm asks "Delete all of the agent's browsing history?". A "What is deleted" row says Browsing history; its help says cookies and
+  site data are kept by the engine and cannot be deleted from here yet. The result is its own status line from the op's count
+  ("Cleared 1,284 visits.", "Cleared 1 visit.", "Nothing to delete: no visits matched.").
+- Built, SET-19: "Test the microphone" under Input device. Test opens the chosen device through a new `openLevelMeter` in
+  frame/micCapture.ts (getUserMedia and an analyser only, no MediaRecorder) and shows the level as a bar; Stop, leaving the page or
+  30 seconds let the microphone go. Heard text shows only when the window's speech recognition says it runs on this device for
+  Voice's language (`SpeechRecognition.available({langs, processLocally: true})` is "available", or the older `availableOnDevice`) and
+  the instance takes `processLocally` (or `mode = "ondevice-only"`); otherwise the panel says heard text needs on-device recognition
+  and shows the level alone, so no audio goes anywhere new. A refused or missing microphone is said in the panel.
+- Not built: cookie and site-data kinds (no host op; would need a Rust change). The listening-mode setting (Hold / Tap / Always):
+  Voice has no such mode, only the shortcut's hold-or-quick-press behaviour and the existing "When a session starts" and "After Mini
+  answers" settings, so nothing was added. The "Restore later" saved card with size (SET-25's second gap): the backup's done line
+  already gives the file name and size. A build number beyond the shell hash: the host reports none.
+- On by default: every part works in the web UI with what the host already returns, needs nothing from the Rust host, sends nothing
+  new off the device (clipboard only; the release link existed; mic audio stays local) and gives the agent nothing new.
+- Code: ui/shell/src/pages/settings/aboutModel.ts, About.tsx (`BuildRows`, `ManualUpdates`), privacyModel.ts (`CLEAR_WHO`,
+  `clearBody`, `clearQuestion`, `clearWarning`, `clearedLine`, `CLEAR_KINDS`, `CLEAR_NOT_COVERED`), Privacy.tsx (`ClearHistory`),
+  micTestModel.ts (`localRecognizer`, `levelPercent`, `micError`, `micTestLanguage`), Voice.tsx (`MicTest`), frame/micCapture.ts
+  (`openLevelMeter`), search.ts (words and rows), api/client.ts (`HostStatus`).
+- Tests: pages/settings/aboutModel.test.ts (rows, copy text, release page, search words), aboutBuild.ui.test.ts (rows rendered, Copy
+  to the clipboard with no request, clipboard refusal, no engines, the Updates row and its link), clearHistoryWho.ui.test.ts (bodies,
+  result words, no cookie kind, the agent-only clear), micTestModel.test.ts (meter maths, errors, language, on-device only),
+  micTest.ui.test.ts (meter, no heard text without local recognition, heard text with it, release on Stop and unmount, refusal).
+- Left: not looked at in a running Mini window; the mic test was not tried against a real microphone. BUILD.md is generated from the
+  gap reports, so its rows still say Partial.
