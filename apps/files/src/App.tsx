@@ -655,18 +655,18 @@ export function App() {
   }, [checkpointOpen, openCheckpoints]);
 
   /** Hand a PDF to whichever app opens PDFs (`open.file`, then `open.pdf`): the Reader. Files never names or requires it. */
-  const openInReader = async (file: string) => {
+  const openInReader = async (file: string, request: number, workspace: string | undefined) => {
+    const current = () => mounted.current && request === previewRequest.current && workspace === mini.context?.workspace;
+    if (!current()) return;
     const key = readerKey(file);
-    const request = previewRequest.current;
-    const inOriginalWorkspace = () => readerKey(file) === key;
     if (readerFlights.current.has(key)) return;
     readerFlights.current.add(key);
     setReaderOpening(new Set(readerFlights.current));
     try {
-      const outcome = await handOffPdf((req) => inOriginalWorkspace()
+      const outcome = await handOffPdf((req) => current()
         ? mini.intents.send(req).catch(() => null)
         : Promise.resolve({ ok: false, handler: null, status: "cancelled" }), `${WORKSPACE}/${file}`);
-      if (outcome === "unavailable" && inOriginalWorkspace() && previewRequest.current === request) mini.ui.toast("Install Reader to read PDFs in Mini");
+      if (outcome === "unavailable" && current()) mini.ui.toast("Install Reader to read PDFs in Mini");
     } finally {
       readerFlights.current.delete(key);
       setReaderOpening(new Set(readerFlights.current));
@@ -677,8 +677,11 @@ export function App() {
   const renderPreview = () => {
     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
-    if (preview.kind === "pdf") return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
-      action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+    if (preview.kind === "pdf") {
+      const request = previewRequest.current, workspace = openedWorkspace.current;
+      return <EmptyPanel fill icon="file" title={basename(selection)} body={preview.summary} attrs={{ role: "group", "aria-label": "PDF document" }}
+        action={{ label: "Open in Reader", icon: "reader", disabled: readerOpening.has(readerKey(selection)), onClick: () => void openInReader(selection, request, workspace) }}>Open in Reader for page view, reflow, search, and citations.</EmptyPanel>;
+    }
     if (["image", "binary", "oversize"].includes(preview.kind)) return <EmptyPanel fill icon={preview.kind === "image" ? "image" : "file"} title={basename(selection)} body={preview.summary}>{preview.kind === "image" ? "Image previews are metadata only." : undefined}</EmptyPanel>;
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
