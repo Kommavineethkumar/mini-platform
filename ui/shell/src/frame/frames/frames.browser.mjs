@@ -28,7 +28,7 @@
 // the most that must fit in that. Each unit prints its seconds, and a WARN line when it passes 24.
 //
 // FRAME_PACKS=<id,id> visits only those packs (unset: all). The runner kills a file after 90 s, so package.json runs the harness
-// as five shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
+// as six shards, frames.<shard>.browser.mjs, each setting FRAME_PACKS and importing this file; only the first keeps
 // FRAME_SELFTEST's checks (the others set FRAME_SKIP_SELFTEST=1), so they run once. FRAME_SELFTEST=1 (exactly "1") also
 // runs two checks on the classic shell, then negative controls that must each find a planted fault (a 3000px-wide element, a
 // 10x10px button in the chrome, a selector matching no control, an inert chrome, focus lost when the window narrows); a control
