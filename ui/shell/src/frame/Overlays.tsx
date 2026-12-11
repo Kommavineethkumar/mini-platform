@@ -497,13 +497,20 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const armed = useClickGuard(card, keptClosed);
   const key = cardKey(card);
   // Initial focus (spec 5.10): Don't allow at high risk; the primary button at low and medium, once the guard lets it be pressed.
+  // A Stain swap changes the send, so the card's key, and this runs again: where the person is working on the marked values
+  // ("Send to my address instead", Undo swap), the focus stays there and never moves to a button that decides. As the card
+  // first opens it goes where it always has, even when the dialog's own first focus landed on a swap button.
+  const focusedOnce = useRef(false);
   useEffect(() => {
+    const again = focusedOnce.current;
+    focusedOnce.current = true;
     const q = (sel: string) => document.querySelector<HTMLElement>(`.mini-dialog ${sel}`);
-    const first = setTimeout(() => { if (card.risk === "high") q(".trust-deny")?.focus(); }, 0);
+    const swapping = () => again && !!document.activeElement?.closest(".ac-stain-values, .ac-swap-choice");
+    const first = setTimeout(() => { if (card.risk === "high" && !swapping()) q(".trust-deny")?.focus(); }, 0);
     const later = setTimeout(() => {
       if (card.risk === "high") return;
       const a = document.activeElement as HTMLElement | null;
-      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, .ac-kept-layer, details")) q(".trust-primary")?.focus();
+      if (!a?.closest(".trust-offer, .ac-sheet, .mini-sheet, .ac-kept-layer, details") && !swapping()) q(".trust-primary")?.focus();
     }, CLICK_GUARD_MS + 30);
     return () => { clearTimeout(first); clearTimeout(later); };
   }, [key]);
@@ -527,16 +534,17 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   // "Send to my address instead" (Labs Stain): a swap or its undo rewrites the waiting send; the card then shows it as it is
   // now, and Allow once covers only that (the host binds it to the new input, `decideShown` passes the swaps it showed).
   const [swapErr, setSwapErr] = useState("");
-  const rewrite = async (call: () => Promise<unknown>) => {
+  // True once the send is rewritten, false when the host refused it (the line under the values says why).
+  const rewrite = async (call: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true); setSwapErr("");
-    try { await call(); await refreshRequests(); }
-    catch (e) { setSwapErr(swapRefusalText(e, explain)); }
+    try { await call(); await refreshRequests(); return true; }
+    catch (e) { setSwapErr(swapRefusalText(e, explain)); return false; }
     finally { setBusy(false); }
   };
   const swap: StainSwapControls = {
     own: ownAddressesOf(contexts.value), swapped: stainSwapsOf(r), canSwap: swapsOnMiniCard(r), busy, error: swapErr || undefined,
-    onSwap: (from, to) => void rewrite(() => api.stainSwap(r.id, from, to)),
-    onUndo: () => void rewrite(() => api.stainUnswap(r.id)),
+    onSwap: (from, to) => rewrite(() => api.stainSwap(r.id, from, to)),
+    onUndo: () => rewrite(() => api.stainUnswap(r.id)),
   };
   const org = r.routedTo.startsWith("org:");
   const raw = r.detail && (typeof r.detail === "string" ? r.detail : JSON.stringify(redactSecrets(r.detail), null, 2));
