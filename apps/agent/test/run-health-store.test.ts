@@ -869,3 +869,69 @@ describe("stampRun: a restamp does not count a hit twice", () => {
     expect(kv.data.has(runStampKey("r1"))).toBe(false);
   });
 });
+
+describe("backfillStamps: a run that cannot be stamped", () => {
+  const seed = async (store: AgentStore, n: number) => {
+    for (let i = 1; i <= n; i++) await store.saveRun(run(`r${i}`, "b1", { startedAt: 1000 + i, endedAt: 1050 + i }));
+  };
+  it("holds no batch slot and does not say `more`", async () => {
+    const { kv, store } = await setup();
+    await seed(store, 4);
+    const real = store.getConversation.bind(store);
+    vi.spyOn(store, "getConversation").mockImplementation(async (id) => { if (id === "b1" && vi.mocked(store.getConversation).mock.calls.length === 1) throw new Error("boom"); return real(id); });
+    const out = await backfillStamps(store, kv, { now: () => 10_000, batch: 3 });
+    expect(out).toEqual({ stamped: 3, skipped: 1 });
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+    expect(kv.data.has(runStampKey("r4"))).toBe(true);
+  });
+  it("makes at most batch x sweepTriesPerBatch attempts a pass", async () => {
+    const { kv, store } = await setup();
+    await seed(store, 20);
+    vi.spyOn(store, "getConversation").mockRejectedValue(new Error("boom"));
+    const read = vi.spyOn(store, "getRun");
+    const out = await backfillStamps(store, kv, { now: () => 10_000, batch: 2 });
+    expect(out).toEqual({ stamped: 0, skipped: 6 });
+    expect(read).toHaveBeenCalledTimes(6);
+  });
+  it("is left alone until stampRetryMs have passed when the caller remembers it", async () => {
+    const { kv, store } = await setup();
+    await seed(store, 1);
+    const failed = new Map<string, number>();
+    const spy = vi.spyOn(store, "getConversation").mockRejectedValue(new Error("boom"));
+    await backfillStamps(store, kv, { now: () => 10_000, failed });
+    expect(failed.get("r1")).toBe(10_000 + 3_600_000);
+    const read = vi.spyOn(store, "getRun");
+    await backfillStamps(store, kv, { now: () => 20_000, failed });
+    expect(read).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect((await backfillStamps(store, kv, { now: () => 10_000 + 3_600_001, failed })).stamped).toBe(1);
+    expect(failed.has("r1")).toBe(false);
+  });
+  it("does not remember a chat that was deleted", async () => {
+    const { kv, store } = await setup();
+    await seed(store, 1);
+    vi.spyOn(store, "isDeleted").mockResolvedValue(true);
+    const failed = new Map<string, number>();
+    await backfillStamps(store, kv, { now: () => 10_000, failed });
+    expect(failed.size).toBe(0);
+  });
+});
+
+describe("a Clear that lands while a run is being stamped", () => {
+  it("takes a backfilled run's records back", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    const real = store.isDeleted.bind(store);
+    vi.spyOn(store, "isDeleted").mockImplementation(async (id) => { await kv.set(FLOOR_KEY, 5000); return real(id); });
+    expect(await stampRun(store, kv, r, { backfilled: true })).toBe("skipped_cleared");
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+    expect((await readRing(kv)).rows).toEqual([]);
+  });
+  it("clearRunHealth does not count a tombstoned stamp as removed", async () => {
+    const { kv, store } = await setup();
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(runStampKey("r1"), null);
+    expect(await clearRunHealth(store, kv, () => 10_000)).toEqual({ removed: 0 });
+  });
+});

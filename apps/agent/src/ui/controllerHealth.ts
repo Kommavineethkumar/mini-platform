@@ -39,6 +39,12 @@ export class HealthActions {
   /** Stamps already read, by `runId|status`, oldest first. Only a stamp that is the run's own is kept. */
   private readonly stamps = new Map<string, unknown>();
   private book: { at: number; book: IssueBook } | undefined;
+  /** Runs whose stamp could not be written, with the time they may be tried again (the sweep leaves them alone until then). */
+  private readonly failed = new Map<string, number>();
+  /** "Clear run health data" calls in progress (a counter: the first of two overlapping Clears must not re-open the gate). */
+  private clearing = 0;
+  /** Bumped by every cache drop: a read that began before one does not fill a cache after it. */
+  private epoch = 0;
 
   constructor(private readonly h: HealthHost) {}
 
@@ -53,6 +59,7 @@ export class HealthActions {
   private dropCaches(): void {
     this.stamps.clear();
     this.book = undefined;
+    this.epoch += 1;
   }
 
   enabled(): boolean {
@@ -93,12 +100,12 @@ export class HealthActions {
 
   /** One backfill pass (shared by callers that start together): how many runs it stamped. Off or disposed: `0`. */
   sweep(): Promise<number> {
-    if (!this.enabled() || this.disposed()) {
+    if (!this.enabled() || this.disposed() || this.clearing > 0) {
       this.more = false;
       return Promise.resolve(0);
     }
     if (this.pass) return this.pass;
-    const pass = backfillStamps(this.h.store, this.h.kv, { now: () => this.now(), batch: THRESHOLDS.sweepBatch })
+    const pass = backfillStamps(this.h.store, this.h.kv, { now: () => this.now(), batch: THRESHOLDS.sweepBatch, failed: this.failed })
       .then((r) => { this.more = r.more === true; return r.stamped; }, () => { this.more = false; return 0; })
       .then((stamped) => {
         this.pass = undefined;
@@ -122,12 +129,13 @@ export class HealthActions {
     try {
       if (!this.enabled() || !this.eligible(run)) return NONE;
       const key = `${run.id}|${run.status}`;
+      const epoch = this.epoch;
       let stamp = this.stamps.get(key);
       if (stamp === undefined) {
         const read = await this.h.kv.get<unknown>(runStampKey(run.id));
         if (!isObject(read) || read.runId !== run.id || read.status !== run.status) return PENDING;
         stamp = read;
-        this.remember(key, stamp);
+        if (epoch === this.epoch) this.remember(key, stamp);
       }
       const notice = noticeOf(stamp, run, await this.readBook());
       return notice ? { state: "notice", notice } : NONE;
@@ -149,8 +157,9 @@ export class HealthActions {
   private async readBook(): Promise<IssueBook> {
     const cached = this.book;
     if (cached && this.now() - cached.at < THRESHOLDS.bookCacheMs) return cached.book;
+    const epoch = this.epoch;
     const book = await readIssues(this.h.kv);
-    this.book = { at: this.now(), book };
+    if (epoch === this.epoch) this.book = { at: this.now(), book };
     return book;
   }
 
@@ -160,6 +169,7 @@ export class HealthActions {
    */
   async loadIssues(): Promise<void> {
     const seq = ++this.loadSeq;
+    const epoch = this.epoch;
     try {
       if (this.disposed()) return;
       if (!this.enabled()) {
@@ -174,7 +184,7 @@ export class HealthActions {
         if (cur === undefined || cur.loading || !cur.on) this.h.set({ health: { loading: false, on: true, issues: [], unread: true } });
         return;
       }
-      this.book = { at: this.now(), book: read.book };
+      if (epoch === this.epoch) this.book = { at: this.now(), book: read.book };
       this.h.set({ health: { loading: false, on: true, issues: issueViews(read.book, read.ring.rows, this.now()) } });
     } catch {
       // The view keeps what it shows.
@@ -195,13 +205,19 @@ export class HealthActions {
 
   /** "Clear run health data". No off-gate: it works while the switch is off. `true` when the store was cleared. */
   async clearData(): Promise<boolean> {
+    this.clearing += 1;
     try {
+      // A pass already running finishes first; a new one does nothing while this runs. Its floor is read again per run anyway.
+      await this.pass?.catch(() => undefined);
       const cleared = await clearRunHealth(this.h.store, this.h.kv, () => this.now());
+      this.failed.clear();
       this.dropCaches();
       await this.loadIssues();
       return cleared !== undefined;
     } catch {
       return false;
+    } finally {
+      this.clearing -= 1;
     }
   }
 }

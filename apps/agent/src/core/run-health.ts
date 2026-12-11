@@ -63,6 +63,10 @@ export const THRESHOLDS = {
   sweepBatch: 20,
   // Stage 2: how often the host schedule of Task 13 wakes the worker-side sweep.
   sweepEveryMinutes: 30,
+  // Stage 3: how long a run whose stamp could not be written is left alone by the caller that remembers it.
+  stampRetryMs: 3_600_000,
+  // Stage 3: a sweep pass makes at most batch x this many stamp attempts, so many failing runs cost a bounded amount of work even where nothing remembers them.
+  sweepTriesPerBatch: 3,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */

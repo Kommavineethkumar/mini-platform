@@ -15,7 +15,7 @@ import type { KvStore, Run } from "./types";
 
 export { FLOOR_KEY, ISSUES_KEY, RING_KEY, bookWithoutRuns, isNewerValue, ringWithoutRuns, runStampKey } from "./run-health-records";
 export type { Ring } from "./run-health-records";
-export type StampOutcome = "stamped" | "skipped_deleted" | "failed";
+export type StampOutcome = "stamped" | "skipped_deleted" | "skipped_cleared" | "failed";
 
 /** A run whose owner may still be alive (the same 30 s window `getRun` uses for a heartbeat). */
 const LIVE_MS = 30_000;
@@ -88,29 +88,39 @@ export async function stampRun(
     if (newer) return "failed";
     await updateKv<RunStamp>(kv, runStampKey(run.id), () => done);
 
+    // A backfilled run from before the last "Clear run health data": a Clear may have landed while the three writes above were in flight.
+    if (opts.backfilled && run.startedAt < (await readFloor(kv))) {
+      await takeBack(kv, run, facts.subject);
+      return "skipped_cleared";
+    }
     // The chat may have been deleted while this ran (its deletion's clean-up may have run before these writes landed): its
     // stamp, ring row and Issues must not outlive it.
     if (await store.isDeleted(run.conversationId)) {
-      await kv.delete?.(runStampKey(run.id));
-      const ids = new Set([run.id]);
-      const bot = facts.subject.startsWith("bot:") ? facts.subject : undefined;
-      try {
-        await updateKvAtomic<Ring>(kv, RING_KEY, (cur) => {
-          const ring = ringOf(cur);
-          return ring.rows.some((r) => r.runId === run.id) ? ringWithoutRuns(ring, ids) : undefined;
-        });
-        await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
-          const book = bookOf(cur);
-          return book.issues.some((i) => i.subject === bot || i.runIds.includes(run.id)) ? bookWithoutRuns(book, ids, bot) : undefined;
-        });
-      } catch {
-        // A row or run id left behind ages out (`ageDays`); the stamp, the record that counts, is already gone.
-      }
+      await takeBack(kv, run, facts.subject);
       return "skipped_deleted";
     }
     return "stamped";
   } catch {
     return "failed";
+  }
+}
+
+/** Removes what `stampRun` wrote for `run`: its stamp, its ring row, its run id in the book. Best effort: a row left behind ages out; the stamp, the record that counts, goes first. */
+async function takeBack(kv: KvStore, run: Run, subject: string): Promise<void> {
+  await drop(kv, runStampKey(run.id)).catch(() => undefined);
+  const ids = new Set([run.id]);
+  const bot = subject.startsWith("bot:") ? subject : undefined;
+  try {
+    await updateKvAtomic<Ring>(kv, RING_KEY, (cur) => {
+      const ring = ringOf(cur);
+      return ring.rows.some((r) => r.runId === run.id) ? ringWithoutRuns(ring, ids) : undefined;
+    });
+    await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
+      const book = bookOf(cur);
+      return book.issues.some((i) => i.subject === bot || i.runIds.includes(run.id)) ? bookWithoutRuns(book, ids, bot) : undefined;
+    });
+  } catch {
+    // A row or run id left behind ages out (`ageDays`); the stamp, the record that counts, is already gone.
   }
 }
 
@@ -133,10 +143,14 @@ async function readFloor(kv: KvStore): Promise<number> {
  * run list at all). Of the newest `limit` runs left, one whose stamp is current by the list's status costs one small read; a run
  * record is read only for a run that may need a stamp (and for a running run, whose heartbeat says whether it is live). At most
  * `batch` runs are stamped per call (no limit when `batch` is absent: a person's own action wants a full pass); `more` says the
- * call stopped with stampable runs left, so a caller can come back soon.
+ * call stopped with stampable runs left, so a caller can come back soon. A run whose stamp could not be written holds no slot
+ * and never makes `more` true: only a written stamp counts as progress, and a pass makes at most `batch x sweepTriesPerBatch`
+ * attempts. A caller that passes `failed` leaves such a run alone until `stampRetryMs` have passed. The clear floor is read
+ * again for each run that needs a stamp, so a pass never outlives a "Clear run health data" that landed while it ran.
  */
 export async function backfillStamps(
-  store: AgentStore, kv: KvStore, opts: { limit?: number; batch?: number; now?: () => number } = {},
+  store: AgentStore, kv: KvStore,
+  opts: { limit?: number; batch?: number; now?: () => number; failed?: Map<string, number> } = {},
 ): Promise<{ stamped: number; skipped: number; more?: true }> {
   const now = opts.now ?? Date.now;
   const out: { stamped: number; skipped: number; more?: true } = { stamped: 0, skipped: 0 };
@@ -148,19 +162,32 @@ export async function backfillStamps(
       .slice(0, opts.limit ?? THRESHOLDS.sweepRuns)
       .reverse();
     let left = opts.batch ?? Number.POSITIVE_INFINITY;
+    let tries = 0;
+    const triesCap = opts.batch === undefined ? Number.POSITIVE_INFINITY : opts.batch * THRESHOLDS.sweepTriesPerBatch;
     for (const summary of listed) {
       try {
+        // A run whose stamp could not be written is left alone until `retryAt`, and it costs no read.
+        const retryAt = opts.failed?.get(summary.id);
+        if (retryAt !== undefined && retryAt > now()) { out.skipped += 1; continue; }
         const stamp = await kv.get<unknown>(runStampKey(summary.id));
         if (usableStamp(stamp) && stamp.status === summary.status) continue;
         if (left <= 0) { out.more = true; break; }
+        if (tries >= triesCap) break; // bounded work: no `more`, only real stamps say there is progress to make
         const run = await store.getRun(summary.id);
         // The list can lag the record: stamped under the run's current status is still nothing to do.
         if (usableStamp(stamp) && run && stamp.status === run.status) continue;
         const live = run !== undefined && run.status === "running" && now() - (run.resume?.heartbeatAt ?? run.startedAt) < LIVE_MS;
         if (!run || run.status === "waiting" || run.ephemeral || run.dryRun || run.parentRunId !== undefined || live) { out.skipped += 1; continue; }
-        left -= 1;
-        if ((await stampRun(store, kv, run, { backfilled: true, now })) === "stamped") out.stamped += 1;
-        else out.skipped += 1;
+        // "Clear run health data" may have run since this pass began: its floor is read again for each run that needs a stamp.
+        if (run.startedAt < (await readFloor(kv))) { out.skipped += 1; continue; }
+        tries += 1;
+        const outcome = await stampRun(store, kv, run, { backfilled: true, now });
+        if (outcome === "stamped") { out.stamped += 1; left -= 1; opts.failed?.delete(summary.id); }
+        else {
+          out.skipped += 1;
+          // Only a failure is remembered: a deleted chat or a cleared run is final, a failed write is worth another try later.
+          if (outcome === "failed") opts.failed?.set(summary.id, now() + THRESHOLDS.stampRetryMs);
+        }
       } catch {
         out.skipped += 1;
       }
@@ -219,7 +246,8 @@ export async function clearRunHealth(store: AgentStore, kv: KvStore, now: () => 
     await kv.set(FLOOR_KEY, now());
     let removed = 0;
     for (const id of ids) {
-      if ((await kv.get<unknown>(runStampKey(id))) === undefined) continue;
+      const stamp = await kv.get<unknown>(runStampKey(id));
+      if (stamp === undefined || stamp === null) continue; // a tombstone (a store without `delete`) is not a stamp that existed
       await drop(kv, runStampKey(id));
       removed += 1;
     }
