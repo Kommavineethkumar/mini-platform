@@ -27,7 +27,7 @@ const conversationId = "i08-scroll-perf-chat";
 const host = await startRealHost(realpathSync(binary));
 let browser;
 const post = async (endpoint, body, token = host.shellToken) => {
-  const res = await fetch(host.url + endpoint, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(host.url + endpoint, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json();
   assert.ok(res.ok, `${endpoint} ${res.status}: ${JSON.stringify(data)}`);
   return data;
@@ -59,7 +59,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(20000);
   // The blurred header and composer belong to the forest backdrop (`.ag-art-thread`); the default look is plain and blurs nothing.
-  const saved = await fetch(`${host.url}/api/v1/apps/${agent}/settings`, { method: "PUT", headers: { Authorization: "Bearer " + host.shellToken, "Content-Type": "application/json" }, body: JSON.stringify({ lookBackdrop: "forest" }) });
+  const saved = await fetch(`${host.url}/api/v1/apps/${agent}/settings`, { method: "PUT", headers: { Authorization: `Bearer ${host.shellToken}`, "Content-Type": "application/json" }, body: JSON.stringify({ lookBackdrop: "forest" }) });
   assert.ok(saved.ok, `settings ${saved.status}`);
   await page.goto(host.url);
   await page.locator("aside.sidebar").waitFor();

@@ -36,7 +36,7 @@ it("says they are found when they all are, and keeps the note into the permissio
   open(["python3"]);
   await flush();
   expect(note()?.textContent).toContain("Found on this computer.");
-  await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")!.click(); });
+  await act(async () => { [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")?.click(); });
   await flush();
   expect(document.body.textContent).toContain("Review install");
   expect(note()?.textContent).toContain("Runs python3 on this computer.");

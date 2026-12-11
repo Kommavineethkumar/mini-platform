@@ -140,7 +140,8 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
   if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over), start: e.at, tip: { at: e.at } });
   if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at });
-  if (e.end && c.selection.length === 1 && !c.readOnly) return none({ kind: "connecting", id: c.selection[0]!, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
+  const only = c.selection.length === 1 ? c.selection[0] : undefined;
+  if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
     const id = c.selection[0]!, box = c.rectOf(id);
     if (box) {

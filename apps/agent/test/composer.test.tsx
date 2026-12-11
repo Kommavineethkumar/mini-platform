@@ -167,12 +167,12 @@ describe("hero starters go through the composer's own submission", () => {
   it("asks a new person \"What should Mini do?\" on the hero, the ordinary prompt off it, and the model notice before either", async () => {
     const t = setup();
     await show(t);
-    expect(root.querySelector("textarea")!.getAttribute("placeholder")).toBe("What should Mini do?");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("What should Mini do?");
     await act(async () => { render(<Composer c={t.c as never} s={t.s as never} />, root); });
-    expect(root.querySelector("textarea")!.getAttribute("placeholder")).toBe("Ask the agent to do something");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Ask the agent to do something");
     const bare = setup({ models: [] });
     await show(bare);
-    expect(root.querySelector("textarea")!.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
+    expect(root.querySelector("textarea")?.getAttribute("placeholder")).toBe("Add a model in Settings › Models to start");
   });
 
   it("opts Agent’s prompt field out of native autocorrection", async () => {

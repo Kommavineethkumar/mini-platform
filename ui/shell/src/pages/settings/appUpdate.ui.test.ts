@@ -38,7 +38,7 @@ it("offers Download update, starts it, and shows the host's answer", async () =>
   act(() => render(h(Updates, {}), root));
   await settle();
   expect(button("Download update")).toBeTruthy();
-  await act(async () => { button("Download update")!.click(); });
+  await act(async () => { button("Download update")?.click(); });
   await settle();
   expect(apiMock.appUpdateDownload).toHaveBeenCalledTimes(1);
   expect(button("Downloading...")?.disabled).toBe(true);

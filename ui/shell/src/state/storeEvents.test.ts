@@ -214,9 +214,9 @@ describe("host events in the shell store", () => {
     s.toasts.value = [];
     s.handleEvent(ev("toast", { appId: "dev.t", text: "Couldn't sync", action: "Retry", tone: "error" }));
     s.handleEvent(ev("toast", { appId: "dev.t", text: "Synced" }));
-    const by = (text: string) => s.toasts.value.find((t) => t.text === text)!;
+    const by = (text: string) => s.toasts.value.find((t) => t.text === text);
     expect(by("Couldn't sync")).toMatchObject({ icon: "warn", action: "Retry" });
-    expect(by("Synced").icon).not.toBe("warn");
+    expect(by("Synced")?.icon).not.toBe("warn");
   });
 
   it("an install.review nobody here started is offered after a moment, and answered when the app is installed", async () => {

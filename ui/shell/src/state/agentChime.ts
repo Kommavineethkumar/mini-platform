@@ -26,6 +26,6 @@ export function playChime(): void {
       osc.stop(t0 + n.at + LENGTH);
     }
     // Let the last note ring out, then give the audio device back.
-    setTimeout(() => { void ctx.close().catch(() => {}); }, (NOTES[NOTES.length - 1]!.at + LENGTH) * 1000 + 100);
+    setTimeout(() => { void ctx.close().catch(() => {}); }, ((NOTES.at(-1)?.at ?? 0) + LENGTH) * 1000 + 100);
   } catch { /* no audio: the toast still says it */ }
 }

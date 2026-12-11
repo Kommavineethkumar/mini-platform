@@ -75,7 +75,7 @@ describe("pack-apps listing", () => {
     const { listing } = app(join(apps, "shots"), 0);
     writeFileSync(join(listing, "listing.json"), JSON.stringify({ summary: "S.", needs: ["python3", "npx"], screenshots: [] }));
     const r = packAll({ appsDir: apps, outDir: out, quiet: true });
-    expect(r.catalog.find((c: any) => c.packageId === "dev.test.shots").listing.needs).toEqual(["python3", "npx"]);
+    expect((r.catalog as { packageId: string; listing: { needs: string[] } }[]).find((c) => c.packageId === "dev.test.shots")?.listing.needs).toEqual(["python3", "npx"]);
     const bad = app(mk(), 0);
     writeFileSync(join(bad.listing, "listing.json"), JSON.stringify({ summary: "S.", needs: ["/usr/bin/python3"], screenshots: [] }));
     expect(() => packDir(bad.dist, bad.listing)).toThrow(/program name/);
