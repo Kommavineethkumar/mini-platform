@@ -1,5 +1,5 @@
 /* Settings building blocks (SettingsUi.tsx): one card per group, one-line rows, an optional "?" tip, and the highlight a search result leaves. Tokens only. */
-.set-group { background: var(--raised); border-radius: var(--r-xl); box-shadow: var(--card-shadow); padding: var(--sp-05) var(--sp-4); }
+.set-group { background: var(--c-group-c, var(--raised)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, var(--card-shadow)); padding: var(--sp-05) var(--sp-4); }
 .set-group[data-flush] { padding: 0; }
 .set-group-head { padding: var(--sp-3) 0 var(--sp-05); }
 /* A group that only says why it has no options here (Appearance, Top bar in a theme frame): the same room under the note as over it. */
