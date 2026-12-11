@@ -45,10 +45,18 @@
 // another, wherever the Agent itself sits. The seam between those two panes lists it ("The Agent read from Browser, then
 // changed Notes: Read the page, then Update a note"), with its bead, glow and live region, and Go to where it came from
 // focuses the pane it read from. No Undo: the change is the app's, and only the app can take it back.
+//
+// What a cable moved (round forty-six): the hub's "the seam is the ledger of what cables and the agent moved", with its
+// "undo one item". A Patch cable's crossing (cablesStore.ts) is on the seam with the id the cable's own list gave it, never
+// the words. While that list still holds it as landed, the row offers Undo, and only that press runs the cable's own Undo
+// (`cable.undo` to the pane it went into, the words kept by the cable store as before). Either Undo, here or in the cable's
+// list, marks the row "Taken back out"; a refusal shows the app's reason beside the row. Unplugging the cable, or Patch
+// cables going off, forgets its list, and the row then offers no Undo (what crossed stays where it landed).
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { announce } from "../state/announce";
+import { crossings as cableCrossings, undoCrossing as undoCableCrossing } from "../state/cablesStore";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
@@ -273,6 +281,13 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
     if (out.ok) announce(`Took the change into ${toName}.`);
     else { setUndoNotes((n) => ({ ...n, [key]: out.note })); announce(out.note); }
   };
+  // A cable's crossing goes back through the cable's own Undo, which says the outcome to screen readers itself.
+  const [cableUndoing, setCableUndoing] = useState<ReadonlySet<string>>(new Set());
+  const undoCable = async (id: string) => {
+    setCableUndoing((u) => new Set(u).add(id));
+    try { await undoCableCrossing(id); }
+    finally { setCableUndoing((u) => { const next = new Set(u); next.delete(id); return next; }); }
+  };
   const clear = () => {
     // The mark goes with the log, so the keyboard moves to this divider's grip first.
     const grip = dock ? ref.current?.parentElement?.querySelector<HTMLElement>(".grip.h") : ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[(seam as DividerSeam).index];
@@ -311,7 +326,11 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
               const key = r.landing ? `${r.target}|${r.landing}` : "";
               const waiting = !!key && (undoing.has(key) || taking.has(key));
               const canTake = !!r.changed && !!r.lift && !!key && !r.undone;
-              const note = key ? undoNotes[key] : undefined;
+              const cx = r.cable ? cableCrossings.value.find((x) => x.id === r.cable) : undefined;
+              const cableDone = !!r.cable && (!!r.undone || cx?.state === "undone");
+              const cableUndo = !!r.cable && !cableDone && cx?.state === "landed";
+              const cableWaiting = !!r.cable && cableUndoing.has(r.cable);
+              const note = key ? undoNotes[key] : cableUndo ? cx?.note : undefined;
               return (
                 <li key={`${r.at}:${i}`} class="lg-row" data-by={r.kind === "agent" ? "agent" : undefined}>
                   <span class="lg-what">{line}, {clock(r.at)}</span>
@@ -326,6 +345,13 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
                         {undoing.has(key) ? "Undoing" : "Undo"}
                       </button>
                     ))}
+                  {cableDone && <span class="lg-done">Taken back out</span>}
+                  {cableUndo && r.cable && (
+                    <button type="button" class="lg-undo" data-cable="" aria-label={`Undo: take this ${CONTENT_WORD[r.content]} back out of ${to}`} aria-disabled={cableWaiting ? "true" : undefined}
+                      onClick={() => { if (!cableWaiting && r.cable) void undoCable(r.cable); }}>
+                      {cableWaiting ? "Undoing" : "Undo"}
+                    </button>
+                  )}
                   {r.changed && <span class="lg-changed">Changed where it came from</span>}
                   {canTake && (
                     <button type="button" class="lg-take" aria-label={`Take the change: replace this ${CONTENT_WORD[r.content]} in ${to} with how it reads in ${from} now`} aria-disabled={waiting ? "true" : undefined}
@@ -333,7 +359,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
                       {taking.has(key) ? "Taking the change" : "Take the change"}
                     </button>
                   )}
-                  {note && !r.undone && <span class="lg-undo-note">{note}</span>}
+                  {note && !r.undone && !cableWaiting && <span class="lg-undo-note">{note}</span>}
                 </li>
               );
             })}
