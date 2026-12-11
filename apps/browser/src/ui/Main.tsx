@@ -14,7 +14,7 @@ import { openAction } from "../agent";
 import type { MiniApiError } from "@mini/sdk";
 import { isVisible, iframeRect, mini, onSidebar, onSlot, sidebarGuess, standalone } from "../mini";
 import { READER_JUMP_MS, readerJump } from "../highlights";
-import { acceptEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
+import { acceptEngine, alwaysEngine, anchorIn, cover, control, declineEngine, engineInfoOfTab, evalIn, fetchArticle, findIn, frameRef, iframeSrc, inspectTab, owners, mode, onFrameLoad, pages, pageStill, navigate, retryPage, scheduleBounds, setContainer, startPageEffects, takePage, useBuiltIn, visible } from "../pages";
 import { badgeFor, shortName, siteOf, usable } from "../engines/model";
 import { automationOf, engineById, engines as engineList, engineBusy } from "../engines/registry";
 import { reportsUnsupported } from "../core/automation";
@@ -63,7 +63,7 @@ const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => 
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
 import { AccessBar, ControlBar, PersonalTabBar } from "./ControlBar";
-import { BlockedNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
+import { BlockedNote, EngineAskNote, FailedNote, PageNote, StartingNote } from "./PageNotes";
 import { crashedAgain } from "../core/pageFailure";
 import { blockedTabs, blockFor } from "../orgPolicy";
 import { Popup, SiteTile, anchorBelow, titleOf } from "./common";
@@ -867,10 +867,8 @@ export function Main() {
               offerBuiltIn={!!info.failedEngine && info.failedEngine !== "system"} onRetry={() => void retryPage(tab.id)} onBuiltIn={() => void useBuiltIn(tab.id)} />
           )}
           {info?.askEngine && web && !covered && tab && (
-            <PageNote icon="cpu" title={`${info.askEngine.host} is set to open in ${shortName(engineById(info.askEngine.engine))}`}
-              action={{ label: `Open in ${shortName(engineById(info.askEngine.engine))}`, run: () => void acceptEngine(tab.id) }} secondary={{ label: "Open here", run: () => void declineEngine(tab.id) }}>
-              You asked for this site to always open there. Cookies come along; some sites may ask you to sign in again.
-            </PageNote>
+            <EngineAskNote host={info.askEngine.host} engineName={shortName(engineById(info.askEngine.engine))} privateTab={!!tab.private}
+              onOnce={() => void acceptEngine(tab.id)} onAlways={() => void alwaysEngine(tab.id)} onStay={() => void declineEngine(tab.id)} />
           )}
           {info?.elsewhere && web && !covered && tab && <PageNote icon="split" title="This tab is open in another Browser view" action={{ label: "Show it here", run: () => void takePage(tab.id) }}>A page can only be shown once. Move it here to use it in this view.</PageNote>}
           {!tab && <StartPage privateTab={false} onOpen={go} />}

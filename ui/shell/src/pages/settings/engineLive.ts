@@ -3,7 +3,7 @@
 import type { MiniEvent } from "@mini/types";
 import { api, hostUrl, shellToken, type EngineInfo, type EngineProgress, type SwitchResult } from "../../api/client";
 import { createEventClient, eventsUrl } from "../../state/events";
-import { loadPending, savePending, shortName, switchToast, type PendingSwitch } from "./engineLogic";
+import { loadPending, savePending, shortName, switchResultLine, type PendingSwitch } from "./engineLogic";
 
 export type EngineEvent =
   | ({ type: "engine.progress" } & EngineProgress)
@@ -65,7 +65,7 @@ export function createSwitchWatcher(d: WatcherDeps) {
       const to = list.find((e) => e.id === id);
       const r = await d.api.switchEngine(id, true);
       savePending(d.storage, undefined);
-      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchToast(r, to)}`);
+      d.toast(`${to ? shortName(to) : "Your engine"} is ready. ${switchResultLine(r, to)}`);
     } catch (e) {
       savePending(d.storage, undefined);
       // The host's own words say why (it already starts with "Mini did not switch:" when the engine would not start).
