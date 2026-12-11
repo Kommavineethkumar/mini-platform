@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/worker";
 import { PRINTOUT_GATE, buildPrintout } from "../src/core/run-health-printout";
-import { ISSUES_KEY, RING_KEY, runStampKey } from "../src/core/run-health-store";
+import { ISSUES_KEY, RING_KEY, raiseFloor, runStampKey } from "../src/core/run-health-store";
 import { AgentStore, MemoryKv } from "../src/core/store";
 import { createWorkerPlatform } from "../src/platform/worker";
 import type { Conversation, Run } from "../src/core/types";
@@ -292,5 +292,16 @@ describe("agent.health.printout.v1", () => {
     const on = await call({});
     expect(on.considered).toBe(1);
     expect(on.stamp).toBeDefined();
+  });
+});
+
+describe("buildPrintout and the floor", () => {
+  it("stamps no run that started before a raised floor, and stamps one after it", async () => {
+    const { kv, store } = await setup();
+    await seed(store, [run("before", 1000), run("after", 3000)]);
+    expect(await raiseFloor(kv, 2000)).toBe("raised");
+    await buildPrintout(store, kv, { now: NOW });
+    expect(kv.data.has(runStampKey("before"))).toBe(false);
+    expect(kv.data.has(runStampKey("after"))).toBe(true);
   });
 });

@@ -397,10 +397,12 @@ describe("the sweep timer", () => {
     expect(stampKeys(x)).toEqual([]);
     expect(vi.getTimerCount()).toBe(0);
     x.flags.on = true;
+    x.flags.now += 1000;
+    await saved(x, "r2", { startedAt: x.flags.now, endedAt: x.flags.now + 100 }); // r1 is from the off period: never stamped
     x.h.start();
     expect(vi.getTimerCount()).toBe(1);
     await vi.advanceTimersByTimeAsync(THRESHOLDS.sweepDelayMs);
-    expect(stampKeys(x)).toEqual([runStampKey("r1")]);
+    expect(stampKeys(x)).toEqual([runStampKey("r2")]);
   });
 
   it("does not reschedule once disposed", async () => {
@@ -446,7 +448,13 @@ describe("the real controller is wired", () => {
       },
       kv: { get: async (k: string) => data.get(k), set: async (k: string, v: unknown) => void data.set(k, structuredClone(v)), delete: async (k: string) => void data.delete(k) },
       model: { models: async () => [{ id: "fake", provider: "test", default: true }] },
-      cap: async () => ({ actions: [] }),
+      // A host with atomic storage: the compare-and-swap the floor's write goes through.
+      cap: async (_cap: string, op?: string, a?: { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } }) => {
+        if (op !== "compareExchange" || !a) return { actions: [] };
+        const same = a.expected.present ? JSON.stringify(data.get(a.key)) === JSON.stringify(a.expected.value) : !data.has(a.key);
+        if (same) { if (a.replacement.present) data.set(a.key, structuredClone(a.replacement.value)); else data.delete(a.key); }
+        return { swapped: same };
+      },
       capStream: async function* () {},
       actions: { list: async () => [] },
       activity: { list: async () => [] },
@@ -643,5 +651,68 @@ describe("the sweep and Clear (stage 3)", () => {
     expect((await early).state).toBe("none");
     expect((await x.h.runNotice(r)).state).toBe("notice");
     expect(reads).toHaveBeenCalled();
+  });
+});
+
+describe("off means not recorded (stage 3, task 4)", () => {
+  const writesTo = (x: Harness, key: string) => {
+    const sets = vi.spyOn(x.kv, "set").mockName("set");
+    const swaps = vi.spyOn(x.kv, "compareExchange").mockName("compareExchange");
+    return () => [...sets.mock.calls, ...swaps.mock.calls].filter(([k]) => k === key).length;
+  };
+
+  it("a sweep that sees the switch off raises the floor, once per clock reading, and writes no stamp, ring or Issue record", async () => {
+    const x = harness();
+    await saved(x, "r1");
+    x.flags.on = false;
+    const floorWrites = writesTo(x, FLOOR_KEY);
+    expect(await x.h.sweep()).toBe(0);
+    await vi.waitFor(() => expect(x.kv.data.get(FLOOR_KEY)).toBe(x.flags.now));
+    expect(stampKeys(x)).toEqual([]);
+    expect(x.kv.data.has(RING_KEY) || x.kv.data.has(ISSUES_KEY)).toBe(false);
+    await x.h.sweep();
+    await x.h.sweep();
+    expect(floorWrites()).toBe(1);
+  });
+
+  it("a sweep with the switch on never writes the floor", async () => {
+    const x = harness();
+    await saved(x, "r1");
+    const floorWrites = writesTo(x, FLOOR_KEY);
+    expect(await x.h.sweep()).toBe(1);
+    expect(floorWrites()).toBe(0);
+    expect(x.kv.data.has(FLOOR_KEY)).toBe(false);
+  });
+
+  it("a sweep during a Clear or after dispose does not raise the floor", async () => {
+    const x = harness();
+    x.flags.on = false;
+    x.flags.disposed = true;
+    await x.h.sweep();
+    expect(x.kv.data.has(FLOOR_KEY)).toBe(false);
+  });
+
+  it("the timer's tick that finds the switch off raises the floor and arms no further timer", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const x = harness();
+    x.h.start();
+    x.flags.on = false;
+    await vi.advanceTimersByTimeAsync(THRESHOLDS.sweepDelayMs);
+    expect(x.kv.data.get(FLOOR_KEY)).toBe(x.flags.now);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a run saved while off is not stamped after the switch is turned on; a later run is", async () => {
+    const x = harness();
+    x.flags.on = false;
+    await saved(x, "r1", { startedAt: 5000, endedAt: 5100 });
+    x.flags.now = 8000;
+    await x.h.sweep();
+    await vi.waitFor(() => expect(x.kv.data.get(FLOOR_KEY)).toBe(8000));
+    x.flags.on = true;
+    x.flags.now = 9000;
+    await saved(x, "r2", { startedAt: 8500, endedAt: 8600 });
+    expect(await x.h.sweep()).toBe(1);
+    expect(stampKeys(x)).toEqual([runStampKey("r2")]);
   });
 });

@@ -2,7 +2,7 @@
 // that was deleted while the run was being stamped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FLOOR_KEY } from "../src/core/run-health-records";
-import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, readHealthChecked, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
+import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, readRing, runHealthSettingOf, runStampKey, stampRun } from "../src/core/run-health-store";
 import { THRESHOLDS } from "../src/core/run-health";
 import type { RunStamp } from "../src/core/run-health";
 import type { Issue } from "../src/core/run-health-issues";
@@ -1042,5 +1042,65 @@ describe("stampRun ring cap per subject", () => {
     expect(after).toHaveLength(THRESHOLDS.ringMax);
     expect(after.at(-1)?.runId).toBe("r1");
     expect(after[0]?.runId).toBe("bot:s1-1");
+  });
+});
+
+describe("raiseFloor and runHealthSettingOf", () => {
+  const rejecting = (kv: MemoryKv, which: "get" | "set"): KvStore =>
+    ({ get: (k: string) => (which === "get" ? Promise.reject(new Error("locked")) : kv.get(k)), set: () => Promise.reject(new Error("locked")) }) as unknown as KvStore;
+
+  it("raises the floor, never lowers it, and replaces a stored non-number", async () => {
+    const kv = new MemoryKv();
+    expect(await raiseFloor(kv, 5000)).toBe("raised");
+    expect(kv.data.get(FLOOR_KEY)).toBe(5000);
+    expect(await raiseFloor(kv, 4000)).toBe("unchanged");
+    expect(kv.data.get(FLOOR_KEY)).toBe(5000);
+    expect(await raiseFloor(kv, 6000)).toBe("raised");
+    expect(kv.data.get(FLOOR_KEY)).toBe(6000);
+    await kv.set(FLOOR_KEY, "x");
+    expect(await raiseFloor(kv, 100)).toBe("raised");
+    expect(kv.data.get(FLOOR_KEY)).toBe(100);
+  });
+  it("answers failed, and never throws, when the store cannot be read or written", async () => {
+    const kv = new MemoryKv();
+    expect(await raiseFloor(rejecting(kv, "get"), 5000)).toBe("failed");
+    expect(await raiseFloor(rejecting(kv, "set"), 5000)).toBe("failed");
+  });
+  it("works on a store without compareExchange (a plain write)", async () => {
+    const kv = new MemoryKv();
+    const plain = { get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v) } as unknown as KvStore;
+    expect(await raiseFloor(plain, 5000)).toBe("raised");
+    expect(kv.data.get(FLOOR_KEY)).toBe(5000);
+  });
+  it("runHealthSettingOf passes true, false and undefined through; any other value is not an off", async () => {
+    const kv = new MemoryKv();
+    expect(await runHealthSettingOf(true, kv, () => 2000)).toBe(true);
+    expect(await runHealthSettingOf(undefined, kv, () => 2000)).toBeUndefined();
+    expect(await runHealthSettingOf("false", kv, () => 2000)).toBeUndefined();
+    expect(await runHealthSettingOf(0, kv, () => 2000)).toBeUndefined();
+    expect(kv.data.has(FLOOR_KEY)).toBe(false);
+    expect(await runHealthSettingOf(false, kv, () => 2000)).toBe(false);
+    expect(kv.data.get(FLOOR_KEY)).toBe(2000);
+  });
+  it("runHealthSettingOf still answers false when the store throws", async () => {
+    expect(await runHealthSettingOf(false, rejecting(new MemoryKv(), "get"), () => 2000)).toBe(false);
+    expect(await runHealthSettingOf(false, rejecting(new MemoryKv(), "set"), () => 2000)).toBe(false);
+  });
+  it("a run from the off period is not stamped later; a Clear never lowers the floor", async () => {
+    const { kv, store } = await setup();
+    await store.saveRun(run("x", "b1", { startedAt: 1000, endedAt: 1100 }));
+    await store.saveRun(run("y", "b1", { startedAt: 3000, endedAt: 3100 }));
+    await runHealthSettingOf(false, kv, () => 2000);
+    await backfillStamps(store, kv, { now: () => 10_000 });
+    expect(kv.data.has(runStampKey("y"))).toBe(true);
+    expect(kv.data.has(runStampKey("x"))).toBe(false);
+    await clearRunHealth(store, kv, () => 1500);
+    expect(kv.data.get(FLOOR_KEY)).toBe(2000);
+    await clearRunHealth(store, kv, () => 2500);
+    expect(kv.data.get(FLOOR_KEY)).toBe(2500);
+  });
+  it("a Clear that cannot record its floor reports undefined", async () => {
+    const { kv, store } = await setup();
+    expect(await clearRunHealth(store, rejecting(kv, "set"))).toBeUndefined();
   });
 });

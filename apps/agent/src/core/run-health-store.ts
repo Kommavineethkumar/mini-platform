@@ -159,6 +159,34 @@ async function readFloor(kv: KvStore): Promise<number> {
 }
 
 /**
+ * "Off means not recorded": the switch was seen off at `at`, so no run that started before it may be stamped later. Raises the
+ * floor, never lowers it (a later Clear or a second sighting cannot move it back). "failed" instead of a throw.
+ */
+export async function raiseFloor(kv: KvStore, at: number): Promise<"raised" | "unchanged" | "failed"> {
+  try {
+    let outcome: "raised" | "unchanged" = "unchanged";
+    await updateKv<number>(kv, FLOOR_KEY, (cur) => {
+      outcome = "unchanged"; // a lost swap runs this again
+      if (typeof cur === "number" && Number.isFinite(cur) && cur >= at) return undefined;
+      outcome = "raised";
+      return at;
+    });
+    return outcome;
+  } catch {
+    return "failed";
+  }
+}
+
+/** The platform's reading of the person's switch: `false` is the only off. Seeing it off raises the floor first. Never throws. */
+export async function runHealthSettingOf(value: unknown, kv: KvStore, now: () => number = Date.now): Promise<boolean | undefined> {
+  if (value === false) {
+    await raiseFloor(kv, now());
+    return false;
+  }
+  return value === true ? true : undefined;
+}
+
+/**
  * Stamps finished runs nobody stamped (or stamped under another status, or with a stamp that cannot be read), oldest first.
  * What is never stamped is dropped by the run list's own fields before the window is cut and before anything is read: sub-agent
  * and dry runs, waiting runs, runs older than `ageDays` or than the last "Clear run health data" (ephemeral runs are not in the
@@ -167,8 +195,8 @@ async function readFloor(kv: KvStore): Promise<number> {
  * `batch` runs are stamped per call (no limit when `batch` is absent: a person's own action wants a full pass); `more` says the
  * call stopped with stampable runs left, so a caller can come back soon. A run whose stamp could not be written holds no slot
  * and never makes `more` true: only a written stamp counts as progress, and a pass makes at most `batch x sweepTriesPerBatch`
- * attempts. A caller that passes `failed` leaves such a run alone until `stampRetryMs` have passed. The clear floor is read
- * again for each run that needs a stamp, so a pass never outlives a "Clear run health data" that landed while it ran.
+ * attempts. A caller that passes `failed` leaves such a run alone until `stampRetryMs` have passed. The clear floor (raised by a Clear and by the switch being seen
+ * off) is read again for each run that needs a stamp, so a pass never outlives a "Clear run health data" that landed while it ran.
  */
 export async function backfillStamps(
   store: AgentStore, kv: KvStore,
@@ -265,7 +293,7 @@ export async function clearRunHealth(store: AgentStore, kv: KvStore, now: () => 
   try {
     const ids = new Set((await store.listRuns()).map((r) => r.id));
     for (const r of (await readRing(kv)).rows) ids.add(r.runId);
-    await kv.set(FLOOR_KEY, now());
+    if ((await raiseFloor(kv, now())) === "failed") return undefined; // a Clear that cannot record its floor has not cleared
     let removed = 0;
     for (const id of ids) {
       const stamp = await kv.get<unknown>(runStampKey(id));

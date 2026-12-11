@@ -3,7 +3,7 @@
 // guarded and none throws: a failed read shows nothing (never an error banner, never a false "No issues").
 import { THRESHOLDS } from "../core/run-health";
 import type { IssueBook, IssueChange } from "../core/run-health-issues";
-import { backfillStamps, changeIssueState, clearRunHealth, readHealthChecked, readIssues, runStampKey } from "../core/run-health-store";
+import { backfillStamps, changeIssueState, clearRunHealth, raiseFloor, readHealthChecked, readIssues, runStampKey } from "../core/run-health-store";
 import { issueViews, noticeOf, type RunNotice } from "../core/run-health-view";
 import type { AgentStore } from "../core/store";
 import type { KvStore, Run } from "../core/types";
@@ -43,6 +43,8 @@ export class HealthActions {
   private readonly failed = new Map<string, number>();
   /** "Clear run health data" calls in progress (a counter: the first of two overlapping Clears must not re-open the gate). */
   private clearing = 0;
+  /** The clock reading at which the floor was last raised for an off switch (one write per reading). */
+  private offFloorAt = -1;
   /** Bumped by every cache drop: a read that began before one does not fill a cache after it. */
   private epoch = 0;
 
@@ -98,10 +100,20 @@ export class HealthActions {
     this.schedule(this.more ? THRESHOLDS.sweepMoreMs : THRESHOLDS.sweepEveryMs);
   }
 
+  /** The switch seen off raises the floor ("off means not recorded"), once per clock reading. Never rejects. */
+  private noteOff(): void {
+    if (this.enabled() || this.disposed() || this.clearing > 0) return;
+    const at = this.now();
+    if (at === this.offFloorAt) return;
+    this.offFloorAt = at;
+    void raiseFloor(this.h.kv, at);
+  }
+
   /** One backfill pass (shared by callers that start together): how many runs it stamped. Off or disposed: `0`. */
   sweep(): Promise<number> {
     if (!this.enabled() || this.disposed() || this.clearing > 0) {
       this.more = false;
+      this.noteOff();
       return Promise.resolve(0);
     }
     if (this.pass) return this.pass;
