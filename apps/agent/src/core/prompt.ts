@@ -39,15 +39,21 @@ export interface PromptExtras {
   toolsUnavailable?: boolean;
 }
 
+const clampOffset = (tz: number | undefined): number | undefined => (typeof tz === "number" && Number.isFinite(tz) ? Math.max(-840, Math.min(840, Math.trunc(tz))) : undefined);
+
+/** The calendar date `YYYY-MM-DD` at `tzOffsetMinutes` east of UTC (clamped to ±840); UTC when it is not a number. */
+export function localDay(now: number, tzOffsetMinutes?: number): string {
+  return new Date(now + (clampOffset(tzOffsetMinutes) ?? 0) * 60_000).toISOString().slice(0, 10);
+}
+
 /**
  * The person's calendar date, labelled with the offset it was worked out in. `tzOffsetMinutes` is minutes east of UTC
  * on their device; without it the date is UTC and says so, so the model never takes a UTC date for a local one.
  */
 export function promptDate(now: number, tzOffsetMinutes?: number): string {
-  const device = typeof tzOffsetMinutes === "number" && Number.isFinite(tzOffsetMinutes) ? tzOffsetMinutes : undefined;
-  const offset = device === undefined ? 0 : Math.max(-840, Math.min(840, Math.trunc(device)));
-  const day = new Date(now + offset * 60_000).toISOString().slice(0, 10);
-  if (device === undefined) return `${day} (UTC)`;
+  const offset = clampOffset(tzOffsetMinutes);
+  const day = localDay(now, tzOffsetMinutes);
+  if (offset === undefined) return `${day} (UTC)`;
   const abs = Math.abs(offset);
   const two = (n: number) => String(n).padStart(2, "0");
   return `${day} (UTC${offset < 0 ? "-" : "+"}${two(Math.floor(abs / 60))}:${two(abs % 60)})`;

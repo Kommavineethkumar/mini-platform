@@ -89,6 +89,7 @@ import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
 import { alertScheduleEntry, observeBots, pendingDeadLettersOf, type AlertDeps, type Observed } from "./core/run-health-alerts";
 import { boundedHook } from "./core/hooks";
+import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
@@ -1389,8 +1390,6 @@ interface BotWorkInput {
 }
 
 const WORK_OPS = ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] as const;
-/** The device's offset from UTC as a view last said it (a worker's clock may be UTC). */
-const DEVICE_TZ_KEY = "device-tz";
 
 /**
  * Wake the Stream companions (core/stream/wake.ts): with `payload` (the Stream view, right after its composer posted) for that

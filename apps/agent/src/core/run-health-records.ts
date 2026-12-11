@@ -12,6 +12,11 @@ export const FLOOR_KEY = "rh:floor";
 /** What the failure alerts last saw of one bot (a number of ids and times, no text), and when this device last sent one. */
 export const alertBotKey = (botId: string) => `rh:alert:${botId}`;
 export const ALERT_DEVICE_KEY = "rh:alert-device";
+/** The background-model spend ledger of one local day: `{ v: 1, day, spent, reserved }` in integer micro-dollars, numbers and a day string only. Under the manifest's `rh:` retention. */
+export const SPEND_PREFIX = "rh:spend:";
+export const spendKey = (day: string) => `${SPEND_PREFIX}${day}`;
+/** The device's offset from UTC (minutes east) as a view last said it; a worker's clock may be UTC. The daily digests and the spend cap's day both read it. */
+export const DEVICE_TZ_KEY = "device-tz";
 
 export interface Ring { v: 1; rows: RingRow[] }
 
