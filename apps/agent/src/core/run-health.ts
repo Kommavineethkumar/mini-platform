@@ -7,6 +7,12 @@ export type SignalId =
   | "high_tool_error_rate" | "no_progress_loop" | "circuit_opened" | "undelivered_handoff"
   | "unknown_outcome" | "cost_spike" | "slow_run" | "broken_tool_across_runs"
   | "used_fallback_model" | "escalated" | "guard_tripped" | "finished_clean";
+export const SIGNAL_IDS: Record<SignalId, true> = {
+  run_failed: true, stopped_by_limit: true, empty_answer: true, repeated_tool_error: true, retry_storm: true,
+  high_tool_error_rate: true, no_progress_loop: true, circuit_opened: true, undelivered_handoff: true,
+  unknown_outcome: true, cost_spike: true, slow_run: true, broken_tool_across_runs: true,
+  used_fallback_model: true, escalated: true, guard_tripped: true, finished_clean: true,
+};
 export type SignalLevel = "bad" | "info";
 export interface RuleHit { id: SignalId; level: SignalLevel | null; key?: string }
 
@@ -73,6 +79,10 @@ const DECLARED_ID = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z0-9_]{1,32}){1,4}\.v[0-9]{1,3
 const MCP_ID = /^mcp\.[a-z0-9][a-z0-9_-]{0,31}\.[A-Za-z0-9_-]{1,64}$/;
 const LOOP_TOOLS: ReadonlySet<string> = new Set([ESCALATE_MODEL, DELEGATE_PARALLEL_TOOL]);
 
+/** A tool id of a shape stamps may hold (declared action, MCP tool, loop tool) or "unknown". Anything else is display text and never kept. */
+export const isTrackedToolId = (id: unknown): id is string =>
+  typeof id === "string" && (id === "unknown" || DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id));
+
 export function subjectOf(conversation: Conversation | undefined): string {
   return conversation?.bot ? `bot:${conversation.id}` : "chats";
 }
@@ -80,7 +90,7 @@ export function subjectOf(conversation: Conversation | undefined): string {
 function toolName(step: Step): string {
   // Never `step.title`: it is display text and can carry the person's words.
   const id = typeof step.action === "string" ? step.action.trim() : "";
-  return DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id) ? id : "unknown";
+  return isTrackedToolId(id) ? id : "unknown";
 }
 
 function errorsByTool(tools: Step[]): Record<string, number> {
