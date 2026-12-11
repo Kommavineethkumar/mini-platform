@@ -241,7 +241,7 @@ describe("an open search while notes are saved", () => {
     const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
     expect(retry).toBeDefined();
     apiMocks.search.mockResolvedValueOnce([hit(3)]);
-    await act(() => { retry!.click(); });
+    await act(() => { retry?.click(); });
     await advance(); await tick();
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
     expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
