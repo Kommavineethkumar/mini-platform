@@ -5103,3 +5103,41 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   them); per-session Follow host apps on the host computer (the host reports the follow state only for the latest Relay shell); green,
   amber and grey chip dots. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say
   Partial.
+
+## Flows BLD-01, BLD-10, BLD-11, BLD-13, BLD-14, BLD-18 and BLD-20: Builder start, local install, dev reload log, publish, listings, pilot gate (on by default, no Labs entry)
+- What was there on main: the six starters in Compose; Install / Update in Mini for visual drafts, through the shell's ordinary install
+  review; Link folder with a Dev pill; Publish in four steps with a typed path, the permission summary and a Submit confirm; My listings
+  with status chips, counts and "Sent back"; staged rollouts with pilot checks and a reviewed promotion; the "Open visual Builder"
+  palette row with an "Open the Builder" confirm (BUILD.md had these as missing or partial; they were already built).
+- Built, BLD-01: Compose › New… opens "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
+  Widget open as a new project from the starters (the open one is saved first and kept); the six starters stay in Compose. Add-on and
+  Theme are not made in Builder: the sheet gives `mini app new <name> --kind plugin --for dev.mini.editor`, or points to Settings ›
+  Appearance › Add theme.json….
+- Built, BLD-10: Ship's "Install on this computer" row (Local pill). The shell's own review for a Builder build installs for you alone:
+  "Add Focus timer 0.1.0?" · "Local build · just you", then "Installed locally · Not signed", installed on this computer only, not
+  signed, not shared, and "When you're happy, use Library › Publish." A code project says to export and build first.
+- Built, BLD-11: Settings › Developer shows "<name> · linked", the Dev pill, the folder, Reload, and a reload log. The log is fed only
+  by reloads Mini already knows of: Link and Reload pressed there (timed by the round trip) and the host's `apps.changed` "installed"
+  for that app, which arrives when `mini app dev` links the folder again after a save (our own press's echo is not logged twice). The
+  host has no watcher of its own and names no file, so lines never say which file changed, and the page says so.
+- Built, BLD-13: Publish step 1 lists the package paths used here before (Publish, and Install from file), newest first, kept in this
+  window's localStorage only, to choose from or type over; the outcome points to Library › My listings.
+- Built, BLD-14: My listings has Resubmit… on a sent-back row; it opens Publish titled "Resubmit X" with the approver's note and warns
+  when the chosen package is still the version that was sent back.
+- Built, BLD-18: each pilot row has a Works pill ("✓ Works", "Reports a problem", "Not reported yet") and each pilot rollout a gate card
+  ("2 of 2 pilots report it works · Gate open"), read from the pilot checks the rollout already carries. An open gate whose rollout the
+  Portal has not cleared says so; promoting still takes the reviewed confirm.
+- BLD-20: no change; see Left.
+- On by default: UI over client calls, host events and Portal answers that already exist; nothing from the Rust host, nothing new off
+  the device (the package list stays in localStorage), nothing new for the agent.
+- Code: apps/builder/src/core/kinds.ts, ui/StartNew.tsx, ui/Compose.tsx, ui/App.tsx, ui/Ship.tsx (`LocalInstall`), styles.css;
+  ui/shell/src/pages/library/InstallFlow.tsx (`local`, `LOCAL_BUILD`, `LocalDoneDialog`), frame/BuilderDialog.tsx,
+  pages/settings/devReloadLog.ts, pages/settings/Developer.tsx, pages/library/recentPackages.ts, PublishDialog.tsx, MyListings.tsx,
+  index.tsx, library.css; apps/portal/src/pilotGate.ts, sections/StagedRollouts.tsx, portal.css.
+- Tests: apps/builder/test/startNew.test.tsx, localInstall.test.tsx; ui/shell/src/pages/tests/library.localBuild.ui.test.ts,
+  devReloadLog.ui.test.ts, library.publishChoose.ui.test.ts; apps/portal/src/pilotGate.test.tsx.
+- Left: Builder making an add-on or a theme (no generator for either; it points to where they are made); installing a code project
+  from Builder (it needs a build step); file names and host-side reload times in the dev log (the host has no file watcher of its own);
+  Withdraw in the shell's My listings; people counts and per-workspace progress bars on a pilot (the Portal does not return them);
+  BLD-20's "Prepared for you" package and "Open X in the Builder?" confirm (nothing hands the Builder a package, and an agent-prepared
+  one would give the agent something new). Not looked at in a running Mini window. BUILD.md rows for these flows say what is now true.
