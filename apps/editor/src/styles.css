@@ -350,3 +350,37 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 .ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }
+
+/* Pre-mended (STA-17): a failed save as the three-part card, above the open file (saveFailure.ts). */
+.ed-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+
+/* The bar knows the pane: a dry run of a write or an open (BarDryRun.tsx). Drawn only; nothing here can be pressed. */
+.ed .tab.dry-mark { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed .tab.dry-ghost { pointer-events: none; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink); }
+.ed .tab.dry-ghost .name { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; padding-right: var(--sp-15); }
+.ed .tab.dry-ghost .name .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the editor and its views, below kit dialogs and popovers */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
+}
+.ed .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.ed .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.ed .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .bar-dry-lines { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ed .bar-dry-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); }
+.ed .bar-dry-line.add { background: var(--ok-wash); }
+.ed .bar-dry-line.del { background: var(--danger-wash); }
+.ed .bar-dry-line.at { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ed .bar-dry-sign { flex: none; width: 1ch; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
+.ed .bar-dry-num { flex: none; min-width: 3ch; text-align: right; font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
+.ed .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
+.ed .bar-dry-sub, .ed .bar-dry-more { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed :is(.bar-dry, .tab.dry-ghost) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .ed .bar-dry, .ed .tab.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .ed .tab.dry-mark { outline: 2px dashed Highlight; }
+}
