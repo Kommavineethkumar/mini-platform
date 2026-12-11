@@ -19,15 +19,15 @@ export const MY_SPEND_PRIVACY = "Other members don't see your spend. Owners and 
 export function MyAiSpend({ org }: { org: string }) {
   const res = useResource(() => api.gateway(org).catch(() => null), [org]);
   const view = res.data;
-  if (!view || !view.gateway.enabled) return null;
+  if (!view?.gateway.enabled) return null;
   const limit = view.gateway.perMemberDailyMicros;
   const today = utilization(view.usage.myTodayMicros, limit);
   return (
     <section aria-label="My AI spend"><Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       <span class="cap">My AI spend today</span>
       <div style={{ display: "flex", alignItems: "baseline", gap: "var(--sp-15)" }}>
-        <span style={{ fontSize: 18, fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(view.usage.myTodayMicros)}</span>
-        <span class="muted" style={{ fontSize: 12.5 }}>{limit > 0 ? `of ${formatUsd(limit)} a day` : "no daily limit"}</span>
+        <span style={{ fontSize: "var(--fs-lead)", fontWeight: 650, fontVariantNumeric: "tabular-nums" }}>{formatUsd(view.usage.myTodayMicros)}</span>
+        <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{limit > 0 ? `of ${formatUsd(limit)} a day` : "no daily limit"}</span>
       </div>
       <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${limit > 0 ? `${today.pct}%` : "no limit"}`} />
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{MY_SPEND_PRIVACY}</div>

@@ -23,7 +23,7 @@ for (const canEdit of [true, false]) {
     setAccount("acct");
     await act(async () => { render(<FederationSettings />, root); });
     await vi.waitFor(() => expect(table()).toBeTruthy());
-    const rows = [...table()!.querySelectorAll("tbody tr")].map((r) => r.textContent);
+    const rows = [...(table()?.querySelectorAll("tbody tr") ?? [])].map((r) => r.textContent);
     expect(rows).toEqual([
       "riverbend.exampleEvery organisation thereAllowed",
       "northshore.exampleEvery organisation thereDenied: a deny entry wins",

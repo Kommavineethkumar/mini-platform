@@ -39,7 +39,7 @@ function Peers({ v }: { v: OrgFederation }) {
   const rows = peerRows(v.policy);
   return (
     <Section title="Peers" sub="as saved">
-      {rows.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
+      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
         <Table label="Federation peers" rows={rows.map((r) => ({ ...r, key: r.entry }))} columns={[
           { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
           { key: "covers", title: "Covers", render: (r) => <span class="muted">{r.covers}</span> },

@@ -40,7 +40,7 @@ it("opens the audit log with the linked filters and range", async () => {
   const { Audit } = await import("./sections/Audit");
   await act(async () => { render(<Audit />, root); });
   await vi.waitFor(() => expect(world.paths.some((p) => p.startsWith("/orgs/org/audit?"))).toBe(true));
-  const query = new URLSearchParams(world.paths.find((p) => p.startsWith("/orgs/org/audit?"))!.split("?")[1]);
+  const query = new URLSearchParams(world.paths.find((p) => p.startsWith("/orgs/org/audit?"))?.split("?")[1]);
   expect(query.get("action")).toBe("device");
   expect(query.get("target")).toBe("dev_linux");
   expect(query.has("since")).toBe(false);
@@ -53,7 +53,7 @@ it("keeps the usual empty filters when the log is opened on its own", async () =
   const { Audit } = await import("./sections/Audit");
   await act(async () => { render(<Audit />, root); });
   await vi.waitFor(() => expect(world.paths.some((p) => p.startsWith("/orgs/org/audit"))).toBe(true));
-  const path = world.paths.find((p) => p.startsWith("/orgs/org/audit"))!;
+  const path = world.paths.find((p) => p.startsWith("/orgs/org/audit")) ?? "";
   const query = new URLSearchParams(path.split("?")[1] ?? "");
   expect(query.get("action")).toBeNull();
   expect(query.get("target")).toBeNull();

@@ -15,15 +15,15 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
 | Browse (`browse.html`) | 65 | 0 | 32 | 10 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
-| Portal (`portal.html`) | 33 | 1 | 60 | 4 | 1 | 99 |
+| Portal (`portal.html`) | 36 | 1 | 57 | 4 | 1 | 99 |
 | Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **325** | **15** | **258** | **41** | **1** | **640** |
+| **All flows** | **328** | **15** | **255** | **41** | **1** | **640** |
 | New in the vision only (31) | 0 | 0 | 6 | 24 | 1 | 31 |
 
 Read it honestly:
 
-- **51% of flows are Shipped** (325), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 325 Shipped flows, 226 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **51% of flows are Shipped** (328), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 328 Shipped flows, 229 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -593,7 +593,7 @@ Normalising the labels:
 | [APP-SYSMON-04](apps.html#flow=APP-SYSMON-04) Compact status in sidebar | Shipped | — | grep | apps.md |
 | [APP-SYSMON-05](apps.html#flow=APP-SYSMON-05) Per-app and per-widget cost | Shipped | — | grep | apps.md |
 
-### Portal (`portal.html`): Shipped 33 · Shipped (unverified) 1 · Partial 60 · Missing 4 · Not assessed 1
+### Portal (`portal.html`): Shipped 36 · Shipped (unverified) 1 · Partial 57 · Missing 4 · Not assessed 1
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -671,8 +671,8 @@ Normalising the labels:
 | [PTL-23](portal.html#flow=PTL-23) Removed from a project | Partial | "Request access again" and "Dismiss" controls are not in this file; may live in the caller (inf, not traced). | read | portal.md |
 | [PTL-24](portal.html#flow=PTL-24) Admin overview | Partial | Clickable stat cards (members, devices, approvals waiting, catalog, activity heat map) are shipped. Missing: a health row ("Gateway, SSO and SIEM · All reporting · Healthy"), the oldest-waiting age with a "Needs approvers" pill, the plan card, and the Portal… | read | portal-flows-checked.md |
 | [PTL-25](portal.html#flow=PTL-25) Invite members | Shipped | Invite, expiry choice, copy link, pending tab, revoke with confirm. "Resend" not found by grep. | read | portal-flows-checked.md |
-| [PTL-26](portal.html#flow=PTL-26) Change a role or remove a member | Partial | Role Select per row; confirm only when owner is involved; Remove with confirm, 30-day restore and an Undo toast. Missing: a per-role consequence sheet for every change ("Make Dana an approver? Dana will decide high-risk agent requests…"). The last-owner rule… | read | portal-flows-checked.md |
-| [PTL-27](portal.html#flow=PTL-27) Offboard a member | Partial | Pick, Transfer to, When, confirm dialog, schedule shipped. No "What moves" preview cards (bots, tasks, workspace access counts); no done note. | read | portal-flows-checked.md |
+| [PTL-26](portal.html#flow=PTL-26) Change a role or remove a member | Partial | Every role change now asks first: "Make Dana Okafor an approver?" with what the new role lets them do and, for a step down, what they lose (perms.ts roleChangeReview, member-paging-ui.test.ts). Left: the last-owner rule is not explained before the change; the… | read | portal-flows-checked.md |
+| [PTL-27](portal.html#flow=PTL-27) Offboard a member | Shipped | "What moves" cards in the offboard sheet, counted from the people directory, devices and listings the client reads: workspaces (access ends), apps (move to the person chosen; waiting submissions withdrawn), devices (signed out), reports (to their manager). A… | read | portal-flows-checked.md |
 | [PTL-28](portal.html#flow=PTL-28) Groups and roles | Shipped | Role matrix, IdP group→workspace role mapping, a preview of who loses access, then apply. | shallow | portal-flows-checked.md |
 | [PTL-29](portal.html#flow=PTL-29) Create workspace or project | Shipped | Name with an auto slug, create, then add members (MembershipEditor). | shallow | portal-flows-checked.md |
 | [PTL-30](portal.html#flow=PTL-30) Project access change | Shipped | Who has access and why; the change preview lists Loses/Keeps/Gained, then confirm and verify. The vision uses three cards (lost / kept / left behind); the shipped page uses a KV of chips. | shallow | portal-flows-checked.md |
@@ -680,21 +680,21 @@ Normalising the labels:
 | [PTL-32](portal.html#flow=PTL-32) Policies | Shipped | Area tabs, version pill, draft, diff, impact review, publish, restore. Impact is per-change categories (blocked / newly allowed / approver changed); the "41 of 58 members" dot grid and "what Dana sees" card not found. | read | portal-flows-checked.md |
 | [PTL-33](portal.html#flow=PTL-33) App settings (org) | Shipped | Manifest orgSettings set for the org and overridden per workspace or project; every value shows its level; "Reset to inherited". | shallow | portal-flows-checked.md |
 | [PTL-34](portal.html#flow=PTL-34) Team board config | Shipped | Fields, columns and card fields with a live card preview, saved at the chosen org/workspace/project level. | shallow | portal-flows-checked.md |
-| [PTL-35](portal.html#flow=PTL-35) AI Gateway and budgets | Partial | Providers with status, org and per-workspace budgets, decision log and run reconciliation are shipped. Missing: a member's own "My AI spend" stat with a bar ("Only you see your own spend"); members get a lock Note and a filtered log. | shallow | portal-flows-checked.md |
-| [PTL-36](portal.html#flow=PTL-36) Catalog admin | Partial | Listings, review, Block with confirm, and templates (required/available per org or workspace) are shipped. Missing: Unblock in the portal UI (the server route exists, but no client call was found). The vision says "Suggested" where the shipped page says… | read | portal-flows-checked.md |
+| [PTL-35](portal.html#flow=PTL-35) AI Gateway and budgets | Partial | A member's own "My AI spend today" card with a bar against the daily allowance is on My requests (members cannot open Gateway), from the Gateway view every member reads; it says who else sees the spend. Left: a monthly own total (the portal reports a member's… | read | portal-flows-checked.md |
+| [PTL-36](portal.html#flow=PTL-36) Catalog admin | Shipped | Unblock version (operator, through /admin/packages/{id}/versions/{v}/unblock, with a confirm) in the listing sheet; "Suggested" everywhere members are offered an app; saving a template says "New members get …, and are offered …". A listing blocked by an… | read | portal-flows-checked.md |
 | [PTL-37](portal.html#flow=PTL-37) Approvals queue | Partial | No "reject with a reason" field found (no reason text in file); vision step 4 = Approve or Reject with reason. Queue also covers listings only? (agent requests, devices, joint runs not seen here). | read | portal.md |
-| [PTL-38](portal.html#flow=PTL-38) Device approval | Partial | Pending list, Approve, Revoke with confirm, Mini version column. No disk-encrypted attribute, no link to the audit entry. | read | portal-flows-checked.md |
+| [PTL-38](portal.html#flow=PTL-38) Device approval | Partial | A decided device has "See audit", which opens the Audit log filtered to device actions on that device over all time. Left: a disk-encrypted attribute (the portal stores none per device). | read | portal-flows-checked.md |
 | [PTL-39](portal.html#flow=PTL-39) Audit log | Shipped | — | read | portal.md |
 | [PTL-40](portal.html#flow=PTL-40) Organisation settings: SSO and SIEM | Partial | OIDC form with status pill and redirect URL; signed SIEM webhooks with "Send test event" (result in a toast) and "Last sent". Missing: a delivery history table (10:11 200 OK / 10:06 503 retried); this needs server-side delivery records. Federation is a… | read | portal-flows-checked.md |
-| [PTL-41](portal.html#flow=PTL-41) Federation settings | Partial | Toggle plus Allow list and policy form under "Mail outside the organisation". No peers table with Delivery "Signed ✓" and Policy columns, no Test action or result note. | read | portal-flows-checked.md |
+| [PTL-41](portal.html#flow=PTL-41) Federation settings | Partial | A Peers table from the saved allow list with Covers and Policy columns (deny wins, as the portal applies it), for editors and readers. Left: the Delivery "Signed" column and a Test action, which need per-peer delivery records and a test route the portal does… | read | portal-flows-checked.md |
 | [PTL-42](portal.html#flow=PTL-42) Access reviews | Shipped | Start review, Keep/Remove per person with a reason, Close review; the portal carries out removals on close. | shallow | portal-flows-checked.md |
 | [PTL-43](portal.html#flow=PTL-43) Joint runs across teams | Partial | The shipped model is funding: "Propose who pays", approve, reconcile. Missing: the per-team consent row (Allow once / Allow for this task / Don't allow) for each team lead. | shallow | portal-flows-checked.md |
-| [PTL-44](portal.html#flow=PTL-44) Portal operator server page | Partial | Organisations table (name, short name, members, created) and service health with "Export" download are shipped. Missing: a Storage column; a "Block a package version" operator form (server routes /admin/packages/{id}/versions/{v}/block and unblock exist at… | read | portal-flows-checked.md |
+| [PTL-44](portal.html#flow=PTL-44) Portal operator server page | Partial | Organisations table, health, diagnostic export, and a "Block a package version" form with Block and Unblock, each with a confirm and an audit reason (server-version-action.test.tsx). Left: a Storage column; /admin/orgs reports no storage per organisation. | read | portal-flows-checked.md |
 | [PTL-45](portal.html#flow=PTL-45) Portal island view | Shipped | Top-bar island shows the approvals count (approvalsText) for admins, refreshes on events and every 60 s, and opens Approvals when the count is above 0. | read | portal-flows-checked.md |
 | [PTL-46](portal.html#flow=PTL-46) Portal on a narrow pane | Partial | Under 640 px the side nav becomes a native <select> section picker in a top bar, and the roadmap becomes an agenda. The vision has a drill-down section list with › rows and a Back button. | read | portal-flows-checked.md |
 | [PTL-47](portal.html#flow=PTL-47) Workspace kit admin | Shipped | Publish a workspace as a kit, versions, and adopting a newer version with a diff. These live in shell dialogs, not on a Portal admin page, and no "Adopted by N workspaces" table was confirmed (kitAdoptions exists, not read). | shallow | portal-flows-checked.md |
 | [PTL-48](portal.html#flow=PTL-48) Live updates in the Portal | Partial | SSE scopes plus 400 ms coalescer shipped. No "updated just now" indicator found ("just now" only in network.ts:273, externalReview.ts:18). | read | portal-flows-checked.md |
-| [PTL-49](portal.html#flow=PTL-49) Edit the org template | Partial | Template per org or workspace with a per-app Segmented control (required/available), save and delete. Missing: a "preview what a new member gets" step; "Suggested" is worded "Available". | read | portal-flows-checked.md |
+| [PTL-49](portal.html#flow=PTL-49) Edit the org template | Shipped | Per-app Required / Suggested, an "A new member gets" preview that follows the choice, and a save toast that says what new members get and are offered. The portal keeps no template version number, so there is no "Saved as v5". | read | portal-flows-checked.md |
 | [PTL-50](portal.html#flow=PTL-50) Org knowledge repository setup | Shipped | Repository address, branch, sign-in Segmented (token/ssh key), status Note, entry/folder counts, access-file faults, sync/refresh, disconnect with confirm. | read | portal-flows-checked.md |
 
 ### Settings (`settings.html`): Shipped 35 · Partial 54 · Missing 15

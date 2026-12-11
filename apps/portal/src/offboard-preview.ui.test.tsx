@@ -50,8 +50,8 @@ it("previews what moves before the confirm, and keeps a done note after", async 
   await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
   await act(async () => { button("Offboard now").click(); });
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Offboard Ines Ferreira?"));
-  const review = [...document.body.querySelectorAll('[role="dialog"]')].find((d) => d.textContent?.startsWith("Offboard Ines Ferreira?"))!;
-  const confirm = [...review.querySelectorAll("button")].find((b) => b.textContent === "Offboard now") as HTMLButtonElement;
+  const review = [...document.body.querySelectorAll('[role="dialog"]')].find((d) => d.textContent?.startsWith("Offboard Ines Ferreira?"));
+  const confirm = [...(review?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Offboard now") as HTMLButtonElement;
   await act(async () => { confirm.click(); });
   await vi.waitFor(() => expect(root.textContent).toContain("Done. Ines Ferreira's access ended. Everything moved as previewed."));
   expect(world.calls).toContain("POST /orgs/org/members/ines/offboard");
