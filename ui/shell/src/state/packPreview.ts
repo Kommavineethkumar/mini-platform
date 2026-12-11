@@ -1,7 +1,7 @@
 // A pack preview: the shell's own page, loaded inside the Themes gallery's iframe as `?preview=<packId>`. The frame sees a real
 // `:root`, a real `document.documentElement` and its real width, so no frame stylesheet is rescoped. The page shares the
 // person's origin and so their localStorage: nothing here may write it (the store checks `PREVIEW` before it persists).
-import { PACK_ID, paintPack, type ThemePack } from "./themePack";
+import { PACK_ID, ROOT_MARKS, paintPack, type ThemePack } from "./themePack";
 
 export const PREVIEW_STYLE_ID = "mini-pack-preview";
 /** The preview id of Mini's own drawing (no pack): a valid id that no built-in pack carries. */
@@ -37,7 +37,7 @@ export function applyPreview(pack: ThemePack | null, mode: PreviewMode, root: HT
   if (pack) wrote.set(root, paintPack(pack, root, style, wrote.get(root) ?? []));
   else {
     style.textContent = "";
-    for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", ...(wrote.get(root) ?? [])]) root.removeAttribute(a);
+    for (const a of [...ROOT_MARKS, ...(wrote.get(root) ?? [])]) root.removeAttribute(a);
     wrote.set(root, []);
   }
   root.classList.toggle("dark", mode === "dark");

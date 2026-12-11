@@ -545,6 +545,9 @@ function lookMark(pack: ThemePack): string | null {
 }
 
 export const PACK_STYLE_ID = "mini-theme-pack";
+/** The attributes a pack puts on the root, besides its `data-fo-*` options: every path that takes a pack off or remembers one uses this list. */
+export const ROOT_MARKS: readonly string[] = ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", "data-look"];
+
 /** The `data-fo-*` attributes applyThemePack last wrote to the root. */
 let frameMarks: string[] = [];
 
@@ -554,7 +557,7 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of ["data-theme-pack", "data-pack-switcher", "data-pack-working", "data-pack-narrow", "data-pack-lists", "data-frame", "data-look", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
+  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
   rememberBoot(pack, root, style);
@@ -565,7 +568,7 @@ export const PACK_BOOT_LS = "mini.packBoot";
 function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
   if (typeof root.getAttribute !== "function") return; // a stubbed DOM
   const attrs: Record<string, string> = {};
-  for (const a of ["data-theme-pack", "data-pack-working", "data-pack-narrow", "data-frame", "data-look", ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
+  for (const a of [...ROOT_MARKS, ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
   try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
