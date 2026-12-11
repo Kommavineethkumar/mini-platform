@@ -246,10 +246,9 @@ describe("run health stage 4 gates", () => {
       expect(ta.decide(new ta.Ledger(), 1_000_000, AGENT_APP_ID, a, t, data, gate)).toMatchObject({ verdict: "drop", reason: "dnd" });
       expect(ta.decide(new ta.Ledger(), 1_000_000, AGENT_APP_ID, a, t, data, { ...gate, dnd: false })).toMatchObject({ verdict: "start" });
     }
-    // The worker must not take another route to the person: the in-app island is not gated by do-not-disturb, so "notify" with "activity" or "island" is banned.
-    for (const file of ["../src/worker.ts", "../src/core/run-health-alerts.ts"]) {
-      const source = read(file);
-      expect(source, `${file} must not call notify with "activity" or "island": do-not-disturb does not gate those`).not.toMatch(/notify[^;]{0,300}["'](activity|island)["']/);
+    // The worker must not take another route to the person: the in-app island is not gated by do-not-disturb, so the alert code may not mention notify at all.
+    for (const file of ["../src/worker.ts", "../src/core/run-health-alerts.ts", "../src/core/run-health-sweep.ts"]) {
+      expect(read(file), `${file} must not mention notify: do-not-disturb does not gate that route`).not.toMatch(/\bnotify\b/);
     }
     expect(read("../src/core/run-health-alerts.ts")).not.toMatch(/cap\(\s*["']notify["']/);
     expect((await workerAlertWithNote()).notified).toEqual([]);

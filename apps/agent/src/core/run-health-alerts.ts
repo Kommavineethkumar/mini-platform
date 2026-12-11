@@ -180,7 +180,7 @@ async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire">, candidates: A
   if (!plan.allowed) return "suppressed";
   const extra = plan.count - candidates.length;
   // the same key says the same thing, and the host drops a second firing inside the trigger's minimum interval: a skipped one is not retried
-  try { return (await deps.fire(alertKeyOf(candidates, extra))) ? "sent" : "suppressed"; } catch { return "sent"; } // a rejection is lost quietly, as a failed notice always was
+  try { return (await deps.fire(alertKeyOf(candidates, extra))) ? "sent" : "suppressed"; } catch { return "sent"; } // a rejected schedule call is lost quietly and counts as sent against the device throttle: nothing is retried or queued (spec call 23)
 }
 
 async function forgetBots(kv: KvStore, items: readonly Observed[]): Promise<void> {

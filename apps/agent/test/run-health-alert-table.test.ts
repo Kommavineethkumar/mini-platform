@@ -5,7 +5,7 @@ import { ALERT_ACTIVITIES, alertKeyOf, alertScheduleEntry } from "../src/core/ru
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT } from "../src/core/run-health-sweep";
 import { STREAM_SWEEP_EVENT } from "../src/core/stream/companions";
 
-const one = (kind: "circuit_opened" | "dead_letter" | "run_failed") => ({ kind, botId: "b1", botTitle: "A" });
+const one = (kind: "circuit_opened" | "dead_letter" | "run_failed") => ({ kind, botId: "b1" });
 
 describe("ALERT_ACTIVITIES", () => {
   it("has exactly one entry per key", () => {
