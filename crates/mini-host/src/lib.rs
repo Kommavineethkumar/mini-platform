@@ -503,6 +503,14 @@ impl Host {
         if state.detect_agents {
             agent_autoreg::start(state.clone());
         }
+        // Shells a detached terminal host kept running through the last quit come back with their output.
+        #[cfg(unix)]
+        {
+            let back = mini_caps::pty::PtyManager::global().restore_detached(env::host_env(&state));
+            if back > 0 {
+                tracing::info!(count = back, "terminals taken back from the terminal host");
+            }
+        }
 
         let cors = CorsLayer::new()
             .allow_origin(AllowOrigin::predicate(move |origin: &HeaderValue, parts: &axum::http::request::Parts| {
