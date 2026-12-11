@@ -12,6 +12,7 @@ import { barChipText } from "../core/lookAgainBar";
 import { linkName, linkOpenHow, linkRowLabel, linksChipText, linksChipTitle, type LinkChange, type LinkOpen } from "../core/lookAgainLinks";
 import { closeLinks, linkChangesFor, linkOpened, linksPanel, openLinks } from "../lookAgainLinks";
 import type { Tab } from "../core/types";
+import { tabs } from "../state";
 
 type LinksTab = Pick<Tab, "id" | "url" | "private" | "agent" | "profile"> | null | undefined;
 
@@ -46,6 +47,8 @@ export function LookAgainLinksPanel({ tab, onOpen, now = Date.now }: {
   const t = now();
   const close = () => { closeLinks(); setTimeout(() => chipOf()?.focus(), 0); };
   const go = (r: LinkChange, how: LinkOpen) => {
+    if (linksPanel.value !== tab.id || tabs.value.activeId !== tab.id ||
+        !linkChangesFor(tabs.value.tabs.find(current => current.id === tab.id))?.rows.includes(r)) return;
     closeLinks();
     if (how === "newTab") linkOpened(tab.id, r.url);
     onOpen(r.url, how);
