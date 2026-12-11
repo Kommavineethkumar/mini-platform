@@ -683,3 +683,29 @@ export function parseNotIt(raw: unknown, r?: RecallRecord): NotItMarks {
   }
   return out;
 }
+
+// ------------------------------------------------------------------ forget this layout (round fifty-one)
+//
+// The hub's "a visible switch and a clear-all", one layout at a time: "Forget" on a result in Layouts I had takes every
+// kept time of that layout (the same signature, since the list shows one row per signature) out of the record on this
+// device, with its "Not it" mark. Only on the person's press. While the form stays open the taken entries are held in
+// memory only, so Undo can put them back; once it closes they are gone.
+
+/** The record without every kept time of the layout with signature `sig`, and the entries taken out (oldest first). */
+export function forgetRecallSig(r: RecallRecord, sig: string): { record: RecallRecord; gone: RecallEntry[] } {
+  const gone = r.entries.filter((e) => e.sig === sig);
+  if (!gone.length) return { record: r, gone };
+  return { record: { entries: r.entries.filter((e) => e.sig !== sig) }, gone };
+}
+
+/** Undo a forget: put `gone` back in time order, skipping any id the record holds again, then prune as usual. */
+export function unforgetRecall(r: RecallRecord, gone: readonly RecallEntry[], now: number): RecallRecord {
+  const ids = new Set(r.entries.map((e) => e.id));
+  const back = gone.filter((e) => !ids.has(e.id));
+  if (!back.length) return r;
+  const entries = [...r.entries, ...back].sort((a, b) => a.at - b.at);
+  return pruneRecall({ entries }, now);
+}
+
+/** Said after the press: "Forgot Browser, Notes from your layout history (kept 3 times)." */
+export const forgotLine = (apps: string, n: number): string => `Forgot ${apps} from your layout history${n > 1 ? ` (kept ${n} times)` : ""}.`;

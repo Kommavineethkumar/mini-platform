@@ -26,6 +26,11 @@
 // “yesterday” a maybe and 2 more layouts fit."). Maybes are never offered and nothing is dropped this way. Only on the
 // person's press, with Put it back; nothing is restored until a layout is picked.
 //
+// Round fifty-one, Forget this layout: "Forget" on a result (or Shift+Delete) takes every kept time of that layout out of
+// the record on this device, with its "Not it" mark (`forgetRecalledLayout`). Only on the person's press. The line under
+// the clues says what went, and Undo puts it back while the form stays open; the taken entries are held in memory only,
+// so once the form closes they are gone. Nothing is restored, fetched or sent.
+//
 // The sketch (frame/RecallSketch.tsx): "Sketch where it was" in the head swaps the chips for a miniature screen, to find
 // one thing (a page, a note, a file) by where it stood and what stood beside it. It opens on its own when the search
 // already said what stood beside the thing ("the pdf left of notes"). A pick there is handed on as `thing:<id>/<n>`
@@ -33,11 +38,11 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import {
-  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
+  RECALL_WHEN_CHIPS, clueKey, clueLevel, clueLine, clueName, forgotLine, loosenOffer, loosenedLine, notItClueLoosening, notItClueOffer, pruneClueLevels, rankRecall,
   recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip,
 } from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
-import { noteNotIt, notItMarks, recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { forgetRecalledLayout, noteNotIt, notItMarks, recallAppName, recallRecord, unforgetRecalledLayout, type ForgottenLayout } from "../state/layoutRecallStore";
 import { shapeLabel } from "../state/savedLayouts";
 import { sketchFromQuery, sketchPlaces } from "../state/recallSketch";
 import { RecallSketch } from "./RecallSketch";
@@ -129,10 +134,14 @@ export function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }
 
 export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () => void; onPick: (id: string) => void }) {
   const now = useMemo(() => Date.now(), []);
-  const record = useMemo(() => recallRecord(now), [now]);
-  const choices = useMemo(() => recallChoices(record, recallAppName), [record]);
-  // Marks from earlier searches, read once: a "Not it" now hides the layout here and ranks it lower next time.
-  const marks = useMemo(() => notItMarks(now), [now]);
+  // Read again after a Forget or its Undo; the chips stay as they opened, so a picked clue keeps its name.
+  const [record, setRecord] = useState(() => recallRecord(now));
+  const choices = useMemo(() => recallChoices(recallRecord(now), recallAppName), [now]);
+  // Marks from earlier searches, read when the form opens (and after a Forget): a "Not it" now hides the layout here and
+  // ranks it lower next time.
+  const marks = useMemo(() => notItMarks(now), [now, record]);
+  // The last Forget, held here only, so Undo can put it back while the form is open.
+  const [forgot, setForgot] = useState<{ f: ForgottenLayout; name: string } | null>(null);
   const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
   // The sketch, in place of the chips: opens by itself when the search named what stood beside the thing.
   const [sketching, setSketching] = useState(() => !!sketchFromQuery(seed, choices.apps, now, [], sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY)));
@@ -225,6 +234,24 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     setNote("Not it, noted. It is hidden here and will rank lower next time.");
     list.current?.focus({ preventScroll: true });
   };
+  const forget = (e: RecallEntry) => {
+    const name = recallApps(e, recallAppName);
+    const f = forgetRecalledLayout(e.sig);
+    if (!f) { setNote("That layout is no longer in your layout history."); return; }
+    if (pickedEntry?.sig === e.sig) setPicking(null);
+    setRecord(recallRecord(now));
+    setForgot({ f, name });
+    setNote(forgotLine(name, f.gone.length));
+    list.current?.focus({ preventScroll: true });
+  };
+  const undoForget = () => {
+    if (!forgot) return;
+    const back = unforgetRecalledLayout(forgot.f);
+    setRecord(recallRecord(now));
+    setNote(back ? `Put ${forgot.name} back in your layout history.` : "That could not be put back.");
+    setForgot(null);
+    list.current?.focus({ preventScroll: true });
+  };
   const onListKey = (e: KeyboardEvent) => {
     if (!results.length) return;
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((a) => Math.min(results.length - 1, a + 1)); }
@@ -233,6 +260,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
     else if (e.key === "End") { e.preventDefault(); setActive(results.length - 1); }
     else if (e.key === "Enter" && cur) { e.preventDefault(); onPick(cur.entry.id); }
     else if (e.key === "ArrowRight" && cur) { e.preventDefault(); pickPanes(cur.entry); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && e.shiftKey && cur) { e.preventDefault(); forget(cur.entry); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur.entry.sig); }
   };
   useEffect(() => { if (cur) document.getElementById(`rcl-opt-${cur.entry.id}`)?.scrollIntoView?.({ block: "nearest" }); }, [cur?.entry.id]);
@@ -298,9 +326,17 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
           </div>
         </div>
       )}
+      {forgot && (
+        <div class="rcl-loosened">
+          <div class="rcl-loosen rcl-forgot">
+            <span class="muted">Forgotten on this device. Undo works until you leave this list.</span>
+            <Button size="sm" kind="ghost" onClick={undoForget} label={`Undo forget: ${forgot.name}`}>Undo</Button>
+          </div>
+        </div>
+      )}
       {canPutBack && (
         <div class="rcl-loosened">
-          <Button size="sm" kind="ghost" onClick={putBack} aria-label={`Put “${loosened!.name}” back`}>Put it back</Button>
+          <Button size="sm" kind="ghost" onClick={putBack} label={`Put “${loosened!.name}” back`}>Put it back</Button>
         </div>
       )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Layouts that fit" tabIndex={0} onKeyDown={onListKey as never}
@@ -323,6 +359,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
                 {viewsOf(e).length > 1 && <button type="button" class="btn sm" tabIndex={-1} aria-expanded={picking?.id === e.id}
                   onClick={(ev) => { ev.stopPropagation(); setActive(i); pickPanes(e); }} aria-label={`Pick panes: ${recallApps(e, recallAppName)}`}>Pick panes</button>}
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e.sig); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
+                <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(e); }} aria-label={`Forget this layout: ${recallApps(e, recallAppName)}`}>Forget</button>
                 {selected && <Kbd>↵</Kbd>}
               </span>
             </div>
@@ -347,7 +384,7 @@ export function RecallClue({ seed, onBack, onPick }: { seed: string; onBack: () 
       )}
       <div class="rcl-foot">
         <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
-        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span><span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </div>
   );
