@@ -23,6 +23,15 @@ describe("paletteCommandsOf", () => {
     expect(paletteCommandsOf(manifest(c, { extends: [{ app: "mini.shell", point: "editor.keymap", range: "*" }] }))).toEqual([]);
     expect(paletteCommandsOf(manifest(c, { extends: "mini.shell" }))).toEqual([]);
   });
+  it("contributes nothing for a range that leaves out this version of the point, or is not a range", () => {
+    const c = [{ id: "open", title: "Open", action: "vim.open" }];
+    const at = (range: unknown) => paletteCommandsOf(manifest(c, { extends: [{ app: "mini.shell", point: "palette.commands", range }] }));
+    expect(at("^2.0.0")).toEqual([]);
+    expect(at(">=1.1.0")).toEqual([]);
+    expect(at("junk")).toEqual([]);
+    expect(at(undefined)).toEqual([]);
+    for (const ok of ["*", "^1.0.0", ">=1.0.0 <2.0.0", "=1.0.0"]) expect(at(ok)).toHaveLength(1);
+  });
   it("drops an action the plugin does not declare, so it cannot name another package's action", () => {
     expect(paletteCommandsOf(manifest([{ id: "x", title: "Run", action: "dev.mini.notes.delete" }]))).toEqual([]);
   });

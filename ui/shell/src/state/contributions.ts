@@ -9,11 +9,14 @@
 // The slim app rows leave `extends` and `contributes` out, so the shell reads them from the full manifest of each installed
 // plugin (state/addOnLoad.ts calls recordPluginCommands when it has read one). Nothing here goes to the network.
 import { signal } from "@preact/signals";
+import { satisfies } from "@mini/sdk/link";
 
 /** The shell as the host app of the points it declares. */
 export const SHELL_HOST_ID = "mini.shell";
 /** The point whose contributions are commands in the command palette. */
 export const PALETTE_COMMANDS_POINT = "palette.commands";
+/** The version of that point; a plugin's `extends[].range` has to include it (the install checks the same, sdk/types/kinds.ts). */
+export const PALETTE_COMMANDS_VERSION = "1.0.0";
 
 /** Most commands one plugin can put in the palette. */
 export const PALETTE_COMMANDS_MAX = 12;
@@ -42,10 +45,10 @@ function ownActionIds(manifest: Record<string, unknown>): Set<string> {
   return ids;
 }
 
-/** Whether the manifest's `extends` attaches to the shell's palette point. */
+/** Whether the manifest's `extends` attaches to the shell's palette point, for a range that includes this version of it. */
 function attachesToPalette(manifest: Record<string, unknown>): boolean {
   const ext = manifest.extends;
-  return Array.isArray(ext) && ext.some((e) => isRecord(e) && e.app === SHELL_HOST_ID && e.point === PALETTE_COMMANDS_POINT);
+  return Array.isArray(ext) && ext.some((e) => isRecord(e) && e.app === SHELL_HOST_ID && e.point === PALETTE_COMMANDS_POINT && typeof e.range === "string" && satisfies(PALETTE_COMMANDS_VERSION, e.range));
 }
 
 /**
