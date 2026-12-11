@@ -1051,8 +1051,8 @@ export function Main() {
  * `opened` link). Kept with the page's highlights on this device only.
  */
 /** The tab in front as the Highlights rail reads it for Kin's lines (ids and marks only). */
-const kinTabOf = (t: Tab | null | undefined): { id: string; private?: boolean; agent?: boolean } | undefined =>
-  t ? { id: t.id, private: !!t.private, agent: !!t.agent } : undefined;
+const kinTabOf = (t: Tab | null | undefined): { id: string; private?: boolean; agent?: boolean; url?: string } | undefined =>
+  t ? { id: t.id, private: !!t.private, agent: !!t.agent, url: t.url } : undefined;
 
 function openerOf(t: Tab): { from?: { url: string; title: string } } {
   if (t.private || !t.parentId || t.parentId === t.id) return {};
