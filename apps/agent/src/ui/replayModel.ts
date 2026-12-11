@@ -14,6 +14,7 @@ import { tellTakeBack, toldSteps } from "../core/replay-tell";
 import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { checkTurnApps } from "../core/replay-turn-apps";
+import { stepsOfApps, stepsOfFiles, type RewoundStep } from "../core/replay-leash";
 import { readSettings } from "../core/settings";
 import type { AgentPlatform, Conversation, FileSnapshot, ReplayUndoRecord, RewindFilesResult, Run } from "../core/types";
 import type { UiState } from "./uiState";
@@ -59,6 +60,11 @@ export interface ReplayHost {
   /** Change the open chat's stored object (refused while it runs) and show it. */
   editConv(fn: (c: Conversation) => void | false): Promise<Conversation>;
   open(id: string): Promise<boolean>;
+  /**
+   * Tell Trust which steps of the chat `convId` went back (core/replay-leash.ts), so a lasting yes that let one run without
+   * asking asks every time again. Never throws; absent, nothing is told.
+   */
+  leash?(convId: string, steps: readonly RewoundStep[]): Promise<void>;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -276,6 +282,8 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, asked: Rewi
     } catch {
       // A run started meanwhile (a message was sent): this rewind can no longer be undone anyway.
     }
+    // Then Trust hears which steps went back (not the checkpoint picker's rewinds, which are files only and outside the lab).
+    if (!opts.files) void h.leash?.(convId, [...stepsOfFiles(before, r.scope.files, files.changed, snapshotLabel), ...stepsOfApps(h.state.runs, appsRun?.done ?? [])]);
     return { ok: true, files, kept: r.scope.kept, ...(appsRun ? { apps: appsRun } : {}) };
   } finally {
     // Shown again once nothing is putting files back (the edit above usually did this already).

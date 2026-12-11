@@ -2,9 +2,10 @@
 // field does not load the prompts. The rules are in core/askAnchor.ts and core/askBefore.ts; the answers in askWhere.ts and live.ts.
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { agentNoesOf, answeredAsBefore, askWhereOn, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, answeredAsBefore, askWhereOn, popupFromOf, taskAnswersOf } from "../askWhere";
 import { markLabel, markNoun, markPermissions, noMarkLabel, permissionIcon } from "../core/askAnchor";
 import { agentNoLabel } from "../core/agentNo";
+import { popupMarkLabel, popupMarkShort, popupMarkShows } from "../core/askPopup";
 import { AS_BEFORE_MS, asBeforeFresh, asBeforeLine, asBeforeShort, siteMarkLabel, siteMarks } from "../core/askBefore";
 import { permissionSiteKey, sitePerms } from "../live";
 
@@ -30,6 +31,7 @@ export function TaskMarks({ tabId, tab, onOpen }: { tabId: string; tab?: MarkTab
       <OwnNoMarks tabId={tabId} onOpen={onOpen} />
       {tab && <SiteMarks tab={tab} onOpen={onOpen} />}
       <AgentNoMarks tabId={tabId} onOpen={onOpen} />
+      {tab && <PopupMark tab={tab} onOpen={onOpen} />}
     </>
   );
 }
@@ -64,6 +66,24 @@ function AgentNoMarks({ tabId, onOpen }: { tabId: string; onOpen(el: HTMLElement
   return (
     <button type="button" class="ask-mark ask-mark-agent" data-agent-no="" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
       {perms.map((p) => <span key={p} class="ask-mark-p no"><Icon name={permissionIcon(p)} size={12} /></span>)}
+    </button>
+  );
+}
+
+/**
+ * Round fifty-four (core/askPopup.ts): a tab a page opened as a pop-up says so in its own address, a pop-out glyph and "from
+ * news.example", the hub's "Pop-ups from scripts with no element fall back to the address". It opens site information, which says
+ * from which control, or that Mini couldn't tell. Only while the tab is still on the site the pop-up opened; never a private tab
+ * (nothing is kept for one). It only shows: nothing is answered, held or blocked.
+ */
+function PopupMark({ tab, onOpen }: { tab: MarkTab; onOpen(el: HTMLElement): void }) {
+  const p = tab.private ? undefined : popupFromOf(tab.id);
+  if (!p || !popupMarkShows(p, tab.url)) return null;
+  const label = popupMarkLabel(p);
+  return (
+    <button type="button" class="ask-mark ask-mark-popup" data-popup-mark="" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
+      <Icon name="popout" size={12} />
+      <span class="ask-mark-note ask-mark-from">{popupMarkShort(p)}</span>
     </button>
   );
 }

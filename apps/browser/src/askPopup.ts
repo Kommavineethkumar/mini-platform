@@ -48,5 +48,5 @@ export async function notePopup(e: PopupEvent, how: PopupHow, lookMs = POPUP_LOO
   const opener = hostOf(e.opener.url);
   how.toast(popupNote({ target: hostOf(e.url), opener, anchor, agent: !!e.opener.agent, front: e.front }), e.action);
   if (how.tabOpen && !how.tabOpen(e.tabId)) return;
-  notePopupFrom({ tabId: e.tabId, opener, anchor, agent: !!e.opener.agent, private: !!e.opener.private });
+  notePopupFrom({ tabId: e.tabId, opener, anchor, agent: !!e.opener.agent, private: !!e.opener.private, url: e.url });
 }

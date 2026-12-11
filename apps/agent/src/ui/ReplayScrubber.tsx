@@ -19,6 +19,7 @@ import type { JSX } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { replayAt, replayScope, replayTurns } from "../core/replay";
 import type { AppTakeBackCheck } from "../core/replay-to-step-apps";
+import { LEASH_BEFORE } from "../core/replay-leash";
 import { worldSteps } from "../core/replay-world";
 import { turnInverseIds } from "../core/replay-turn-apps";
 import type { Conversation } from "../core/types";
@@ -270,6 +271,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
         <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
+        {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}
         {error && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{error}</div>}
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           <Button size="sm" kind="ghost" disabled={busy} onClick={close} title="Close the replay (Escape); nothing was changed">Close</Button>

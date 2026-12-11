@@ -178,6 +178,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-host.off { display: none; }
 .ed .cm-editor { height: 100%; }
 .ed .cm-editor .cm-scroller { font-family: var(--mono); }
+/* Gravity (labs): the line a pinned file's place goes back to, lit for a moment (placeLight.ts, placeLitField.ts). */
+.ed .cm-editor .cm-line.cm-place-lit { background: var(--warn-wash); box-shadow: inset 2px 0 0 var(--warn); /* style-ok: a 2px edge mark on the lit line, as Notes draws its lit box */ }
+.ed .cm-editor .cm-line.cm-place-lit-out { background: transparent; box-shadow: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .cm-editor .cm-line.cm-place-lit { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
+}
 .ed .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .ed .ed-blocker { z-index: 50; background: var(--ground); }
 .ed .ed-ext { flex: none; }

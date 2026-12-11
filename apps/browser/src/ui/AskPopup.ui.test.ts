@@ -23,6 +23,7 @@ vi.mock("../mini", () => ({
 
 const { notePopup } = await import("../askPopup");
 const { TaskPermissions } = await import("./Prompts");
+const { TaskMarks } = await import("./AskMarks");
 const W = await import("../askWhere");
 
 const opener = { id: "t1", url: "https://www.news.example/story", private: false, agent: false };
@@ -131,5 +132,58 @@ describe("site information on the pop-up tab", () => {
     settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
     await act(() => { render(h(TaskPermissions, { tab: popTab, name }), root); });
     expect(root.querySelector("[data-popup-from]")).toBeNull();
+  });
+});
+
+describe("the mark in the pop-up tab's address (round fifty-four)", () => {
+  const popTab = { id: "t2", url: "https://maps.example/route", private: false, agent: false };
+  const how = (n: string | null) => ({ run: async () => null, engine: async () => (n ? pressed(n) : { kind: "none", armed: true }), toast: () => {} });
+  const mount = async (tab: typeof popTab, onOpen = vi.fn()) => { await act(() => { render(h(TaskMarks, { tabId: tab.id, tab, onOpen }), root); }); return onOpen; };
+  const mark = () => root.querySelector("[data-popup-mark]") as HTMLButtonElement | null;
+
+  it("names the site that opened it and opens site information, nothing else", async () => {
+    await notePopup(event(), how("Directions"));
+    const onOpen = await mount(popTab);
+    const m = must(mark(), "mark");
+    expect(m.textContent).toBe("from news.example");
+    expect(m.getAttribute("aria-label")).toBe("A pop-up from news.example, opened when you used “Directions”. Opens site information.");
+    await act(() => { m.click(); });
+    expect(onOpen).toHaveBeenCalledWith(m);
+    expect(wv.answerPermission).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the address when Mini couldn't tell what opened it", async () => {
+    await notePopup(event(), how(null));
+    await mount(popTab);
+    expect(must(mark(), "mark").getAttribute("aria-label")).toContain("Mini couldn't tell which part of the page opened it.");
+  });
+
+  it("shows only while the tab is on the site the pop-up opened", async () => {
+    await notePopup(event(), how("Directions"));
+    await mount({ ...popTab, url: "https://maps.example/elsewhere" });
+    expect(mark()).not.toBeNull();
+    await mount({ ...popTab, url: "https://another.example/" });
+    expect(mark()).toBeNull();
+  });
+
+  it("shows nothing on another tab, a private tab, or with the switch off", async () => {
+    await notePopup(event(), how("Directions"));
+    await mount({ ...popTab, id: "t9" });
+    expect(mark()).toBeNull();
+    await mount({ ...popTab, private: true });
+    expect(mark()).toBeNull();
+    await mount(popTab);
+    expect(mark()).not.toBeNull();
+    settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
+    await act(async () => {});
+    await mount(popTab);
+    expect(mark()).toBeNull();
+  });
+
+  it("goes when the tab closes", async () => {
+    await notePopup(event(), how("Directions"));
+    W.endFinishedTasks([{ id: "t1", url: opener.url }]);
+    await mount(popTab);
+    expect(mark()).toBeNull();
   });
 });
