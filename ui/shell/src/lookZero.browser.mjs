@@ -93,7 +93,7 @@ const ROWS = [
   { key: "card.selected", component: "Card", props: { children: "Card", selected: true } },
   { key: "table", component: "Table", props: { table: true, rows: [{ a: "One", b: "1" }, { a: "Two", b: "2" }] }, parts: ["th", "td"] },
   { key: "caption", component: "html", props: { html: '<div class="cap">Caption</div>' } },
-  { key: "section", component: "Section", props: { title: "Section", children: "Body" }, parts: [".sec"] },
+  { key: "section", component: "Section", props: { title: "Section", children: "Body" }, parts: ["h3"] },
 ];
 
 const PROPS = ["background-color", "border-radius", "box-shadow", "color", "font-weight", "text-transform", "letter-spacing", "border-top-width", "outline"];
@@ -272,10 +272,24 @@ async function collect(browser, base, plan) {
   }
 }
 
+/** A row that drew nothing at the merge-base (or a part that matched nothing) would be skipped silently by the comparison: report it. */
+function drewNothing(ref) {
+  for (const [set, dump] of ref.dumps) {
+    for (const [cellKey, cell] of Object.entries(dump)) {
+      const key = cellKey.split("|")[1];
+      if (ROWS.find((r) => r.key === key)?.since === "new") continue;
+      if (cell === null) return `${set} ${cellKey}: the row drew nothing at the merge-base`;
+      for (const [part, p] of Object.entries(cell.parts)) if (p === null) return `${set} ${cellKey}: the part ${part} was not found at the merge-base`;
+    }
+  }
+  return null;
+}
+
 /** The first difference between two collections, or null: cell key, property, both values. */
-function firstDifference(ref, now) {
+function firstDifference(ref, now, partial = false) {
   for (const [set, refDump] of ref.dumps) {
     const nowDump = now.dumps.get(set);
+    if (!nowDump && partial) continue; // a mutation run draws only some sets; the full run must draw them all
     for (const [cellKey, refCell] of Object.entries(refDump)) {
       const key = cellKey.split("|")[1];
       if (refCell === null || ROWS.find((r) => r.key === key)?.since === "new") continue; // not at the merge-base: nothing to compare
@@ -323,6 +337,16 @@ const MUTATIONS = [
       return lines.join("\n");
     },
   },
+  {
+    name: "a changed Section title weight",
+    file: "ui/kit/src/components.tsx",
+    edit(src) {
+      const from = 'fontSize: "var(--fs-title)", fontWeight: 650, lineHeight: 1.3';
+      return src.includes(from) ? src.replace(from, from.replace("650", "700")) : null;
+    },
+  },
+  // A control: a change that draws the same must NOT be reported as a difference.
+  { name: "a harmless comment", file: "ui/kit/src/tokens.css", edit: (src) => `${src}\n/* nothing */\n`, harmless: true },
 ];
 
 const FULL = { scenarios: SCENARIOS.map((s) => s.id), looks: (ids) => [null, ...ids], modes: MODES };
@@ -370,6 +394,8 @@ try {
   const now = await collect(browser, BASE, FULL);
 
   check("both sides list the same themes", JSON.stringify(ref.ids) === JSON.stringify(now.ids) && ref.ids.length === NINE.length, `merge-base ${JSON.stringify(ref.ids)}, now ${JSON.stringify(now.ids)}`);
+  const empty = drewNothing(ref);
+  check("every row and part draws at the merge-base", empty === null, empty ?? "");
   const diff = firstDifference(ref, now);
   check(`the kit gallery draws the same as at ${mergeBase.slice(0, 9)} (${SCENARIOS.length} scenarios, ${NINE.length + 1} looks, light and dark)`, diff === null, diff ?? "");
   const pending = ROWS.filter((r) => r.since === "new" && !now.dumps.get("normal|default|light")?.[`rest|${r.key}`]).map((r) => r.key);
@@ -380,6 +406,7 @@ try {
     rmSync(join(worktree, dir), { recursive: true, force: true });
     cpSync(join(ROOT, dir), join(worktree, dir), { recursive: true });
   }
+  for (const file of ["sdk/js/package.json", "ui/kit/package.json", "ui/shell/package.json", "ui/shell/vite.config.ts"]) cpSync(join(ROOT, file), join(worktree, file));
   const pristine = new Map();
   for (const m of MUTATIONS) {
     const file = join(worktree, m.file);
@@ -390,9 +417,10 @@ try {
     const { server, base } = await serveTree(worktree);
     try {
       const mutant = await collect(browser, base, MUTATION_PLAN);
-      const seen = firstDifference(ref, mutant);
-      check(`mutation is caught: ${m.name}`, seen !== null, "the gate passed with the change in place");
-      if (seen) console.log(`      (${seen})`);
+      const seen = firstDifference(ref, mutant, true);
+      if (m.harmless) check(`control is not flagged: ${m.name}`, seen === null, seen ?? "");
+      else check(`mutation is caught: ${m.name}`, seen !== null, "the gate passed with the change in place");
+      if (seen && !m.harmless) console.log(`      (${seen})`);
     } finally {
       await server.close();
       writeFileSync(file, pristine.get(m.file));
