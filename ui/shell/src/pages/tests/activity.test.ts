@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ActivityEvent } from "@mini/types";
-import { applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex } from "../activity/logic";
+import { applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, sinceFor, summarize, weekdayIndex, whoOptions } from "../activity/logic";
 
 const ev = (o: Partial<ActivityEvent> = {}): ActivityEvent => ({ id: "e", at: 1_000_000, actor: { kind: "agent", runId: "r1", appId: "dev.mini.agent" }, kind: "action.invoke", summary: "Read FEASIBILITY.md", result: "ok", detail: {}, ...o });
 
@@ -49,6 +49,36 @@ describe("filters", () => {
     expect(applyFilter(list, { ...base, app: "dev.mini.notes" }, now).map((e) => e.id)).toEqual(["3"]);
     expect(applyFilter(list, { ...base, q: "GITHUB" }, now).map((e) => e.id)).toEqual(["1"]);
     expect(applyFilter(list, { ...base, range: "30d" }, now).map((e) => e.id)).toEqual(["1", "2", "3"]);
+  });
+  it("splits Agent into Mini's agent and each external agent by id (AGT-56)", () => {
+    const ext = [
+      ev({ id: "5", at: now - 500, actor: { kind: "external", agentId: "ag_cc", name: "Claude Code" } }),
+      ev({ id: "6", at: now - 600, actor: { kind: "external", agentId: "ag_cu", name: "Cursor" } }),
+    ];
+    const both = [...list, ...ext];
+    expect(applyFilter(both, { ...base, actor: "mini-agent" }, now).map((e) => e.id)).toEqual(["1", "4"]);
+    expect(applyFilter(both, { ...base, actor: "ext:ag_cc" }, now).map((e) => e.id)).toEqual(["5"]);
+    expect(applyFilter(both, { ...base, actor: "ext:nobody" }, now)).toEqual([]);
+    expect(applyFilter(both, { ...base, actor: "agent" }, now).map((e) => e.id)).toEqual(["1", "4", "5", "6"]);
+  });
+  it("names each external agent once, the connected list first, and offers them between Mini's agent and Apps", () => {
+    const events = [
+      ev({ at: 1, actor: { kind: "external", agentId: "a2", name: "Old name" } }),
+      ev({ at: 2, actor: { kind: "external", agentId: "a2", name: "Cursor" } }),
+      ev({ at: 3, actor: { kind: "external", agentId: "a1", name: "From the log" } }),
+      ev({ at: 4, actor: { kind: "external", agentId: "a3", name: "" } }),
+    ];
+    const agents = externalAgents(events, [{ id: "a1", name: "Claude Code" }, { id: "a4", name: "Cursor" }]);
+    expect(agents).toEqual([{ id: "a1", name: "Claude Code" }, { id: "a2", name: "Cursor" }, { id: "a4", name: "Cursor" }, { id: "a3", name: "External agent" }]);
+    expect(whoOptions(agents).map((o) => o.label)).toEqual(["Anyone", "You", "Mini's agent", "Claude Code", "Cursor (a2)", "Cursor (a4)", "External agent", "Apps", "Mini"]);
+    expect(whoOptions([]).map((o) => o.value)).toEqual(["all", "you", "mini-agent", "app", "system"]);
+  });
+  it("reads a route's who only when it is a filter", () => {
+    expect(readWho("ext:ag_1")).toBe("ext:ag_1");
+    expect(readWho("mini-agent")).toBe("mini-agent");
+    expect(readWho("ext:")).toBeUndefined();
+    expect(readWho("everyone")).toBeUndefined();
+    expect(readWho(3)).toBeUndefined();
   });
   it("computes time windows", () => {
     expect(sinceFor("7d", 8 * 86_400_000)).toBe(86_400_000);

@@ -4286,3 +4286,37 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   page only, not on a shell toast, and is lost when the page is left (the record can still be restored by code). The
   vision's "Paused until you review" after an import is not built. Not looked at in a running Mini window. BUILD.md's
   three rows still say Partial.
+
+## Flows AGT-53, AGT-55 and AGT-56: connect an external agent per client, a connected agent's detail, Activity per agent (`agent.html#flow=AGT-53`, `#flow=AGT-55`, `#flow=AGT-56`; on by default, no Labs entry)
+
+- What was there on main: Settings › Connected agents had one copy block each for Claude Code, generic stdio JSON and the
+  HTTP endpoint; the table (Agent / Kind / Status / Last seen, Disconnect with confirm) had no detail. Activity's Who filter
+  was All / Agent / You / Apps / Mini, with built-in and external agents in one Agent group.
+- Built, AGT-53: "Connect an agent" is a tab strip, Claude Code / Codex / Cursor / Any client, each block built from the same
+  command (`mini mcp --name …`) and endpoint, in the formats docs/EXTERNAL_AGENTS.md gives: `claude mcp add …` plus its
+  `--transport http` form with a `<agent token>` placeholder; Codex's `~/.codex/config.toml` table; Cursor's `mcp.json`;
+  generic stdio JSON and the HTTP endpoint. A settings search for a row opens its tab. Below the tabs, "What it can use once
+  you connect it" counts and lists the four core tools and one tool per action you may call here (`notes__create__v1`),
+  from the action catalog the shell already reads.
+- Built, AGT-55: a row opens a sheet: status, connected, last seen, calls this week (this agent's action rows of the last
+  seven days in the local log, "or more" when the read hit its 1,000-row limit), the token (kept by Mini, never shown;
+  none once disconnected), what it can use, and its pane scopes (your allow rules with `constraints.agent` for it, by app,
+  place and end). "Show its calls in Activity" opens Activity on that agent; Disconnect... opens the same confirm.
+- Built, AGT-56: Who is a select: Anyone, You, Mini's agent, each external agent by name (from the log and the connected
+  list; two with one name show their id), Apps, Mini. `who=ext:<id>` in the route opens on one agent; the old `agent`
+  value still means every agent. Export JSON exports what the filter shows, as before.
+- On by default: read-only views over the agent list, rules, catalog and activity log already on the device; nothing from
+  the Rust host, nothing new off the device, nothing new for the agent.
+- Code: ui/shell/src/pages/settings/mcp.ts (`mcpHelp`, `MCP_CLIENTS`, `clientForRow`, `CORE_TOOLS`, `toolName`),
+  settings/connectedAgentModel.ts (`paneScopes`, `agentTools`, `weekCalls`, `callsWord`, `tokenWords`), settings/Agents.tsx
+  (tabs, tool list, `AgentDetail`), settings/search.ts (words); pages/activity/logic.ts (`ActorFilter`, `externalAgents`,
+  `whoOptions`, `readWho`, `actorMatches`), pages/activity/index.tsx.
+- Tests: ui/shell/src/pages/settings/connectedAgentModel.test.ts, settings/agents.connect.ui.test.ts (tabs and blocks,
+  search lands on its tab, tool list, the panel's calls, token and scopes with no secret on screen, Activity link,
+  disconnected agent), pages/tests/activity.test.ts (per-agent filter, names, route param),
+  pages/tests/activity.who.ui.test.ts (the select, Mini's agent, one agent, the link).
+- Left: whether a token is in use over HTTP: the host does not record which transport an agent used (stdio `mini mcp` and
+  `/mcp` both reach it as the agent's token, task `mcp_…`), so the panel says so instead of guessing; it needs a host field
+  (last transport per agent). The Codex and Cursor blocks follow the repo's docs, not checked against those clients here.
+  The "wants to connect" card stays on the Requests page. Not looked at in a running Mini window. BUILD.md's three rows
+  still say Partial.
