@@ -29,7 +29,7 @@ const isIssue = (v: unknown): v is Issue =>
   Array.isArray(v.runIds) && v.runIds.every((id) => typeof id === "string") &&
   (v.key === undefined || typeof v.key === "string") &&
   (v.snoozedUntil === undefined || finite(v.snoozedUntil)) && (v.resolvedAt === undefined || finite(v.resolvedAt)) &&
-  (v.reopenedAt === undefined || finite(v.reopenedAt));
+  (v.reopenedAt === undefined || finite(v.reopenedAt)) && (v.hitVer === undefined || typeof v.hitVer === "string");
 
 // A stored element of the wrong shape is dropped, and a malformed value counts as empty, so one bad value cannot make every
 // later stamp (or a deletion) fail.

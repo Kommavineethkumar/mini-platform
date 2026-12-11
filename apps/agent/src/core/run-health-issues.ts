@@ -2,6 +2,7 @@ import { THRESHOLDS } from "./run-health";
 import type { RunStamp, SignalId } from "./run-health";
 import { ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
+import { versionKey } from "./run-health-versions";
 
 export type IssueState = "open" | "resolved" | "snoozed" | "muted" | "ignored";
 
@@ -20,6 +21,8 @@ export interface Issue {
   snoozedUntil?: number;
   /** When the person last brought it back: `ageBook` counts it as the Issue's last sign of life. */
   reopenedAt?: number;
+  /** `versionKey` of the latest run that hit it; absent when that run's version is unknown, and on Issues from before stage 3. */
+  hitVer?: string;
 }
 
 export interface IssueBook { v: 1; issues: Issue[] }
@@ -75,12 +78,12 @@ export function fingerprint(subject: string, signal: SignalId, key?: string): st
 
 const sameHit = (h: { id: SignalId; key?: string }, id: SignalId, key: string | undefined) => h.id === id && (h.key ?? "") === (key ?? "");
 
-/** Priority for the cap: lowest goes first. Non-open states before open ones, then oldest `lastSeenAt`. */
-function capped(issues: Issue[]): Issue[] {
+/** Priority for the cap: lowest goes first. Issues that are not open at `now` before open ones, then oldest `lastSeenAt`. */
+function capped(issues: Issue[], now: number): Issue[] {
   if (issues.length <= THRESHOLDS.issueMax) return issues;
   const drop = new Set(
     [...issues]
-      .sort((a, b) => Number(a.state === "open") - Number(b.state === "open") || a.lastSeenAt - b.lastSeenAt)
+      .sort((a, b) => Number(isOpenAt(a, now)) - Number(isOpenAt(b, now)) || a.lastSeenAt - b.lastSeenAt)
       .slice(0, issues.length - THRESHOLDS.issueMax),
   );
   return issues.filter((i) => !drop.has(i));
@@ -99,8 +102,27 @@ function cleanRunsSince(scope: RingRow[], issue: Issue): number {
   return n;
 }
 
+/** Clean rows, newest first, each on a version other than the one that last hit this Issue; the streak ends at the first row that is not. */
+function cleanRunsOnNewVersion(scope: RingRow[], issue: Issue): number {
+  if (issue.hitVer === undefined) return 0;
+  let n = 0;
+  for (let i = scope.length - 1; i >= 0; i--) {
+    const row = scope[i];
+    if (!row) continue;
+    if (issue.reopenedAt !== undefined && row.startedAt <= issue.reopenedAt) continue;
+    if (row.hits.some((h) => sameHit(h, issue.signal, issue.key))) break;
+    if (row.ver === undefined || row.ver === issue.hitVer) break;
+    if (!row.hits.some((h) => h.id === "finished_clean")) break;
+    n += 1;
+  }
+  return n;
+}
+
 function recordHit(issue: Issue, stamp: RunStamp): Issue {
-  return { ...issue, count: issue.count + 1, lastSeenAt: Math.max(issue.lastSeenAt, stamp.startedAt), cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
+  const next: Issue = { ...issue, count: issue.count + 1, lastSeenAt: Math.max(issue.lastSeenAt, stamp.startedAt), cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
+  const ver = versionKey(stamp);
+  if (ver === undefined) delete next.hitVer; else next.hitVer = ver;
+  return next;
 }
 
 /**
@@ -133,6 +155,8 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
         runIds: [...inWindow.map((r) => r.runId).filter((id) => id !== stamp.runId), stamp.runId].slice(-RUN_IDS_KEPT),
       };
       if (hit.key !== undefined) created.key = hit.key;
+      const ver = versionKey(stamp);
+      if (ver !== undefined) created.hitVer = ver;
       issues.push(created);
       continue;
     }
@@ -144,7 +168,7 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
       next.cameBack = true;
       delete next.resolvedReason;
       delete next.resolvedAt;
-    } else if (existing.state === "snoozed" && existing.snoozedUntil !== undefined && now > existing.snoozedUntil) {
+    } else if (existing.state === "snoozed" && existing.snoozedUntil !== undefined && existing.snoozedUntil <= now) {
       next.state = "open";
       delete next.snoozedUntil;
     }
@@ -156,20 +180,21 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
       if (!isOpenAt(issue, now) || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
       // Recomputed from the scope, not incremented, so applying the same stamp twice is harmless.
       const cleanSince = cleanRunsSince(scope, issue);
-      issues[i] = cleanSince >= THRESHOLDS.autoResolveClean
+      const onNew = cleanRunsOnNewVersion(scope, issue);
+      issues[i] = cleanSince >= THRESHOLDS.autoResolveClean || onNew >= THRESHOLDS.versionCleanRuns
         ? { ...without(issue, "snoozedUntil"), cleanSince, state: "resolved", resolvedReason: "clean", resolvedAt: now }
         : { ...issue, cleanSince };
     });
   }
-  return { v: 1, issues: capped(issues) };
+  return { v: 1, issues: capped(issues, now) };
 }
 
-/** Open Issues with no new run for `ageDays` resolve as aged out; every other state is dropped after as long. */
+/** Issues open at `now` (a lapsed snooze is one) with no new run for `ageDays` resolve as aged out; every other state is dropped after as long. */
 export function ageBook(book: IssueBook, now: number): IssueBook {
   const cutoff = now - THRESHOLDS.ageDays * DAY_MS;
   const issues: Issue[] = [];
   for (const issue of book.issues) {
-    if (issue.state === "open") {
+    if (isOpenAt(issue, now)) {
       issues.push(Math.max(issue.lastSeenAt, issue.reopenedAt ?? 0) >= cutoff ? issue : { ...without(issue, "snoozedUntil"), state: "resolved", resolvedReason: "aged_out", resolvedAt: now });
     } else if (Math.max(issue.lastSeenAt, issue.resolvedAt ?? 0) >= cutoff) issues.push(issue);
   }

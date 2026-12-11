@@ -54,6 +54,8 @@ export const THRESHOLDS = {
   // The next three are this plan's choices; tuned on the Phase 5 printout.
   loopRepeats: 3, errorRateMinTools: 5, errorRate: 0.5,
   issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000,
+  // Stage 3: clean runs, all on a bot version other than the one that last hit an Issue, that close it (spec section 4: "after a bot version change plus clean runs").
+  versionCleanRuns: 2,
   // Stage 3: the most rows one subject keeps in the ring, so a busy chat cannot push a bot's rows out.
   ringPerSubject: 100, issueMax: 200,
   // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
