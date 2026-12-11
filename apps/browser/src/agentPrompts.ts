@@ -15,6 +15,7 @@ import { pageWords, promptView, decideAnswer, decideDismiss, type Decision, type
 import { scanAll, untrustedEnvelope, type InjectionResult } from "./core/injection";
 import { isBlocking, type Prompt } from "./core/prompts";
 import { authHost, hostOf } from "./core/url";
+import { agentRefusal } from "./askAgentNo";
 import { assertNotStopped, BlockedByDialog, CALL, mustBeDriving, pickTab, type Call } from "./agentGuard";
 import { holdForPerson, onPromptQueued, promptsOf, settlePrompt } from "./live";
 import { PENDING_NOTE } from "./automation";
@@ -164,9 +165,13 @@ async function act(tabId: string, p: Prompt, d: Decision, input: PromptInput) {
     case "dialog":
       await wv.answerDialog(p.wvId, p.requestId, d.accept, d.text).catch((e) => { settlePrompt(p.requestId); throw engineGone(e); });
       return done(d.accept ? "accepted" : "dismissed");
-    case "permission":
+    case "permission": {
+      // Labs, Ask from where it asked: the agent's no is left behind for the person, with where it asked from (askAgentNo.ts).
+      const leave = p.kind === "permission" ? agentRefusal(p, t, input.runName) : () => {};
       await wv.answerPermission(p.wvId, p.requestId, false).catch((e) => { settlePrompt(p.requestId); throw engineGone(e); });
+      leave();
       return done("blocked");
+    }
     case "auth-cancel":
       await wv.answerAuth(p.wvId, p.requestId, { cancel: true }).catch((e) => { settlePrompt(p.requestId); throw engineGone(e); });
       return done("cancelled");

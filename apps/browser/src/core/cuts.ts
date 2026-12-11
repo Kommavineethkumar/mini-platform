@@ -97,3 +97,20 @@ export function everywhereFor(list: readonly string[], page: string): { applied:
   const mine = list.filter((s) => s !== page);
   return { applied: mine.filter((s) => !sameCompany(s, page)), spared: mine.filter((s) => sameCompany(s, page)) };
 }
+
+// ---- Let through here (BRW-20, "per-site toggle"): a site cut on every site that one site's pages may still load from,
+// on the person's press, so one broken site does not mean pausing every cut there or lifting the cut everywhere. Kept
+// per page site, the same shape as the cuts (`readCuts`, `withCut`, `cutsFor`).
+
+/** Of the every-site cuts that hold on a page, those let through on its site, and the rest, which still hold. */
+export function letThroughFor(applied: readonly string[], allowed: readonly string[]): { applied: string[]; letThrough: string[] } {
+  return { applied: applied.filter((s) => !allowed.includes(s)), letThrough: applied.filter((s) => allowed.includes(s)) };
+}
+
+/** The map with `site` let through (or cut) on no page site: when a site's every-site cut is lifted its exceptions go
+ *  with it, so cutting it everywhere again later cuts it everywhere. */
+export function withoutSite(map: Cuts, site: string): Cuts {
+  let out = map;
+  for (const page of Object.keys(map)) if (map[page].includes(site)) out = withCut(out, page, site, false);
+  return out;
+}

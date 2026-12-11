@@ -1,7 +1,7 @@
 // Flows TAB-33 and TAB-11, the Browser's pure side: the closed ring keeps when a tab was opened, today's part of it becomes
 // `closed:` sidebar entries with stable ids, and reopening from the sidebar takes exactly those records out of the ring.
 import { describe, expect, it } from "vitest";
-import { CLOSED_CAP, CLOSED_ID, closedEntry, closedIds, closedToday, isClosedId, readClosed, takeClosed, type ClosedTab } from "./closed";
+import { CLOSED_CAP, CLOSED_ID, closedEntry, closedIds, closedToday, isClosedId, readClosed, takeClosedById, type ClosedTab } from "./closed";
 import { CLOSED_SUBTITLE, closedEntries, MAX_ENTRIES, REOPEN_ACTION } from "./sidebar";
 
 const at = (h: number, m = 0, day = 10) => new Date(2026, 11, day, h, m).getTime();
@@ -78,16 +78,16 @@ describe("taking records out of the ring from the sidebar", () => {
   it("takes exactly the ids asked for, in the ring's order, and leaves the rest", () => {
     const list = [rec(3), rec(2), rec(1)];
     const ids = closedIds(list);
-    const { taken, rest } = takeClosed(list, [ids[2] ?? "", ids[0] ?? ""]);
+    const { taken, rest } = takeClosedById(list, [ids[2] ?? "", ids[0] ?? ""]);
     expect(taken.map((e) => e.title)).toEqual(["Page 3", "Page 1"]);
     expect(rest.map((e) => e.title)).toEqual(["Page 2"]);
   });
   it("skips an id that is gone, so a second press reopens nothing twice", () => {
     const list = [rec(3), rec(2)];
     const [first] = closedIds(list);
-    const once = takeClosed(list, [first ?? ""]);
+    const once = takeClosedById(list, [first ?? ""]);
     expect(once.taken).toHaveLength(1);
-    expect(takeClosed(once.rest, [first ?? ""]).taken).toEqual([]);
-    expect(takeClosed(list, ["closed:nope"])).toEqual({ taken: [], rest: list });
+    expect(takeClosedById(once.rest, [first ?? ""]).taken).toEqual([]);
+    expect(takeClosedById(list, ["closed:nope"])).toEqual({ taken: [], rest: list });
   });
 });

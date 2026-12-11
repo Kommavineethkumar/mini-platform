@@ -456,6 +456,20 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(host.querySelector(".tb.sub form.sheet.compact")).toBeTruthy();
   });
 
+  it("marks a stained request in the strip's Needs you row, named by the Stain hint (Labs Stain)", async () => {
+    const HINT = "Carries a value from harbourferries.example";
+    m.mini.view.slot = "dock";
+    const ask = { id: "rq3", kind: "action", summary: "Send the claim", risk: "medium" as const, actor: { kind: "agent" }, createdAt: Date.now(), expiresAt: Date.now() + 60_000 };
+    m.state.snap = snapshot({ requests: [{ ...ask, stainHint: HINT }] });
+    await mountDesktop();
+    await click(btn("1 Need You"));
+    const mark = host.querySelector(".req-row .req-stain-mark");
+    expect(mark?.getAttribute("role")).toBe("img");
+    expect(mark?.getAttribute("aria-label")).toBe(HINT);
+    expect(host.querySelector(".req-row")?.getAttribute("aria-label")).toBe(`Send the claim. ${HINT}`);
+    expect([...host.querySelectorAll(".req-row button")].map((b) => b.textContent?.trim())).toEqual(["Don't allow", "Allow once"]);
+  });
+
   it.each([true, false])("requires context support for actions on an older Host (missing route: %s)", async (missingRemote) => {
     m.state.missingRemote = missingRemote;
     m.state.snap = fixtureSnapshot();
@@ -701,6 +715,29 @@ describe("phone remote over a relay pairing link", () => {
       await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
       expect(host.querySelector(".m-body .req-agent-id")).toBeNull();
       expect(host.textContent).not.toContain("agent/dev.mini.agent");
+      expect(cardButtons()).toEqual(["Review"]);
+    });
+
+    it("says a send carries a value a page showed, by site, under the cells, with the same buttons (Labs Stain)", async () => {
+      const HINT = "Carries a value from harbourferries.example";
+      await phoneWith(snapshot({ requests: [{ ...sendReq, stainHint: HINT }] }));
+      const line = host.querySelector(".m-body .req .req-stain");
+      expect(line?.textContent).toBe(HINT);
+      expect(line?.querySelector(".req-stain-mark")?.getAttribute("aria-hidden")).toBe("true");
+      expect(line?.querySelector("button")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+      // Without the host's hint (the lab off, or nothing a page showed): no line.
+      await phoneWith(snapshot({ requests: [sendReq] }));
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(cardButtons()).toEqual(["Don't allow", "Allow once"]);
+    });
+
+    it("hides the Stain hint with the other details when details are off (Labs Stain)", async () => {
+      const remote = { ...REMOTE_APP, settingsValues: { ...REMOTE_APP.settingsValues, requestDetails: false } };
+      const base = snapshot({ requests: [{ ...sendReq, stainHint: "Carries a value from harbourferries.example" }] });
+      await phoneWith({ ...base, apps: base.apps.map((a) => (a.id === "dev.mini.remote" ? remote : a)) });
+      expect(host.querySelector(".m-body .req-stain")).toBeNull();
+      expect(host.textContent).not.toContain("harbourferries.example");
       expect(cardButtons()).toEqual(["Review"]);
     });
 

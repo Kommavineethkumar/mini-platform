@@ -8,7 +8,7 @@ const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
 vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
-const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], every: [] as [string, string, boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
+const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], calls: [] as [string, string, boolean][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -18,8 +18,11 @@ vi.mock("../xrayCuts", async () => {
     privatePaused: signal([]),
     everywhere: signal([]),
     privateEverywhere: signal([]),
+    letThrough: signal({}),
+    privateLetThrough: signal({}),
     cutUnsupported: signal(new Set()),
-    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared }),
+    cutsForPage: () => ({ page: cutState.page, sites: cutState.sites, isPrivate: cutState.isPrivate, paused: cutState.paused, pausedOutside: cutState.pausedOutside, everywhere: cutState.everywhere, everywhereOutside: cutState.everywhereOutside, spared: cutState.spared, letThrough: cutState.letThrough, letThroughOutside: cutState.letThroughOutside }),
+    setLetThrough: (id: string, site: string, on: boolean) => { cutState.lets.push([id, site, on]); },
     setEverywhere: (id: string, site: string, on: boolean) => { cutState.every.push([id, site, on]); },
     setPaused: (id: string, on: boolean) => { cutState.pauses.push([id, on]); },
     reloadPage: async (id: string) => { cutState.reloads.push(id); },
@@ -27,7 +30,7 @@ vi.mock("../xrayCuts", async () => {
     setCuts: (id: string, sites: string[], cut: boolean) => { for (const site of sites) cutState.calls.push([id, site, cut]); },
   };
 });
-const { XraySection, XRAY_FIRST, cutNote, sparedNote } = await import("./XraySection");
+const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote } = await import("./XraySection");
 
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -224,13 +227,13 @@ describe("X-ray in site information", () => {
     await act(async () => { inPart("Cut everywhere")[0].click(); });
     expect(cutState.every).toEqual([["wv_1", "px.test", true]]);
     expect(cutState.calls, "nothing else changes").toEqual([]);
-    await act(async () => { (part().querySelector(".xray-everywhere button") as HTMLButtonElement).click(); });
+    await act(async () => { ([...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].find((b) => b.textContent === "Uncut") as HTMLButtonElement).click(); });
     expect(cutState.every.at(-1)).toEqual(["wv_1", "doubleclick.net", false]);
 
     render(null, root);
     cutState.isPrivate = true; cutState.everywhereOutside = ["doubleclick.net"];
     await show();
-    expect(part().querySelector(".xray-everywhere button"), "a private tab can't lift a saved one").toBeNull();
+    expect([...part().querySelectorAll(".xray-everywhere button")].map((b) => b.textContent), "a private tab can't lift a saved one").toEqual(["Let through here"]);
     expect(part().querySelector(".xray-everywhere")?.textContent).toContain("Uncut from a regular tab");
     expect(inPart("Cut everywhere")[0].title).toBe("Cut px.test on every site in private tabs, until the Browser closes");
 
@@ -242,5 +245,39 @@ describe("X-ray in site information", () => {
     expect(sparedNote("youtube.com", ["doubleclick.net", "google-analytics.com"])).toBe("doubleclick.net and google-analytics.com aren't cut here: Google runs them and youtube.com.");
     expect(sparedNote("news.test", [])).toBe("");
     cutState.page = ""; cutState.spared = [];
+  });
+
+  it("lets a site cut on every site through on this site on a press, lists it with Cut here again, and keeps Reload", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = ["doubleclick.net", "px.test"]; cutState.letThrough = []; cutState.lets = []; cutState.every = []; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [] });
+    await show();
+    const part = () => root.querySelector(".xray-cut") as HTMLElement;
+    const let_ = () => [...part().querySelectorAll<HTMLButtonElement>(".xray-everywhere button")].filter((b) => b.textContent === "Let through here");
+    expect(let_(), "each site cut on every site can be let through here").toHaveLength(2);
+    expect(let_()[1].title).toBe("Let pages of news.test load from px.test. It stays cut on every other site.");
+    await act(async () => { let_()[1].click(); });
+    expect(cutState.lets).toEqual([["wv_1", "px.test", true]]);
+    expect(cutState.every, "the every-site cut is untouched").toEqual([]);
+    expect(part().querySelector(".xray-let"), "nothing is listed until the state says so").toBeNull();
+
+    render(null, root);
+    cutState.everywhere = ["doubleclick.net"]; cutState.letThrough = ["px.test"];
+    await show();
+    const list = part().querySelector(".xray-let") as HTMLElement;
+    expect(list.getAttribute("aria-label")).toBe("Let through on news.test");
+    expect(part().textContent).toContain("Let through on news.test");
+    expect(part().textContent).toContain(letThroughNote("news.test"));
+    await act(async () => { ([...list.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Cut here again") as HTMLButtonElement).click(); });
+    expect(cutState.lets.at(-1)).toEqual(["wv_1", "px.test", false]);
+
+    render(null, root);
+    cutState.everywhere = []; cutState.isPrivate = true; cutState.letThroughOutside = ["px.test"];
+    await show();
+    expect(part().querySelector(".xray-let button"), "a private tab can't cut again what a regular tab let through").toBeNull();
+    expect(part().querySelector(".xray-let")?.textContent).toContain("Cut again from a regular tab");
+    const btns = [...part().querySelectorAll("button")].map((b) => b.textContent);
+    expect(btns, "nothing is cut here, so no pause, but Reload stays").toEqual(["Reload"]);
+    expect(letThroughNote("shop.test")).toBe("Pages of shop.test load from these sites, which stay cut on every other site. Reload to see this page with them.");
+    cutState.page = ""; cutState.letThrough = []; cutState.letThroughOutside = []; cutState.isPrivate = false;
   });
 });

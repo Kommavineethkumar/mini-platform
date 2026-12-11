@@ -6,6 +6,8 @@
 // asked again; nothing the Agent or the Portal may do changes.
 // The Browser hears the same word (STA-02 page failed to open, STA-03 page crashed twice; apps/browser/src/premended.ts): a
 // page that did not open is then drawn as the three-part card, with the buttons it already had, each only on a press.
+// Editor hears it too (STA-17 storage full or write failed; apps/editor/src/premended.ts): a save that failed is then the
+// three-part card, whose one button (Try again or Save a copy) runs only on a press.
 import { effect } from "@preact/signals";
 import { labPremended } from "../state/labSignals";
 import { broadcast, onFrameReady, post } from "./bridge";
@@ -14,16 +16,18 @@ import { broadcast, onFrameReady, post } from "./bridge";
 export const PORTAL_APP = "dev.mini.portal";
 /** The Browser app (its manifest id). */
 export const BROWSER_APP = "dev.mini.browser";
+/** The Editor app (its manifest id). */
+export const EDITOR_APP = "dev.mini.editor";
 /** The apps told whether the lab is on. */
-const TOLD: ReadonlySet<string> = new Set([PORTAL_APP, BROWSER_APP]);
+const TOLD: ReadonlySet<string> = new Set([PORTAL_APP, BROWSER_APP, EDITOR_APP]);
 
-/** The command the Portal and the Browser listen for (apps/portal/src/premended.ts, apps/browser/src/premended.ts). */
+/** The command the Portal, the Browser and Editor listen for (each app's src/premended.ts). */
 export const PREMENDED_COMMAND = "labs.premended";
 
 const message = (on: boolean) => ({ type: "command", name: PREMENDED_COMMAND, args: { on } });
 
 let wired = false;
-/** Keep the Portal's and the Browser's frames told whether Pre-mended is on. Idempotent. */
+/** Keep the Portal's, the Browser's and Editor's frames told whether Pre-mended is on. Idempotent. */
 export function wirePremendedPortal(): void {
   if (wired) return;
   wired = true;
@@ -36,6 +40,6 @@ export function wirePremendedPortal(): void {
     last = on;
     broadcast(message(on), (c) => TOLD.has(c.appId));
   });
-  // A new Portal or Browser document (first load or a reload) starts off; it hears only when the lab is on.
+  // A new Portal, Browser or Editor document (first load or a reload) starts off; it hears only when the lab is on.
   onFrameReady((ctx) => { if (TOLD.has(ctx.appId) && labPremended.peek()) post(ctx, message(true)); });
 }

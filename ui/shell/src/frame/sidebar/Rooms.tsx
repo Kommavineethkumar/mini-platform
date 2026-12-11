@@ -29,6 +29,7 @@ import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
+import { canReopen, reopenKin } from "./kinReopen";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
@@ -397,7 +398,9 @@ const KIN_INDENT_MAX = 4;
  * than one step the row itself is shown in its place, and each step is indented a little. Arrow keys move between them,
  * Enter opens one that is still open, Escape (or Done) puts everything back. An open Browser relative also has "Open
  * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
- * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo.
+ * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo. A
+ * closed Browser tab on the thread has "Reopen" (kinReopen.ts): the Browser brings it back with the same id, in the
+ * background, on the person's press, with Undo.
  */
 export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -446,6 +449,13 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
           </span>
           {away && <span class="rm-dot" style={{ background: roomColor(away) }} aria-hidden="true" />}
         </button>
+        {canReopen(r) && (
+          // A closed tab on the thread: bring it back, in the background, on the person's press (kinReopen.ts), with Undo.
+          <button type="button" class="rm-kin-beside rm-kin-reopen" title={`Reopen ${kinName(r)}`} aria-label={`Reopen ${kinName(r)}`}
+            onClick={() => { void reopenKin(r, kinName(r)); }}>
+            <Icon name="history" size={13} />
+          </button>
+        )}
         {canOpenBeside(entry, r) && (
           <button type="button" class="rm-kin-beside" title={`Open beside ${entry.title}`} aria-label={`Open ${kinName(r)} beside ${entry.title}`}
             onClick={() => { openKinBeside(entry, r); }}>

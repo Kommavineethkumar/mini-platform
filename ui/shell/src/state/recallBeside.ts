@@ -69,16 +69,21 @@ function relationIn(words: readonly string[]): { clue: BesideClue; at: number } 
 export type BesideClueKey = "thing" | "near" | "time";
 
 /** A typed "beside" search read whole: the clue, the time, and how sure the person said each part was. */
-export interface BesideQuery { clue: BesideClue; time?: TimeSpec; levels: ReadonlyMap<BesideClueKey, "sure" | "maybe"> }
+export interface BesideQuery {
+  clue: BesideClue; time?: TimeSpec; levels: ReadonlyMap<BesideClueKey, "sure" | "maybe">;
+  /** With `part`: how sure each part of the thing's words was said to be, by the part `part` gave its words. */
+  parts?: ReadonlyMap<string, "sure" | "maybe">;
+}
 
 /**
  * Read a typed "beside" search with its how-sure words ("the PDF definitely left of Notes, I think Tuesday"): the words
  * come out first (`readSureness`) and mark the clue that follows them, or for "for sure" the one before (`assignSureness`).
  * The relation and the neighbour are one clue, so "definitely left of Notes" and "left of Notes for sure" both mark it.
  * `fits` keeps only the thing and neighbour words that name something; a mark never lands on a word that was left out.
- * Null without a relation and a neighbour.
+ * `part` names the part of the thing each of its words speaks of ("kind" or "name" in the sketch), so "the budget
+ * definitely table" and "definitely the budget table" mark different parts (`parts`). Null without a relation and a neighbour.
  */
-export function readBesideQuery(query: string, now: number, fits: (w: string) => boolean = () => true): BesideQuery | null {
+export function readBesideQuery(query: string, now: number, fits: (w: string) => boolean = () => true, part?: (w: string) => string): BesideQuery | null {
   const { words: all, marks } = readSureness(clueWords(query));
   const { time, rest, restAt } = readTime(all, now);
   const found = relationIn(rest);
@@ -93,7 +98,12 @@ export function readBesideQuery(query: string, now: number, fits: (w: string) =>
   });
   if (time) all.forEach((_, i) => { if (!restAt.includes(i)) spots.push({ at: i, key: "time" }); });
   const levels = assignSureness(marks, spots) as Map<BesideClueKey, "sure" | "maybe">;
-  return { clue, ...(time ? { time } : {}), levels };
+  if (!part) return { clue, ...(time ? { time } : {}), levels };
+  // The thing's words split into parts (what kind it was, words of its name): a how-sure word marks the part it stands by.
+  const split = spots.map((x) => (x.key === "thing" ? { at: x.at, key: `thing:${part(rest[restAt.indexOf(x.at)] ?? "")}` } : x));
+  const parts = new Map<string, "sure" | "maybe">();
+  for (const [k, v] of assignSureness(marks, split)) if (k.startsWith("thing:")) parts.set(k.slice("thing:".length), v);
+  return { clue, ...(time ? { time } : {}), levels, parts };
 }
 
 /** Where view `a` stood relative to view `b` of the same layout: the side, and whether they touched. Null if neither. */

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { LOCK_TITLE, PHONE_DECISIONS, agentIdOf, needsPresence, phoneForm } from "../src/approval";
+import { LOCK_TITLE, PHONE_DECISIONS, STAIN_HINT_MAX, agentIdOf, needsPresence, phoneForm, stainHintOf } from "../src/approval";
 import { presenceCheck } from "../src/presence";
 import type { RemotePendingRequest } from "../src/protocol";
 
@@ -91,5 +91,26 @@ describe("Face ID or a fingerprint", () => {
     expect(await presenceCheck({ confirm: () => true } as never)("x")).toBe(true);
     expect(await presenceCheck({ confirm: () => false } as never)("x")).toBe(false);
     expect(await presenceCheck({} as never)("x")).toBe(false);
+  });
+});
+
+describe("the Stain hint on the phone (Labs Stain)", () => {
+  const HINT = "Carries a value from harbourferries.example";
+
+  it("carries the host's hint on the stacked form, never on the lock form, and changes no offer", () => {
+    const f = phoneForm(req({ risk: "medium", stainHint: HINT }));
+    expect(f.stain).toBe(HINT);
+    expect(f.offers).toEqual(phoneForm(req({ risk: "medium" })).offers);
+    expect(phoneForm(req({ stainHint: HINT, card: { blocked: "Only Don't allow." } })).stain).toBe(HINT);
+    expect(phoneForm(req({ stainHint: HINT, card: { blocked: "Only Don't allow." } })).offers).toEqual(["deny"]);
+    expect(phoneForm(req({ stainHint: HINT }), { details: false }).stain).toBeUndefined();
+    expect(phoneForm(req()).stain).toBeUndefined();
+  });
+
+  it("reads the hint defensively: one line, bounded, a string or nothing", () => {
+    expect(stainHintOf(`  ${HINT}\n `)).toBe(HINT);
+    expect(stainHintOf(42)).toBeUndefined();
+    expect(stainHintOf("   ")).toBeUndefined();
+    expect([...(stainHintOf("x".repeat(500)) ?? "")].length).toBe(STAIN_HINT_MAX);
   });
 });

@@ -1,6 +1,7 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, popClosed, pushClosed, readClosed, takeClosed, type ClosedTab } from "./core/closed";
+import { closedEntry, isTabId, popClosed, pushClosed, readClosed, takeClosed, takeClosedById, type ClosedTab } from "./core/closed";
+import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
 import { INTERNAL_SCHEME, isInternal } from "./core/url";
@@ -82,7 +83,7 @@ export async function closeTab(id: string) {
 export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
   const taken = await closedSerial(async () => {
     const list = await readStored();
-    const pick = ids ? takeClosed(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
+    const pick = ids ? takeClosedById(list, ids) : (() => { const { entry, rest } = popClosed(list); return { taken: entry ? [entry] : [], rest }; })();
     if (!pick.taken.length) { keepClosed(list); return []; }
     await mini.kv.set(KV.closed, pick.rest);
     keepClosed(pick.rest);
@@ -114,6 +115,37 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
 /** Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
   return (await reopenClosed())[0]?.entry ?? null;
+}
+
+/**
+ * Kin (labs.kin): "Reopen" on a closed relative in a pulled thread, on the person's press. Brings back that one closed tab,
+ * with its own id, address, title, scroll, profile and where it was opened from, in the background (the tab in front stays in
+ * front), in its group when that group still exists. Answers the tab's id and the Undo action (`kin:reclose:<openedAt>`), or
+ * null when the tab is no longer kept with its id, or a tab with that id is open.
+ */
+export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo: string } | null> {
+  if (!isTabId(tabId) || tabs.value.tabs.some((t) => t.id === tabId)) return null;
+  const entry = await closedSerial(async () => {
+    const { entry: e, rest } = takeClosed(await readStored(), tabId);
+    if (!e) return null;
+    await mini.kv.set(KV.closed, rest);
+    closedCount.value = rest.length;
+    return e;
+  });
+  if (!entry) return null;
+  const eg = entry.group;
+  const group = eg && !entry.pinned
+    ? (tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name))?.id ?? null
+    : null;
+  const now = Date.now();
+  await dispatch({
+    type: "open", id: tabId, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: false, now,
+    ...(entry.parentId ? { parentId: entry.parentId } : {}), ...(entry.openedBy ? { openedBy: entry.openedBy } : {}),
+    ...(entry.profile ? { profile: entry.profile } : {}),
+  });
+  if (!tabs.value.tabs.some((t) => t.id === tabId && t.openedAt === now)) return null;
+  if (entry.scroll) restoreScrollOnLoad(tabId, entry.scroll);
+  return { ids: [tabId], undo: `${KIN_RECLOSE_ACTION}${now}` };
 }
 
 export async function duplicateTab(id: string) {

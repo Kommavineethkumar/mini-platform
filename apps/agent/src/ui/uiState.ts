@@ -354,6 +354,12 @@ export interface UiState {
    * address the person replaced and the clean address they picked. Memory only; the host's request is the record.
    */
   stainSwapped?: Record<string, { from: string; to: string }[]>;
+  /**
+   * Stain (labs): the notes the person swapped a page's address in from a request card ("Swap in the note too"), keyed by
+   * note id and the page's address: what the note said before, when the swap was written, and when it was pressed (Undo
+   * stays 10 seconds). Memory only; Notes keeps its own earlier versions in History.
+   */
+  stainNoteSwaps?: Record<string, { note: string; from: string; to: string; before: string; updatedAt: number; at: number }>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */

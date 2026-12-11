@@ -8,6 +8,7 @@ import type { IslandKind } from "./island";
 import { decideShown } from "../api/client";
 import { appById, failToast, islands, openView, pendingRequests, refreshRequests, toast } from "./store";
 import { decideRefusal } from "./trustModel";
+import { stainLabOn } from "./stainLab";
 
 // The same test as `agentApp` in the store, but over every installed app, not only the launchable ones.
 const isAgent = (appId: string) => appById.value.get(appId)?.manifest.category === "agent" || appId.split(".").pop() === "agent";
@@ -26,6 +27,7 @@ export const agentInbox = computed<AgentGroup[]>(() => agentGroups({
   finished: finishedRuns.value,
   isAgent,
   nameOf,
+  stainLab: stainLabOn.value,
 }));
 
 /** Open an agent's app, and let go of its finished run: the person has seen it. */

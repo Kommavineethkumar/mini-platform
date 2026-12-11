@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>() }));
+const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, savedLet: [] as unknown[], storedLet: {} as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>() }));
 vi.mock("./state", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -18,8 +18,8 @@ vi.mock("./pages", async () => ({
 vi.mock("./mini", () => ({
   mini: {
     kv: {
-      get: async (k: string) => (k === "browser.xrayPaused" ? h.storedPaused : k === "browser.xrayEverywhere" ? h.storedEverywhere : { "news.test": ["ads.test"] }),
-      set: async (k: string, v: unknown) => { (k === "browser.xrayPaused" ? h.savedPaused : k === "browser.xrayEverywhere" ? h.savedEverywhere : h.saved).push(v); },
+      get: async (k: string) => (k === "browser.xrayPaused" ? h.storedPaused : k === "browser.xrayEverywhere" ? h.storedEverywhere : k === "browser.xrayLetThrough" ? h.storedLet : { "news.test": ["ads.test"] }),
+      set: async (k: string, v: unknown) => { (k === "browser.xrayPaused" ? h.savedPaused : k === "browser.xrayEverywhere" ? h.savedEverywhere : k === "browser.xrayLetThrough" ? h.savedLet : h.saved).push(v); },
     },
   },
 }));
@@ -34,7 +34,7 @@ vi.mock("./webview", () => ({
   },
 }));
 
-const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests } = await import("./xrayCuts");
+const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
 const emit = (e: unknown) => { for (const f of h.listeners) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
@@ -176,5 +176,53 @@ describe("X-ray cuts", () => {
     settings.value = { labsXray: false };
     expect(h.blocked, "off: every page is told to block nothing").toEqual([["w1", []], ["w2", []], ["w3", []]]);
     expect(cutsForPage("w3").everywhere).toEqual([]);
+  });
+
+  it("lets a site cut on every site through on one site on a press: only that site's pages load from it, and lifting the every-site cut drops the exception", async () => {
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.saved.length = 0; h.savedEverywhere.length = 0; h.savedLet.length = 0; h.refuse.clear();
+    h.storedPaused = [];
+    h.storedEverywhere = ["doubleclick.net", "px.test"];
+    h.storedLet = { "shop.test": ["px.test", "Bad Site"], "x y": ["px.test"] };
+    settings.value = { labsXray: true };
+    startXrayCuts();
+    await settle();
+    expect(cutsForPage("w3"), "a saved exception is read back, the bad entries dropped").toMatchObject({ page: "shop.test", everywhere: ["doubleclick.net"], letThrough: ["px.test"], letThroughOutside: [] });
+    expect(h.blocked.filter(([id]) => id === "w3").at(-1), "shop.test's pages are not told to block it").toEqual(["w3", ["doubleclick.net"]]);
+
+    h.blocked.length = 0;
+    setLetThrough("w1", "doubleclick.net", true);
+    expect(h.savedLet.at(-1)).toEqual({ "shop.test": ["px.test"], "news.test": ["doubleclick.net"] });
+    expect(cutsForPage("w1")).toMatchObject({ sites: ["ads.test"], everywhere: ["px.test"], letThrough: ["doubleclick.net"] });
+    expect(h.blocked, "only pages of news.test change; it stays cut on shop.test").toEqual([["w1", ["ads.test", "px.test"]], ["w2", ["ads.test", "px.test"]]]);
+    expect(cutsForPage("w2"), "a saved exception holds in a private tab, cut again from a regular one").toMatchObject({ letThrough: ["doubleclick.net"], letThroughOutside: ["doubleclick.net"] });
+
+    const saves = h.savedLet.length;
+    setLetThrough("w1", "nothing-cut.test", true);
+    setLetThrough("w1", "ads.test", true);
+    expect(h.savedLet.length, "only a site cut on every site can be let through").toBe(saves);
+    expect(cutsForPage("w1").sites, "this site's own cut stays").toEqual(["ads.test"]);
+
+    h.blocked.length = 0;
+    setLetThrough("w2", "px.test", true);
+    expect(h.savedLet.length, "from a private tab it is never saved").toBe(saves);
+    expect(cutsForPage("w2")).toMatchObject({ everywhere: [], letThrough: ["doubleclick.net", "px.test"], letThroughOutside: ["doubleclick.net"] });
+    expect(cutsForPage("w1").everywhere, "and holds in private tabs only").toEqual(["px.test"]);
+    expect(h.blocked).toEqual([["w2", ["ads.test"]]]);
+
+    h.blocked.length = 0;
+    setLetThrough("w1", "doubleclick.net", false);
+    expect(h.savedLet.at(-1), "Cut here again").toEqual({ "shop.test": ["px.test"] });
+    expect(h.blocked).toEqual([["w1", ["ads.test", "doubleclick.net", "px.test"]], ["w2", ["ads.test", "doubleclick.net"]]]);
+
+    h.blocked.length = 0;
+    setEverywhere("w1", "px.test", false);
+    expect(h.savedLet.at(-1), "lifting the every-site cut drops its exceptions").toEqual({});
+    expect(cutsForPage("w2").letThrough, "the private one too").toEqual([]);
+    setEverywhere("w1", "px.test", true);
+    expect(cutsForPage("w3").everywhere, "so cutting it everywhere again cuts it on shop.test too").toEqual(["doubleclick.net", "px.test"]);
+
+    settings.value = { labsXray: false };
+    expect(cutsForPage("w3")).toMatchObject({ everywhere: [], letThrough: [] });
   });
 });

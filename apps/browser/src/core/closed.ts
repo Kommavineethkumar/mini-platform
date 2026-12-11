@@ -2,6 +2,11 @@
 // address, title, group and scroll position. Pure. Private tabs, agent tabs and the blank start page are never recorded.
 // The same ring is what the core sidebar lists as today's closed tabs (flows TAB-33 and TAB-11): each is published as a
 // `closed:` entry, and reopening one from there takes it out of the ring the way Shift+Cmd+T does (`takeClosed`).
+//
+// Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
+// pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
+// opened from it, and the room that remembers it, find it on the thread again. Ids only.
+import { isOpenedBy, type OpenedBy } from "./kinOpened";
 
 export const CLOSED_CAP = 20;
 
@@ -15,13 +20,22 @@ export interface ClosedTab {
   /** When the tab was opened (ms), so the sidebar's time ribbon can say it was open at an hour. Absent in older records. */
   openedAt?: number;
   closedAt: number;
+  /** Kin: the closed tab's own id, so "Reopen" on a pulled thread brings back this one tab, with the same id. */
+  tabId?: string;
+  /** Kin: the tab it was opened from, and the row in another app it was opened from (`Tab.openedBy`). */
+  parentId?: string;
+  openedBy?: OpenedBy;
 }
 
 interface Closing {
   url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
+  id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
 
 const validOpened = (t: unknown, closedAt: number): t is number => typeof t === "number" && Number.isFinite(t) && t > 0 && t <= closedAt;
+
+/** A tab id as the Browser makes them, read back from storage or from the shell. */
+export const isTabId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
 
 /** The record for a tab being closed, or null when it must not be remembered. */
 export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string }[], scroll: { x: number; y: number } | undefined, now: number): ClosedTab | null {
@@ -35,6 +49,9 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     ...(t.profile ? { profile: t.profile } : {}),
     ...(validOpened(t.openedAt, now) ? { openedAt: t.openedAt } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
+    ...(isTabId(t.id) ? { tabId: t.id } : {}),
+    ...(isTabId(t.parentId) && t.parentId !== t.id ? { parentId: t.parentId } : {}),
+    ...(t.openedBy && isOpenedBy(t.openedBy) ? { openedBy: { appId: t.openedBy.appId, id: t.openedBy.id } } : {}),
   };
 }
 
@@ -48,6 +65,16 @@ export function popClosed(list: readonly ClosedTab[]): { entry: ClosedTab | null
   return { entry: list[0] ?? null, rest: list.slice(1) };
 }
 
+/**
+ * Kin's "Reopen": take the one closed tab with this id out of the list (the newest record of it), or null when it is no longer
+ * kept (it fell off the end, was reopened already, or was closed before closed tabs kept their id).
+ */
+export function takeClosed(list: readonly ClosedTab[], tabId: string): { entry: ClosedTab | null; rest: ClosedTab[] } {
+  const at = list.findIndex((x) => x.tabId === tabId);
+  const entry = at < 0 ? undefined : list[at];
+  return entry === undefined ? { entry: null, rest: [...list] } : { entry, rest: [...list.slice(0, at), ...list.slice(at + 1)] };
+}
+
 /** Whatever storage holds, as a safe list (a bad entry is dropped, not thrown on). */
 export function readClosed(raw: unknown): ClosedTab[] {
   if (!Array.isArray(raw)) return [];
@@ -56,7 +83,9 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}) });
+    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
+      ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
+      ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
   }
   return out.slice(0, CLOSED_CAP);
 }
@@ -100,7 +129,7 @@ export function closedToday(list: readonly ClosedTab[], now: number): { id: stri
  * Take the records with these sidebar ids out of the ring (one reopen each, like Shift+Cmd+T's pop). `taken` keeps the
  * ring's order (newest first); an id that is not in the ring any more is skipped, so a second press reopens nothing twice.
  */
-export function takeClosed(list: readonly ClosedTab[], ids: readonly string[]): { taken: ClosedTab[]; rest: ClosedTab[] } {
+export function takeClosedById(list: readonly ClosedTab[], ids: readonly string[]): { taken: ClosedTab[]; rest: ClosedTab[] } {
   const want = new Set(ids);
   const all = closedIds(list);
   const taken: ClosedTab[] = [], rest: ClosedTab[] = [];
