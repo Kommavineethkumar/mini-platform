@@ -53,7 +53,7 @@ import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
-import { parseSlash, skillAttachment } from "../core/skills";
+import { parseSlash, skillAttachment, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
@@ -1062,6 +1062,24 @@ export class Controller {
       return;
     }
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+  }
+
+  /**
+   * Start a skill from a palette (SRC-21: the Agent's own ⌘K, or the shell's palette through `palette.skill`): `/name ` goes
+   * at the start of the message box, the draft after it, exactly as picking it from "/" leaves it. Nothing is sent. The
+   * person chose it, so it is their own words (never noted as handed in). Only a skill "/" would list here can start.
+   */
+  startSkill(name: string): { ok: true } | { ok: false; reason: string } {
+    const skill = usableSkills(this.state.skills ?? []).find((s) => s.name === name);
+    if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
+    this.set({ prefill: { text: `/${skill.name} `, n: (this.state.prefill?.n ?? 0) + 1, skill: skill.name } });
+    return { ok: true };
+  }
+
+  /** The skills "/" lists here, for the shell's palette (`palette.skills`); read again when none are known yet. */
+  async paletteSkills(): Promise<SkillInfo[]> {
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    return this.state.skills ?? [];
   }
 
   /** The composer calls this once it has put the prefill in the textarea. */

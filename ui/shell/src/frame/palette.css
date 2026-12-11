@@ -152,3 +152,9 @@
 /* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
 /* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); }
 /* style-ok: #000 is mask alpha, not a colour */ .pal-list[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+
+/* Search this workspace (SRC-20): the scope it searches, the way to widen, and each app's heading with its icon and count. */
+.pal-scoped { justify-content: space-between; }
+.pal-scoped-label { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-meta); }
+.pal-sec-app { display: flex; align-items: center; gap: var(--sp-15); }
+.pal-sec-count { margin-left: auto; font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }

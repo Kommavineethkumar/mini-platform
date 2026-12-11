@@ -4,6 +4,7 @@ import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BUILTIN_TEMPLATES } from "../core/templates";
+import { sourceLabel, usable } from "../core/skills";
 import { streamOn } from "../core/stream/gate";
 import { nightCrewOn } from "../core/nightcrew";
 import { INTERACTION_MODES, type Mode } from "../core/types";
@@ -137,6 +138,11 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
     seen.add(t.name);
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
   }
+  // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
+  for (const sk of usable(s.skills ?? [])) {
+    out.push({ id: `skill.${sk.name}`, label: `Skill: /${sk.name}`, group: "Skills", icon: "wand", sub: [sk.description.replace(/\s+/g, " ").trim().slice(0, 140), `from ${sourceLabel(sk.source, sk.scope)}`].filter(Boolean).join(" · "), words: "skill run slash",
+      run: () => { const r = c.startSkill(sk.name); if (!r.ok) c.set({ error: r.reason }); } });
+  }
   for (const x of s.convs.filter((x) => !x.archived && x.id !== conv?.id).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 30)) {
     out.push({ id: `open.${x.id}`, label: x.title, group: x.bot ? "Bots" : "Chats", icon: x.bot ? "agent" : "note", sub: x.bot ? x.botRole || "Bot" : "Open chat", words: "open go to", ...(x.bot ? { botId: x.id } : {}), run: () => c.open(x.id) });
   }
@@ -182,8 +188,8 @@ function PaletteDialog({ c, s, onTasks }: { c: Controller; s: UiState; onTasks?:
   return (
     <div class="ag-palette-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div ref={ref} class="ag-palette" role="dialog" aria-modal="true" aria-label="Command palette">
-        <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats and bots"
-          aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats and bots" value={q} autoComplete="off" spellcheck={false}
+        <input ref={input} class="ag-palette-input" type="text" role="combobox" aria-expanded="true" aria-controls="ag-palette-list" aria-autocomplete="list" aria-label="Search commands, chats, bots and skills"
+          aria-activedescendant={list[active] ? `ag-pal-${active}` : undefined} placeholder="Search commands, chats, bots and skills" value={q} autoComplete="off" spellcheck={false}
           onInput={(e) => { setQ(e.currentTarget.value); setSel(0); }}
           onKeyDown={(e) => {
             if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;

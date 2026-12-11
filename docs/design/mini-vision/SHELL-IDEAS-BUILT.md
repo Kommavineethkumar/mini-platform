@@ -4130,3 +4130,53 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   `browserShortcutCommand`, the native app menu and the ⌘/ sheet's reserved list) ⌘Y and Ctrl+H do nothing yet. Zoom is
   per host, not per project profile. Undo after a range deletion is rare (only when the host held none of the rows). Not
   looked at in a running Mini window. BUILD.md's four rows still say Partial.
+
+## Flows SRC-20 and SRC-21: search this workspace grouped by app, and the Agent's skills as palette rows (`command.html#flow=SRC-20`, `#flow=SRC-21`; on by default, no Labs entry)
+
+- Was on main: "Search this workspace…" (palette command, keyboard command) only opened the palette in its "All" scope,
+  where the workspace's tabs, Editor files, chats, notes, files, tasks, recipes and bots sat under their kinds ("Open
+  tabs", "Agent chats") among commands and apps, with nothing saying what was searched. Skills reached the Agent only
+  through its composer's "/" and "@" and the hero chips; neither the Agent's own ⌘K palette nor the shell's listed them.
+- Built, SRC-20: opened as "Search this workspace" (`openWorkspaceSearch(q, true)`; the command and the palette row), the
+  palette is scoped: a line under the field says "Scoped to <workspace>" with a "Search everything" button, the field
+  reads "Search <workspace>", and the list holds only what the workspace's apps found, grouped under each app's name with
+  its icon and count ("Browser, 2 results" to a screen reader). Within an app the rows keep the order the palette lists
+  them in anyway (by kind, then as the app answered), so the keyboard, ⌘1–9 and Return walk them as before; apps come in
+  the order of their first row. With fewer than two characters it says what it can search; while the search is on its
+  way, "Searching <workspace>…"; with nothing found, "Nothing in <workspace> matches …". "Search everything" widens to
+  the whole palette (commands, apps, pages, the ask, the web) with the same text and the same workspace results under
+  their kinds; picking another scope widens too. Other workspaces are never searched (P8: a result only opens in the
+  workspace it came from). The scope ends when the palette closes, by any route. Opened any other way (⌘K, a pasted call
+  line, the native menu) the palette is unchanged; the Reel lab steps aside while scoped.
+- Built, SRC-21: with the Agent's pane focused, the shell's palette asks that pane for its skills (`palette.skills`) and
+  lists them under "Skills in Agent": `/name`, the one-line description and where it comes from ("from your skills
+  folder"). With nothing typed the first five lead (after the pane's own commands when the bar lab lists them); typing
+  finds a skill by name or description, a name match leading and any other match waiting before the ask; a matching
+  skill counts as a match for SRC-18's no-results line. Choosing one closes the palette, gives the keyboard back to the
+  Agent pane and asks it to start the skill (`palette.skill {name}`): `/name ` goes at the start of its message box with
+  the draft after it, exactly as picking it from "/" does, and nothing is sent. A refusal is a toast in the Agent's
+  words. The Agent's own ⌘K palette lists the same skills under "Skills" (`Skill: /name`, description and source) and
+  starts them the same way; its field now says "Search commands, chats, bots and skills".
+- New app commands: no existing command listed skills or put `/name` at the start of the box (`palette.ask` sends, and
+  `view.params`'s prefill goes after the draft and is marked as handed in), so the Agent answers two new shell → app
+  commands, documented in CONTRACT.md § 5 "Skills in the palette". They are not catalog actions: only the shell sends
+  them, the model gets no new tool and sees nothing new, and nothing leaves the device.
+- On by default: both work fully in the web UI, need nothing from the Rust host, send nothing new off the device and give
+  the agent nothing new.
+- Code: ui/shell/src/state/store.ts (`paletteScoped`, `openWorkspaceSearch(query, scoped)`), frame/commands.ts
+  (`workspaceSearch`), frame/palette/scope.ts (`groupByApp`, `scopedLabel`, `scopeGroupLabel`, `scopedEmpty`),
+  frame/palette/agentSkills.ts (`parseSkills`, `skillRows`, `placeSkills`, `loadPaneSkills`, `startPaneSkill`),
+  frame/Palette.tsx, frame/palette.css (`.pal-scoped*`, `.pal-sec-app`, `.pal-sec-count`);
+  apps/agent/src/core/paletteSkills.ts (`PALETTE_SKILLS`, `PALETTE_SKILL`, `skillsForPalette`, `skillNameOf`,
+  `withSkill`), ui/controller.ts (`startSkill`, `paletteSkills`), ui/uiState.ts (`prefill.skill`), ui/Composer.tsx (the
+  prefill effect), ui/CommandPalette.tsx (the Skills rows), main.tsx (the two handlers).
+- Tests: ui/shell/src/frame/palette/scope.test.ts (grouping and order, the words, reading the pane's answer, skill rows
+  and where they go), frame/palette.scoped.ui.test.ts (scoped label, placeholder, groups with icon and count, keyboard
+  order, no ask or commands, widening, empty and nothing-found lines, the scope ending on close, a plain open unscoped;
+  skill rows for a focused Agent, starting one, a refusal's toast, none for another app or while scoped);
+  apps/agent/test/palette-skills.test.tsx (the `palette.skills` answer, the name read from the input, `/name` leading the
+  draft, `startSkill` only for a listed skill and sending nothing, reading skills again for the shell, the composer
+  putting the skill first, the Agent's own ⌘K rows).
+- Left: the floating palette (the global hotkey) has no focused pane, so it shows no skills (its "Search this
+  workspace…" opens the scoped search in the main window). Skills of an Agent pane that is not focused are not listed. Not looked at in a running Mini
+  window. BUILD.md's two rows still say Partial.
