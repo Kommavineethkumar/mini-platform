@@ -44,4 +44,16 @@ describe("agent thread cushions", () => {
     expect(chat).toContain("mini-scroll-fade-top");
     expect(chat).toContain("useScrollEdges");
   });
+
+  // I08: there is no separate performance mode. "Reduce transparency" (Appearance, or the OS) is it: it turns every blur
+  // token to none, and the thread's fixed bar and composer read tokens, so they go solid with it, under any material.
+  it("the bar and composer blur through tokens that Reduce transparency sets to none", () => {
+    expect(thread).toMatch(/\.ag-art-thread \.composer:not\(\.hero\) \{[^}]*backdrop-filter: var\(--ns-glass-filter\)/);
+    const kit = readFileSync(new URL("../../../ui/kit/src/tokens.css", import.meta.url), "utf8");
+    const reduced = kit.slice(kit.indexOf("materials turn opaque (NU9)"));
+    const sets = [...reduced.matchAll(/--ns-glass: var\(--sheet\);[^}]*?--ns-glass-filter: none;/g)];
+    // Mini's own setting (with Increase contrast), the system's Reduce Transparency, and forced colours / high contrast.
+    expect(sets.length).toBeGreaterThanOrEqual(3);
+    expect(thread.match(/--cushion-filter: none;/g)?.length).toBeGreaterThanOrEqual(3);
+  });
 });
