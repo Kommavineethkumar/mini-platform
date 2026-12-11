@@ -5,10 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHost } from "./test-support/blockingHost";
 
 const store = new Map<string, unknown>();
-const holder: { H: ReturnType<typeof createHost> } = { H: createHost("webkit") };
-const wv: any = new Proxy({}, { get: (_t, k) => (holder.H.wv as any)[k] });
-const handlers = new Map<string, (i: any) => Promise<any>>();
-const cap = vi.fn(async (..._a: any[]): Promise<any> => ({}));
+type Host = ReturnType<typeof createHost>;
+type Handler = (i: unknown) => Promise<unknown>;
+const holder: { H: Host } = { H: createHost("webkit") };
+const wv = new Proxy({} as Host["wv"], { get: (_t, k) => holder.H.wv[k as keyof Host["wv"]] });
+const handlers = new Map<string, Handler>();
+const cap = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({}));
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 vi.mock("./webview", () => ({ wv }));
 vi.mock("./mini", () => ({
@@ -17,7 +20,7 @@ vi.mock("./mini", () => ({
   hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
-    app: { id: "dev.mini.browser" }, handle: (a: string, f: any) => handlers.set(a, f), on: () => () => {},
+    app: { id: "dev.mini.browser" }, handle: (a: string, f: Handler) => handlers.set(a, f), on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast: vi.fn(), openView: vi.fn() }, cap, vault: { list: async () => [] },
   },
@@ -39,8 +42,8 @@ const page = () => ({
   frames: [{ frameId: "main", url: "https://meet.example/room", origin: "https://meet.example", crossOrigin: false }],
   nodes: [{ ref: "e1", role: "button", name: "Join with camera" }],
 });
-const call = (a: string, i: any = {}) => handlers.get(a)!(i);
-const agentTab = () => S.tabs.value.tabs.find((t) => t.agent)!;
+const call = (a: string, i: unknown = {}) => must(handlers.get(a), `handler ${a}`)(i);
+const agentTab = () => must(S.tabs.value.tabs.find((t) => t.agent), "agent tab");
 const H = () => holder.H;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -62,7 +65,7 @@ async function boot(on: boolean) {
   Object.assign(Auto.tuning, { overlayLeadMs: 0, graceMs: 5, pollMs: 5, quietMs: 40 });
   PA.promptTuning.dialogGraceMs = 60;
   const el = document.createElement("div");
-  (el as any).getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 });
+  el.getBoundingClientRect = () => ({ left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 }) as DOMRect;
   P.setContainer(el);
   stop = P.startPageEffects();
   A.registerAgentActions();

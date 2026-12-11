@@ -64,7 +64,8 @@ export function popClosed(list: readonly ClosedTab[]): { entry: ClosedTab | null
  */
 export function takeClosed(list: readonly ClosedTab[], tabId: string): { entry: ClosedTab | null; rest: ClosedTab[] } {
   const at = list.findIndex((x) => x.tabId === tabId);
-  return at < 0 ? { entry: null, rest: [...list] } : { entry: list[at]!, rest: [...list.slice(0, at), ...list.slice(at + 1)] };
+  const entry = at < 0 ? undefined : list[at];
+  return entry === undefined ? { entry: null, rest: [...list] } : { entry, rest: [...list.slice(0, at), ...list.slice(at + 1)] };
 }
 
 /** Whatever storage holds, as a safe list (a bad entry is dropped, not thrown on). */

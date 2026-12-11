@@ -91,7 +91,7 @@ describe("the person answering the same request since", () => {
     const personTab = { id: "t1", url: agentTab.url };
     await act(() => { render(h(AskWhere, { prompt, extra: 0, tab: personTab }), root); });
     await act(async () => { await new Promise((r) => setTimeout(r, ASK_GUARD_MS + 20)); });
-    await act(async () => { [...root.querySelectorAll("button")].find((b) => b.textContent === "Don't allow")!.click(); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { ([...root.querySelectorAll("button")].find((b) => b.textContent === "Don't allow") as HTMLButtonElement).click(); await new Promise((r) => setTimeout(r, 0)); });
     expect(wv.answerPermission).toHaveBeenCalledWith("wv1", "r9", false);
     expect(W.agentNoesOf("t1").map((x) => x.permission)).toEqual(["geolocation"]);
   });

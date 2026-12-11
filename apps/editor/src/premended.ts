@@ -18,7 +18,7 @@ export const premendedOn = (): boolean => on;
 export function setPremended(next: boolean): void {
   if (next === on) return;
   on = next;
-  subs.forEach((f) => f(on));
+  for (const f of subs) f(on);
 }
 
 /** Listen for the shell's word on the lab. Returns the unsubscribe. Safe to call before the handshake. */

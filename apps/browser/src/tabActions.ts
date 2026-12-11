@@ -108,8 +108,9 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     return e;
   });
   if (!entry) return null;
-  const group = entry.group && !entry.pinned
-    ? (tabs.value.groups.find((x) => x.id === entry.group!.id) ?? tabs.value.groups.find((x) => x.name === entry.group!.name))?.id ?? null
+  const eg = entry.group;
+  const group = eg && !entry.pinned
+    ? (tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name))?.id ?? null
     : null;
   const now = Date.now();
   await dispatch({

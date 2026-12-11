@@ -310,6 +310,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .diff .del .sg { color: var(--danger-ink); }
 .ed .diff .gap { padding: 3px var(--sp-3); margin: var(--sp-05) 0; background: var(--fill2); color: var(--muted); font-size: 11.5px; }
 
+/* The bar's dry-run line text (BarDryRun.tsx, styled with the rest below); kept above the .md code rules so their higher specificity comes later. */
+.ed .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
+
 .mini-root .md { max-width: 760px; margin: 0 auto; padding: var(--sp-5) 28px var(--sp-10); font-size: var(--fs-title); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
 .mini-root .md.answer { padding: 0; font-size: var(--fs-body); }
 .mini-root .md > :first-child { margin-top: 0; }
@@ -375,7 +378,6 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .bar-dry-line.at { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .ed .bar-dry-sign { flex: none; width: 1ch; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
 .ed .bar-dry-num { flex: none; min-width: 3ch; text-align: right; font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
-.ed .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
 .ed .bar-dry-sub, .ed .bar-dry-more { font-size: var(--fs-meta); color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .ed :is(.bar-dry, .tab.dry-ghost) { animation: mini-fade var(--dur-base) var(--ease); }

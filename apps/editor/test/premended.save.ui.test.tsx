@@ -18,10 +18,11 @@ const flush = async () => { await act(async () => { await new Promise((r) => set
 const host = (code: string, message: string) => Object.assign(new Error(message), { code });
 const button = (name: string, within: ParentNode = document) => [...within.querySelectorAll("button")].find((b) => b.textContent === name);
 const card = () => root.querySelector<HTMLElement>(".ed-save-fail");
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const fact = (n: 1 | 2 | 3) => card()?.querySelector(`.mini-fail-fact[data-step="${n}"] dd`)?.textContent;
 
 async function editA(): Promise<EditorView> {
-  await act(async () => { root.querySelector<HTMLElement>('.trow[title="a.txt"]')!.click(); }); await flush();
+  await act(async () => { must(root.querySelector<HTMLElement>('.trow[title="a.txt"]'), "a.txt row").click(); }); await flush();
   const view = await vi.waitFor(() => {
     const el = root.querySelector<HTMLElement>(".cm-editor");
     if (!el) throw new Error("the editor is not showing yet");
@@ -30,7 +31,7 @@ async function editA(): Promise<EditorView> {
   act(() => { view.dispatch({ changes: { from: 1, insert: " edited" } }); }); await flush();
   return view;
 }
-const pressSave = async () => { await act(async () => { button("Save", root)!.click(); }); await flush(); };
+const pressSave = async () => { await act(async () => { must(button("Save", root), "Save").click(); }); await flush(); };
 
 beforeEach(async () => {
   localStorage.clear();
@@ -69,12 +70,12 @@ it("a full disk: the card says the file may be incomplete, keeps a copy on this 
   // The copy it claims is there, with the edits, stamped after the failure (so a half-written file does not hide it).
   const kept = Object.keys(localStorage).filter((k) => k.startsWith("mini.editor.draft.v1:"));
   expect(kept).toHaveLength(1);
-  expect(JSON.parse(localStorage.getItem(kept[0])!).text).toBe(view.state.doc.toString());
+  expect(JSON.parse(must(localStorage.getItem(kept[0]), "kept draft")).text).toBe(view.state.doc.toString());
   // Nothing runs by itself.
   await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
   expect(mocks.write).toHaveBeenCalledTimes(1);
   mocks.write.mockResolvedValueOnce({ ok: true });
-  await act(async () => { button("Try again", card()!)!.click(); }); await flush();
+  await act(async () => { must(button("Try again", must(card(), "card")), "Try again").click(); }); await flush();
   expect(mocks.write).toHaveBeenCalledTimes(2);
   expect(mocks.write.mock.calls[1][1]).toBe("a edited");
   await vi.waitFor(() => expect(card()).toBeNull());
@@ -88,8 +89,8 @@ it("a file the system will not let Mini write: says it was not changed, and Save
   await pressSave();
   expect(card()?.dataset.failure).toBe("readonly");
   expect(fact(2)).toContain("a.txt on disk was not changed.");
-  expect(button("Try again", card()!)).toBeUndefined();
-  await act(async () => { button("Save a copy", card()!)!.click(); }); await flush();
+  expect(button("Try again", must(card(), "card"))).toBeUndefined();
+  await act(async () => { must(button("Save a copy", must(card(), "card")), "Save a copy").click(); }); await flush();
   const dialog = document.querySelector('[role="dialog"]');
   expect(dialog?.textContent).toContain("Save a copy");
   expect(dialog?.textContent).not.toContain("permission denied"); // the dialog starts clean
@@ -104,7 +105,7 @@ it("read-only access for Editor has no button, and the lab turned off brings bac
   mocks.write.mockRejectedValueOnce(host("forbidden", "this app only has read access to its folders"));
   await pressSave();
   expect(card()?.dataset.failure).toBe("appReadOnly");
-  expect([...card()!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Details"]); // only the host's words
+  expect([...must(card(), "card").querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Details"]); // only the host's words
   act(() => premended.setPremended(false)); await flush();
   expect(card()).toBeNull();
   expect(root.textContent).toContain("Could not save a.txt: That path is outside your workspace folder. this app only has read access to its folders");
