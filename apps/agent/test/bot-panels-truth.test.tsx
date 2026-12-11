@@ -11,6 +11,7 @@ import type { Controller, UiState } from "../src/ui/controller";
 import * as actions from "../src/ui/bots/actions";
 import { FleetHome, PackImport } from "../src/ui/bots/Fleet";
 import { RunLedger } from "../src/ui/bots/Ledger";
+import { TestBench } from "../src/ui/bots/TestBench";
 import { MemoryInspector } from "../src/ui/bots/Memory";
 import { BotWorkSettings, ScheduledRunsList } from "../src/ui/WorkView";
 
@@ -20,6 +21,7 @@ vi.mock("../src/ui/bots/actions", async (orig) => ({
   loadBotLedger: vi.fn(),
   ledgerTestInput: vi.fn(),
   readBotMemory: vi.fn(),
+  runSandbox: vi.fn(),
 }));
 
 const mocked = vi.mocked(actions);
@@ -140,6 +142,34 @@ it("does not load a replay payload after the original bot ledger closes", async 
   await click(byText("Load into Test Bench"));
   await vi.waitFor(() => expect(onLoad).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: { prompt: "Current fixture prompt" } })));
   expect(mocked.ledgerTestInput).toHaveBeenLastCalledWith(C, other, "run-b2");
+});
+
+it("does not show results for an earlier sandbox prompt after editing the Test Bench", async () => {
+  const replies: ((value: Awaited<ReturnType<typeof actions.runSandbox>>) => void)[] = [];
+  mocked.runSandbox.mockImplementation(() => new Promise(resolve => { replies.push(resolve); }));
+  const answer = (text: string): Awaited<ReturnType<typeof actions.runSandbox>> => ({
+    runId: "fixture-run", botId: bot.id, dryRun: true, renderedPrompt: "",
+    status: "done", triggerMatched: true, text, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 1, outputTokens: 1 } },
+    proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [],
+  });
+  const root = mount(<TestBench c={C} s={S} conv={bot} />);
+  const input = root.querySelector<HTMLTextAreaElement>('[aria-label="Test prompt override"]');
+  if (!input) throw new Error("Missing sandbox prompt");
+  const type = (text: string) => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); };
+  try {
+    await act(() => type("First test"));
+    await click(byText("Run sandbox test"));
+    expect(mocked.runSandbox).toHaveBeenCalledTimes(1);
+    await act(() => type("Second test"));
+    await act(async () => { replies[0]?.(answer("First result")); });
+    expect(root.textContent).not.toContain("First result");
+    expect(input.value).toBe("Second test");
+    await vi.waitFor(() => expect(byText("Run sandbox test")?.disabled).toBe(false));
+    await click(byText("Run sandbox test"));
+    expect(mocked.runSandbox).toHaveBeenLastCalledWith(C, bot, { prompt: "Second test" }, expect.any(AbortSignal));
+    await act(async () => { replies[1]?.(answer("Second result")); });
+    expect(root.textContent).toContain("Second result");
+  } finally { await act(() => render(null, root)); }
 });
 
 describe("Work", () => {
