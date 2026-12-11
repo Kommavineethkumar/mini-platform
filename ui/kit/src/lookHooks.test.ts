@@ -143,9 +143,9 @@ describe("the hooked rows of spec 2.1", () => {
     });
   }
 
-  it("hooks the .inp rule only, not textarea.inp (the clamp is K4's)", () => {
+  it("hooks the .inp rule only, not textarea.inp (the gated clamp of K4 is the one exception)", () => {
     for (const r of RULES) {
-      if (/textarea\.inp/.test(r.selector)) expect([...r.decls.values()].join(";"), r.selector).not.toContain("--c-");
+      if (/textarea\.inp/.test(r.selector) && !r.selector.startsWith(":root[data-look]")) expect([...r.decls.values()].join(";"), r.selector).not.toContain("--c-");
     }
   });
 

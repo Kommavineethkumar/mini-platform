@@ -1079,3 +1079,17 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .mini-group { background: var(--c-group-c, var(--fill)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, none); }
 @media (forced-colors: active) { .mini-group { border: 1px solid ButtonText; } }
+
+/* The look's additive rules (spec 2.1 rows 1, 2, 29 to 31, 42; 2.2): gated by a mark, never under forced colours or more contrast.
+   They come last in the file, so nothing here outranks the forced-colours blocks above. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button { border-radius: var(--r-pill); padding: 8px 12px; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs .bar { display: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs { box-shadow: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button[aria-selected="true"] { background: var(--c-tab-sel-c); font-weight: 600; }
+  :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
+  :root[data-look]:not([data-contrast="more"]) textarea.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
+  :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
+}

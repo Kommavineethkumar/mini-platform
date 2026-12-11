@@ -164,3 +164,8 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
   .mini-range::-webkit-slider-thumb, .mini-range::-moz-range-thumb { background: Highlight; forced-color-adjust: none; }
   .mini-color { forced-color-adjust: none; box-shadow: 0 0 0 1px ButtonText; }
 }
+
+/* The look's placeholder rule (spec 2.1 row 34): gated by the ph-accent mark, never under forced colours or more contrast. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="ph-accent"]:not([data-contrast="more"]) .inp::placeholder, :root[data-look~="ph-accent"]:not([data-contrast="more"]) textarea.inp::placeholder { color: var(--accent-text); opacity: 1; }
+}
