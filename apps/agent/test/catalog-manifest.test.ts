@@ -24,6 +24,7 @@ const read = (url: URL): unknown => JSON.parse(readFileSync(url, "utf8"));
 const manifest = read(new URL("../manifest.json", import.meta.url)) as Manifest;
 const catalog = read(new URL("../../../packages/catalog.json", import.meta.url)) as {
   packageId: string;
+  version?: string;
   manifest: Manifest;
 }[];
 const entry = catalog.find((e) => e.packageId === "dev.mini.agent");
@@ -50,5 +51,10 @@ describe("the committed catalog entry for the agent", () => {
     const reason = (m: Manifest | undefined) => m?.capabilities.find((c) => c.id === "notify")?.reason;
     expect(reason(manifest)).toBeTruthy();
     expect(reason(entry?.manifest)).toBe(reason(manifest));
+  });
+
+  it("is a copy of the manifest, whole, so a change to either one cannot pass alone", () => {
+    expect(entry?.manifest as unknown).toEqual(manifest as unknown);
+    expect((entry as { version?: string } | undefined)?.version).toBe((manifest as unknown as { version: string }).version);
   });
 });

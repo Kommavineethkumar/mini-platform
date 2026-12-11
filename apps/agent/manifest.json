@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.15.0",
+  "version": "1.17.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3082,6 +3082,116 @@
         "icon": "plus",
         "action": "agent.chat.new.v1"
       }
+    ],
+    "activities": [
+      {
+        "id": "bot-circuit-opened",
+        "kind": "generic",
+        "title": "A bot stopped after repeated failures",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A bot stopped",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot stopped itself after failing several times in a row. Its page says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.circuit_opened",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-dead-letter",
+        "kind": "generic",
+        "title": "A bot has a failed run waiting",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run is waiting",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A failed run is waiting for a person to retry it or drop it."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.dead_letter",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bot-run-failed",
+        "kind": "generic",
+        "title": "A bot run failed",
+        "subtitle": "Open Agent to see which one",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "A run failed",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "A bot ran on its own and did not finish. Its history says why."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.run_failed",
+            "minIntervalSec": 60
+          }
+        ]
+      },
+      {
+        "id": "bots-several",
+        "kind": "generic",
+        "title": "Several things need a look",
+        "subtitle": "Open Agent to see them",
+        "priority": "high",
+        "tint": "warn",
+        "icon": "warn",
+        "privacy": "private",
+        "expiresSec": 900,
+        "compact": {
+          "icon": "warn",
+          "text": "Needs a look",
+          "tint": "warn"
+        },
+        "expanded": {
+          "body": "More than one bot needs a look. Open Agent to see them."
+        },
+        "triggers": [
+          {
+            "id": "fired",
+            "on": "schedule",
+            "schedule": "rh.alert.several",
+            "minIntervalSec": 60
+          }
+        ]
+      }
     ]
   },
   "intents": [
@@ -3390,14 +3500,21 @@
       "key": "runHealth",
       "type": "boolean",
       "title": "Notice when a run goes wrong",
-      "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that.",
+      "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that. Turning it off also hides the version and cost strip and stops the agent's own problem notes.",
       "default": true
     },
     {
       "key": "failureAlerts",
       "type": "boolean",
       "title": "Tell me when a bot fails while I am away",
-      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it. Nothing is shown while do-not-disturb is on.",
+      "default": false
+    },
+    {
+      "key": "reportIssueChats",
+      "type": "boolean",
+      "title": "Let chats flag problems",
+      "description": "Bots can already note a problem with a run: a missing tool, unclear instructions, being blocked. This lets chats do it too. The notes stay on this device and are deleted with the run.",
       "default": false
     },
     {

@@ -50,7 +50,7 @@ const DEF = {
   tokenBudget: 1000000, costBudgetUsd: "", modelPrices: "", autoCompact: true,
   memory: true, rememberTasks: true, memoryPersonWide: true, memoryLearnQuietly: true, memoryMaxSavesPerRun: 5,
   memoryEpisodeDays: 30, memoryKeptDays: 90, memoryFactDays: 0, memoryFading: true, memoryForgetWithChat: true,
-  memoryDream: "apply", memoryDreamModel: "", memoryOnePagerTokens: 1200, memoryDigests: true, memoryDigestWeeklyDays: 365, runHealth: true, failureAlerts: false,
+  memoryDream: "apply", memoryDreamModel: "", memoryOnePagerTokens: 1200, memoryDigests: true, memoryDigestWeeklyDays: 365, runHealth: true, failureAlerts: false, reportIssueChats: false,
 };
 
 /* ───────────── seed: memory, bots, playbooks ───────────── */
@@ -734,6 +734,7 @@ settings.add("Agent", () => [
   ui.setRow("Keep weekly digests (days)", "", sNum("memoryDigestWeeklyDays", 7)),
   ui.setRow("Notice when a run goes wrong", "A Noticed line under a run that went wrong, and repeated problems in the Issues tab", sSw("runHealth")),
   ui.setRow("Tell me when a bot fails while I am away", "A short island notice; off while do-not-disturb is on", sSw("failureAlerts")),
+  ui.setRow("Let chats flag problems", "Bots can already note a problem with a run; this lets chats do it too. The notes stay on this device", sSw("reportIssueChats")),
 ]);
 
 /* ───────────── the view ───────────── */
