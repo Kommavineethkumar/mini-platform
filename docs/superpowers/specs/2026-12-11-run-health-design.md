@@ -162,7 +162,7 @@ An Issue opens when a soft `bad` signal occurs in 2 of the scope's last 5 runs, 
 - **Text:** closed templates, no run text.
 - Amended 2026-12-12 (stage 4): the text is closed templates, no run text, and no bot name and no count until the host lets a worker pass event data (CR RH4).
 - **Consent text:** the manifest `notify` reason, "Show progress in the island." (`manifest.json:3123-3125`), must be widened to cover this.
-  - Amended 2026-12-12 (stage 4): the consent text is not widened, because the alert is a declared top-bar activity and does not use `notify`. The 1.17.0 bump delivers the new manifest content; it does not re-prompt consent.
+  - Amended 2026-12-12 (stage 4): the `notify` reason was widened in 1.17.0 to "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away." The alert itself is a declared top-bar activity and does not use `notify`; `notify` is auto-granted (`AUTO_GRANTED` in `crates/mini-contract/src/lib.rs`), so the 1.17.0 bump delivers the new manifest content and does not re-prompt consent.
 
 ### 6. Version and cost stamps
 
