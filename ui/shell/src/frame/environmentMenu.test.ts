@@ -145,6 +145,26 @@ describe("EnvironmentList", () => {
     expect(state.addEnvironment).not.toHaveBeenCalled();
   });
 
+  test("Cancel retires the old Add request before the form redraws", async () => {
+    state.addEnvironment.mockResolvedValue(remote("env_9", "Office"));
+    mountList();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name"), "Old choice");
+    await type(field("Pairing link"), "mini://pair/old-fixture");
+    const old = must(root.querySelector('form[aria-label="Add environment"]'), "Add form");
+    const cancel = must(byText("Cancel", root), "Cancel button");
+    await act(async () => {
+      cancel.click();
+      old.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(state.addEnvironment).not.toHaveBeenCalled();
+    await click(byText("+ Add environment…", root));
+    await type(field("Name"), "New choice");
+    await type(field("Pairing link"), "mini://pair/new-fixture");
+    await click(byText("Add", root));
+    expect(state.addEnvironment).toHaveBeenCalledExactlyOnceWith("mini://pair/new-fixture", "New choice");
+  });
+
   test("Add shows the server's message on failure", async () => {
     state.addEnvironment.mockRejectedValue(Object.assign(new Error("That link has expired."), { code: "link_expired" }));
     mountList();
