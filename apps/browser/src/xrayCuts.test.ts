@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { signal } from "@preact/signals";
 
-const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, savedLet: [] as unknown[], storedLet: {} as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>() }));
+const h = vi.hoisted(() => ({ blocked: [] as [string, string[]][], saved: [] as unknown[], savedPaused: [] as unknown[], storedPaused: [] as unknown, savedEverywhere: [] as unknown[], storedEverywhere: [] as unknown, savedLet: [] as unknown[], storedLet: {} as unknown, reloaded: [] as string[], listeners: [] as ((e: unknown) => void)[], refuse: new Set<string>(), originsCalls: [] as string[], originsResult: null as unknown, originsFail: false }));
 vi.mock("./state", async () => {
   const { signal } = await import("@preact/signals");
   return {
@@ -31,12 +31,17 @@ vi.mock("./webview", () => ({
       return { ok: true, blocked: hosts.length };
     },
     onEvent: (fn: (e: unknown) => void) => { h.listeners.push(fn); return () => {}; },
+    origins: async (id: string) => {
+      h.originsCalls.push(id);
+      if (h.originsFail) throw { code: "unsupported" };
+      return h.originsResult;
+    },
   },
 }));
 
-const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests } = await import("./xrayCuts");
+const { startXrayCuts, setCut, setCuts, setPaused, setEverywhere, setEverywhereSites, setLetThrough, reloadPage, cutsForPage, cutUnsupported, resetXrayCutsForTests, stopped, noteStopped } = await import("./xrayCuts");
 const { settings } = (await import("./state")) as unknown as { settings: ReturnType<typeof signal<{ labsXray: boolean }>> };
-const emit = (e: unknown) => { for (const f of h.listeners) f(e); };
+const emit = (e: unknown) => { for (const f of new Set(h.listeners)) f(e); };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 describe("X-ray cuts", () => {
@@ -258,5 +263,47 @@ describe("X-ray cuts", () => {
     setEverywhereSites("w1", [], true);
     expect(h.blocked, "nothing to cut, nothing sent").toEqual([]);
     settings.value = { labsXray: false };
+  });
+  it("reads, once a page with cuts has loaded, how many of its requests to the cut hosts didn't go through, for the mark only", async () => {
+    resetXrayCutsForTests();
+    h.blocked.length = 0; h.refuse.clear(); h.originsCalls.length = 0; h.originsFail = false;
+    h.storedPaused = []; h.storedEverywhere = []; h.storedLet = {};
+    h.originsResult = { top: "https://news.test", other: 0, since: 1, complete: true, origins: [{ origin: "https://px.ads.test", count: 3, failed: 3, kinds: ["image"] }, { origin: "https://cdn.example", count: 4, failed: 1, kinds: ["script"] }] };
+    startXrayCuts();
+    await settle();
+    emit({ type: "webview.event", id: "w1", event: "loaded" });
+    await settle();
+    expect(h.originsCalls, "off: nothing is read").toEqual([]);
+
+    settings.value = { labsXray: true };
+    await settle();
+    emit({ type: "webview.event", id: "w1", event: "loaded" });
+    emit({ type: "webview.event", id: "w3", event: "loading", loading: false });
+    await settle();
+    expect(h.originsCalls, "only the page with something cut, once per load").toEqual(["w1"]);
+    expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+    expect(h.blocked.filter(([id]) => id === "w1"), "reading changes no cut").toEqual([["w1", ["ads.test"]]]);
+
+    emit({ type: "webview.event", id: "w1", event: "loading", loading: true });
+    expect(stopped.value, "a new load starts its counts again").toEqual({});
+    emit({ type: "webview.event", id: "w1", event: "loading", loading: false });
+    await settle();
+    expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+
+    setPaused("w1", true);
+    expect(stopped.value, "paused: the page blocks nothing, so the count goes").toEqual({});
+    setPaused("w1", false);
+    noteStopped("w1", h.originsResult as never);
+    expect(stopped.value).toEqual({ t1: { page: "news.test", total: 3 } });
+
+    h.originsFail = true;
+    emit({ type: "webview.event", id: "w1", event: "loaded" });
+    await settle();
+    expect(stopped.value, "an engine that can't count leaves it as it was").toEqual({ t1: { page: "news.test", total: 3 } });
+
+    settings.value = { labsXray: false };
+    expect(stopped.value, "the switch off forgets every count").toEqual({});
+    noteStopped("w1", h.originsResult as never);
+    expect(stopped.value).toEqual({});
   });
 });

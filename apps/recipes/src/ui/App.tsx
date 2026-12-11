@@ -7,6 +7,7 @@ import { type RoutineRow, api, explain } from "./api";
 import { Detail } from "./Detail";
 import { Editor } from "./Editor";
 import { HeartbeatSheet } from "./Heartbeat";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { AppTiles, StatusPill, useData } from "./parts";
 import { RoutineSheet } from "./RoutineSheet";
 import { useSidebarRows } from "./sidebarRows";
@@ -116,12 +117,23 @@ export function App() {
     setPendingBot(null);
   };
 
+  // The bar knows the pane: a dry run of running a recipe or a routine, or pausing or resuming one, drawn from what the view
+  // already holds (BarDryRun.tsx). It reads nothing, runs nothing and changes no tab or panel.
+  const dryRun = useBarDryRun(() => ({
+    recipes: d.recipes, routines: d.routines, actions: d.actions,
+    openRecipeId: panel.kind === "detail" ? panel.id : panel.kind === "routine" ? panel.recipeId : panel.kind === "edit" ? panel.id ?? null : null,
+    openRoutineId: (panel.kind === "routine" || panel.kind === "heartbeat" ? panel.routineId : undefined) ?? open,
+    now: Date.now(), tz: deviceTzOffset(),
+  }));
+  const dryRecipe = dryRun?.target?.recipe ?? null;
+  const dryRoutine = dryRun?.target?.routine ?? null;
+
   const embedded = inShell();
   const newButton = <Button kind="primary" icon="plus" onClick={() => setPanel({ kind: "edit" })}>New</Button>;
   const tabs = <Tabs<Tab> value={tab} onChange={setTab} items={[{ value: "recipes", label: "Recipes" }, { value: "routines", label: <>Routines{d.routines?.length ? <span class="rc-sub"> {d.routines.length}</span> : null}</> }]} />;
 
   return (
-    <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}`}>
+    <div ref={rootRef} class={`rc mini-root${embedded ? " embedded" : ""}${compact ? " compact" : ""}${dryRun ? " dry" : ""}`}>
       <div class="rc-scroll">
         <div class="rc-page">
           {embedded ? (
@@ -150,19 +162,20 @@ export function App() {
                   action={<Button icon="plus" onClick={() => setPanel({ kind: "edit" })}>New recipe</Button>} />
               ) : (
                 <div class="rc-grid" data-mini-region="recipe-grid" data-mini-region-label="Recipes">
-                  {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} tz={tz}
+                  {shown.map((r) => <RecipeCard key={r.id} r={r} routines={routinesByRecipe.get(r.id) ?? []} installed={d.installed} tz={tz} dry={dryRecipe === r.id}
                     onOpen={() => setPanel({ kind: "detail", id: r.id })} />)}
                 </div>
               )}
             </>
           ) : (
-            <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh}
+            <Routines rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} tz={tz} refresh={d.refresh} dry={dryRoutine}
               onEdit={(r) => setPanel(isHeartbeat(r) ? { kind: "heartbeat", routineId: r.id } : { kind: "routine", recipeId: r.recipeId, routineId: r.id })}
               onNew={() => setTab("recipes")} onHeartbeat={() => setPanel({ kind: "heartbeat" })} />
           )}
         </div>
       </div>
 
+      {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
         <Detail key={panel.id} recipe={find(panel.id)!} presetInputs={panel.inputs} installed={d.installed} onClose={close}
@@ -186,10 +199,10 @@ export function App() {
   );
 }
 
-function RecipeCard({ r, routines, installed, tz, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; tz: number; onOpen: () => void }) {
+function RecipeCard({ r, routines, installed, tz, dry, onOpen }: { r: Recipe; routines: RoutineRow[]; installed: Set<string>; tz: number; dry?: boolean; onOpen: () => void }) {
   const active = routines.find((x) => x.enabled);
   return (
-    <div class="card rc-card" role="button" tabIndex={0} aria-label={`${r.title}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
+    <div class={`card rc-card${dry ? " dry-mark" : ""}`} role="button" tabIndex={0} aria-label={`${r.title}. ${r.description}`} onClick={onOpen} onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(); } }}>
       <div class="top">
         <AppTiles recipe={r} installed={installed} />
         <span style={{ flex: 1 }} />
@@ -210,8 +223,8 @@ function RecipeCard({ r, routines, installed, tz, onOpen }: { r: Recipe; routine
   );
 }
 
-function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, onNew, onHeartbeat }: {
-  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void;
+function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdit, onNew, onHeartbeat }: {
+  rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void;
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -243,7 +256,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, onEdit, on
         const last = r.history[0];
         return (
           <Card key={r.id} style={{ padding: 0 }}>
-            <div class="rc-row">
+            <div class={`rc-row${dry === r.id ? " dry-mark" : ""}`}>
               <IconButton icon={expanded ? "down" : "right"} label={expanded ? `Hide history of ${r.label}` : `Show history of ${r.label}`} onClick={() => setOpen(expanded ? null : r.id)} />
               <div class="main">
                 <div class="t">{r.label}</div>
