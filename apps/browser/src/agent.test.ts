@@ -1,5 +1,5 @@
 // Agent actions (UI handlers) against a fake host.webview.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 type CompareExchangeArgs = { key: string; expected: { present: boolean; value?: unknown }; replacement: { value: unknown } };
@@ -258,6 +258,7 @@ describe("take over and stop", () => {
 });
 
 describe("browser.screenshot.v1", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
   it("is unsupported when the engine cannot capture", async () => {
     await call("browser.navigate.v1", { url: "https://a.example/" });
     await expect(call("browser.screenshot.v1", {})).rejects.toMatchObject({ code: "unsupported_role" });
@@ -272,6 +273,21 @@ describe("browser.screenshot.v1", () => {
     wv.capture.mockResolvedValueOnce({ mime: "image/jpeg", data: "JPEG", png: undefined });
     expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/jpeg", data: "JPEG" });
     expect(wv.capture).toHaveBeenLastCalledWith(expect.any(String), { format: "jpeg", quality: 80 });
+  });
+  it("calls the picture a JPEG when the host answers data without a mime", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    wv.capture.mockResolvedValueOnce({ data: "JPEG", width: 800, height: 600 });
+    expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/jpeg", data: "JPEG" });
+  });
+  it("shrinks a capture larger than 1600 px before it goes back to the agent", async () => {
+    await call("browser.navigate.v1", { url: "https://a.example/" });
+    class Big { naturalWidth = 3200; naturalHeight = 2000; onload: (() => void) | null = null; set src(_: string) { queueMicrotask(() => this.onload?.()); } }
+    vi.stubGlobal("Image", Big);
+    const made = document.createElement.bind(document);
+    vi.spyOn(document, "createElement").mockImplementation((tag: string) =>
+      tag === "canvas" ? ({ getContext: () => ({ drawImage() {} }), toDataURL: () => "data:image/jpeg;base64,SMALL" } as unknown as HTMLCanvasElement) : made(tag));
+    wv.capture.mockResolvedValueOnce({ mime: "image/jpeg", data: "HUGE", width: 3200, height: 2000 });
+    expect(await call("browser.screenshot.v1", {})).toMatchObject({ ok: true, mime: "image/jpeg", data: "SMALL" });
   });
 });
 
