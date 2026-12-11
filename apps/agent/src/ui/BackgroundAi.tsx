@@ -4,8 +4,9 @@
 import { Button, Select, Toggle } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Controller, UiState } from "./controller";
+import { useCtl } from "./parts";
 import {
-  consentText, dropText, noModelWords, PREVIEW_INTRO, previewNoneWords, SWITCH_NOTE, SWITCH_TITLE, spendLine, type BackgroundModelView,
+  consentText, dropText, noModelWords, PREVIEW_INTRO, previewNoneWords, SETTINGS_PAGE_NOTE, SWITCH_NOTE, SWITCH_TITLE, spendLine, type BackgroundModelView,
 } from "./backgroundWords";
 import type { BackgroundPreview } from "./uiState";
 
@@ -103,5 +104,20 @@ export function BackgroundAi({ c, s }: { c: Controller; s: UiState }) {
       {b.preview ? <Preview p={b.preview} /> : null}
       {alert ? <div role="alert" class="muted">{alert}</div> : null}
     </section>
+  );
+}
+
+/** The Settings-page surface: the live spend line and where to change things. Read-only: the host does not let a surface token save settings. */
+export function BackgroundSettingsPage({ c }: { c: Controller }) {
+  const s = useCtl(c);
+  useEffect(() => {
+    if (offered(c)) void c.loadBackgroundAi().catch(() => undefined);
+  }, [c]);
+  return (
+    <div class="ag-main">
+      <h3 class="cap">Background AI</h3>
+      <SpendLine c={c} s={s} />
+      <p class="muted">{SETTINGS_PAGE_NOTE}</p>
+    </div>
   );
 }

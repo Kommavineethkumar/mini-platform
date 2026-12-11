@@ -52,6 +52,12 @@
       "default": "full-page"
     },
     {
+      "id": "background-ai",
+      "title": "Background AI",
+      "slots": ["settings-page", "pane"],
+      "default": "pane"
+    },
+    {
       "id": "assigned-task-plan",
       "title": "Assigned task plan",
       "slots": ["pane", "full-page"],
@@ -3210,6 +3216,9 @@
       "title": "Ask the Agent about it",
       "view": "panel"
     }
+  ],
+  "surfaces": [
+    { "id": "background-ai", "type": "settings-page", "title": "Background AI", "description": "What Mini spent today on reading finished runs with a cheaper model, against your daily limit.", "view": "background-ai", "defaultOn": true, "privacy": "public", "needs": ["storage.kv"] }
   ],
   "capabilities": [
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "r", "reason": "Check isolated child paths for symlinks before file and process actions, and read a repository's worktree setup file." },

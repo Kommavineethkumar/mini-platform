@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "e8dc4f679b195d41f50cfb6585db93dc911b94dce71469a6bf00035a70450f18",
-    "size": 1162326,
+    "sha256": "6e504b8bdb42fdfafddbac25125d4404e8a7e166f4d3418706d0ed16bcd8da56",
+    "size": 1169605,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -59,6 +59,15 @@
             "pane"
           ],
           "default": "full-page"
+        },
+        {
+          "id": "background-ai",
+          "title": "Background AI",
+          "slots": [
+            "settings-page",
+            "pane"
+          ],
+          "default": "pane"
         },
         {
           "id": "assigned-task-plan",
@@ -3726,6 +3735,20 @@
           "intent": "share.text",
           "title": "Ask the Agent about it",
           "view": "panel"
+        }
+      ],
+      "surfaces": [
+        {
+          "id": "background-ai",
+          "type": "settings-page",
+          "title": "Background AI",
+          "description": "What Mini spent today on reading finished runs with a cheaper model, against your daily limit.",
+          "view": "background-ai",
+          "defaultOn": true,
+          "privacy": "public",
+          "needs": [
+            "storage.kv"
+          ]
         }
       ],
       "capabilities": [
