@@ -21,6 +21,7 @@ const world = vi.hoisted(() => ({
   similarNames: false,
   target: null as unknown,
   sendResult: null as null | ((body: any) => unknown),
+  linkHistoryGate: null as Promise<void> | null,
   listError: null as null | Error,
   readMark: null as (() => Promise<void>) | null,
   createGate: null as Promise<void> | null,
@@ -59,6 +60,7 @@ vi.mock("./host", async (orig) => {
         id,
         async history(since?: number, limit?: number) {
           call("history", id, since, limit);
+          if (id === "c1" && since === 0 && limit === 10) await world.linkHistoryGate;
           const all = world.messages[id] ?? [];
           const page = since === undefined ? all.slice(-(limit ?? 200)) : all.filter((m) => m.seq > since).slice(0, limit ?? 200);
           return [...page, ...(world.pending[id] ?? [])];
@@ -107,7 +109,7 @@ const stored = (conversation: string, seq: number, o: Partial<Message> = {}): Me
 
 function reset() {
   world.similarNames = false;
-  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
+  world.calls.length = 0; world.handles.length = 0; world.listeners.clear(); world.outside = false; world.target = null; world.sendResult = null; world.linkHistoryGate = null; world.listError = null; world.readMark = null; world.createGate = null; world.liveMessages = null;
   world.convs = [
     { id: "c1", org: "org1", kind: "channel", title: "design", scope: { kind: "workspace", id: "ws1" }, members: ["user:amy", "user:bea", "user:cal", "bot:bea/scout"], createdBy: "amy", createdAt: 1, head: 60, lastAt: 3000, mine: [{ address: me, readSeq: 57, unread: 3 }], unread: 3 },
     { id: "c2", org: "org1", kind: "dm", scope: { kind: "org", id: "org1" }, members: ["user:amy", "user:bea"], createdBy: "bea", createdAt: 1, head: 1, lastAt: 2000, mine: [{ address: me, readSeq: 1, unread: 0 }], unread: 0 },
@@ -533,6 +535,24 @@ describe("members and links", () => {
     const hit = root.querySelector(".msg-item[data-highlight]")!;
     expect(hit.getAttribute("data-id")).toBe("c1-m3");
     expect(hit.textContent).toContain("message 3");
+  });
+
+  it("does not show a late linked-message warning after leaving its conversation", async () => {
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    world.linkHistoryGate = held;
+    await mount(session({ conversation: "c1", message: "c1-m3" }));
+    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    await open(/^Direct message: Bea Lund/);
+    expect(items()).toContain("Lunch?");
+    await act(async () => { release(); });
+    await settle();
+    expect(document.body.textContent).not.toContain("That message is no longer in this conversation.");
+    expect(items()).toContain("Lunch?");
+    expect(root.querySelector(".msg-item[data-highlight]")).toBeNull();
+
+    await mount(session({ conversation: "c1", message: "truly-missing" }));
+    expect(document.body.textContent).toContain("That message is no longer in this conversation.");
   });
 
   it("pages back as far as it takes to reach an old message", async () => {
