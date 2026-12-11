@@ -40,6 +40,14 @@ const field = (label: string) => {
   return root.querySelector<HTMLInputElement | HTMLSelectElement>(`#${l.getAttribute("for")}`)!;
 };
 const type = (label: string, value: string) => act(() => { const el = field(label) as HTMLInputElement; el.value = value; el.dispatchEvent(new Event("input", { bubbles: true })); });
+/** The host's reload after a strike reads the line back struck, as the host keeps it. */
+const strikesOnce = () => revoke.mockImplementationOnce(async (id: string) => {
+  lines = lines.map((x) => (x.id === id ? { ...x, status: "revoked", revokedAt: Date.now() } : x));
+  return { line: {} } as never;
+});
+/** The element a test goes on with, or a plain failure when it is missing. */
+const must = <T,>(el: T | null | undefined): T => { if (!el) throw new Error("Expected the element"); return el; };
+const pressEscape = (el: Element | null) => act(() => { must(el).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
 
 describe("Add a line", () => {
   it("is hidden when the host has no lines endpoint", async () => {
@@ -187,6 +195,52 @@ describe("harness lines (TRUST-HOST.md Part 3)", () => {
     expect(revoke).toHaveBeenCalledWith("rule:a");
   });
 
+  it("puts the keyboard on \"It will ask again\" after End after this turn, and back on Strike after Cancel or Escape", async () => {
+    lines = [harness()];
+    await mount();
+    act(() => { button("Strike")?.click(); });
+    act(() => { button("Cancel")?.click(); });
+    await flush();
+    expect(document.activeElement).toBe(button("Strike"));
+    act(() => { button("Strike")?.click(); });
+    pressEscape(root.querySelector('[aria-label="End the agent"]'));
+    await flush();
+    expect(root.querySelector('[aria-label="End the agent"]')).toBeNull();
+    expect(document.activeElement).toBe(button("Strike"));
+    act(() => { button("Strike")?.click(); });
+    strikesOnce();
+    await act(async () => { button("End after this turn")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(document.activeElement?.classList.contains("tl-gone")).toBe(true);
+    expect(document.activeElement?.textContent).toBe("It will ask again.");
+    expect(row().contains(document.activeElement)).toBe(true);
+  });
+
+  it("puts the keyboard on Restore after Strike, and on Strike after Restore", async () => {
+    const restoreTrust = vi.fn(async (id: string) => {
+      lines = lines.map((x) => (x.id === id ? { ...x, status: "active", revokedAt: undefined } : x));
+      return { line: {} } as never;
+    });
+    vi.spyOn(api, "restoreTrust").mockImplementation(restoreTrust as never);
+    const plain = (id: string, action: string, days: number) => harness({ id: `rule:${id}`, ref: { store: "rule", id }, source: "you", who: { kind: "agent", name: "Agent" }, action,
+      scope: { kind: "everywhere", label: "Everywhere" }, expiresAt: Date.now() + days * 86_400_000, endsWith: undefined, revocable: "now" });
+    lines = [plain("a", "editor.write.v1", 40), plain("b", "notes.edit.v1", 50)];
+    await mount();
+    const rowA = () => must(root.querySelector<HTMLElement>("#tl-line-rule_a"));
+    expect(rowA().parentElement?.firstElementChild).toBe(rowA());
+    strikesOnce();
+    await act(async () => { rowA().querySelector<HTMLButtonElement>("button.tl-strike")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(rowA().parentElement?.lastElementChild).toBe(rowA()); // struck, it sorts last
+    expect(document.activeElement).toBe(rowA().querySelector("button.tl-restore"));
+    expect(document.activeElement?.textContent?.trim()).toBe("Restore");
+    await act(async () => { rowA().querySelector<HTMLButtonElement>("button.tl-restore")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(restoreTrust).toHaveBeenCalledWith("rule:a");
+    expect(document.activeElement).toBe(rowA().querySelector("button.tl-strike"));
+    expect(document.activeElement?.textContent?.trim()).toBe("Strike");
+  });
+
   it("shows a static Pi row with nothing to strike", async () => {
     await mount();
     const pi = root.querySelector('section[aria-label="Pi"]')!;
@@ -234,6 +288,32 @@ describe("a vouch record (Labs Stain)", () => {
     await mount();
     expect(button("Restore")).toBeUndefined();
     expect(button("Forget")).toBeUndefined();
-    expect(row().textContent).toContain("Forgotten. The next send asks again.");
+    expect(row().textContent).toContain("Forgotten. It was for one send.");
+  });
+
+  it("says Forget changes no other send, and puts the keyboard on the row's words after it sorts last", async () => {
+    lines = [vouch(), vouch({ id: "vouch:req_2", ref: { store: "vouch", id: "req_2" }, where: "zz.example", whereLabel: "zz.example", expiresAt: Date.now() + 2 * 86_400_000,
+      vouch: { from: ["harbourferries.example"], to: "zz.example", count: 1, of: 1 } })];
+    await mount();
+    const first = () => must(root.querySelector<HTMLElement>("#tl-line-vouch_req_1"));
+    expect(first().parentElement?.firstElementChild).toBe(first());
+    strikesOnce();
+    await act(async () => { first().querySelector<HTMLButtonElement>("button.tl-forget")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(revoke).toHaveBeenCalledWith("vouch:req_1");
+    expect(first().parentElement?.lastElementChild).toBe(first());
+    expect(document.activeElement).toBe(first().querySelector(".tl-gone"));
+    expect(document.activeElement?.textContent).toBe("Forgotten. It was for one send.");
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("Forgot: Vouched by you from harbourferries.example: the agent's send to claims.example. Its one send has already gone; this changes no other send.");
+  });
+
+  it("keeps the keyboard on Forget when the host refuses it", async () => {
+    lines = [vouch()];
+    revoke.mockImplementationOnce(async () => { throw new Error("The host said no."); });
+    await mount();
+    await act(async () => { button("Forget")?.click(); await Promise.resolve(); });
+    await flush(); await flush();
+    expect(root.textContent).toContain("The host said no.");
+    expect(document.activeElement).toBe(button("Forget"));
   });
 });

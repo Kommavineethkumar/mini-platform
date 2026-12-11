@@ -16,7 +16,7 @@
 // the leash widened renews only through a new proposal, so its Renew moves to that card. Its Strike ends the widening and keeps
 // it asking every time. Each rewind shows as a tick the person can forgive (it counts as clean again; nothing widens by it).
 import "./trustLedger.css";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
 import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -41,6 +41,11 @@ import { LeashStrip } from "./LeashStrip";
 const kvGet = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
 const kvSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* storage full or off: the strike still happened */ } };
 
+/** A row's menu button, where the keyboard goes when the control it wants is not on the row. */
+const MENU_TRIGGER = 'button[aria-label^="More for: "]';
+/** Where the keyboard goes after a strike: Restore, else Renew, else the row's words ("It will ask again.", "Forgotten."). */
+const AFTER_STRIKE = [".tl-restore", ".tl-renew-btn", ".tl-gone"];
+
 const SOURCE_WORD: Record<TrustLine["source"], string> = { you: "You", task: "Task", harness: "Agent", guest: "Guest", org: "Organisation", app: "App", vouch: "Vouch" };
 
 export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
@@ -60,7 +65,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   // The line being renewed with the host's preview (its end, and the sentence to type back when it needs one), the agent
   // Disconnect asks about, and the rows whose details are open.
   const [renewing, setRenewing] = useState<{ id: string; preview: TrustRenewPreview } | undefined>();
-  const [disconnecting, setDisconnecting] = useState<{ id: string; name: string } | undefined>();
+  // `from`: the row Disconnect was pressed on, where the keyboard goes once it is done.
+  const [disconnecting, setDisconnecting] = useState<{ id: string; name: string; from: string } | undefined>();
   const [details, setDetails] = useState<ReadonlySet<string>>(() => new Set());
   const addRef = useRef<HTMLButtonElement | null>(null);
   const act = useAction();
@@ -106,42 +112,82 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   }, [focusLine, trust.loading, all]);
   const keep = (next: Struck[]) => { setStruck(next); kvSet(STRUCK_KEY, JSON.stringify(next)); };
 
+  // Where the keyboard goes after a row's control is pressed: the first of `want` on the row, else its menu, else the row
+  // itself; if the row has gone, the next row that was shown at the press, else the one before, else the search field. A
+  // passive effect that waits for the lines to load, so it runs once the row has its new controls (and has moved: a struck
+  // line sorts last), and after a dialog has given the focus back to its opener.
+  const bar = useRef<HTMLDivElement>(null);
+  const [focusReq, setFocusReq] = useState<{ n: number; id: string; want: string[]; order: string[] }>({ n: 0, id: "", want: [], order: [] });
+  const placed = useRef(0);
+  const askFocus = (id: string, want: string[]) => setFocusReq((x) => ({ n: x.n + 1, id, want, order: shown.map((l) => l.id) }));
+  useEffect(() => {
+    if (!focusReq.n || placed.current === focusReq.n || trust.loading) return;
+    placed.current = focusReq.n;
+    const { id, want, order } = focusReq;
+    const row = document.getElementById(ledgerRowId(id));
+    if (row) {
+      const hit = want.reduce<HTMLElement | null>((got, sel) => got ?? row.querySelector<HTMLElement>(sel), null);
+      (hit ?? row.querySelector<HTMLElement>(MENU_TRIGGER) ?? row).focus();
+      return;
+    }
+    const at = order.indexOf(id);
+    const near = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0)).reverse()]
+      .reduce<HTMLElement | null>((got, x) => got ?? document.getElementById(ledgerRowId(x)), null);
+    (near ?? bar.current?.querySelector<HTMLElement>("input"))?.focus();
+  }, [focusReq.n, trust.loading, all]);
+  // While a row's action runs its buttons are disabled, which can drop the focus to the page: the row holds it meanwhile.
+  const pending = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    const a = document.activeElement;
+    if (pending.current && (!a || a === document.body)) document.getElementById(ledgerRowId(pending.current))?.focus();
+  });
+  const held = async <T,>(id: string, fn: () => Promise<T>): Promise<T | undefined> => {
+    pending.current = id;
+    try { return await act.run(fn); } finally { pending.current = undefined; }
+  };
+
   const strike = async (l: TrustLine, when?: TrustRevokeBody["when"]) => {
     if (l.locked) return;
+    // A refused strike leaves the keyboard on what was pressed: Forget, Strike, or the first way to end the agent.
+    const again = when ? [".tl-end button"] : l.source === "vouch" ? [".tl-forget"] : [".tl-strike"];
     if (l.fromHost) {
-      const ok = await act.run(() => (when ? api.revokeTrust(l.id, { when }) : api.revokeTrust(l.id)));
-      if (ok === undefined) return;
+      const ok = await held(l.id, () => (when ? api.revokeTrust(l.id, { when }) : api.revokeTrust(l.id)));
+      if (ok === undefined) { askFocus(l.id, again); return; }
       setEnding(undefined);
       setSaid(struckMessage(l, when));
-      void trust.reload();
+      await trust.reload();
+      askFocus(l.id, AFTER_STRIKE);
       reload();
       return;
     }
     const rule = rules.find((r) => r.id === l.ref.id);
     if (!rule || l.locked) return;
-    const ok = await act.run(() => api.deleteRule(rule.id));
-    if (ok === undefined) return;
+    const ok = await held(l.id, () => api.deleteRule(rule.id));
+    if (ok === undefined) { askFocus(l.id, again); return; }
     keep([{ rule, struckAt: Date.now() }, ...struck.filter((s) => s.rule.id !== rule.id)]);
+    askFocus(l.id, AFTER_STRIKE);
     setSaid(struckMessage(l));
     reload();
   };
   const restore = async (l: TrustLine) => {
     if (l.fromHost) {
-      const ok = await act.run(async () => {
+      const ok = await held(l.id, async () => {
         try { return await api.restoreTrust(l.id); } catch (e) { const plain = restoreRefusal(e); throw plain ? new Error(plain) : e; }
       });
-      if (ok === undefined) { void trust.reload(); return; }
+      if (ok === undefined) { await trust.reload(); askFocus(l.id, AFTER_STRIKE); return; }
       setSaid(`Restored: ${l.sentence}.`);
       toast("Restored");
-      void trust.reload();
+      await trust.reload();
+      askFocus(l.id, [".tl-strike"]);
       reload();
       return;
     }
     const s = struck.find((x) => x.rule.id === l.ref.id);
     if (!s) return;
-    const ok = await act.run(() => api.createRule(restoreBody(s.rule)));
-    if (ok === undefined) return;
+    const ok = await held(l.id, () => api.createRule(restoreBody(s.rule)));
+    if (ok === undefined) { askFocus(l.id, [".tl-restore"]); return; }
     keep(struck.filter((x) => x !== s));
+    askFocus(l.id, [".tl-strike"]);
     setSaid(`Restored: ${l.sentence}.`);
     toast("Restored");
     reload();
@@ -152,27 +198,34 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   const renewable = (l: TrustLine) => canRenew(l, now) && !((l.status === "revoked" || l.status === "expired") && hasLiveTwin(l, all));
   // Renew asks the host first: the end it would get, and the sentence to type back when the line is one only the ledger makes.
   const startRenew = async (l: TrustLine) => {
-    const preview = await act.run(async () => {
+    const preview = await held(l.id, async () => {
       try { return await api.previewRenewTrust(l.id); } catch (e) { const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
-    if (preview === undefined) return;
+    if (preview === undefined) { askFocus(l.id, [".tl-renew-btn"]); return; }
     setAdding(false);
     setRenewing({ id: l.id, preview });
   };
   const renew = async (l: TrustLine, confirm?: string): Promise<string | undefined> => {
     const got: { sentence?: string } = {};
-    const res = await act.run(async () => {
+    const res = await held(l.id, async () => {
       try { return await api.renewTrust(l.id, confirm ? { confirm } : {}); }
       catch (e) { got.sentence = mismatchSentence(e); const plain = renewRefusal(e); throw plain ? new Error(plain) : e; }
     });
     if (res === undefined) {
-      if (got.sentence) setRenewing((r) => (r && r.id === l.id ? { ...r, preview: { ...r.preview, sentence: got.sentence! } } : r));
-      return got.sentence;
+      const sentence = got.sentence;
+      // A mismatch shows the host's sentence to type again (the renew line focuses its field); any other refusal keeps the
+      // keyboard on the renew line's own button.
+      if (sentence) setRenewing((r) => (r && r.id === l.id ? { ...r, preview: { ...r.preview, sentence } } : r));
+      else askFocus(l.id, [".tl-renew-line .btn.primary"]);
+      return sentence;
     }
     setRenewing(undefined);
     setSaid(renewedMessage(l, res.line?.expiresAt));
     toast("Renewed");
-    refreshed();
+    // The renewed line moves (it no longer ends soon): the keyboard follows it to its menu.
+    await trust.reload();
+    askFocus(l.id, []);
+    reload();
     return undefined;
   };
   // Legacy yeses given 30 days in place (`POST /api/v1/trust/keep`): each keeps its id, its limits and its uses.
@@ -199,13 +252,16 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
     setSaid(forgivenMessage(l, t));
     void trust.reload();
   };
-  const disconnect = async (target: { id: string; name: string }) => {
-    const ok = await act.run(() => api.revokeAgent(target.id));
+  const disconnect = async (target: { id: string; name: string; from: string }) => {
+    const ok = await held(target.from, () => api.revokeAgent(target.id));
     if (ok === undefined) return;
     setDisconnecting(undefined);
     setSaid(`Disconnected ${target.name}. It has to ask before it connects again.`);
     toast(`${target.name} was disconnected`);
-    refreshed();
+    // The dialog gives the focus back to its opener, which the reload may take away: the row's words, else its menu.
+    await trust.reload();
+    askFocus(target.from, [".tl-gone"]);
+    reload();
   };
   // JSON comes from the host's own file where it has one (cut to the lines on screen); an older host's comes from the lines here.
   const exportShown = async (ext: "json" | "csv") => {
@@ -233,7 +289,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
     if (renewable(l) && l.status === "expiring") items.push({ text: "Renew", icon: "refresh", run: () => void startRenew(l) });
     const target = disconnectTarget(l);
     // A guest's connection line has Disconnect as its own button, so the menu doesn't offer it twice.
-    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting(target) });
+    if (target && !isConnectionLine(l)) items.push({ text: `Disconnect ${target.name}`, icon: "logout", danger: true, run: () => setDisconnecting({ ...target, from: l.id }) });
     items.push({ text: details.has(l.id) ? "Hide details" : "Details", icon: "info", run: () => toggleDetails(l.id) });
     return items;
   };
@@ -245,7 +301,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
   const expiringSoon = yeses.filter((l) => l.status === "expiring" && renewable(l)).length;
   return (
     <SettingGroup id="trust" title="Trust" sub="Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time.">
-      <div class="tl-bar">
+      <div class="tl-bar" ref={bar}>
         <Segmented label="Show" value={view} onChange={setView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
         <Field ariaLabel="Search the ledger" value={query} onInput={setQuery} placeholder="Search" icon="search" />
         <Select ariaLabel="Sort" value={sort} onChange={setSort} options={[{ value: "expiry", label: "Ends soonest" }, { value: "newest", label: "Newest" }]} />
@@ -289,8 +345,8 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
               <ul class="tl-list">
-                {g.lines.map((l) => { const lr = leashRow(l, now); return (
-                  <li key={l.id} id={ledgerRowId(l.id)} tabIndex={lit === l.id ? -1 : undefined}
+                {g.lines.map((l) => { const lr = leashRow(l, now); const target = disconnectTarget(l); return (
+                  <li key={l.id} id={ledgerRowId(l.id)} tabIndex={-1}
                     class={`tl-row ${l.status}${l.locked ? " locked" : ""}${wasShortened(l, now) ? " shortened" : ""}${lit === l.id ? " lit" : ""}`}>
                     <div class="tl-main">
                       <div class="tl-sentence">{l.sentence}</div>
@@ -327,33 +383,33 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine }: {
                       )}
                       {renewing?.id === l.id && (
                         <RenewLine key={`${l.id}:${renewing.preview.sentence}`} preview={renewing.preview} now={now} busy={act.busy}
-                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => setRenewing(undefined)} />
+                          onRenew={(confirm) => renew(l, confirm)} onCancel={() => { setRenewing(undefined); askFocus(l.id, [".tl-renew-btn"]); }} />
                       )}
                     </div>
                     <div class="tl-act">
                       {l.locked ? <span class="tl-lock" title={`Set by ${l.locked.orgName}`}><Icon name="lock" size={13} /> Set by {l.locked.orgName}</span>
                         : isHarnessLine(l) && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone">It will ask again.</span>
-                            : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => setEnding(undefined)} />
-                            : l.decision === "allow" ? <Button size="sm" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
+                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
+                            : ending === l.id ? <EndChoices busy={act.busy} onPick={(when) => void strike(l, when)} onCancel={() => { setEnding(undefined); askFocus(l.id, [".tl-strike"]); }} />
+                            : l.decision === "allow" ? <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => setEnding(l.id)}>Strike</Button>
                             : null)
                         // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
                         : isConnectionLine(l) && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone">It will ask to connect again.</span>
-                            : disconnectTarget(l) ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting(disconnectTarget(l))}>Disconnect</Button>
+                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>It will ask to connect again.</span>
+                            : target ? <Button size="sm" disabled={act.busy} onClick={() => setDisconnecting({ ...target, from: l.id })}>Disconnect</Button>
                             : null)
                         // A vouch record (Stain): one send that has happened. Forget is its strike, and it can't come back.
                         : l.source === "vouch" && l.fromHost ? (
-                          l.status === "revoked" ? <span class="muted tl-gone">Forgotten. The next send asks again.</span>
-                            : <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
+                          l.status === "revoked" ? <span class="muted tl-gone" tabIndex={-1}>Forgotten. It was for one send.</span>
+                            : <Button size="sm" class="tl-forget" disabled={act.busy} onClick={() => void strike(l)}>Forget</Button>)
                         : l.revocable !== "now" ? null
                         : renewing?.id === l.id ? null
                         : (l.status === "revoked" && expiredWhileStruck(l, now)) || l.status === "expired"
-                          ? (renewable(l) ? <Button size="sm" disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone">It will ask again.</span>)
-                        : l.status === "revoked" ? <Button size="sm" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
+                          ? (renewable(l) ? <Button size="sm" class="tl-renew-btn" disabled={act.busy} onClick={() => void startRenew(l)}>Renew</Button> : <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>)
+                        : l.status === "revoked" ? <Button size="sm" class="tl-restore" disabled={act.busy} onClick={() => void restore(l)}>Restore</Button>
                         : canStrike(l) ? <>
                           {isLegacyLine(l) && <Button size="sm" disabled={act.busy} onClick={() => void keepLegacy([l])}>Keep {LEGACY_KEEP_DAYS} days</Button>}
-                          <Button size="sm" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
+                          <Button size="sm" class="tl-strike" disabled={act.busy} onClick={() => void strike(l)}>Strike</Button>
                         </>
                         : null}
                       {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={menuFor(l)} />}
