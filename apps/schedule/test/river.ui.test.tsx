@@ -468,6 +468,29 @@ describe("due dates as flags", () => {
     } finally { finish(); }
   });
 
+  it.each(["success", "refusal"] as const)("keeps a late River Undo %s off the next day", async outcome => {
+    await openRiver();
+    let finish!: () => void;
+    const held = new Promise<void>((resolve, reject) => {
+      finish = () => outcome === "success" ? resolve() : reject(new Error("Undo fixture refused"));
+    });
+    mineRemove.mockReturnValueOnce(held);
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>('button[aria-label="' + label + '"]'), label);
+    await act(() => flag("Ship the docs").click());
+    await act(async () => need(buttonStarting("Plan here"), "Plan here").click());
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+    const id = need(mineUpdate.mock.calls[0], "private plan")[0];
+    await act(() => need(button("Undo"), "Undo").click());
+    expect(mineRemove).toHaveBeenCalledExactlyOnceWith(id, { ifSeq: 7 });
+    await act(() => nav("Next day").click());
+    await act(async () => { finish(); await held.catch(() => {}); });
+    expect(root.textContent).not.toContain(outcome === "success" ? "back off the river" : "Undo fixture refused");
+    expect(button("Undo")).toBeUndefined();
+    await act(() => nav("Previous day").click());
+    expect(Boolean(button("Undo"))).toBe(outcome === "refusal");
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("stands on the bank across the pane too", async () => {
     await openRiver();
     const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
