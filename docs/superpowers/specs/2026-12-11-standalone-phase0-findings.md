@@ -3,9 +3,49 @@
 Spec: `docs/superpowers/specs/2026-12-11-standalone-products-design.md`
 Plan: `docs/superpowers/plans/2026-12-11-standalone-products-phase-0.md`
 
+## Summary
+
+| # | Question | Answer | Decision | Effect on phase 1 |
+|---|---|---|---|---|
+| 1 | Can an app be present but not launchable? | Yes for listing. A turned-off app keeps its row, and its frame token and actions are refused | go with change | `activation` is a new field beside `enabled`. "Consent required" hooks in where the action index is built |
+| 2 | Do Browser's actions run with the Browser never shown? | Yes. Open, navigate, read, snapshot and click ran through the hidden mount | go with change | No headless entry and no refactor. Handle a call that arrives before the hidden view is ready |
+| 3 | Can a Browser page be shown inside Agent's view? | The host can draw it there, for Browser only. It does not follow the view or a pop-out | go with change | Embedding needs a host-side broker. Pop-outs are refused in the first version |
+| 4 | Can two branded bundles share a profile's keychain and permissions? | A launcher over one shared app: yes, silently, under the shared app's name. A bundle with its own identifier: a password prompt that blocks start-up | go with change | Launchers over one shared core app. Product naming stops at the icon |
+| 5 | What breaks when Browser, Agent or Canvas is the only app? | Nothing stops them starting. Entries that reach for a missing app are still offered and end in a message | go with change | Hide those entries. Agent alone has no web tools |
+| 6 | Does live collaboration work through a free tunnel? | Reads and writes pass. Live updates do not, and the address changes on every start | go with change | Four pieces of work before sharing from a Local Portal can be offered |
+| 7 | What must be added to the second-launch hand-off? | The hand-off exists on main, for showing the window and for `mini://` links | go with change | Add the edition, a file or web address, a version check, and a wait for the start-up gap |
+
+Not run, and why: the "Always Allow" keychain path and the microphone prompt (section 4) need a person to type
+the login password and to speak. Agent's Recipes, Editor and take-over entries (section 5) need a model
+provider. Sections 2, 3 and 4 were run on macOS only, on a debug build.
+
+The re-check on main also found one readiness statement the code has overtaken: Canvas now exports PNG and SVG
+(`apps/canvas/src/ExportMenu.tsx`) and has links to a place on a board (`apps/canvas/src/links.ts`), which open
+only for people already in that workspace. The spec's readiness table is corrected.
+
+## For the owner
+
+These are product choices, not engineering ones. Each has a recommendation.
+
+1. **What the running app is called on macOS.** With launchers over one shared app, the menu bar, the Dock and
+   permission prompts show the shared app's name, whichever product was opened. Recommendation: accept it and
+   give the shared app a neutral name. The other choice is a separate identifier per product, where each
+   product keeps its own name and asks for the login keychain password the first time it opens a profile that
+   another product created.
+2. **Sharing a canvas through the free tunnel.** A joiner sees edits up to 5 s late, and the link dies whenever
+   the sharer's connector restarts. Recommendation: offer it with that said plainly on the share screen, and
+   treat a named tunnel on a Cloudflare account as the later upgrade.
+3. **Agent as a product on its own.** Alone it has no web tools. Recommendation: do not ship Agent alone before
+   capability sharing (phase 3) lets it use Browser's actions.
+4. **Downloads of self-signed builds.** macOS refuses to open one: "Apple could not verify…", with Move to Trash
+   and Done. This is the same for every product name and lasts until Developer ID signing. Recommendation: no
+   change of plan; each product's download page needs the same opening instructions the current release has.
+
 All `file:line` references are to branch `spike/standalone-phase0`. The branch was first cut from commit
 `9177d8935` and was rebased onto `origin/main` at `2a4449f70` on 2026-12-11. Sections 1, 5 and 6 were written
-against the older base; each has a "Re-check on main" line with today's citations. Section 7 was rewritten.
+against the older base; each has a "Re-check on main" line with citations read at `2a4449f70`. Section 7 was
+rewritten. Main has moved since: the branch was rebased once more, onto `e9f0603e8`, before it was pushed, and
+the line numbers were not read again, so some have shifted.
 
 Each section follows this shape:
 
@@ -87,8 +127,14 @@ Each section follows this shape:
   - Sorted by what they do, 26 of the 31 are things another app may sensibly ask for. Five only mean something
     inside the Browser's own view: `browser.tab.new.v1`, `browser.reader.toggle.v1`, `browser.widget.tabs.v1`,
     `browser.widget.recent.v1` and `browser.snooze.wake.v1`.
-- Not checked: `browser.screenshot.v1`. A page capture through `host.webview/capture` failed in this debug build
-  (section 3), so the screenshot action may fail the same way outside a packaged app.
+- Not checked:
+  - `browser.screenshot.v1`. A page capture through `host.webview/capture` failed in this debug build
+    (section 3), so the screenshot action may fail the same way outside a packaged app.
+  - A host with no window. Every run had the shell window open, with only the Browser view not shown. The
+    hidden mount lives in the shell, so a tray-only or background host has nowhere to put it. The spec
+    expects that case to time out; it was not run.
+  - 16 of the 21 actions the Browser's view handles. Five were run: open, navigate, read, snapshot and
+    click.
 - Decision: go with change — Browser's actions already run with its view never shown, so phase 1 needs no
   separate headless entry and no refactor of `agent.ts`. The change: a call that arrives before the hidden view
   has registered its handlers gets a 404, and the host should wait for the view or retry once.
@@ -127,6 +173,8 @@ Each section follows this shape:
   between the page and the consumer's rectangle once it is placed, and a move to another window.
 - Not checked: resizing the window and scrolling the consumer's view under the page, and a consumer menu opened
   over the page. The view change above already shows the page does not follow its surroundings.
+  Also not checked: turning a consumer frame's rectangle into window coordinates. The probe sent the bounds
+  itself, and no embedded frame supplied them, so keeping the page in step with a frame is untested.
 - Decision: go with change — embedding is feasible on the native-page layer that exists, and the missing part is
   a broker in the host, not in the shell alone. The broker has to: (1) accept a consumer's request for a
   provider's page in a rectangle; (2) create or adopt the page for the provider under the consumer's view
@@ -182,17 +230,23 @@ Each section follows this shape:
   ("Planning answers", OS identity fallback). It opens a shared profile with no prompt and the second launch
   already hands off. The change to what was assumed: per-product naming stops at the launcher's icon. While
   running, every product is the shared core app to macOS, so the core app needs a name that fits all of them.
-  Same-identifier bundles are ruled out by the notification result. Per-product identifiers stay the fallback:
-  each product keeps its own name everywhere, and each asks for the login keychain password the first time it
-  opens a profile another product created.
+  Two bundles that share one identifier are ruled out by the notification result. In the probe the shared
+  core was the Workspace bundle itself (D started A's executable), so each identifier had one bundle apart
+  from the installed app that caused N1. Whether the shipped core is the Workspace app or a bundle of its
+  own is not decided here; if another installed app shares the core's identifier, N1 applies to it too.
+  Per-product identifiers stay the fallback: each product keeps its own name in the menu bar and on the
+  keychain prompt, and each asks for the login keychain password the first time it opens a profile another
+  product created. Notifications under the fallback are unverified: the one run with a separate identifier
+  (N1, bundle B) delivered none, and the cause was not established.
 - Changes to the spec: "Risks and open items", replace the "OS identity (open, settled by the phase 0 spike)"
   item with the result above. In the phase 0 spike list, the macOS bullet is answered, with microphone and
   camera prompts marked as not exercised.
 
 ## 5. What breaks when Browser, Agent or Canvas is the only app installed?
 
-Status: script half done. The on-screen half (plan step 4: open each app in a desktop build on the alone profile
-and use each sibling feature once) has not been run; it needs a person at the screen.
+Status: script half done. On screen, Browser and Agent were each opened alone in a plain browser
+(`mini serve --dev`) and their sibling entries used. Canvas was not opened, and nothing was opened in the
+desktop app.
 
 - Method: three things, in order of strength.
   1. Run: `python3 tools/portal-drill/alone.py "$(mktemp -d)" target/debug/mini <app>` for each app. It starts
@@ -215,31 +269,59 @@ and use each sibling feature once) has not been run; it needs a person at the sc
   - Opening a sibling's view returns `That app is not installed here.` (Browser asking for Recipes, Editor,
     Agent; Agent asking for Recipes, Editor, Terminal, Browser).
   - Calling a sibling's action returns `No installed app provides <action> here.` (`voice.speak.v1` from
-    Browser; `terminal.start.v1` and `browser.open.v1` from Agent). The text comes from `dispatch.rs:933`.
+    Browser; `terminal.start.v1` and `browser.open.v1` from Agent). The text comes from `dispatch.rs:1367`.
   - With Browser alone, `GET /api/v1/intents` lists one handler, `open.url`. There is no handler for
     `ask.agent` or `create.note`.
-- Result (read, not seen on screen): where each reference sits and what the code does with the refusal.
+- Result (read on main `2a4449f70`, not seen on screen): every place in each app's source that opens another
+  app's view, calls another app's action, or sends an intent another app has to handle. One row is one such
+  place, or one group of calls to the same sibling for the same feature. The counts are of rows, not of
+  distinct app ids. Paths are under `apps/<app>/src/`.
 
-  | App | Reference | Feature | With the sibling absent |
+  | App | Reference | Feature | Reaches for |
   |---|---|---|---|
-  | Browser | `integrations.ts:16` | Summarise page (Recipes) | shell warn toast |
-  | Browser | `integrations.ts:26` | Send selection to Editor | shell warn toast |
-  | Browser | `ui/Main.tsx:386` | Open the Agent panel | shell warn toast |
-  | Browser | `integrations.ts:23` | Read aloud (`voice.speak.v1`) | toast "Voice is unavailable right now." |
-  | Browser | `integrations.ts:28-30` | Ask about page, save a note (intents) | toast, fallback text "No app is available for this action." |
-  | Agent | `ui/BotStudio.tsx:1281-1283`, `ui/RunView.tsx:111` | Open in Recipes | shell warn toast |
-  | Agent | `ui/common.tsx:47` | Open a file in Editor | shell warn toast |
-  | Agent | `ui/controller.ts:3334-3335` | Open Terminal here | shell warn toast, then the chat's error line "Could not open a terminal: …" |
-  | Agent | `ui/controller.ts:3883` | Take over a run's browser tab | only reached when a run holds a tab id, so not without Browser |
-  | Agent | `core/loop.ts:215`, `263`, `277`, `2071` | Web tools | none are offered; the tool list is built from what is installed |
-  | Canvas | none | | |
+  | Browser | `integrations.ts:37` | Run Recipe on Page | Recipes view |
+  | Browser | `integrations.ts:49` | Open Selection in Editor | Editor view |
+  | Browser | `integrations.ts:46` | Read Selection Aloud | `voice.speak.v1` |
+  | Browser | `integrations.ts:54-56` | Ask Agent about Page or Selection, Save to Notes | `ask.agent` and `create.note` intents |
+  | Browser | `ui/Main.tsx:600` | Ask the Agent from the address bar | Agent view |
+  | Browser | `ui/Main.tsx:592` | Share page | `share.url` intent |
+  | Browser | `ui/Highlights.tsx:135` | Ask the Agent about highlights | Agent view |
+  | Browser | `ui/Highlights.tsx:113-117` | Share highlights, send them to Notes | `share.text` and `create.note` intents |
+  | Browser | `ui/ExtHole.tsx:91` | "Use this" on a Vault offer (Labs) | Vault view |
+  | Browser | `ui/ExtHole.tsx:92` | "Use this" on a recipe offer (Labs) | Recipes view |
+  | Browser | `designPick.ts:182` | Design pick, sent to the Agent | `ask.agent` intent |
+  | Browser | `live.ts:100` | Open a finished PDF download | `open.file` intent |
+  | Agent | `ui/BotStudio.tsx:1383-1385` | Add or manage a bot's responsibilities | Recipes view |
+  | Agent | `ui/RunView.tsx:146` | Open in Recipes after "Save as recipe" | Recipes view |
+  | Agent | `ui/controllerBots.ts:584` and after | List, run and pause a bot's responsibilities | Recipes routine actions |
+  | Agent | `ui/controllerBots.ts:952` | Save a run as a recipe | `recipes.save.v1` |
+  | Agent | `ui/common.tsx:77`, `:83` | Open a file in the Editor | Editor view |
+  | Agent | `ui/common.tsx:145` | "Show in Editor" on an approval card | `editor.open.v1` |
+  | Agent | `ui/controller.ts:6205-6206` | Open a terminal in the chat's worktree | Terminal view, `terminal.start.v1` |
+  | Agent | `ui/controller.ts:6769` | Take over a run's browser tab | Browser view |
+  | Agent | `ui/ChatAnswerShare.tsx:77` | Share an answer | Portal view |
+  | Agent | `ui/stream/notes.ts:62`, `:72` | Stream (Labs) | Notes actions |
+  | Agent | `ui/controller.ts:4074`, `4082`, `4107` | Stain card | Notes actions |
+  | Agent | `worker.ts:1470` | Background read of notes | `notes.list.v1` |
+  | Agent | `ui/FilesTree.tsx:26` | Inspector file tree | `files.list.v1` |
+  | Agent | `core/loop.ts:2538-2554` | Read project hook files, agent files and commands | Editor and Files read actions |
+  | Agent | `core/bot-pack.ts:49`, `107`, `163`, `187`, `215` | Built-in bot blueprints | Notes actions they are allowed to call |
+  | Agent | `core/loop.ts:245` and after | Web tools in a run | Browser actions; none are offered when Browser is not installed |
+  | Canvas | `AnnotateLayer.tsx:33` | Comments to the Agent (Labs) | Agent view |
+  | Canvas | `AnnotateLayer.tsx:123` | "Open the Agent" on an answers panel (Labs) | Agent view |
+  | Canvas | `useVersions.ts:52` | Review round (Labs) | `agent.ask.v1` |
+  | Canvas | `useBoardBots.ts:88` | Tag a bot on the board (Labs) | `agent.bots.list.v1` |
+  | Canvas | `boardBots.ts:450`, `:471` | Mention a tagged bot in a comment (Labs) | Agent bot actions |
+  | Canvas | `agentReplies.ts:224`, `:231` | Follow an annotation sent to the Agent (Labs) | Agent run actions |
+  | Canvas | `App.tsx:947` | One surface (Labs) | Notes |
 
-  The shell toast comes from `ui/shell/src/frame/AppFrame.tsx:284-285`: an app-sent open of another app goes to
-  the host, and a refusal is shown as `toast(explain(e))`. The exact words on screen are not confirmed.
-  The remaining ids in the Agent's source are not outgoing dependencies. `worker.ts:123` (Voice),
-  `worker.ts:165` (Recipes) and `worker.ts:1470` (Teamboard) name callers the Agent accepts.
-  `core/team-turn.ts:94` labels an action the Agent answers itself (`team-turn.ts:100-106`) with the id
-  `dev.mini.teamforum`. `ui/WorkView.tsx:101` and `core/work.ts:137` use `dev.mini.capital` as example text.
+  That is 12 rows for Browser, 16 for Agent and 7 for Canvas. The first line of each row was read on main and
+  holds the call named. What each caller does with a refusal was not traced row by row; the entries seen on
+  screen are below.
+  An app-sent open of another app's view goes to the host, and a refusal is shown by the shell through
+  `failToast` (`ui/shell/src/frame/AppFrame.tsx:404`, `ui/shell/src/state/store.ts:537`).
+  Not counted: ids that name callers the Agent accepts, the id `dev.mini.teamforum` on an action the Agent
+  answers itself, and `dev.mini.capital` used as example text (`core/work.ts:137`).
   Browser's engine ids appear only in its test files.
 - Result (seen on screen), Browser alone. `mini serve --dev` on a fresh profile with only Browser installed,
   opened in a plain browser, with `example.com` loaded. Every entry that reaches for a sibling is still shown in
@@ -258,14 +340,17 @@ and use each sibling feature once) has not been run; it needs a person at the sc
 - Not seen on screen: Agent's other entries (Recipes from a bot's schedule, the Editor from a changes pane,
   taking over a run's Browser tab). Each needs a bot or a finished run, and so a model provider. Canvas was not
   opened.
-- Re-check on main (`2a4449f70`): the counts above are from the older base. Read on main, Browser has 12
-  references to a sibling, Agent 16 and Canvas 7; Canvas's are all behind Labs switches that are off by default.
-  The refusal itself is unchanged and is now at `crates/mini-host/src/dispatch.rs:1367`.
+- Re-check on main (`2a4449f70`): the script run and its action counts (28, 32 and 1) are from the older
+  base; main declares 31 actions for Browser and 33 for Agent, and the script was not run again. The
+  reference table above was read on main. Canvas's 7 are all behind Labs switches that are off by default.
+  The refusal itself is unchanged and is at `crates/mini-host/src/dispatch.rs:1367`.
 - Decision: go with change — nothing stops any of the three from starting alone, and every sibling reach that
   was seen ends in a message, not a hang. The change is that the entries are offered although they can only
   fail, one of them answers twice, and Agent alone has no web tools at all.
 - Changes to the spec: "Readiness today", add under the table: "Alone, each product still offers entries that
-  reach for an app that is not installed: 12 references in Browser, 16 in Agent and 7 in Canvas (phase 0
+  reach for an app that is not installed. Counting each place in the source that opens another app's view,
+  calls its action or sends an intent it must handle, there are 12 in Browser and 16 in Agent, a few of them
+  behind Labs switches, and 7 in Canvas, all behind Labs switches that are off by default (phase 0
   findings, section 5). Phase 2 hides each entry when its target is absent. Phase 3 replaces the hidden entry
   with the 'included, turned on for <product>' consent step where the target ships as a capability." Section 6
   "Capability and UI sharing", add: "The host already answers an absent provider with `not_found`
