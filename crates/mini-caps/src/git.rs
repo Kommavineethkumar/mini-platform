@@ -39,7 +39,7 @@ const MAX_COPY: usize = 64;
 const MAX_COPY_BYTES: u64 = 1024 * 1024;
 /// Longest `share` / `copy` path, in bytes.
 const MAX_SEED_PATH: usize = 512;
-const PASS_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "SHELL"];
+const PASS_ENV: &[&str] = &["PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_CTYPE", "TMPDIR", "SHELL"];
 
 pub struct GitCap;
 
@@ -328,10 +328,20 @@ fn run_git_input(dir: &Path, args: &[String], input: Option<Vec<u8>>) -> MiniRes
     run_git_timeout(dir, args, input, TIMEOUT)
 }
 
-/// Git's messages are matched by callers (for example the dirty-checkout refusal on a merge), so they
-/// must be in English whatever language the user's session runs in. LC_ALL beats LANG and LC_MESSAGES.
-fn pin_locale(cmd: &mut Command) {
-    cmd.env("LC_ALL", "C");
+/// The session variables git is allowed to see (PASS_ENV, plus a LC_ALL carried over as LC_CTYPE) and the
+/// settings Mini pins. Git's messages are matched by callers (for example the dirty-checkout refusal on a
+/// merge), so they must be in English whatever language the session runs in: LC_MESSAGES=C with LANGUAGE
+/// empty does that. LC_ALL is never passed on, since it would beat LC_MESSAGES; the character-type locale
+/// the user chose stays, so hooks, credential helpers and ssh that git starts still see their UTF-8 locale.
+fn git_env(cmd: &mut Command, session: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    for k in PASS_ENV {
+        if let Some(v) = session(k) { cmd.env(k, v); }
+    }
+    if session("LC_CTYPE").is_none() {
+        if let Some(v) = session("LC_ALL") { cmd.env("LC_CTYPE", v); }
+    }
+    cmd.env_remove("LC_ALL").env("LC_MESSAGES", "C").env("LANGUAGE", "");
+    cmd.env("GIT_LITERAL_PATHSPECS", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
 }
 
 fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
@@ -345,11 +355,7 @@ fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout:
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    for k in PASS_ENV {
-        if let Some(v) = std::env::var_os(k) { cmd.env(k, v); }
-    }
-    cmd.env("GIT_LITERAL_PATHSPECS", "1").env("GIT_TERMINAL_PROMPT", "0").env("GIT_PAGER", "cat").env("GIT_OPTIONAL_LOCKS", "0").env("GIT_ASKPASS", "").env("SSH_ASKPASS", "");
-    pin_locale(&mut cmd);
+    git_env(&mut cmd, |k| std::env::var_os(k));
     // Its own process group, so a timeout also stops hooks, ssh and credential helpers git started.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
@@ -1079,12 +1085,29 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
-    fn git_runs_with_the_c_locale_even_when_the_session_has_another() {
+    fn git_env_pins_english_messages_and_keeps_the_ctype_locale() {
+        let session = |k: &str| match k {
+            "LC_ALL" => Some("de_DE.UTF-8".into()),
+            "LANG" => Some("de_DE.UTF-8".into()),
+            _ => None,
+        };
         let mut cmd = Command::new("git");
-        cmd.env("LC_ALL", "de_DE.UTF-8");
-        pin_locale(&mut cmd);
-        let v = cmd.get_envs().find(|(k, _)| *k == "LC_ALL").and_then(|(_, v)| v);
-        assert_eq!(v, Some(std::ffi::OsStr::new("C")));
+        git_env(&mut cmd, session);
+        let get = |name: &str| cmd.get_envs().find(|(k, _)| *k == name).map(|(_, v)| v.map(|v| v.to_owned()));
+        assert_eq!(get("LC_ALL"), Some(None), "LC_ALL must be removed, it beats LC_MESSAGES");
+        assert_eq!(get("LC_MESSAGES"), Some(Some("C".into())));
+        assert_eq!(get("LANGUAGE"), Some(Some("".into())));
+        assert_eq!(get("LC_CTYPE"), Some(Some("de_DE.UTF-8".into())), "the user's ctype locale survives");
+        assert_eq!(get("LANG"), Some(Some("de_DE.UTF-8".into())));
+    }
+
+    /// Through the real run_git: a git alias reports the locale variables the child (and so any hook) sees.
+    #[test]
+    fn run_git_children_see_english_messages_and_no_lc_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let args: Vec<String> = ["-c", "alias.probe=!printf '%s|%s|%s' \"${LC_ALL-unset}\" \"$LC_MESSAGES\" \"${LANGUAGE-unset}\"", "probe"].map(String::from).to_vec();
+        let out = run_git(tmp.path(), &args).unwrap();
+        assert_eq!(out.stdout, "unset|C|");
     }
 
     fn sh(dir: &Path, args: &[&str]) {
