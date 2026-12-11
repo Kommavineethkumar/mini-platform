@@ -8,6 +8,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, usageInfo } from "../state/usage";
+import { activeChordHints, shortcutOs } from "../state/shortcuts";
+import { formatChord } from "../state/shortcutsModel";
 import { api } from "../api/client";
 import { framesOf, post } from "./bridge";
 import { SCOPE_KINDS, groupByKind, pinCommandTitleMatch, rankItems, recentItems, scoreItem, usageCounts, type PaletteItem, type Scope } from "../state/rank";
@@ -47,6 +49,7 @@ import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelect
 import { lassoSelection } from "../state/lasso";
 import { attachStage, shellStageMode } from "../state/stageMode";
 import { isPinned, launcherApps, togglePin } from "../state/launcher";
+import { actionSource } from "./palette/actionSource";
 import { occlude } from "../state/occlusion";
 import { useFittingPlaceholder, useScrollCue, useVScrollCue } from "./paletteFit";
 import { paletteCommands, runCommand } from "./commands";
@@ -178,10 +181,20 @@ export const symbolItem = (s: SymbolEntry): PaletteItem => ({
   keywords: symbolWords(s).slice(1), data: { symbol: s.value },
 });
 
+/** The chord that runs a command row on its own, as the person has it now; null for rows that are not shell commands or have no key. */
+export function rowKeyHint(it: PaletteItem, hints: ReadonlyMap<string, string>): string | null {
+  const cmd = it.kind === "view" && it.id.startsWith("command:") ? (it.data as { command?: string } | undefined)?.command : undefined;
+  const chord = cmd ? hints.get(cmd) : undefined;
+  return chord ? formatChord(chord, shortcutOs) : null;
+}
+
 /** Everything the palette can search, derived from the store (pure given its inputs). */
 export function buildItems(actions: ActionInfo[]): PaletteItem[] {
   const out: PaletteItem[] = [];
-  for (const a of actions) out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: a.id, keywords: [a.description ?? "", a.appName ?? ""].filter(Boolean), icon: "zap", data: a });
+  for (const a of actions) {
+    const source = actionSource(a.appId, apps.value);
+    out.push({ id: `action:${a.id}`, kind: "action", title: a.title, sub: source ? `${source} · ${a.id}` : a.id, keywords: [a.description ?? "", a.appName ?? "", source ?? ""].filter(Boolean), icon: "zap", data: a });
+  }
   for (const a of launcherApps.value) {
     out.push({ id: `app:${a.id}`, kind: "app", title: a.manifest.name, sub: a.manifest.description ?? a.id, keywords: [a.id, a.manifest.category ?? ""], data: { appId: a.id } });
     for (const v of a.manifest.views) {
@@ -458,9 +471,9 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const pastedAction = pasted && !pasted.error ? actions.find((a) => a.id === pasted.actionId) ?? null : null;
   const pastedRow = useMemo<PaletteItem | null>(() => {
     if (!pasted) return null;
-    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id, icon: "term", data: pastedAction };
+    if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: [actionSource(pastedAction.appId, apps.value), pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id].filter(Boolean).join(" · "), icon: "term", data: pastedAction };
     return { id: PASTED_MISS_ID, kind: "view", title: pasted.error ?? `No app in Mini offers ${pasted.actionId}`, sub: "From a pasted line. Nothing runs.", icon: "term", data: {} };
-  }, [pasted, pastedAction]);
+  }, [pasted, pastedAction, apps.value]);
   // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
   // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
   const installedApps = appById.value;
@@ -1328,9 +1341,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       </div>
       {cur.kind === "action" && (() => {
         const a = cur.data as ActionInfo;
+        const source = actionSource(a.appId, apps.value);
         return (
           <>
-            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}</div>
+            <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}><Pill kind={SIDE_KIND[a.sideEffect] ?? "neutral"}>{SIDE_LABEL[a.sideEffect] ?? a.sideEffect}</Pill>{a.appName && <Pill>{a.appName}</Pill>}{source && <Pill>{source}</Pill>}</div>
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
             {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} from={standalone ? null : openedFrom(q)} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
@@ -1628,6 +1642,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 {g.items.map((it) => {
                   const selected = it.id === cur?.id;
                   const call = showCalls ? callOf(it) : null;
+                  const rowKey = rowKeyHint(it, activeChordHints.value);
                   // The call line and the preview are the row's description (not its name), read after the title.
                   const descId = call || (selected && (preview || appPreview)) ? `${optionId(it.id)}-desc` : undefined;
                   // Reel on a stop: each find lands as a card under the name of the app it came from.
@@ -1653,7 +1668,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                         {!call && descId && preview && <span class="sr-only" id={descId}>Preview: {preview.label}. Nothing changes until you press Return.</span>}
                         {!call && descId && !preview && appPreview && <span class="sr-only" id={descId}>Preview: {appPreview.filled.text}.{paneShownLine ? ` ${paneShownLine}` : ""} Nothing runs until you press Return.</span>}
                       </span>
-                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call && <Kbd>↵</Kbd>}
+                      {barOn && modHeld && !call && flat.indexOf(it) < 9 ? <Kbd>{formatShortcut(`Mod+${flat.indexOf(it) + 1}`)}</Kbd> : selected && !call ? <Kbd>↵</Kbd> : !call && rowKey && <Kbd>{rowKey}</Kbd>}
                     </button>
                   );
                   if (!call) return row;

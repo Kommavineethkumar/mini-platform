@@ -47,6 +47,10 @@
 //             shadow ALSO counts once under color (as in the survey).
 //   zIndex    z-index / zIndex with a non-zero integer literal (also negative). `auto`, 0 and
 //             var() do not count.
+//   duration  transition / animation shorthands and their -duration / -delay longhands holding a
+//             non-zero time literal (`.15s`, `200ms`) after var() removal, one per declaration.
+//             Durations come from the kit's --dur-* and --t-* tokens, which the reduced-motion
+//             switch rewrites; a literal skips that switch and any later retune.
 //   optOut    A `style-ok` comment without a reason (see below). Always has a budget of zero in
 //             practice; it is listed so it can fail the check like any other rule.
 //
@@ -76,7 +80,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const BASELINE_PATH = path.join(root, 'tools', 'lint-style-baseline.json');
 export const ALLOW_PATH = path.join(root, 'tools', 'lint-style-allow.json');
-export const RULES = ['color', 'fontSize', 'radius', 'spacing', 'shadow', 'zIndex', 'optOut'];
+export const RULES = ['color', 'fontSize', 'radius', 'spacing', 'shadow', 'zIndex', 'duration', 'optOut'];
 const BASELINE_VERSION = 1;
 const MAX_SHOWN = 25;
 
@@ -106,7 +110,9 @@ const FAMILIES = {
   spacing: /^(padding|margin)(-(top|right|bottom|left|inline|block)(-(start|end))?)?$|^(gap|row-gap|column-gap)$/,
   shadow: /^(box-shadow|text-shadow)$/,
   zIndex: /^z-index$/,
+  duration: /^(transition|animation)(-duration|-delay)?$/,
 };
+const TIME = /(?<![\w.#-])(?:\d*\.\d+|\d+)m?s\b/g;
 const toKebab = (s) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Blank out `//` and block comments, keeping every newline (so offsets and line numbers hold). */
@@ -186,6 +192,7 @@ function classify(prop, v) {
     return hit ? 'shadow' : null;
   }
   if (FAMILIES.zIndex.test(prop)) return /^-?\d+$/.test(v) && parseInt(v, 10) !== 0 ? 'zIndex' : null;
+  if (FAMILIES.duration.test(prop)) return [...v.matchAll(TIME)].some((t) => parseFloat(t[0]) !== 0) ? 'duration' : null;
   if (COLOR_PROPS.test(prop)) return NAMED.test(v) ? 'color' : null;
   return null;
 }

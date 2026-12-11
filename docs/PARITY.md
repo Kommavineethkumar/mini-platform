@@ -477,7 +477,9 @@ Linux x86_64 container, 2 vCPU, 8 GB RAM; no display, so only `mini serve` (host
 | Idle CPU 60 s after workload | 0.000% | – | 1.5% (original) | Within |
 | Profile dir after start / after workload | 236 KiB / 7.1 MiB | – | – | Unpacked packages dominate |
 
-Not measured, and needed before any "lighter than the original" claim: the desktop window's time to first paint, RSS of the shell WebView plus each app iframe and each native tab webview (these, not the host, dominate the original's 94 MB), per-tab cost, and macOS numbers. On macOS the comparable figure is host + WebKit processes after opening the shell with Browser, Agent and Terminal visible.
+The desktop window is built hidden and shown when the shell reports its first frame painted (or after a 1.5 s safety timeout). With `RUST_LOG=mini_desktop=debug` the startup trace logs `window created (hidden)`, `host up`, `shell URL loading` and then `window shown (first paint)` or `window shown (first-paint timeout)`, each with its milliseconds since launch; read the first-paint figure off a machine with a display.
+
+Not measured, and needed before any "lighter than the original" claim: the desktop window's time to first paint as a recorded number, RSS of the shell WebView plus each app iframe and each native tab webview (these, not the host, dominate the original's 94 MB), per-tab cost, and macOS numbers. On macOS the comparable figure is host + WebKit processes after opening the shell with Browser, Agent and Terminal visible.
 
 How the architectures compare by design: the host process is far smaller than the original's app process (11.6 MiB vs ~48 MB footprint) because UI lives in webviews; but each app is an iframe in the shell webview, and each browser tab is a native child webview, so the total for a person is likely to be similar to the original once WebKit processes are counted. The original's lazy-tab and 30-minute tab-sleep strategies are both present (`sleepAfterMinutes`).
 

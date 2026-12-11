@@ -61,7 +61,7 @@ const GAP = 2;
 const sameSessions = (a: SessionView[], b: SessionView[]) =>
   a.length === b.length && a.every((x, i) => {
     const y = b[i]!;
-    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && sameAgent(x, y);
+    return x.id === y.id && x.ended === y.ended && x.exitCode === y.exitCode && x.title === y.title && x.pid === y.pid && x.cwd === y.cwd && x.lastExit === y.lastExit && x.running === y.running && x.fg === y.fg && sameAgent(x, y);
   });
 
 function explain(e: unknown): string {
@@ -120,6 +120,10 @@ export function App() {
   };
   const [bells, setBells] = useState<Set<string>>(new Set());
   const [agent, setAgent] = useState<boolean | null>(null);
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
+  // The pill next to a selection depends on the Agent being there; show or hide it when the probe answers.
+  useEffect(() => { for (const s of live.current.values()) s.refreshAskPill(); }, [agent]);
   const [width, setWidth] = useState(9999);
   const [find, setFind] = useState<FindState>(FIND_CLOSED);
   const [findTick, setFindTick] = useState(0);
@@ -216,6 +220,8 @@ export function App() {
   }, []);
 
   const metaRefresh = useRef(debounce(() => { void refresh(); }, 250, 1000)).current;
+  /** Typing and output are when the foreground program changes (vim opens, a build ends): look 250 ms after, at most every 2 s. */
+  const activityRefresh = useRef(debounce(() => { void refresh(); }, 250, 2000)).current;
 
   // Coding agents: what each session's agent was last seen doing, which alerts went out, and which finished turns the
   // person has not looked at yet. The rules live in `watchAgents`; this only feeds it and sends what it asks for.
@@ -267,6 +273,7 @@ export function App() {
     onSelection: (t) => updateSelection(t),
     onContextMenu: (x, y) => setMenu({ x, y }),
     onAskAgent: () => askAgent(),
+    askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
     onExit: (code, id) => {
       void refresh();
@@ -301,6 +308,7 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
+    onActivity: () => activityRefresh(),
     onCwd: () => metaRefresh(),
     onTitle: () => metaRefresh(),
     onCommandDone: () => metaRefresh(),
@@ -545,8 +553,8 @@ export function App() {
     const s = id ? live.current.get(id) : undefined;
     const text = s?.term.getSelection() ?? "";
     if (!text.trim()) { mini.ui.toast("Select some terminal output first"); return; }
-    const title = sessionsRef.current.find((x) => x.id === id)?.title ?? "terminal";
-    void mini.intents.send(explainIntent(text, title)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
+    const view = sessionsRef.current.find((x) => x.id === id);
+    void mini.intents.send(explainIntent(text, view?.title ?? "terminal", view?.cwd)).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch((e) => mini.ui.toastError(explain(e)));
   }, []);
 
   const openFileLink = (l: FileLink, cwd: string) => {
@@ -1230,7 +1238,7 @@ export function App() {
         </Dialog>
       )}
 
-      {profilesOpen && <ProfileDialog profiles={profiles} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
+      {profilesOpen && <ProfileDialog profiles={profiles} os={OS} onSave={saveProfiles} onClose={() => setProfilesOpen(false)} />}
       {agentsOpen && (patternsState === "ready"
         ? <AgentCommandsDialog patterns={patterns} onSave={savePatterns} onClose={() => setAgentsOpen(false)} />
         : <Dialog title="Agent commands" width={420} onClose={() => setAgentsOpen(false)}

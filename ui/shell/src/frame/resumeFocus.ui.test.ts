@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { RELEASE_MS, ResumeStrip, resumeDismissed, resumeShown } from "./ResumeStrip";
@@ -146,9 +146,44 @@ it("first run offers three buttons with the first focused", () => {
   firstRunChoice.value = true;
   act(() => render(h(FirstRunChoice, {}), root));
   const buttons = [...root.querySelectorAll("button")];
-  expect(buttons.map((b) => b.textContent)).toEqual(["Browser", "Editor", "Agent"]);
+  expect(buttons.map((b) => b.textContent)).toEqual(["1Browser", "2Editor", "3Agent"]);
+  expect(buttons.map((b) => b.getAttribute("aria-keyshortcuts"))).toEqual(["1", "2", "3"]);
   expect(document.activeElement).toBe(buttons[0]);
+  expect(root.querySelector(".first-run-hint")?.textContent).toMatch(/Press 1 to 3 to choose, or .+ to search everything\./);
   firstRunChoice.value = false;
+});
+
+describe("first-run number keys", () => {
+  const mk = (id: string, name: string) => ({ id, enabled: true, manifest: { id, name, entry: { ui: "index.html" }, views: [{ id: "main", slots: ["pane"] }], category: "x" } }) as never;
+  const press = (key: string, init: KeyboardEventInit = {}, target: EventTarget = document.body) => act(() => { target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })); });
+  beforeEach(() => {
+    layout.value = emptyLayout();
+    apps.value = [mk("dev.mini.agent", "Agent"), mk("dev.mini.browser", "Browser"), mk("dev.mini.editor", "Editor")];
+    firstRunChoice.value = true;
+    act(() => render(h(FirstRunChoice, {}), root));
+  });
+  afterEach(() => { firstRunChoice.value = false; layout.value = emptyLayout(); });
+
+  it("opens the numbered row and ends the choice", () => {
+    press("2");
+    expect(layout.value.items.map((i) => ("appId" in i ? i.appId : null))).toContain("dev.mini.editor");
+    expect(firstRunChoice.value).toBe(false);
+  });
+
+  it("ignores a number past the last row, a modified number, and a number typed in a field", () => {
+    press("4");
+    press("1", { metaKey: true });
+    const input = document.createElement("input"); document.body.appendChild(input);
+    press("1", {}, input);
+    input.remove();
+    // ...and neither is one pressed inside a dialog or a result list.
+    const dlg = document.createElement("div"); dlg.setAttribute("role", "dialog");
+    const inner = document.createElement("button"); dlg.appendChild(inner); document.body.appendChild(dlg);
+    press("1", {}, inner);
+    dlg.remove();
+    expect(layout.value.items.length).toBe(0);
+    expect(firstRunChoice.value).toBe(true);
+  });
 });
 
 it("focus mode and peek are palette commands with shortcuts, and do not collide", () => {

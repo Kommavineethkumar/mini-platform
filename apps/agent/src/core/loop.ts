@@ -41,6 +41,7 @@ import { resolveRole, roleBlock, roleFromBot } from "./roles";
 import { promptSkills, skillsBlock } from "./skills";
 import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkills } from "./skillUse";
 import { parseGraph, saveGraph } from "./task-graph";
+import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
 import { stampRun } from "./run-health-store";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
@@ -1027,8 +1028,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   if (!input.resume) {
     conv.items.push({ kind: "run", id: newId("item"), runId, at: startedAt });
     repairHistory(conv.history);
+    // Files the person put back or wrote again since the agent last ran: said once, ahead of what they typed.
+    const fileNote = isSub ? undefined : takeFileNotes(conv);
     // Customs (labs): the person's message (and what they attached) is kept with the Room the run is in, like its results.
-    appendUser(conv.history, tagMessage(userContent(input.text, attachments), roomOfContext(run.context)));
+    appendUser(conv.history, tagMessage(userContent(fileNote ? `${fileNote}\n\n${input.text}` : input.text, attachments), roomOfContext(run.context)));
   }
   const turnMessage = input.resume ? undefined : conv.history[conv.history.length - 1];
   if ((!conv.title || conv.title === "New chat") && !conv.titleSet) conv.title = titleFrom(input.text);

@@ -115,12 +115,13 @@ jobs:
           key: release-universal
 
       # Three cases, in this order:
-      #   1. MACOS_CERTIFICATE + MACOS_SIGN_IDENTITY: a Developer ID certificate (and notarization if the API key is set)
+      #   1. MACOS_CERTIFICATE + MACOS_CERTIFICATE_PASSWORD + MACOS_SIGN_IDENTITY + the MACOS_NOTARY_* API key: a
+      #      notarized Developer ID build
       #   2. MACOS_SELFSIGNED_P12_BASE64 + MACOS_SELFSIGNED_P12_PASSWORD: your own self-signed identity, made once with
       #      tools/make-signing-identity.sh. Not trusted by Gatekeeper and not notarized, but every release carries the
       #      same designated requirement across updates.
       #   3. nothing: ad hoc signature. It runs; the permission prompts come back after every update.
-      # None of them is required for the workflow to succeed.
+      # No group is required, but a half-set group fails here, before the long build (scripts/macos-signing-preflight.sh).
       - name: Import the signing certificate
         env:
           CERT_P12: ${{ secrets.MACOS_CERTIFICATE }}
@@ -134,9 +135,7 @@ jobs:
           SELF_NAME: ${{ vars.MACOS_SELFSIGNED_IDENTITY || 'Mini Release Signing' }}
         run: |
           set -euo pipefail
-          mode=adhoc
-          if [ -n "$CERT_P12" ] && [ -n "$SIGN_IDENTITY" ]; then mode=developer-id
-          elif [ -n "$SELF_P12" ] && [ -n "$SELF_PASSWORD" ]; then mode=self-signed; fi
+          mode=$(bash scripts/macos-signing-preflight.sh)
           if [ "$mode" = adhoc ]; then
             echo "::notice::No macOS signing secrets: the macOS build is ad hoc signed and not notarized. Tell recipients to expect Gatekeeper on a browser download."
             exit 0
@@ -159,16 +158,12 @@ jobs:
           echo "MINI_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
           if [ "$mode" = developer-id ]; then
             echo "MINI_SIGN_IDENTITY=$SIGN_IDENTITY" >> "$GITHUB_ENV"
-            if [ -n "$NOTARY_KEY" ] && [ -n "$NOTARY_KEY_ID" ] && [ -n "$NOTARY_ISSUER" ]; then
-              printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
-              {
-                echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
-                echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
-                echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
-              } >> "$GITHUB_ENV"
-            else
-              echo "::warning::notarization secrets are not set: the app is signed but not notarized"
-            fi
+            printf '%s' "$NOTARY_KEY" > "$RUNNER_TEMP/AuthKey.p8"
+            {
+              echo "MINI_NOTARY_KEY_FILE=$RUNNER_TEMP/AuthKey.p8"
+              echo "MINI_NOTARY_KEY_ID=$NOTARY_KEY_ID"
+              echo "MINI_NOTARY_ISSUER=$NOTARY_ISSUER"
+            } >> "$GITHUB_ENV"
           else
             # codesign can use the identity in the temporary keychain without changing system trust.
             hash=$(security find-identity -p codesigning "$keychain" | awk -v n="\"$SELF_NAME\"" 'index($0, n) { print $2; exit }')

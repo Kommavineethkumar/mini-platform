@@ -39,6 +39,20 @@ export function toastError(c: Pick<Controller, "mini">, text: string) {
   }
 }
 
+/** A toast whose Open button shows a run in a pane (the shell's `notify/toast` with a `view`); a plain toast where the shell cannot do that. */
+export function toastOpenRun(c: Pick<Controller, "mini">, text: string, runId: string, error: boolean) {
+  try {
+    const notify = c.mini.notify;
+    if (typeof notify?.toast === "function") {
+      void Promise.resolve(notify.toast({ text, action: "Open", view: { viewId: "run", slot: "pane", params: { runId } } })).catch(() => {});
+      return;
+    }
+  } catch {
+    // outside the shell
+  }
+  if (error) toastError(c, text); else toast(c, text);
+}
+
 export const openRun = (c: Controller, runId: string) => openView(c, { view: "run", params: { runId }, slot: "pane" });
 /**
  * Open a task's run in a pane from the Tasks page (AGT-11). `undoName` asks the shell to say "Opened “name” in a pane",

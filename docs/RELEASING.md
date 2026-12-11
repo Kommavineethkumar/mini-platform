@@ -132,6 +132,8 @@ The direct beta uses the same self-signed identity and bundle ID (`dev.mini.Mini
    | `MACOS_NOTARY_KEY_ID` | the key ID |
    | `MACOS_NOTARY_ISSUER` | the issuer ID (a UUID) |
 
+   Set all six or none. If you move to the self-signed identity (or back to ad hoc), delete every leftover Developer ID and notary secret completely: a half-set group fails the release even when a complete self-signed pair is also set. A release with some of them missing fails in the first minute (`scripts/macos-signing-preflight.sh`) instead of shipping an unnotarized build. After stapling, the script runs `spctl --assess` on the app and stops the build if Gatekeeper rejects it.
+
 5. Locally, the script takes the same values from the environment (`MINI_SIGN_IDENTITY`, `MINI_NOTARY_KEY_FILE`, `MINI_NOTARY_KEY_ID`, `MINI_NOTARY_ISSUER`; or `MINI_NOTARY_PROFILE` from `xcrun notarytool store-credentials`; or an Apple ID with an app-specific password). Without `MINI_SIGN_IDENTITY` it signs **ad hoc** and skips notarization.
 
 What the script does: build (or `lipo` two builds into a universal binary), assemble `Mini Platform.app` (`packaging/macos/Info.plist.in`, the icon), `codesign --options runtime --timestamp --entitlements packaging/macos/Mini.entitlements`, zip, `xcrun notarytool submit --wait` (fails with Apple's log unless the result is *Accepted*), `xcrun stapler staple`, build the DMG (background, Applications link), sign it, notarize it, staple it.
@@ -161,6 +163,14 @@ For a direct download, get the versioned package, `SHA256SUMS` and `SHA256SUMS.m
 ### Checksums, SBOM, attestations
 
 `release.yml` computes `SHA256SUMS` over every file in the release (after all signing, and including `install.sh` and `install.ps1`, so the sums match what people download), generates a CycloneDX SBOM from `Cargo.lock` and `pnpm-lock.yaml` with Syft, and can attest artifacts using GitHub build provenance. The workflow enables attestations for public source repositories. For private source, enable `MINI_ATTEST_PRIVATE=true` only when the repository supports attestations. Public notes for a separate download repository omit private provenance links.
+
+## Check the size the homepage states
+
+The homepage's Numbers section states the binary size and its limit. `node tools/site-web/scripts/check.mjs` ties that figure to the dated record it cites (`docs/performance/2026-11-17/size-budget.json`) and to the budget in `tools/binary-budget.mjs`. Before a release, build the release binary and run `node tools/site-web/scripts/check.mjs --binary target/release/mini`: it fails when the binary is over the stated limit or differs from the stated size by more than 5%. Update the Numbers section and its record together from a fresh `node tools/binary-budget.mjs --json` run. `node tools/site-web/scripts/check.mjs` also checks the status copy: the hero must say the release is a beta and not notarized or code-signed, and the macOS and Windows cards must name the warning a person will see. When the installers become signed, change that copy and `tools/site-web/scripts/status-claims.mjs` together.
+
+`pnpm test:tools` (the CI "Tool tests" step) runs this check on the committed page, so the page cannot drift from the record or from the catalog versions. It cannot see a new release build, so the `--binary` run above stays a manual release step until the figure below is settled. The homepage figure (19,324,864 bytes) trails the release builds that measured over the limit on 2026-12-05 and must be refreshed from a clean `node tools/binary-budget.mjs --json` run.
+
+The size budget is not yet a CI gate: `tools/binary-budget.mjs --strict` is not run by `.github/workflows`, because release builds measured over the 26,214,400-byte limit on 2026-12-05 and the gate would fail every release. Making it a gate means first either shrinking the binary or raising `DEFAULTS.budget` (a decision for the maintainers), then adding the `--strict` run after the release build.
 
 ## Before publishing the direct beta
 

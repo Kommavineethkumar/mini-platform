@@ -528,6 +528,8 @@ export interface Conversation {
   activeBranchId?: string;
   /** Replay (labs): the last "Rewind to here", kept with the chat so "Undo rewind" still works after a reload. */
   replayUndo?: ReplayUndoRecord;
+  /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
+  fileNotes?: string[];
   /** Context that stays in front of the model across compactions. */
   pinnedContext?: PinnedContextItem[];
   /** Allow / ask / deny rules that apply to this chat or bot. */

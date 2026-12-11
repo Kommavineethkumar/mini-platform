@@ -17,6 +17,7 @@ import { attachRenderer, probeGl, type GlProbe, type RendererDeps, type Renderer
 import { lastLines } from "./sessions";
 import { xtermOptions, type OsKind, type TermSettings } from "./settings";
 import type { Rect } from "./layout";
+import { AskPill, pillPlace } from "./askPill";
 import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type FileLink } from "./shellint";
 import { findColors, schemeIsDark, schemeTheme, type SchemeId } from "./theme";
 import type { CloseReason, PtyLink } from "./ptylink";
@@ -55,8 +56,12 @@ export interface LiveHooks {
   onShortcut?(sc: Shortcut): void;
   /** Keystrokes typed into this session (for broadcast input to the other panes of the tab). */
   onInput?(data: string, id: string): void;
+  /** Something was typed into this session or it printed output: the program in its foreground may have changed. */
+  onActivity?(id: string): void;
   /** The pane was clicked or focused (it becomes the tab's focused pane). */
   onFocus?(id: string): void;
+  /** Whether the selection pill may show (the Agent app is not known to be missing). Defaults to yes. */
+  askAvailable?(): boolean;
   /** Shell integration: the folder (OSC 7), the title (OSC 0/2), a finished command (OSC 133 D), a bell. */
   onCwd?(cwd: string, id: string): void;
   onTitle?(title: string, id: string): void;
@@ -289,6 +294,10 @@ export class LiveSession {
   /** Labs, Co-pilot terminal: what the overlay shows now (null: nothing), and the overlay itself. */
   private copilot: CopilotView | null = null;
   private copilotUi: CopilotOverlay;
+  private askPill: AskPill;
+  private dragging = false;
+  /** The document is listening for the end of a drag. */
+  private upHeard = false;
   /** Labs, Drop files to paste paths: the cue shown while something is dragged over the pane. */
   private dropCue: HTMLDivElement | null = null;
 
@@ -314,6 +323,7 @@ export class LiveSession {
     this.term.loadAddon(new WebLinksAddon((e, uri) => { if (o.os === "mac" ? e.metaKey : e.ctrlKey) o.hooks.onLink(uri); }));
     this.term.open(this.el);
     this.copilotUi = new CopilotOverlay(this.el);
+    this.askPill = new AskPill(this.el, () => o.hooks.onAskAgent());
     this.shellIntegration();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
     this.renderer.onChange((k, why) => { this.el.dataset.renderer = k; o.hooks.onRenderer?.(k, why); });
@@ -321,16 +331,16 @@ export class LiveSession {
     const input = this.term.onData((data) => this.input(data));
     const binary = this.term.onBinary((data) => this.input(Uint8Array.from(data, (c) => c.charCodeAt(0))));
     this.offs.push(() => input.dispose(), () => binary.dispose());
-    const sel = this.term.onSelectionChange(() => o.hooks.onSelection(this.term.getSelection()));
-    this.offs.push(() => sel.dispose());
+    const sel = this.term.onSelectionChange(() => { o.hooks.onSelection(this.term.getSelection()); this.refreshAskPill(); });
+    const pillOffs = [this.term.onScroll(() => this.refreshAskPill()), this.term.onResize(() => this.refreshAskPill())];
+    this.offs.push(() => sel.dispose(), () => pillOffs.forEach((d) => { d.dispose(); }));
     // The co-pilot follows the screen: the shell's echo (a parsed write), the cursor, scrolling and resizing.
     const cp = () => this.refreshCopilot();
     const cpOffs = [this.term.onWriteParsed(cp), this.term.onCursorMove(cp), this.term.onScroll(cp), this.term.onResize(cp)];
-    this.offs.push(() => cpOffs.forEach((d) => d.dispose()));
+    this.offs.push(() => cpOffs.forEach((d) => { d.dispose(); }));
     this.scheduleFit = debounce(() => this.safeFit(), 60, 250);
     this.el.addEventListener("contextmenu", this.ctx);
     this.el.addEventListener("paste", this.onPaste, true);
-    this.el.addEventListener("mouseup", this.onMouseUp);
     this.el.addEventListener("mousedown", this.onDown);
     // Capture, so xterm's hidden textarea never takes a dropped text as typed input.
     this.el.addEventListener("dragenter", this.onDragOver, true);
@@ -341,7 +351,23 @@ export class LiveSession {
     this.el.classList.add("hidden");
   }
 
-  private onDown = () => { if (this.id) this.o.hooks.onFocus?.(this.id); };
+  private onDown = (e: MouseEvent) => {
+    // Only a left press starts a selection drag; the release may land outside the pane, so it is heard on the document.
+    if (e.button === 0) {
+      this.dragging = true;
+      this.upHeard = true;
+      document.addEventListener("mouseup", this.onMouseUp, true);
+    }
+    if (this.id) this.o.hooks.onFocus?.(this.id);
+  };
+
+  /** The "Ask the agent" pill follows the selection, and waits for the drag to end before it appears. */
+  refreshAskPill(): void {
+    const g = this.cellGeometry();
+    const show = !this.dragging && !this.disposed && this.visible && g && this.term.hasSelection() && (this.o.hooks.askAvailable?.() ?? true);
+    const sel = show ? this.term.getSelectionPosition() : undefined;
+    this.askPill.render(show && g ? pillPlace(sel, { ...g, cols: this.term.cols, viewportY: this.term.buffer.active.viewportY }) : null);
+  }
 
   /** OSC 133 marks, OSC 7 folders, titles, bells and `path:line` links. */
   private shellIntegration(): void {
@@ -432,7 +458,16 @@ export class LiveSession {
 
   private ctx = (e: MouseEvent) => { e.preventDefault(); this.o.hooks.onContextMenu(e.clientX, e.clientY); };
 
+  private stopListeningForUp(): void {
+    if (!this.upHeard) return;
+    this.upHeard = false;
+    document.removeEventListener("mouseup", this.onMouseUp, true);
+  }
+
   private onMouseUp = () => {
+    this.stopListeningForUp();
+    this.dragging = false;
+    this.refreshAskPill();
     if (this.settings.copyOnSelect && this.term.hasSelection()) void this.copy(true);
   };
 
@@ -653,7 +688,7 @@ export class LiveSession {
   /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
   private accept(data: string | Uint8Array): void {
     if (!this.conn?.send(data)) return;
-    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); }
+    if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
   }
 
   /** Send what was typed ahead once this link's socket is open. If it closes first, none of it is sent, to any link. */
@@ -728,6 +763,7 @@ export class LiveSession {
       replay = false;
       if (wipe) { this.term.reset(); this.search?.clearDecorations(); }
       fresh = false;
+      this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
       if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
       // A continuation that starts before the position the screen reached repeats bytes already written: skip them.
@@ -876,8 +912,9 @@ export class LiveSession {
     this.visible = false;
     this.el.removeEventListener("contextmenu", this.ctx);
     this.el.removeEventListener("paste", this.onPaste, true);
-    this.el.removeEventListener("mouseup", this.onMouseUp);
     this.el.removeEventListener("mousedown", this.onDown);
+    this.stopListeningForUp();
+    this.askPill?.clear();
     this.el.removeEventListener("dragenter", this.onDragOver, true);
     this.el.removeEventListener("dragover", this.onDragOver, true);
     this.el.removeEventListener("dragleave", this.onDragLeave, true);

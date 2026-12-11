@@ -1,9 +1,11 @@
 // A1 · Agent chat (full page / pane): conversation list, thread, composer.
-import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago } from "@mini/kit";
+import { Button, Checkbox, Chip, EmptyPanel, FailureCard, Icon, IconButton, Pill, Popover, Skeleton, ZoomControl, ZoomRegion, ago, useScrollEdges } from "@mini/kit";
 import { createPortal, memo } from "preact/compat";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Conversation, ConversationSummary, ConvItem, Run, RunCheckpoint } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
+import { folderRivals } from "../core/folder-collision";
+import { runReceipt } from "../core/rewind-files";
 import type { ChatFilter, Controller, RestoreFilesResult, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
@@ -22,6 +24,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
+import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
@@ -122,14 +125,82 @@ function RewindPanel({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; lock
   );
 }
 
-/** Under a run that changed files: rewind them to how they were before it. */
+/** The one-line outcome of an undo: what was put back and what was left alone because it changed since. */
+const undoNote = (r: RestoreFilesResult): string => {
+  const left = (r.conflicts ?? []).length;
+  const put = r.restored ? `Put back ${r.restored} file${r.restored === 1 ? "" : "s"}.` : "Nothing needed putting back.";
+  const kept = left ? ` ${left} changed since and ${left === 1 ? "was" : "were"} left alone.` : "";
+  return r.errors.length ? `${put} ${r.errors.join(" ")}` : put + kept;
+};
+
+/**
+ * Under a run that changed files: a receipt of what it did ("3 files +12 −4") with Undo, which asks once, naming how
+ * many files it will put back, and Review, which shows the file-by-file plan first. Files edited since are left alone.
+ */
 function Rewind({ c, cp, locked }: { c: Controller; cp: RunCheckpoint; locked: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [undone, setUndone] = useState(false);
+  // What undoing would do, checked without changing anything when the confirm opens: how many files go back, how many were edited since.
+  const [plan, setPlan] = useState<RestoreFilesResult | undefined>(undefined);
+  const confirm = useRef<HTMLSpanElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const receipt = useMemo(() => runReceipt(cp.files), [cp.files]);
+  const n = receipt.files;
+  useEffect(() => {
+    if (!armed) return;
+    // The button that was pressed is gone: put the keyboard on the question's answer.
+    confirm.current?.querySelector("button")?.focus();
+    let live = true;
+    setPlan(undefined);
+    void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); }, () => {});
+    return () => { live = false; };
+  }, [armed, cp.id]);
+  const disarm = () => {
+    setArmed(false);
+    // Back to where the question was asked from.
+    queueMicrotask(() => row.current?.querySelector<HTMLElement>("button")?.focus());
+  };
+  const undo = async () => {
+    setBusy(true);
+    try {
+      const r = await c.restoreCheckpointFiles(cp.id);
+      setNote(undoNote(r));
+      if (r.restored && !r.errors.length) setUndone(true);
+    } catch (e) { setNote(e instanceof Error ? e.message : String(e)); }
+    setBusy(false);
+    setArmed(false);
+  };
+  const doable = (plan?.steps ?? []).filter((x) => x.op !== "skip").length;
+  const edited = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run").length;
+  const question = !plan || plan.errors.length > 0
+    ? `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn? Files edited since are left alone.`
+    : edited
+      ? `Put back ${doable} of ${n} file${n === 1 ? "" : "s"}? ${edited} edited since ${edited === 1 ? "is" : "are"} left alone.`
+      : `Put ${n === 1 ? "this file" : `these ${n} files`} back to before this turn?`;
   return (
-    <div class="ag-rewind-row">
-      <Button size="sm" kind="ghost" icon="history" haspopup="dialog" label={`Rewind the files this run changed: ${cp.label}`}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Rewind files</Button>
-      {at && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
+    <div class="ag-rewind-row" ref={row}>
+      <span class="ag-receipt">
+        {n} file{n === 1 ? "" : "s"}
+        {receipt.lines && <> <span class="add">+{receipt.lines.added}</span> <span class="del">−{receipt.lines.removed}</span></>}
+      </span>
+      {undone ? null : armed ? (
+        <span class="ag-receipt-confirm" ref={confirm}>
+          <span>{question}</span>
+          <Button size="sm" kind="primary" disabled={busy || locked} onClick={() => void undo()}>{busy ? "Undoing…" : "Yes, undo"}</Button>
+          <Button size="sm" kind="ghost" disabled={busy} onClick={disarm}>Keep changes</Button>
+        </span>
+      ) : (
+        <>
+          <Button size="sm" kind="ghost" icon="history" disabled={locked} label={`Undo this turn's changes to ${n} file${n === 1 ? "" : "s"}: ${cp.label}`} onClick={() => { setNote(""); setAt(null); setArmed(true); }}>Undo</Button>
+          <Button size="sm" kind="ghost" haspopup="dialog" label={`Review what undoing would do: ${cp.label}`}
+            onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.left, y: r.bottom + 4 }); }}>Review</Button>
+        </>
+      )}
+      {note && <span class="muted" role="status">{note}</span>}
+      {at && !undone && <Popover x={at.x} y={at.y} width={360} label="Rewind files" onClose={() => setAt(null)}><RewindPanel c={c} cp={cp} locked={locked} /></Popover>}
     </div>
   );
 }
@@ -578,6 +649,19 @@ function heroTagline(s: UiState): string {
 }
 
 /** The chat's branches (when it has more than one) and where it was forked from. */
+/** Another chat is running in the folder this one works in: say so, and offer a worktree thread, which has a folder of its own. */
+export function FolderCollisionNote({ conv, s, onWorktree }: { conv: Conversation; s: UiState; onWorktree(): void }) {
+  const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
+  if (!rivals.length) return null;
+  const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
+  return (
+    <div class="ag-folder-note" role="status" data-folder-collision="">
+      <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
+      <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
+    </div>
+  );
+}
+
 export function BranchBar({ c, s, conv, onCompare }: { c: Controller; s: UiState; conv: Conversation; /** Open Compare branches; absent: not offered. */ onCompare?: () => void }) {
   const branches = conv.branches ?? [];
   if (branches.length < 2 && !conv.forkOf) return null;
@@ -647,6 +731,7 @@ export function Chat({ c }: { c: Controller }) {
   // In Mini's shell the sidebar already lists the chats and the top band names the view: the list here starts closed.
   const [hosted] = useState(inShell);
   const roomy = useWide(1080);
+  const railRoom = useWide(960);
   const [showList, setShowList] = useState<boolean | null>(null);
   const listOpen = showList ?? (hosted ? false : wide);
   const [page, setPage] = useState<"chat" | "tasks" | "mail" | "work" | "playbooks" | "bots">("chat");
@@ -672,6 +757,18 @@ export function Chat({ c }: { c: Controller }) {
   const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const scroll = useStickToBottom(tick);
+  useScrollEdges(scroll, tick);
+  // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
+  const [paneRoom, setPaneRoom] = useState(true);
+  useEffect(() => {
+    const el = scroll.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setPaneRoom(el.clientWidth === 0 || el.clientWidth >= TURN_RAIL_PANE_MIN);
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [s.ready, page, conv?.id]);
   // Pinch to shorten (labs, `labsZoom`): a pinch on the conversation shortens the finished replies and folds the steps.
   const zoom = useChatZoom(c, convId);
   const scroller = useCallback(() => scroll.current, []);
@@ -803,7 +900,8 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
-        <div class="ag-scroll" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
+        {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
+        <div class="ag-scroll mini-scroll-fade-top" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
@@ -849,6 +947,7 @@ export function Chat({ c }: { c: Controller }) {
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
+        {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

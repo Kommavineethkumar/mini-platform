@@ -425,7 +425,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--hair3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
+.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
 
 /* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */
 .print-body { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }

@@ -63,9 +63,9 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
-| `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.audience: AudienceContext` | Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. |
 | `mini.room: RoomContext \| null` | The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. |
+| `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.ready(opts?: ReadyOptions): Promise<InitInfo>` | Handshake with the shell. Resolves with the init info; rejects with `not_in_mini` outside Mini. |
 | `mini.isReady: boolean` | `true` once `ready()` has resolved. |
 | `mini.sidebarVisible: boolean` |  |
@@ -189,6 +189,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.fs -->
 | Member | What it does |
 | --- | --- |
+| `mini.fs.watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>` | Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen. Resolves once the watch is live, with the function that ends it. An app may hold 16 watches. |
 | `mini.fs.read(path: string, opts?: { encoding?: "utf8" \| "base64"; }): Promise<string>` | Read a file as text, or as base64 with `encoding: "base64"`. Files over 10 MB are refused. |
 | `mini.fs.read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>` | (overload) |
 | `mini.fs.fetchBlobRange(path: string, range: FsByteRange): Promise<Response>` |  |

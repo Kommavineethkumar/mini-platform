@@ -2,6 +2,8 @@
 
 Mini is a small desktop core plus mini apps. The core is the shell: workspaces, layout, the sidebar (Browser, Day or Stacks layout), approvals, activity, settings. Everything else is an app installed from a catalog: Browser, Agent, Terminal, Editor, Notes, Portal, Team board, Recipes, Voice, Island and a preview Chromium engine. Organisations run a **Portal** that hosts their catalog, members, policies and templates. Anyone can build an app, keep it local or submit it. A project manager or an org admin approves the submission, depending on its scope.
 
+Every agent turn that changes files can be undone: the turn shows a receipt (files, lines added and removed) with Undo, which asks once and leaves any file you edited since untouched.
+
 ## Install
 
 Visit the [Mini download page](https://mini-platform-downloads.web.app/) for beta availability, the release verification key, and version-specific downloads. You can also [build Mini from source](#build).

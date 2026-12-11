@@ -73,7 +73,8 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
 .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); } /* full ink: a 78% tint fell to 4.3:1 on Matte's and the system blue (D-15) */
 .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
-.pal-scrim { background: color-mix(in srgb, var(--scrim-dark) 70%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* The palette's scrim is the kit's lighter picker scrim (--scrim-picker), set in styles.css; only the blur is dropped here. */
+.pal-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* Forced colours remove the shadow that outlines the palette: give it an edge the system can colour. */
 @media (forced-colors: active) { .palette { outline: 1px solid CanvasText; } }
 

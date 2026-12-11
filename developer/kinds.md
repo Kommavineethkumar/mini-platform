@@ -122,6 +122,8 @@ No view: a worker and its actions.
 }
 ```
 
+A small service can be one plain script: `mini app new <name> --kind service --script` writes `manifest.json`, `icon.svg` and a `worker.js` with no build step, and `mini app pack` zips the folder as it is. The worker is the same `export default { "<id>": (input, ctx) => ... }` table a built one has, in a single file with no `import` lines.
+
 A service runs when something calls one of its actions (an agent, the command line, another app) and, with a `background` block, by itself: when Mini starts, on a schedule, at an interval, or when one of a short list of events happens. It runs while Mini is running, including with no window open when the person keeps Mini in the background, and it stops when Mini quits. A service from outside Mini does nothing until the person turns it on in Settings, Running. See [Services and background work](background.md).
 
 ### Plugin (Add-on)
@@ -151,7 +153,7 @@ A plugin names the app it extends and the point it attaches to, and says what it
 
 `extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). A plugin's permissions are its own: the host's never pass to it.
 
-What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. What does not exist yet: host apps declaring extension points, the shell checking `contributes` against them, and plugin UI slots. A plugin written now is correct for when they arrive; the point ids it names are the host's to define.
+What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. What does not exist yet: host apps declaring extension points, the shell checking `contributes` against them, and plugin UI slots. A plugin's own `actions` do appear in the command palette today, badged "Add-on" so its titles cannot pass for an app's. A plugin written now is correct for when they arrive; the point ids it names are the host's to define.
 
 A plugin that has a view in a top-level slot is refused. Split it into an app and a plugin.
 

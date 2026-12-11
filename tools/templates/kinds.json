@@ -15,6 +15,7 @@
     },
     "service": {
       "dir": "service",
+      "script": { "dir": "service-script" },
       "host": "none",
       "surfaces": true,
       "counterKey": "runs"

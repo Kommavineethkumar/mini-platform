@@ -63,6 +63,9 @@ export function labNeeds(lab: Lab, installed: ReadonlySet<string> | null): strin
 }
 
 /** In the order of the hub's final ranking (CRITIQUE.md §8.3). */
+/** The most labs that may be on by default; docs/design/default-surface.md publishes the same number and a test pins both. */
+export const DEFAULT_ON_LAB_CAP = 10;
+
 export const LABS: readonly Lab[] = [
   {
     id: "stain",

@@ -76,6 +76,12 @@ describe("starting a bot fresh", () => {
     for (const k of SETTINGS) expect(after[k], k).toEqual(before[k]);
   });
 
+  it("drops a pending note about restored files, which belonged to the history it empties", async () => {
+    const { store } = await seeded({ fileNotes: ["Files were put back."] });
+    await store.startBotFresh("b1");
+    expect((await stored(store, "b1")).fileNotes).toBeUndefined();
+  });
+
   it("is not held up by a queue entry a closed window left behind", async () => {
     // The queue is a list each window republishes while its run waits; one older than QUEUED_FRESH_MS has no window behind it.
     const { store, kv, tick } = await seeded();

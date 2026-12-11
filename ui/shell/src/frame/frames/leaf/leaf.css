@@ -64,7 +64,7 @@
 :root[data-frame="leaf"] .leaf-key {
   display: flex; align-items: center; gap: var(--sp-25); flex: none; height: 48px; margin: var(--sp-35) 0 var(--sp-15); padding: 0;
   border: 0; border-bottom: 1px solid var(--leaf-rule); background: none; color: var(--muted);
-  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: default; transition: color .15s, border-color .15s;
+  font: inherit; font-size: var(--fs-lead); text-align: left; cursor: default; transition: color var(--t-swap), border-color var(--t-swap);
 }
 /* Hover is the mock's: the rule turns to the pencil. From the keyboard the rule is drawn three times as heavy, so focus does not read as
    the pointer resting on it. */
@@ -106,6 +106,9 @@
   position: relative; display: block; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+/* The account name's hover underline sits 4px down, below its line box, and the label clips: the clip box grows down by the
+   padding and the margin takes the same back, so the row does not move. */
+:root[data-frame="leaf"] .leaf-me .leaf-lb { padding-bottom: var(--sp-1); margin-bottom: calc(var(--sp-1) * -1); }
 /* The label is as wide as its words (the wave under it is as wide as they are) and has room below for the wave. */
 :root[data-frame="leaf"] .leaf-hit .leaf-lb { flex: 0 1 auto; padding: var(--sp-05) 0 var(--sp-1); line-height: var(--leaf-lh); }
 :root[data-frame="leaf"] .leaf-hit:hover .leaf-lb { text-decoration: underline; text-decoration-color: var(--leaf-mark); text-underline-offset: 4px; }
@@ -117,7 +120,7 @@
 }
 :root[data-frame="leaf"] .leaf-row[data-st="working"] .leaf-hint { color: var(--leaf-accent-text); }
 :root[data-frame="leaf"] .leaf-row[data-st="new"] .leaf-hint { font-weight: var(--fw-semibold); color: var(--ink); }
-:root[data-frame="leaf"] .leaf-x { width: var(--hit, 28px); height: 28px; color: var(--leaf-faint); opacity: 0; transition: opacity .15s, color .15s; }
+:root[data-frame="leaf"] .leaf-x { width: var(--hit, 28px); height: 28px; color: var(--leaf-faint); opacity: 0; transition: opacity .15s, color var(--t-swap); }
 :root[data-frame="leaf"] .leaf-row:is(:hover, :focus-within) .leaf-x,
 :root[data-frame="leaf"] .leaf-hit[aria-current="true"] ~ .leaf-x { opacity: 1; }
 @media (hover: none) { :root[data-frame="leaf"] .leaf-x { opacity: 1; } }
@@ -126,7 +129,7 @@
 /* The hand-drawn mark at the start of each line (marks.tsx): ink2, the accent on the current line or under the pointer. */
 :root[data-frame="leaf"] .leaf-mk {
   flex: none; width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round;
-  color: var(--muted); transition: color .15s;
+  color: var(--muted); transition: color var(--t-swap);
 }
 :root[data-frame="leaf"] .leaf-hit:is(:hover, :focus-visible, [aria-current="true"]) .leaf-mk { color: var(--leaf-mark); }
 :root[data-frame="leaf"] .leaf-mk-tick { stroke: var(--leaf-mark); stroke-width: 1.6; }
@@ -251,7 +254,7 @@
   animation: leaf-scrawl 1.8s linear infinite;
 }
 :root[data-frame="leaf"] .leaf-bar { display: flex; margin: 0 var(--sp-6); }
-:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color .15s, box-shadow .15s; }
+:root[data-frame="leaf"] .leaf-field { display: flex; align-items: center; gap: var(--sp-05); box-sizing: border-box; min-width: 0; flex: 1; height: 44px; border-bottom: 1px solid var(--leaf-rule); transition: border-color var(--t-swap), box-shadow var(--t-swap); }
 :root[data-frame="leaf"] .leaf-field:has(.bb-text:focus-visible, .bb-pill.open) { border-bottom-color: var(--ink); box-shadow: inset 0 calc(-1 * var(--bw-strong)) 0 var(--ink); } /* inset: the stage below covers anything drawn under the field */
 
 @media (max-width: 390px) {
