@@ -14,6 +14,8 @@ export const LOOK_AGAIN_CHANGES_ITEM = "lookAgainChanges";
 export const LENS_ITEM = "engine";
 /** The `toolbar.item` id of the extension-shaped hole (Labs): the band's piece on a store listing; a press opens its panel. */
 export const EXT_HOLE_ITEM = "exthole";
+/** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
+export const LOGIN_OFFER_ITEM = "vaultLogin";
 
 export interface ToolbarInput {
   tabId?: string | null;
@@ -43,6 +45,8 @@ export interface ToolbarInput {
   walkthroughOn: boolean;
   /** Point it out to the Agent (Labs) is on and this tab may be read: not private, not held by an agent. */
   designPick?: boolean;
+  /** Flow BRW-22: this tab's page may be pictured for the person (core/regionLasso.ts `canLassoRegion`): the menu offers Lasso a region. */
+  lassoRegion?: boolean;
   /** Snooze: offered for a tab the person owns. */
   canSnooze: boolean;
   snoozed: { id: string; title: string; until: string }[];
@@ -61,6 +65,8 @@ export interface ToolbarInput {
   /** The extension-shaped hole (Labs) is on and this tab shows a store listing (src/extHole.ts `holeLink`): the piece's sentence, and
    *  the name of what fills it once "Use this" was pressed. The band shows it as a page item; a press opens the Browser's panel. */
   extHole?: { label: string; filled?: string };
+  /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
+  loginOffer?: { host: string };
   /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
 }
@@ -81,11 +87,12 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const list: ToolbarItem[] = [
     ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
     { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "menu", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Alt+R" },
+    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
     downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
+    ...(i.loginOffer ? [{ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" } as ToolbarItem] : []),
     ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
   ];
   return list.map((x) => (x.live === false ? x : lean(x)));
@@ -108,6 +115,7 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   m.push({ id: "menu:openSystem", label: "Open in system browser", icon: "popout" });
   if (i.web && !i.standalone) m.push({ id: "menu:popElement", label: "Pop out part of page…", icon: "popout" });
   if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
+  if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
   if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
   if (i.inspectable) {

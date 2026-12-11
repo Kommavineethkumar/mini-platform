@@ -112,19 +112,26 @@ function PlaybooksPageBody({ c, onOpenChat }: { c: PlaybookUi; onOpenChat?: () =
   const [list, setList] = useState<PlaybookIndex[] | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [picked, setPicked] = useState<PlaybookIndex | undefined>();
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
-    c.playbooks.list().then((l) => live && setList(l), (e) => { if (live) { setList([]); setError(msg(e)); } });
+    setList(undefined);
+    setError(undefined);
+    c.playbooks.list().then((l) => live && setList(l), (e) => {
+      if (live) setError(msg(e) || "Could not read playbooks.");
+    });
     return () => { live = false; };
-  }, [c]);
+  }, [c, attempt]);
 
   if (!who.projectId) return <div class="pb-page"><Empty icon="book" title="Playbooks belong to a project" sub="Open the Agent in a project to use its playbooks." /></div>;
   if (picked) return <div class="pb-page"><PlaybookRunForm c={c} index={picked} onBack={() => setPicked(undefined)} {...(onOpenChat ? { onStarted: onOpenChat } : {})} /></div>;
   return (
     <div class="pb-page" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-3)", overflowY: "auto" }}>
       <Section title="Playbooks" sub={`Methods saved on this device for ${who.projectName ?? "this project"}. Each run uses a pinned revision and your own access.`}>
-        <ErrorNote error={error} />
-        {list === undefined ? <Spinner /> : list.length === 0 ? (
+        {error ? <>
+          <ErrorNote error={error} />
+          <Button size="sm" onClick={() => setAttempt(attempt + 1)}>Retry playbooks</Button>
+        </> : list === undefined ? <Spinner /> : list.length === 0 ? (
           <Empty icon="book" title="No playbooks yet" sub={c.playbooks.canPublish(who) ? "Open a finished run and choose Save as playbook." : "Someone who can publish in this project can save a finished run as one."} />
         ) : (
           <ul class="pb-list" aria-label="Playbooks" style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>

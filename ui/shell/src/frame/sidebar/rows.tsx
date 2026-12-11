@@ -9,6 +9,7 @@ import { rowFacts, rowLabel, rowView, type RowView } from "../../state/rowFacts"
 import type { PaneName } from "../../state/threadModel";
 import { sidebarCommand } from "./commands";
 import { runRowAction } from "./placeUndo";
+import { closeRow } from "./closeUndo";
 import { Spark } from "./Spark";
 import { cancelKeyLift, dropOnRow, endDrag, frontTab, keyLift, keyLiftBlur, keyLiftUp, keyMove, leave, liftDrop, overRow, pairTabs, pairTabWithAgent, restoreRowFocus, sbDrag, sbDrop, sbKeyLift, startDrag, tabOf } from "./dnd";
 import { labPair } from "../../state/labSignals";
@@ -153,7 +154,7 @@ export function EntryRow({ node, level = 0, onMenu, snooze, meta, metaLabel, dim
         </button>
         <span class="sb-hov">
           {snooze && <button type="button" class="sb-x" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon size={12} /></button>}
-          {closable && <button type="button" class="sb-x" aria-label={`Close ${e.title}`} title="Close" onClick={() => void sidebarCommand(e, "close")}><Icon name="x" size={11} stroke={1.7} /></button>}
+          {closable && <button type="button" class="sb-x" aria-label={`Close ${e.title}`} title="Close" onClick={() => void closeRow(e)}><Icon name="x" size={11} stroke={1.7} /></button>}
           {!closable && !snooze && (e.actions?.length ?? 0) > 0 && <button type="button" class="sb-x" aria-label={`More for ${e.title}`} title="More" onClick={(ev) => { const r = (ev.currentTarget as HTMLElement).getBoundingClientRect(); onMenu(menuAt(r.left, r.bottom + 4)); }}><Icon name="more" size={12} /></button>}
         </span>
       </div>
@@ -220,7 +221,7 @@ export function EntryMenu({ m, onClose, onSnooze, snooze }: { m: MenuAt; onClose
       {runActs.length > 0 && <MenuSep />}
       {run && runActs.map((a) => <MenuItem key={`run:${a.id}`} danger={a.destructive} onClick={() => { onClose(); void runRowAction(run, a.id); }}>{a.label}</MenuItem>)}
       {(snooze || e.kind === "tab") && <><MenuSep /><MenuItem icon="clock" onClick={() => { onClose(); onSnooze({ ...m, snooze: true }); }}>Snooze…</MenuItem></>}
-      {(e.kind === "tab" || e.kind === "session") && <MenuItem icon="x" onClick={() => { onClose(); void sidebarCommand(e, "close"); }}>Close</MenuItem>}
+      {(e.kind === "tab" || e.kind === "session") && <MenuItem icon="x" onClick={() => { onClose(); void closeRow(e); }}>Close</MenuItem>}
     </Popover>
   );
 }

@@ -9,11 +9,13 @@ import { allowTabDrop, dropTab, endTabDrag, startTabDrag } from "../tabDrag";
 import { audible, engineOfTab, owners, retryTabMute, setTabMuted, tabMuteStatus } from "../pages";
 import type { Group, Tab } from "../core/types";
 import { engines, menuCtx } from "../engines/registry";
-import { activate, closeTab, newTab } from "../tabActions";
+import { activate, newTab } from "../tabActions";
+import { closeTabWithUndo } from "../closeUndo";
 import { Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
 import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
+import { SLEEP_MARK, SLEEP_TITLE } from "../core/sleepWake";
 
 type StripMenu = { id: string; x: number; y: number };
 
@@ -57,7 +59,7 @@ export const TabStrip = memo(function TabStrip() {
 
 const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   return (
-    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.sleeping ? `${t.url} · ${SLEEP_MARK.toLowerCase()}` : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
@@ -65,14 +67,15 @@ const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMe
         e.preventDefault();
         if (!e.repeat) void activate(t.id);
       }}
-      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTab(t.id); }}>
+      onAuxClick={(e: MouseEvent) => { if (e.button === 1) void closeTabWithUndo(t.id); }}>
       {g && <span class="br-chip-g" style={{ background: g.color }} title={g.name} />}
       {t.private ? <Icon name="eyeoff" size={12} /> : <SiteTile url={t.url} title={t.title} size={14} />}
       <span class="t" style={{ opacity: t.sleeping ? 0.55 : 1 }}>{t.private ? "Private tab" : titleOf(t)}</span>
+      {t.sleeping && <span class="br-chip-zz" role="img" aria-label={SLEEP_MARK} title={SLEEP_TITLE} data-asleep="">ᶻᶻ</span>}
       {asking && <AskMark line={asking} />}
       <MuteButton tab={t} />
       {t.agent && <span style={{ color: "var(--agent)", display: "flex" }}><Icon name="agent" size={12} /></span>}
-      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTab(t.id); }}><Icon name="x" size={10} /></button>
+      <button type="button" class="x" aria-label={`Close ${titleOf(t)}`} onClick={(e) => { e.stopPropagation(); void closeTabWithUndo(t.id); }}><Icon name="x" size={10} /></button>
     </div>
   );
 });

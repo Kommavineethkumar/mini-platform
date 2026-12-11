@@ -38,3 +38,8 @@
 :root[data-motion="reduced"] .tp-hair { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .tp-hair { transition: none; } }
 @media (forced-colors: active) { .tp-mark, .tp-now { background: CanvasText; } .tp-hair, .tp-hour { background: GrayText; } }
+
+/* Flow TAB-21: the time of the frame you are passing, at the top of the film while it scrolls. */
+.tp-when { position: sticky; top: var(--sp-1); display: flex; justify-content: center; height: 0; overflow: visible; pointer-events: none; }
+.tp-when b { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--sb-label); color: var(--side, Canvas); font-size: var(--fs-micro); font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: var(--shadow-sm, none); }
+@media (forced-colors: active) { .tp-when b { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } }

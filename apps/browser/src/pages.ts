@@ -16,6 +16,7 @@ import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
 import { KV, type Tab } from "./core/types";
+import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
@@ -116,6 +117,13 @@ export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { p
 }
 
 const scrollRestore = new Map<string, { x: number; y: number }>();
+/**
+ * Flow BRW-29: a tab that went to sleep in this view, with where its page was scrolled (null when at the top or unread). Kept apart
+ * from `scrollRestore` because closing the page clears that; moved there when the tab's page is made again (`ensurePage`).
+ */
+const sleptAt = new Map<string, ScrollAt | null>();
+/** Tabs whose page is being made again after sleeping: true when a scroll position is to be restored. Read once it has loaded. */
+const waking = new Map<string, boolean>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
 const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
@@ -957,6 +965,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       return;
     }
     if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
+    noteWaking(tab.id);
     if (target.kind === "native" && mode.value === "iframe") {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
@@ -1214,8 +1223,23 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
 }
 
 export async function sleepTab(tabId: string) {
+  // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
+  const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
   await dispatch({ type: "sleep", id: tabId });
-  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) await closePage(tabId);
+  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
+    await closePage(tabId);
+    for (const id of sleptAt.keys()) if (!tabs.value.tabs.some((t) => t.id === id)) sleptAt.delete(id);
+    sleptAt.set(tabId, worthRestoring(at) ? at : null);
+  }
+}
+
+/** BRW-29: the tab's page is being made again after it slept: queue its scroll position for the load and note that it is waking. */
+function noteWaking(tabId: string) {
+  if (!sleptAt.has(tabId)) return;
+  const at = sleptAt.get(tabId);
+  sleptAt.delete(tabId);
+  if (worthRestoring(at)) scrollRestore.set(tabId, at);
+  waking.set(tabId, worthRestoring(at));
 }
 
 // ---------------------------------------------------------------- visibility sync
@@ -2276,6 +2300,12 @@ export function onFrameLoad(tabId: string) {
 function restorePageScroll(tabId: string) {
   const back = scrollRestore.get(tabId);
   if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+  // BRW-29: a tab that woke from sleep says so once its page is back (only the tab in front, quietly, inside the Browser).
+  const woke = waking.get(tabId);
+  if (woke === undefined) return;
+  waking.delete(tabId);
+  const note = wakeNote({ scrolled: woke && !!back, inFront: tabs.value.activeId === tabId });
+  if (note) quietToast(note);
 }
 
 function fire(tabId: string) { loads.finish(tabId); }

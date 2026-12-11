@@ -2233,6 +2233,18 @@
       "default": true
     },
     {
+      "key": "pdfLinks",
+      "type": "enum",
+      "title": "PDF links",
+      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "options": [
+        "reader",
+        "ask",
+        "keep"
+      ],
+      "default": "reader"
+    },
+    {
       "key": "labsHands",
       "type": "boolean",
       "title": "Labs: Visible hands",

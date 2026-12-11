@@ -47,7 +47,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
   - The server side exists: `crates/mini-portal/src/service/oidc.rs:12,30,37` (callback URL, `get_sso` and `put_sso`).
   - The admin config also exists: `apps/portal/src/governance.ts:1-30`.
   - There is no "Sign in with organisation" on the desktop: no SSO or OIDC appears in `ui/shell/src` or `crates/mini-host`.
-- **ONB-19 to ONB-22** stay Missing, now confirmed by searches for behaviour:
+- **ONB-19 to ONB-21** stay Missing, now confirmed by searches for behaviour (ONB-22 was built since and is Shipped; see its row):
   - ONB-19: no reader for Chrome, Brave or Safari profiles, and no `places.sqlite`. Bookmark-file import is ONB-18.
   - ONB-20: no password or CSV import.
   - ONB-21: no `LSSetDefaultHandler` or default-browser registration. `crates/mini-desktop/src/win.rs:141` only opens links in the default browser.
@@ -89,10 +89,10 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ONB-16 | Start team portal | One-click local portal | Shipped | read | index.tsx:880-960; logic.ts:200-230 | — |
 | ONB-17 | Remote portal | Portal on a server | Shipped | read | index.tsx:880-960 | — |
 | ONB-18 | Import bookmarks file | HTML bookmarks import | Partial | read | apps/browser/src/ui/Pages.tsx:115-143; core/bookmarkImport.ts | No folder preview before import (only a summary afterwards); offered in the Browser's Pages, not at first run |
-| ONB-19 | Import browser profile | Pick a browser; bookmarks, history and chosen cookies | Missing | read | — | No profile readers, history or cookie import, read-only preview, or first-run offer |
-| ONB-20 | Import passwords | Export → sealed vault box | Missing | read | — | Nothing in apps/vault or crates |
-| ONB-21 | Default browser | "Make Mini your default browser?" | Missing | read | — | No OS registration (see win.rs:141) |
-| ONB-22 | First-run hints | One-line gesture hints | Missing | read | — | No hint component, no seen-state |
+| ONB-19 | Import browser profile | Pick a browser; bookmarks, history and chosen cookies | Missing | read | — | No profile readers, history or cookie import, read-only preview, or first-run offer. Needs the Rust host (profile readers, file access, cookie stores); not buildable in the shell alone (round 40). |
+| ONB-20 | Import passwords | Export → sealed vault box | Missing | read | — | Nothing in apps/vault or crates. Needs the Rust host (password stores, Keychain or DPAPI) and the vault; not buildable in the shell alone (round 40). |
+| ONB-21 | Default browser | "Make Mini your default browser?" | Missing | read | — | No OS registration (see win.rs:141). Needs the Rust host (OS default-browser registration); not buildable in the shell alone (round 40). |
+| ONB-22 | First-run hints | One-line gesture hints | Shipped | read | state/firstHintsModel.ts, state/firstHints.ts, frame/FirstHint.tsx | Read (round 40; built in an earlier round, see SHELL-IDEAS-BUILT.md "Flow ONB-22"). One-line hints for the sidebar, split and search gestures with the key read from Shortcuts, placed off pane bodies, gone on the key, the close button or 8 s, each shown once on this device, Settings › General › Don't show tips. Different: shown once, not up to three times. |
 
 ### ACC: accounts and workspaces (24)
 
@@ -107,7 +107,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ACC-07 | Switch workspace/project | Sidebar switcher | Shipped | read | frame/Sidebar.tsx:60-140; sidebar/WorkspaceMosaic.tsx | — |
 | ACC-08 | Local workspace CRUD | Create, rename, remove | Partial | read | pages/settings/Workspaces.tsx:1-89 | Delete offers no choice between keeping and deleting the workspace data |
 | ACC-09 | Workspace map | All workspaces as frames | Shipped | read | pages/map/index.tsx:1-119 | — |
-| ACC-10 | Next/previous workspace | Step through workspaces | Partial | read | frame/commands.ts:126-127,191-192 | No toast naming the workspace after a switch; shortcut binding not verified |
+| ACC-10 | Next/previous workspace | Step through workspaces | Shipped | read | state/workspaceStep.ts; state/workspaceStepModel.ts (`switchedWords`); frame/Frame.tsx (Ctrl+Shift+[ / ]); state/shortcutsModel.ts (DEFAULT_KEYS); frame/workspaceSwitch.ui.test.ts | Palette, switcher menu, sidebar swipe and Ctrl+Shift+[ / ] all step and end in a toast "Atlas · Next workspace. Press Ctrl+Shift+[ to go back." that names the key back as the person bound it (left out when unbound) and replaces itself on quick steps. The keys are Ctrl+Shift+[ / ] rather than the mock's ⌃⌥← / →, which arrange panes. |
 | ACC-11 | Publish team kit | Workspace → kit | Partial | read | frame/KitDialogs.tsx:20-110 | No explicit version field (the server assigns it on republish) |
 | ACC-12 | New workspace from kit | Browse, preview, apply | Shipped | read | KitDialogs.tsx:112-235 | — |
 | ACC-13 | Review kit update | Adopt or skip | Shipped | read | KitDialogs.tsx:236-347 | — |
@@ -119,7 +119,7 @@ The earlier pass is in the scratchpad files `sc-out-*.json`.
 | ACC-19 | Sign out / disconnect | Remove account | Shipped | read | Accounts.tsx:37-60 | — |
 | ACC-20 | Just you on this Mac | No-account state | Shipped | read | Accounts.tsx:33-36 | — |
 | ACC-21 | Device approval wait | Pending approval | Shipped | read | accountsLogic.ts:90-110 | — |
-| ACC-22 | Choose start page | Where Mini opens | Partial | read | General.tsx:20-40; state/startPage.ts | No "New tab" option; the locked copy differs ("Your organization decides…") |
+| ACC-22 | Choose start page | Where Mini opens | Shipped | read | pages/settings/General.tsx; state/startPage.ts (`NEW_TAB_START`, `lockedStartLine`) | Start page offers Where I left off, Library, Dashboard, New tab (with the Browser) and each app; saving says "Saved. Mini opens there next time."; the organisation-set case reads "Set by your organisation", "Fieldwork Studio · Dashboard" and "Your admin chose this. You can still open a new tab any time." |
 | ACC-23 | New tab start page | Search field, favourites, recents | Shipped | read | apps/browser/src/ui/Pages.tsx:61-84,159,175-202 | — |
 | ACC-24 | Guest member | Limited guest view | Partial | read (shallow) | pages/common/scopes.ts:127; apps/portal/src/projects.ts:134 | Names-only directory and the app limits were not found |
 

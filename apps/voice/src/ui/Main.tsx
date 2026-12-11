@@ -100,17 +100,21 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
 
   useEffect(() => { try { mini.ui?.setTitle?.(section === "settings" ? "Settings" : s.phase === "off" ? "Voice" : s.status || "Voice", "Voice"); } catch { /* the title is a nicety */ } }, [s.phase, s.status, section]);
 
-  const save = (patch: Partial<VoiceSettings>) => {
+  /** Saves one change; the promise says whether it was kept (the talk shortcut's Save waits for it, flow VOI-08). */
+  const save = (patch: Partial<VoiceSettings>): Promise<boolean> => {
     pending.current.push(patch); showSettings(); setSaveErr(null);
+    let kept = false;
     // Serialize local edits so each save completes before the next begins.
     saves.current = saves.current.then(async () => {
       try {
         const result = await mini.updateSettings(patch);
         saved.current = readSettings(result);
+        kept = true;
       }
       catch (e) { setSaveErr((e as Error)?.message ?? "Could not save that."); }
       finally { pending.current = pending.current.filter((p) => p !== patch); showSettings(); }
     });
+    return saves.current.then(() => kept);
   };
 
   return (
@@ -302,7 +306,7 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
   );
 }
 
-function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => void; err: string | null; focus?: "shortcut" | "provider" | null; onDone: () => void }) {
+function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => Promise<boolean>; err: string | null; focus?: "shortcut" | "provider" | null; onDone: () => void }) {
   // Opened from the status card's Change link: bring that setting into view and put the keyboard on its control.
   useEffect(() => {
     if (!focus) return;

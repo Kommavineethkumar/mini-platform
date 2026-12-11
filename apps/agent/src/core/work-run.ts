@@ -11,7 +11,7 @@ import type { Conversation, KvStore, RunStatus, WorkTrigger } from "./types";
 import { checkBotRateLimit } from "./bot-engine";
 import { sha256Hex } from "./store";
 import { TASK_ASSIGN_TOOL } from "./virtual-names";
-import { ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
+import { MAX_AT_ONCE_DEFER_MS, boardHold, ownBotId, reportBody, resolveRules, startsNow, taskGate, taskPrompt, type WorkError, type WorkState, type WorkTask, type WorkWait } from "./work";
 
 /** The portal, as the bot's owner: only their own bots' tasks. */
 export interface WorkPortal {
@@ -191,6 +191,18 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
     await move("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }
+  // AGT-50 · The owner's limits on board tasks: a task without the bot's tag waits for their Start; over "at most N at once",
+  // the claim goes back to the queue for a while. Both only hold back work that would start on its own.
+  const runningNow = async () => (await h.portal.queue()).filter((x) => x.id !== taskId && x.work?.state === "running" && (x.bot?.address ?? x.assignee) === address).length;
+  const hold = await boardHold(t, rules, o.started, runningNow).catch(() => "busy" as const);
+  if (hold === "tag") {
+    await move("waiting_owner", { wait: "start" });
+    return { outcome: "waiting", wait: "start" };
+  }
+  if (hold === "busy") {
+    await move("queued", { deferUntil: at() + MAX_AT_ONCE_DEFER_MS }).catch(() => undefined);
+    return { outcome: "skipped", reason: `${bot.title} already runs as many board tasks as its limit allows (${rules.maxAtOnce} at once): this one waits in the queue.` };
+  }
   // The bot's own limits hold for tasks as for mail and triggers: an open circuit fails the task (its owner resets the bot and
   // tries again); over its runs per hour, the claim goes back to the queue, deferred until the bot may run again, so no host
   // takes it again at once.
@@ -214,7 +226,8 @@ export async function runTask(h: WorkHost, taskId: string, host: string, o: { st
   const running = (to: WorkState, extra: { wait?: WorkWait; code?: WorkError } = {}) => h.portal.move(taskId, { from: "running", to, host, ...extra }).catch((e) => { if (!moved(e)) throw e; });
   const gate = taskGate(now, address, rules);
   if (gate.start === "never") return fail("not_accepted", NOT_ACCEPTED, running);
-  if (!startsNow(gate, o.started)) {
+  // an edit since the claim that took the bot's tag away counts too
+  if (!startsNow(gate, o.started) || (await boardHold(now, { ...(rules.tag ? { tag: rules.tag } : {}) }, o.started, async () => 0)) === "tag") {
     await running("waiting_owner", { wait: "start" });
     return { outcome: "waiting", wait: "start" };
   }

@@ -280,7 +280,8 @@ describe("with the lab on", () => {
   it("the palette offers lanes for the room you are in, and nothing outside a room", () => {
     expect(lanesPaletteCommands()).toEqual([]);
     saveRoom();
-    expect(lanesPaletteCommands().map((r) => r.title)).toEqual(["Show this room as lanes"]);
+    // Lanes by pane (flow TAB-19) adds its own two rows while the room is a list.
+    expect(lanesPaletteCommands().map((r) => r.title)).toEqual(["Show this room as lanes", "Show this room by pane", "Zip the pane lanes"]);
     expect(runLanesCommand(LANES_SHOW)).toBe(true);
     expect(must(currentRoom.value).lanes?.on).toBe(true);
     expect(lanesPaletteCommands().map((r) => r.title)).toEqual(["Show this room as a list", "Open lane: Reading", "Add a lane"]);

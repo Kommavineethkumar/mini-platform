@@ -339,6 +339,29 @@ export function noteText(e: JournalEntry, clock: (t: number) => string): string 
 }
 
 /** Today's entries and the earlier kept ones, newest first. */
+/** One plain row of Everything: a tab or page from the entries, with the last time an entry showed it. */
+export interface EverythingRow { pane: JournalPane; at: number; entryId: string }
+/**
+ * Everything (flow TAB-20's last step): every tab, page and note in the entries as plain rows, newest first, one row per
+ * app and address (or app and title when there is no address). Gaps and panes with neither a title nor an address are left
+ * out, so a private pane never becomes a row.
+ */
+export function everythingRows(entries: readonly JournalEntry[]): EverythingRow[] {
+  const seen = new Set<string>();
+  const out: EverythingRow[] = [];
+  for (const e of [...entries].filter((x) => x.kind !== "gap").sort((a, b) => b.at - a.at)) {
+    for (const p of e.panes) {
+      const id = p.address || p.title;
+      if (!id) continue;
+      const k = `${p.app}\u001f${p.address ? "a" : "t"}\u001f${id}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ pane: p, at: e.at, entryId: e.id });
+    }
+  }
+  return out;
+}
+
 export function splitByDay(entries: readonly JournalEntry[], now: number): { today: JournalEntry[]; earlier: JournalEntry[] } {
   const midnight = startOfDay(now);
   return { today: entries.filter((e) => e.at >= midnight), earlier: entries.filter((e) => e.at < midnight) };

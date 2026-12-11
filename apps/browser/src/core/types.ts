@@ -101,6 +101,8 @@ export interface Settings {
   tabStrip: TabStripMode;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
+  /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
+  pdfLinks: "reader" | "ask" | "keep";
   /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
   labsHands: boolean;
   /** Labs, Look again (core/lookAgain.ts): keep the Reader text of pages you visit on this device for 30 days. Off by default; off = nothing read or kept. */
@@ -138,6 +140,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
+  pdfLinks: "reader",
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
