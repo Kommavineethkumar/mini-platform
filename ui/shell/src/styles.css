@@ -739,6 +739,10 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 .phead .ph-ask { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--info-ink); font-size: var(--fs-meta); }
 .phead .ph-ask-dot { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
 .phead .ph-ask-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* SYN-09: a window bound to a remote environment marks each pane "· on studio-mac" with a link glyph. */
+.phead .ph-env { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.phead .ph-env-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.phead .ph-env[data-state="offline"], .phead .ph-env[data-state="revoked"], .phead .ph-env[data-state="mismatch"], .phead .ph-env[data-state="port-in-use"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .phead .ph-ask-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .phead .ph-ask-dot { animation: none; } }
 

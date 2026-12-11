@@ -41,6 +41,7 @@ import { noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { noteFrameLoad, readFrameHref } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -2260,6 +2261,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   // A same-origin frame can also be read for its address and icon.
   try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], readFrameHref(frame(tabId)));
   afterLoad(tabId);
   fire(tabId);
 }

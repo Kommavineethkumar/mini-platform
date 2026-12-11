@@ -5207,3 +5207,68 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   Withdraw in the shell's My listings; people counts and per-workspace progress bars on a pilot (the Portal does not return them);
   BLD-20's "Prepared for you" package and "Open X in the Builder?" confirm (nothing hands the Builder a package, and an agent-prepared
   one would give the agent something new). Not looked at in a running Mini window. BUILD.md rows for these flows say what is now true.
+
+## Flows SET-15, SET-29, SET-33, SET-39, SYN-09 and UPD-06: Auto rules on app and workspace, the Host and shell summary, a package drop zone, the refused-frame note, the pane's environment tag, restored tabs and What's new (`settings.html#flow=SET-15`, `#flow=SET-29`, `#flow=SET-33`, `#flow=SET-39`, `#flow=SYN-09`, `#flow=UPD-06`; on by default except SET-39, which is behind the new Browser lab "This site does not allow embedding", off)
+
+### SET-15: Auto rules on the focused app and the workspace (on by default)
+- What: an Auto Look rule can now switch on "Focused app" (an installed app) or "Workspace" (local or an organisation's), beside
+  time, display and window width. The editor lists the apps and workspaces the shell already has; a saved target that is gone shows
+  as "(not here now)". The main window re-checks the rules when the focused app or the active workspace changes.
+- Code: ui/shell/src/state/autoLook.ts (conditions, parse, label), autoLookRuntime.ts (focused app and workspace in the context, the
+  re-check), autoLookTargets.ts (the pick lists), frame/AutoLook.tsx (the editor).
+- Tests: state/autoLookAppWs.test.ts, frame/AutoLook.appWs.ui.test.ts.
+- Left: nothing from the flow.
+
+### SET-29: Host and shell summary with Copy diagnostics (on by default)
+- What: Settings › Diagnostics opens with "Host and shell": the host's version, role, uptime, relay and portal states (re-read every
+  5 seconds while the page is open, "Not answering" when it fails) and this window's panes, app frames, apps on, script heap (where
+  the engine reports it) and engine. Copy diagnostics copies a plain report of versions, counts and settings flags; never a path,
+  address, profile, workspace or account name. A refused clipboard gets an error toast.
+- Code: ui/shell/src/pages/settings/diagnosticsReport.ts (pure lines and report), DiagnosticsSummary.tsx, Diagnostics.tsx; search
+  words in pages/settings/search.ts.
+- Tests: pages/tests/diagnosticsSummary.ui.test.ts; settings/search.test.ts.
+- Left: host CPU and memory (the shell has no route for them; System Monitor reads them through its own capability).
+
+### SET-33: Install from file with a drop zone, Choose… and a preview (on by default)
+- What: Settings › Developer › Install from file has a drop zone and Choose…. Mini reads the .minipkg in the page (manifest and
+  SHA-256, stored or deflated zip entries) and shows its name, version, id, publisher "(not verified)", "No signature · publisher not
+  verified · asks for N permissions" and the permissions it asks for; Review and install then runs the usual install review with the
+  package's bytes. A typed path is previewed with the host's existing package preview first (an older host without it goes straight
+  to the review, as before). Nothing installs before the review.
+- Code: ui/shell/src/pages/settings/packageRead.ts (reading, checks, preview), PackageDrop.tsx, packageDrop.css, Developer.tsx.
+- Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
+- Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
+
+### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
+  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
+  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
+- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
+  be read, so there the note never shows; the flow does not fully work everywhere.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
+  ui/shell/src/state/labs.ts with its Settings search words.
+- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
+  ui/shell/src/state/labs.ui.test.ts.
+- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+
+### SYN-09: "· on <environment>" in the pane header (on by default)
+- What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone
+  while the link is down; its tooltip says the window is bound to that environment. Compact headers keep it for screen readers only.
+  A local window shows nothing.
+- Code: ui/shell/src/state/environments.ts (`paneEnvironmentTag`, `paneEnvironment`), frame/Panes.tsx (`PaneEnvTag`), styles.css.
+- Tests: frame/paneEnvironment.ui.test.ts.
+- Left: per-view routing was not traced: the whole window is served by the bound environment, so every pane carries the tag.
+
+### UPD-06: restored tabs and What's new after an update (on by default)
+- What: the restored-session strip adds the count of restored tabs (the sidebar's tab rows of the apps that came back). After Mini
+  relaunches on a new version, the strip offers "What's new in <version>" (or a toast does, when the strip does not show): a dialog
+  with the new and previous version and which apps came back on a new version. The versions last seen are kept on this device only;
+  the first start records them and says nothing.
+- Code: ui/shell/src/state/resumeModel.ts (`restoredTabCount`, `resumeSummary`), store.ts (the restored app ids), frame/ResumeStrip.tsx,
+  state/whatsNew.ts, frame/WhatsNew.tsx, frame/Frame.tsx.
+- Tests: state/whatsNew.test.ts, frame/whatsNew.ui.test.ts; existing resumeModel and resumeFocus tests.
+- Left: unsaved-draft counts (apps don't tell the shell about unsaved drafts; that needs an app protocol) and release notes text
+  (none ships with the build; the note lists versions only).
+
+- Not looked at in a running Mini window.

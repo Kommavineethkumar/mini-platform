@@ -151,13 +151,27 @@ describe("labs", () => {
     expect(coreLabsFrom({}).islandcc).toBe(false);
   });
 
-  it("JSON and number ranges in app settings is a core switch, off by default, last in the list, and found in Settings", () => {
+  it("This site does not allow embedding lives in the Browser, off by default, last in the list, and found in Settings", () => {
+    const lab = LABS.find((l) => l.id === "framerefused");
+    if (!lab) throw new Error("no framerefused lab");
+    expect(lab).toMatchObject({ name: "This site does not allow embedding", switch: { kind: "app", app: BROWSER_APP, key: "labsFrameRefused" } });
+    expect(lab.defaultOn).toBeUndefined();
+    expect(lab.alsoNeeds).toBeUndefined();
+    expect(LABS[LABS.length - 1]).toBe(lab);
+    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "typedfields") + 1);
+    expect(labNeeds(lab, new Set())).toBe("Browser");
+    expect(labNeeds(lab, new Set([BROWSER_APP]))).toBeNull();
+    expect(SECTION_KEYWORDS.labs).toContain("This site does not allow embedding");
+    expect(ROW_IDS.labs?.["this site does not allow embedding"]).toBe(labRowId("framerefused"));
+  });
+
+  it("JSON and number ranges in app settings is a core switch, off by default, and found in Settings", () => {
     const lab = LABS.find((l) => l.id === "typedfields");
     if (!lab) throw new Error("no typedfields lab");
     expect(lab).toMatchObject({ name: "JSON and number ranges in app settings", switch: { kind: "core", key: "labs.typedfields" } });
     expect(lab.defaultOn).toBeUndefined();
     expect(lab.alsoNeeds).toBeUndefined();
-    expect(LABS[LABS.length - 1]).toBe(lab);
+    expect(LABS.indexOf(lab)).toBe(LABS.findIndex((l) => l.id === "framerefused") - 1);
     expect(labNeeds(lab, new Set())).toBeNull();
     expect(coreLabsFrom({ "labs.typedfields": true }).typedfields).toBe(true);
     expect(coreLabsFrom({}).typedfields).toBe(false);
@@ -209,7 +223,7 @@ describe("labs", () => {
   });
 
   it("has unique ids and switch keys in the hub's ranking order", () => {
-    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "closedtabs", "stepnarrate", "librollback", "typedfields"]);
+    expect(LABS.map((l) => l.id)).toEqual(["stain", "hands", "kin", "point", "pointlive", "paper", "customs", "touch", "bar", "baranswers", "premended", "lookagain", "recall", "seams", "gravity", "askwhere", "replay", "tide", "tidesnooze", "tideline", "copycall", "hyper", "cairn", "journal", "receipt", "pair", "stream", "gathered", "talkpoint", "mise", "moving", "tape", "shades", "tagbots", "crew", "annotate", "wipe", "review", "diagram", "porthole", "leash", "desktop", "backdrop", "setuptalk", "a11ypreview", "downloads", "seasons", "glance", "glide", "firstlook", "agentids", "reel", "zoom", "readerzoom", "quiet", "zoomout", "rim", "typeset", "rehearse", "doorway", "doorwaycreative", "fifteen", "intenttile", "policyread", "kind", "xray", "cables", "nextthing", "lens", "copilot", "capitalwords", "river", "notebook", "door", "dashwrite", "materials", "focusdim", "pond", "lanes", "deskhour", "sayit", "grow", "floor", "recdo", "sentenceapp", "surface", "moldtalk", "rewrite", "fork", "wakelater", "tabletrooms", "sayland", "pocket", "nightcrew", "worktreeseed", "chromeond", "remotehand", "circleit", "baton", "desktab", "commons", "pointertail", "cuesheet", "drift", "attention", "exthole", "designpick", "islandcc", "runcard", "street", "phoneshell", "termdrop", "libblocked", "addonperf", "enginesites", "genui", "rapid", "closedtabs", "stepnarrate", "librollback", "typedfields", "framerefused"]);
     const keys = LABS.map((l) => (l.switch.kind === "core" ? l.switch.key : `${l.switch.app}:${l.switch.key}`));
     expect(new Set(keys).size).toBe(keys.length);
   });
