@@ -68,7 +68,9 @@ export function Projects() {
   const rows = useMemo(() => sortRows(filterRows(all, { q: typed, workspace: ws, scope }), sort), [all, typed, ws, scope, sort]);
   const sum = totals(all);
   const open = all.find((r) => r.key === openKey?.key) ?? null;
-  const loadingCounts = tasks.data === undefined && !tasks.error && summaries.data === undefined;
+  const missingTaskList = tasks.data === undefined;
+  const loadingCounts = missingTaskList && !tasks.error && summaries.data === undefined;
+  const unknownTotals = missingTaskList && (!all.length || all.some(r => r.countsFrom !== "server"));
   const reloadAll = () => Promise.all([tasks.reload(), extra.reload(), summaries.reload(), s.reloadMe()]).then(() => undefined);
   // Projects (and workspaces) this person lost sit in the list as "Removed" rows until they dismiss them (PTL-23).
   const notices = useAccessNotices();
@@ -82,10 +84,10 @@ export function Projects() {
       {s.nav.params.project && !open && <ProjectUnavailable id={s.nav.params.project} onChanged={notices.reload} />}
 
       <div class="portal-stats" aria-live="polite">
-        <StatCard n={sum.open} label="Open tasks" loading={loadingCounts} />
-        <StatCard n={sum.overdue} label="Overdue" loading={loadingCounts} tone={sum.overdue > 0 ? "danger" : undefined} />
-        <StatCard n={sum.mineOpen} label="Assigned to you" loading={loadingCounts} />
-        <StatCard n={sum.attention} label="Need attention" loading={loadingCounts} tone={sum.attention > 0 ? "warn" : undefined} />
+        <StatCard n={sum.open} label="Open tasks" loading={unknownTotals} />
+        <StatCard n={sum.overdue} label="Overdue" loading={unknownTotals} tone={sum.overdue > 0 ? "danger" : undefined} />
+        <StatCard n={sum.mineOpen} label="Assigned to you" loading={missingTaskList} />
+        <StatCard n={sum.attention} label="Need attention" loading={unknownTotals} tone={sum.attention > 0 ? "warn" : undefined} />
       </div>
 
       {tasks.error && <Note icon="warn">Task counts are not available right now: {plainError(tasks.error)} <Button size="sm" onClick={() => tasks.reload()}>Try again</Button></Note>}
@@ -111,7 +113,9 @@ export function Projects() {
       ) : (
         <ul class="portal-cards portal-list" aria-label="Projects">
           <NoticeItems list={lost} onChanged={notices.reload} />
-          {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today} loading={loadingCounts} onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
+          {rows.map((r) => <li key={r.key}><ProjectCard row={r} today={today}
+            countsStatus={missingTaskList && r.countsFrom !== "server" ? (tasks.error ? "unavailable" : "loading") : "known"}
+            onOpen={() => setOpenKey({ key: r.key })} onBoard={() => openBoard(s, r)} /></li>)}
         </ul>
       )}
 
@@ -151,7 +155,7 @@ export function Progress({ row }: { row: Pick<ProjectRow, "total" | "done" | "op
   );
 }
 
-function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow; today: string; loading: boolean; onOpen: () => void; onBoard: () => void }) {
+function ProjectCard({ row, today, countsStatus, onOpen, onBoard }: { row: ProjectRow; today: string; countsStatus: "known" | "loading" | "unavailable"; onOpen: () => void; onBoard: () => void }) {
   return (
     <article class="card" style={{ padding: "var(--sp-3)", display: "flex", flexDirection: "column", gap: "var(--sp-25)", height: "100%", boxSizing: "border-box" }} aria-label={row.name}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-2)", minWidth: 0 }}>
@@ -159,10 +163,12 @@ function ProjectCard({ row, today, loading, onOpen, onBoard }: { row: ProjectRow
           <span class="ell" style={{ fontWeight: 650, fontSize: "var(--fs-title)", maxWidth: "100%" }}>{row.name}</span>
           <span class="muted ell" style={{ fontSize: "var(--fs-meta)", maxWidth: "100%" }}>{row.kind === "workspace" ? "Workspace board" : row.workspaceName}{row.targetDate ? ` · Target ${fmtDate(Date.parse(`${row.targetDate}T00:00:00`))}` : ""}{row.leadName ? ` · Lead ${row.leadName}` : ""}</span>
         </button>
-        {!loading && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
+        {(countsStatus === "known" || row.healthFrom !== "tasks") && <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>}
       </div>
       {row.description && <div class="muted" style={{ fontSize: "var(--fs-sm)", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{row.description}</div>}
-      <Progress row={row} />
+      {countsStatus === "known" ? <Progress row={row} /> : <span class="muted">
+        {countsStatus === "loading" ? "Checking task counts…" : "Task counts unavailable"}
+      </span>}
       <div style={{ display: "flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>
         {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
         {row.overdue > 0 && <Pill kind="danger">{plural(row.overdue, "overdue task")}</Pill>}
