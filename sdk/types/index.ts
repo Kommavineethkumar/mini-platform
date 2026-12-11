@@ -851,7 +851,10 @@ export type BridgeMessage =
   // shell → app frames (never native pages): the tokens of the theme pack chosen in Mini, for the current theme, or null for
   // Mini's own colours. Sent after `init` when a pack is on and on every change; each message replaces the last. The SDK keeps
   // only kit surface, text and radius names and a pack's own `x-` names, with plain colours and px lengths. Older shells never send it.
-  | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null }
+  // `look` is there only for a theme file of format 2 that says something (and never under Increase contrast): the shell's
+  // compiled `--c-*` custom properties (`c`, names without the `--c-` prefix) and its marks (`m`). The SDK validates it and
+  // keeps only known names with safe values.
+  | { mini: 1; type: "pack"; tokens: Record<string, string> | null; layout?: { field?: "top" | "bottom" | "island" } | null; frame?: string | null; look?: { c: Record<string, string>; m: string[] } }
   | { mini: 1; type: "context"; context: Context }
   | { mini: 1; type: "visibility"; visible: boolean }
   | { mini: 1; type: "rect"; x: number; y: number; w: number; h: number; re?: string }
