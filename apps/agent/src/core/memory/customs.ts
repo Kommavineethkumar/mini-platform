@@ -34,7 +34,8 @@ export interface CustomsStop {
    * wrote in that Room, `itemId` the first of them; they are never brought across. `files` (round thirty-eight,
    * core/customs-files.ts): `count` workspace files a run wrote in that Room, `itemId` a hash of the first one's path
    * (never the path); never brought across either. `panes` (round forty-two, core/customs-panes.ts): `count` Browser tabs
-   * (`itemId` "tab") or Notes notes (`itemId` "note") the person put in that Room; never brought across. `terminal`
+   * (`itemId` "tab") or Notes notes (`itemId` "note") the person put in that Room, and since round fifty-one Editor files
+   * (`itemId` "file") and Terminal sessions (`itemId` "session"), core/customs-pane-apps.ts; never brought across. `terminal`
    * (round forty-seven, core/customs-terminal.ts): `count` Terminal sessions a run used in that Room, `itemId` "session"
    * (never a session id); never brought across.
    */
@@ -125,7 +126,8 @@ export function customsChipText(stop: Pick<CustomsStop, "roomName" | "kind" | "c
   }
   if (stop.kind === "panes") {
     const n = Math.max(1, stop.count ?? 1);
-    const noun = stop.itemId === "tab" ? "tab" : "note";
+    // Round fifty-one: a workspace file pinned in the Editor, or a Terminal session, put in a Room is a panes stop too.
+    const noun = stop.itemId === "tab" ? "tab" : stop.itemId === "file" ? "workspace file" : stop.itemId === "session" ? "terminal session" : "note";
     return `${n === 1 ? `1 ${noun}` : `${n} ${noun}s`} you put in ${stop.roomName ?? "another room"} ${n === 1 ? "stays" : "stay"} there. The agent did not see ${n === 1 ? "it" : "them"}.`;
   }
   if (stop.kind === "results") {

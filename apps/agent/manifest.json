@@ -632,6 +632,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+      },
       "handler": "worker"
     },
     {
@@ -678,6 +682,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+      },
       "handler": "worker"
     },
     {
@@ -2044,6 +2052,10 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+      },
       "handler": "worker"
     },
     {
@@ -2111,6 +2123,10 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+      },
       "handler": "worker"
     },
     {
@@ -2989,6 +3005,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+      },
       "handler": "ui"
     }
   ],

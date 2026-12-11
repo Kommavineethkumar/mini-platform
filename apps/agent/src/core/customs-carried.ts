@@ -196,6 +196,8 @@ export function keptOut(stops: readonly unknown[]): CarriedFrom[] {
     else if (s.kind === "files") f.files = (f.files ?? 0) + (s.count ?? 1);
     else if (s.kind === "terminal") f.sessions = (f.sessions ?? 0) + (s.count ?? 1);
     else if (s.kind === "panes" && s.itemId === "tab") f.tabs = (f.tabs ?? 0) + (s.count ?? 1);
+    else if (s.kind === "panes" && s.itemId === "file") f.files = (f.files ?? 0) + (s.count ?? 1);
+    else if (s.kind === "panes" && s.itemId === "session") f.sessions = (f.sessions ?? 0) + (s.count ?? 1);
     else if (s.kind === "panes") f.notes += s.count ?? 1;
     else f.notes++;
   }

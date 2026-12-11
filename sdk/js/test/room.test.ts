@@ -66,4 +66,11 @@ describe("mini.room", () => {
     await tick();
     expect(heard).toEqual([{ id: "rm_birch001", name: "Client Birch" }]);
   });
+
+  it("keeps an Editor row whose id is a path with spaces or letters outside ASCII, and drops control characters and padding", async () => {
+    const items = [{ app: "dev.mini.editor", id: "briefs/Atlas pricing.md" }, { app: "dev.mini.editor", id: "Résumé.md" }, { app: "dev.mini.editor", id: "a\nb.md" }, { app: "dev.mini.editor", id: " pad.md" }, { app: "dev.mini edit", id: "x.md" }];
+    const { mini } = start({ room: { id: "rm_birch001", name: "Client Birch", panes: [{ id: "rm_atlas001", name: "Client Atlas", items }] } });
+    await mini.ready();
+    expect(mini.room?.panes?.[0].items).toEqual([{ app: "dev.mini.editor", id: "briefs/Atlas pricing.md" }, { app: "dev.mini.editor", id: "Résumé.md" }]);
+  });
 });

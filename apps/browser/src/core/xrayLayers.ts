@@ -98,3 +98,42 @@ export function layersLine(l: Layers): string {
   const share = l.outside && l.outside < l.scripts && l.outsideShare != null ? `, which sent ${l.outsideShare}% of the script code` : "";
   return `${files(l.scripts)}, ${from}${share}.`;
 }
+
+// ---- Cut a layer (BRW-20 content blocking; browse.html#xray "cut a thread"): a layer of other sites' scripts can be cut
+// on this site in one press, through the existing cut path (xrayCuts.ts `setCuts`), and undone the same way. Pure: this
+// only says which sites the press would cut and what the words say; nothing is cut until the person presses.
+
+/** Purposes pages often need to work, so their Cut says it may break the page. */
+const NEEDED: readonly LayerKey[] = ["files", "fonts", "video", "payments", "chat", "checks", "tags", "consent", "comments", "unknown"];
+
+/** The sites a layer's Cut would cut on this site: never this site's own layer or the page's own site, never a site the
+ *  page's own company runs per Mini's list, and never one already cut here or let through here. */
+export function layerCutSites(layer: Layer, page: string, cut: readonly string[], letThrough: readonly string[] = []): string[] {
+  if (layer.key === "own" || !page) return [];
+  const pageOwner = ownerOf(page)?.company;
+  return layer.sites.map((s) => s.site).filter((site) => {
+    if (site === page || cut.includes(site) || letThrough.includes(site)) return false;
+    return !(pageOwner && ownerOf(site)?.company === pageOwner);
+  });
+}
+
+/** Every other site in the layer is already cut here, so the layer only says so. */
+export function layerAllCut(layer: Layer, cut: readonly string[]): boolean {
+  return layer.key !== "own" && layer.sites.length > 0 && layer.sites.every((s) => cut.includes(s.site));
+}
+
+const joinSites = (s: readonly string[]) => (s.length <= 1 ? s.join("") : `${s.slice(0, -1).join(", ")} and ${s[s.length - 1]}`);
+
+/** What the press will do: "Pages of news.test load nothing more from doubleclick.net and amazon-adsystem.com." with a
+ *  warning for what pages often need, and a note for sites the page's own company runs, which stay. */
+export function layerCutTitle(layer: Layer, sites: readonly string[], page: string): string {
+  const kept = layer.sites.length - sites.length;
+  const needs = layer.key === "unknown"
+    ? " Mini doesn't know what these sites are for, so this may break the page."
+    : NEEDED.includes(layer.key) ? ` Pages often need ${layer.name.toLowerCase()} to work, so this may break the page.` : "";
+  const rest = kept > 0 ? ` ${kept === 1 ? "One site in this layer stays" : `${kept} sites in this layer stay`}: already cut, let through or run by the same company as ${page}.` : "";
+  return `Pages of ${page} load nothing more from ${joinSites(sites)}.${needs}${rest}`;
+}
+
+/** The button: "Cut" for one site, "Cut 3" for more. */
+export const layerCutButton = (sites: readonly string[]): string => (sites.length === 1 ? "Cut" : `Cut ${sites.length}`);
