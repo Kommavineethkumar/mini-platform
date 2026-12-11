@@ -29,7 +29,7 @@ import { Miniature, roomColor } from "./Miniature";
 import { canOpenBeside, openKinBeside } from "./kinBeside";
 import { makeKinStack, stackLabel, stackPlanFor } from "./kinStack";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
-import { askKinKept, browserRowsMark, canReopen, closedBrowserIds, reopenKin } from "./kinReopen";
+import { askKinKept, browserRowsMark, canOpenNote, canReopen, closedBrowserIds, openKinNote, reopenKin } from "./kinReopen";
 import { Lanes, LanesPeek } from "./Lanes";
 import { ForkBranch, forkLine } from "../ForkBranch";
 import { paperDropFor, paperHot } from "../paperDrop";
@@ -400,7 +400,7 @@ const KIN_INDENT_MAX = 4;
  * beside" (kinBeside.ts): the person's press puts it and the row in two panes, with Undo. When two or more Browser tabs on
  * the thread can go together, "Stack N tabs" (kinStack.ts) puts them in one new stack on the person's press, with Undo. A
  * closed Browser tab on the thread has "Reopen" (kinReopen.ts): the Browser brings it back with the same id, in the
- * background, on the person's press, with Undo.
+ * background, on the person's press, with Undo. A closed note (no longer pinned) has "Open": Notes opens it as it is.
  */
 export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRelative[]; here: Room | null }) {
   const ref = useRef<HTMLElement>(null);
@@ -459,6 +459,14 @@ export function KinThread({ entry, list, here }: { entry: SbEntry; list: KinRela
           <button type="button" class="rm-kin-beside rm-kin-reopen" title={`Reopen ${kinName(r)}`} aria-label={`Reopen ${kinName(r)}`}
             onClick={() => { void reopenKin(r, kinName(r)); }}>
             <Icon name="history" size={13} />
+          </button>
+        )}
+        {canOpenNote(r) && (
+          // A note that has no row now (unpinned, or past the fifty Notes lists): open it in Notes as it is, on the person's
+          // press (kinReopen.ts). Nothing is brought back, so it says Open, not Reopen.
+          <button type="button" class="rm-kin-beside rm-kin-open" title={`Open ${kinName(r)} in Notes`} aria-label={`Open ${kinName(r)} in Notes`}
+            onClick={() => { void openKinNote(r, kinName(r)); }}>
+            <Icon name="note" size={13} />
           </button>
         )}
         {canOpenBeside(entry, r) && (

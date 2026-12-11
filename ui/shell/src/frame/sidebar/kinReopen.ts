@@ -11,6 +11,14 @@
 // only, answered `{kept: [ids]}`), and offers Reopen only on those. The question goes only to a Browser frame that is open and
 // ready; it opens, mounts or toasts nothing, and an older Browser (no answer, `not_found`) leaves Reopen on every closed tab,
 // as before, with the press-time refusal above.
+//
+// A closed note (Notes): a note has a row only while it is pinned (or among the few recently edited), so once it is unpinned,
+// or drops past the fifty Notes lists, the thread keeps it as closed. Nothing comes back for it, so it offers "Open", not
+// "Reopen": on the person's press the shell sends Notes the note's id only, the way a row's own press does
+// (`sidebar.activate {id, kin: true}`, which shows Notes' main view first). Notes opens that note as it is (it is not pinned
+// again and nothing in it changes), only from the current personal workspace's notes and never in a team space; a note in
+// Trash or gone is refused in Notes' own words, and the button goes for this session. Never a private row, never another
+// app's row (a Terminal session that ended is gone with its process: there is nothing to open again).
 import { computed, signal } from "@preact/signals";
 import { announce } from "../../state/announce";
 import { BROWSER_APP, labKin } from "../../state/labs";
@@ -31,7 +39,10 @@ export const REOPEN_UNDO_MS = 10_000;
 
 const SEP = "\u001f";
 
-/** Closed relatives the Browser said it no longer keeps, by key: their button goes for this session. */
+/** Notes (its manifest id): a closed note on a thread opens in Notes, by its id. */
+export const NOTES_APP = "dev.mini.notes";
+
+/** Closed relatives the Browser said it no longer keeps, or Notes would not open, by key: their button goes for this session. */
 export const kinNotKept = signal<ReadonlySet<string>>(new Set());
 
 /** The Browser tab id of a relative's key, or null when it is another app's row. */
@@ -40,6 +51,14 @@ export function closedTabId(key: string): string | null {
   if (at < 0 || key.slice(0, at) !== BROWSER_APP) return null;
   const id = key.slice(at + 1);
   return /^[A-Za-z0-9_-]{1,120}$/.test(id) ? id : null;
+}
+
+/** The Notes note id of a relative's key (`n_` and up to 40 lowercase letters or digits), or null for any other row. */
+export function closedNoteId(key: string): string | null {
+  const at = key.indexOf(SEP);
+  if (at < 0 || key.slice(0, at) !== NOTES_APP) return null;
+  const id = key.slice(at + 1);
+  return /^n_[a-z0-9]{1,40}$/.test(id) ? id : null;
 }
 
 /**
@@ -146,5 +165,31 @@ export async function reopenKin(r: Pick<KinRelative, "key" | "entry" | "private"
       });
     },
   });
+  return true;
+}
+
+/** Can "Open" be offered for this relative: the lab is on, it is a closed note (no row now), not private, and Notes did not refuse it. */
+export function canOpenNote(r: Pick<KinRelative, "key" | "entry" | "private">): boolean {
+  return labKin.peek() && !r.entry && !r.private && !!closedNoteId(r.key) && !kinNotKept.value.has(r.key);
+}
+
+/**
+ * Open a closed note from a pulled thread in Notes (the person pressed "Open" on it). `name` is what the thread calls it.
+ * Sends the note's id only, as a row's press does, marked `kin` so Notes opens it only from a personal workspace. Resolves
+ * true when Notes opened it; otherwise Notes has said why in its own words and the button goes for this session.
+ */
+export async function openKinNote(r: Pick<KinRelative, "key" | "entry" | "private">, name: string): Promise<boolean> {
+  const id = closedNoteId(r.key);
+  if (!id || !canOpenNote(r) || busy) return false;
+  busy = true;
+  const note = { appId: NOTES_APP, id, kind: "item", title: name } as SbEntry;
+  let out: unknown = null;
+  try { out = await sidebarCommand(note, "activate", { kin: true }); } finally { busy = false; }
+  if (!out || typeof out !== "object" || (out as Record<string, unknown>).opened !== true) {
+    kinNotKept.value = new Set([...kinNotKept.peek(), r.key]);
+    announce(`${name} was not opened.`);
+    return false;
+  }
+  announce(`Opened ${name} in Notes.`);
   return true;
 }
