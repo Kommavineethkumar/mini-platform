@@ -618,6 +618,11 @@
 .pt-finding-err { color: var(--danger); }
 .pt-finding-text { min-width: 0; overflow-wrap: anywhere; }
 .pt-queue-count { margin: 0; }
+/* BLD-15: the changes from the version before, as a small table */
+.pt-changes { width: 100%; border-collapse: collapse; font-size: var(--pt-facts-small-size); }
+.pt-changes-h { text-align: left; font-weight: var(--fw-semibold); color: var(--muted); padding: 0 var(--sp-2) var(--sp-1) 0; }
+.pt-changes-c { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-top: 1px solid var(--hair); overflow-wrap: anywhere; vertical-align: top; }
+.pt-changes-added { color: var(--warn-ink); }
 
 /* What it can touch (Labs, portal.html#touch): a listing's access as the map a person reads when they install. Lit = the
    package asks for it, amber = sensitive (amber is the colour for "needs you"), dim = out of reach, an accent ring = new
@@ -689,3 +694,14 @@
 }
 /* BLD-18: the pilot gate card on a staged rollout */
 .portal-gate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }
+
+/* BLD-21: the Server page's Private catalog section */
+.pt-bundle { display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-bundle-last { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
+.pt-bundle-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.pt-bundle-step { display: flex; gap: var(--sp-2); align-items: center; }
+.pt-bundle-step[data-state="not_reached"] { color: var(--muted); }
+.pt-bundle-mark { display: flex; }
+.pt-bundle-mark[data-state="passed"] { color: var(--ok); }
+.pt-bundle-mark[data-state="failed"] { color: var(--danger); }
+.pt-bundle-cmd { margin: 0; padding: var(--sp-2) var(--sp-3); background: var(--wash); border-radius: var(--r-in); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }

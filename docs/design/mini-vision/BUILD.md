@@ -15,15 +15,15 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
 | Browse (`browse.html`) | 68 | 0 | 30 | 9 | 0 | 107 |
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
-| Portal (`portal.html`) | 39 | 1 | 56 | 2 | 1 | 99 |
+| Portal (`portal.html`) | 41 | 1 | 54 | 2 | 1 | 99 |
 | Settings (`settings.html`) | 36 | 0 | 53 | 15 | 0 | 104 |
-| **All flows** | **350** | **15** | **241** | **33** | **1** | **640** |
+| **All flows** | **352** | **15** | **239** | **33** | **1** | **640** |
 | New in the vision only (31) | 2 | 0 | 10 | 18 | 1 | 31 |
 
 Read it honestly:
 
-- **55% of flows are Shipped** (350), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 350 Shipped flows, 251 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **55% of flows are Shipped** (352), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 352 Shipped flows, 253 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -593,7 +593,7 @@ Normalising the labels:
 | [APP-SYSMON-04](apps.html#flow=APP-SYSMON-04) Compact status in sidebar | Shipped | — | grep | apps.md |
 | [APP-SYSMON-05](apps.html#flow=APP-SYSMON-05) Per-app and per-widget cost | Shipped | — | grep | apps.md |
 
-### Portal (`portal.html`): Shipped 39 · Shipped (unverified) 1 · Partial 56 · Missing 2 · Not assessed 1
+### Portal (`portal.html`): Shipped 41 · Shipped (unverified) 1 · Partial 54 · Missing 2 · Not assessed 1
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
@@ -629,8 +629,8 @@ Normalising the labels:
 | [BLD-02](portal.html#flow=BLD-02) Tick what it may use | Shipped | Checklist with plain sentence per capability, used/unused note and LEAST_PRIVILEGE hints. Panel title not checked against "What it may use". | read | portal-flows-checked.md |
 | [BLD-03](portal.html#flow=BLD-03) Describe it and review the draft | Partial | Describe box, proposed-draft sheet, per-file +/- diff, Discard shipped. Button is "Apply to project" not Accept. No example chips ("A standup bot"), no streaming "Writing files…" list, no permissions summary in the sheet. | read | portal-flows-checked.md |
 | [BLD-04](portal.html#flow=BLD-04) Edit code beside a live preview | Partial | Plain textarea, no syntax highlighting; preview reloads on a debounce, not on ⌘S; no "Saved" / "Reloaded in N ms" pill. Preview has View/Widget tabs, Light/Dark and Reload (vision has no theme switch). | read | portal-flows-checked.md |
-| [BLD-05](portal.html#flow=BLD-05) Design the widget tile | Partial | Simulator exists (size s/m, Live/Sample data). No Widget authoring tab: no data-action / face / size pickers, no "Add a widget"; widgets only come from blueprints. Vision sizes include large. | read | portal-flows-checked.md |
-| [BLD-06](portal.html#flow=BLD-06) Visual studio | Partial | Drag reorder shipped, but flow is intent chooser (App/Skill/Bot) + prompt + blocks, not Parts / Canvas / Generated code. No inline generated-code panel found. | read | portal-flows-checked.md |
+| [BLD-05](portal.html#flow=BLD-05) Design the widget tile | Shipped | Widget tab in the side nav with "Add a widget"; a design row picks the data action (the app's side-effect-free actions), default size and the sizes offered (Small, Medium, Large), written into manifest.json; the simulator draws the tile at s, m or l with Live… | read | portal-flows-checked.md |
+| [BLD-06](portal.html#flow=BLD-06) Visual studio | Partial | Drag reorder shipped, and now a Code button on the canvas toolbar shows the generated files read only under the canvas (src/main.tsx and src/worker.ts for an app, SKILL.md for a skill, bot.json and SKILL.md for a bot), following every change, with Copy and… | read | portal-flows-checked.md |
 | [BLD-07](portal.html#flow=BLD-07) Problems and readiness | Partial | Rows in words, per-row safe Fix button, score of 100 with progress bar shipped. Heading is "Check" / "Valid manifest" not "Problems · 3"; no "Repair all safe ones"; score notes differ. | read | portal-flows-checked.md |
 | [BLD-08](portal.html#flow=BLD-08) Simulate a bot | Partial | Free-text chat with a flow trace. No sample-event chips (mention, weekday 09:30, task assigned), no Send per event, no "Actions it took" dry-run log. | read | portal-flows-checked.md |
 | [BLD-09](portal.html#flow=BLD-09) Ship: export a folder or download | Shipped | host.fs write with folder field, zip fallback with reason text, next steps line after write. Next steps are one line, not a code block with pack-apps command. | read | portal-flows-checked.md |
@@ -639,13 +639,13 @@ Normalising the labels:
 | [BLD-12](portal.html#flow=BLD-12) Scaffold and pack from the terminal | Shipped | mini app new and pack exist (earlier note "not implemented" is stale). test/dev/sign/publish bail "coming in a later phase". | shallow | portal-flows-checked.md |
 | [BLD-13](portal.html#flow=BLD-13) Publish | Partial | One dialog (path field, portal account, who can install, approver note) instead of five steps. Package is typed not chosen. No permission summary, no Submit confirm, no My listings pointer. Pending status pill shipped (:47-49). | read | portal-flows-checked.md |
 | [BLD-14](portal.html#flow=BLD-14) Follow a submission | Partial | Table with status, reviewer note, Withdraw+confirm. Missing: status filter chips with counts, Resubmit after "sent back", entry from shell Library. Label "Rejected" vs vision "Sent back". | read | portal-flows-checked.md |
-| [BLD-15](portal.html#flow=BLD-15) Approve or reject a submission | Partial | Approvals page handles agent requests only (Waiting / Decided). Listing approve/reject lives in Catalog admin (decideListing). No Listings / Agent requests / Devices tabs; no scan-clean, signature, obfuscation checks or file-diff table found. | read | portal-flows-checked.md |
-| [BLD-16](portal.html#flow=BLD-16) Self-approve rule | Partial | Self-approval is role-derived ("You can approve this yourself"). No org sharing.selfApprove toggle (server + portal setting) and no "You can't approve your own submission" note. | read | portal-flows-checked.md |
+| [BLD-15](portal.html#flow=BLD-15) Approve or reject a submission | Shipped | Approvals has Listings / Agent requests / Devices chips with counts (PTL-37); a listing shows its scan findings and sha256, its permissions, and a "Changes from <previous>" table (permissions added, removed or reaching further; actions, widgets, views; size… | read | portal-flows-checked.md |
+| [BLD-16](portal.html#flow=BLD-16) Self-approve rule | Partial | Self-approval is role-derived: the publish dialog says "You can approve this yourself", and Approvals now tells an approver opening their own submission that they can approve it themselves and that the decision is audited under their name. Missing: the org… | read | portal-flows-checked.md |
 | [BLD-17](portal.html#flow=BLD-17) Team workshop | Shipped | Template, fixture run, submit (frozen draft), withdraw, teammates' drafts, review queue approve/reject+reason, team catalog install. Minor: no per-maintainer status list, no explicit "Frozen draft v1" screen. | read | portal-flows-checked.md |
 | [BLD-18](portal.html#flow=BLD-18) Staged rollout to pilot workspaces | Partial | Start rollout with pilot workspace checkboxes, pilot checks, promotion review/confirm all shipped. Missing: people counts per pilot, per-workspace "Works" pill, "2 of 2 pilots report it works · Gate open" card, per-workspace progress bars; "Offer to everyone"… | read | portal-flows-checked.md |
 | [BLD-19](portal.html#flow=BLD-19) Author a theme pack | Shipped | Select, add theme.json, save as file, remove, all failure reasons listed. Reasons render under the row, not as a ✓/✗ checks dialog. | read | portal-flows-checked.md |
 | [BLD-20](portal.html#flow=BLD-20) Builder visual launch dialog | Missing | Shipped dialog is "Build a widget" with a copyable scaffold command. No "Open visual Builder" palette row, no "Prepared for you" package review, no "Open X in the Builder?" confirm. grep for those strings is empty. | read | portal-flows-checked.md |
-| [BLD-21](portal.html#flow=BLD-21) Import a signed private catalog | Partial | Import and signature/sha/version checks exist but only via CLI. Portal shows last-import Note and "Imported from … signed by" origin line. No Server › "Import signed bundle" UI, no verify-steps list, no "Confirm import", no "works offline: N apps" result… | read | portal-flows-checked.md |
+| [BLD-21](portal.html#flow=BLD-21) Import a signed private catalog | Partial | Server › Private catalog (operator) shows bundle-imported apps, the newest bundle version and the last import with its four checks (signature, manifest and Mini version, package sha256s, versions) as passed, failed or not reached; "Import signed bundle…"… | read | portal-flows-checked.md |
 | [PTL-01](portal.html#flow=PTL-01) Portal home | Partial | Organisation summary card (People / Workspaces / Your role) and the Approvals "N waiting" card are shipped, and one What needs me list (overdue and due-this-week tasks, unread mentions and review requests, approvals waiting; each row opens its board, message… | read | portal-flows-checked.md |
 | [PTL-02](portal.html#flow=PTL-02) Messages: channels and DMs | Shipped | Matches the vision: kind filter, last line, unread counts, paged history, live arrivals, mentions. Uses a Segmented control where the vision uses pick chips. | read | portal-flows-checked.md |
 | [PTL-03](portal.html#flow=PTL-03) Mail and messages outside the org | Partial | Sending to user@host works when federation is on; "@host" tag and the portal's "Not delivered" notice exist. Missing: "Outside Halcyon Works" warn pill in the composer, the "Sending outside" portal→signed→portal explainer, and delivery/read receipts… | read | portal-flows-checked.md |
