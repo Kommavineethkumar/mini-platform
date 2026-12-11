@@ -87,6 +87,37 @@ describe("ReaderSession", () => {
     expect(s.state.status).toBe("idle");
   });
 
+  it.each(["workspace read fails", "file picker read fails", "file picker read succeeds"] as const)(
+    "keeps the current PDF when an older open finishes: %s", async (outcome) => {
+      let finish!: () => void;
+      const currentBytes = Uint8Array.from(Buffer.from(fixture("structured-fixture.pdf"), "base64"));
+      h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+      const session = new ReaderSession();
+      let old: ReturnType<ReaderSession["openPath"]>;
+      if (outcome === "workspace read fails") {
+        const read = vi.mocked(openWorkspaceBytes).mockImplementationOnce(() => new Promise((_resolve, reject) => {
+          finish = () => reject(new Error("The original workspace PDF could not be read."));
+        }));
+        old = session.openPath("old.pdf");
+        await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      } else {
+        const read = new Promise<ArrayBuffer>((resolve, reject) => {
+          finish = () => outcome === "file picker read succeeds" ? resolve(new Uint8Array([1, 2, 3]).buffer) : reject(new Error("Old file unavailable"));
+        });
+        old = session.openFile({ name: "old.pdf", arrayBuffer: () => read } as File);
+      }
+      await session.openBytes(currentBytes, "current.pdf");
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready" });
+      const reopened = h.openPdf.mock.calls.length;
+      finish();
+      await old;
+      expect(session.state).toMatchObject({ name: "current.pdf", status: "ready", error: "" });
+      expect(session.wholeBytes()).toBe(currentBytes);
+      expect(h.openPdf).toHaveBeenCalledTimes(reopened);
+      session.close();
+    },
+  );
+
   it("explains a file that is too big for host.fs and a file that is not there", async () => {
     h.files.set("${workspace}/big.pdf", "A".repeat(14_000_000)); // 10.5 MB once decoded
     const s = new ReaderSession();
