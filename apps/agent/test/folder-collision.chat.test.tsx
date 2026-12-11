@@ -137,6 +137,22 @@ describe("The thread pane in the chat", () => {
     expect(scroller.scrollTop).toBe(900);
   });
 
+  it("still follows the reply after visiting another page and coming back", async () => {
+    await threadChat();
+    const tasks = () => root.querySelector<HTMLButtonElement>('button[aria-label="Tasks"]');
+    expect(tasks()).not.toBeNull();
+    await act(async () => { tasks()?.click(); });
+    await vi.waitFor(() => expect(root.querySelector("[data-mini-region=thread]")).toBeNull());
+    await act(async () => { tasks()?.click(); });
+    const scroller = root.querySelector<HTMLElement>("[data-mini-region=thread]") as HTMLElement;
+    expect(scroller).not.toBeNull();
+    const height = { v: 600 };
+    measured(scroller, height);
+    height.v = 900;
+    await grow(scroller, "more of the reply");
+    expect(scroller.scrollTop).toBe(900);
+  });
+
   it("lets go once the person has scrolled up", async () => {
     const scroller = await threadChat();
     const height = { v: 2000 };

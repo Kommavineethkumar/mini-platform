@@ -329,26 +329,32 @@ function useWide(min: number) {
 
 /** Keep the thread pinned to the bottom while new content streams in, unless the person scrolled up. */
 function useStickToBottom(dep: unknown) {
-  const ref = useRef<HTMLDivElement>(null);
+  const el = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const on = () => (pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80);
-    el.addEventListener("scroll", on, { passive: true });
+  const detach = useRef<(() => void) | undefined>(undefined);
+  // A callback ref, not a mount effect: the thread element unmounts whenever the person visits Tasks, Mail or a branch compare and
+  // returns as a new node, so the listener and observer must follow whichever element is live.
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    detach.current?.();
+    detach.current = undefined;
+    el.current = node;
+    if (!node) return;
+    pinned.current = true;
+    const on = () => (pinned.current = node.scrollHeight - node.scrollTop - node.clientHeight < 80);
+    node.addEventListener("scroll", on, { passive: true });
     // The streaming reply grows frame by frame between `dep` changes (see `useFlowedText`), so follow the thread's own growth too.
-    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) el.scrollTop = el.scrollHeight; });
-    follow?.observe(el, { childList: true, subtree: true, characterData: true });
-    return () => {
-      el.removeEventListener("scroll", on);
+    const follow = typeof MutationObserver === "undefined" ? undefined : new MutationObserver(() => { if (pinned.current) node.scrollTop = node.scrollHeight; });
+    follow?.observe(node, { childList: true, subtree: true, characterData: true });
+    detach.current = () => {
+      node.removeEventListener("scroll", on);
       follow?.disconnect();
     };
   }, []);
   useEffect(() => {
-    const el = ref.current;
-    if (el && pinned.current) el.scrollTop = el.scrollHeight;
+    const node = el.current;
+    if (node && pinned.current) node.scrollTop = node.scrollHeight;
   }, [dep]);
-  return ref;
+  return { attach, el };
 }
 
 const LIST_STATUS: Record<string, [string, string]> = { waiting: ["Needs you", "needs"], running: ["Working", "working"], interrupted: ["Interrupted", "needs"], done: ["Done", ""], stopped: ["Stopped", ""], error: ["Failed", ""] };
@@ -765,7 +771,7 @@ export function Chat({ c }: { c: Controller }) {
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
-  const scroll = useStickToBottom(tick);
+  const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   useScrollEdges(scroll, tick);
   // The turn rail sits in the gutter beside the 760px thread: it needs the pane itself (not the window) to be wide enough to leave that gutter.
   const [paneRoom, setPaneRoom] = useState(true);
@@ -914,7 +920,7 @@ export function Chat({ c }: { c: Controller }) {
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
         {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
-        <div class="ag-scroll mini-scroll-fade-top" ref={scroll} data-mini-region="thread" data-mini-region-label="Conversation">
+        <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
             <div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /><Skeleton width="40%" /></div>
           ) : noModels && !conv ? (
