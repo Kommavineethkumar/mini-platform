@@ -8,6 +8,7 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { IssueView } from "../core/run-health-view";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
@@ -24,6 +25,8 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
 export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+/** Run health's Issues as last read. `unread` is set only when the first read of the book failed: the tab then shows no list text. */
+export interface HealthViewState { loading: boolean; on: boolean; issues: IssueView[]; unread?: true }
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -201,7 +204,7 @@ export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
 /** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "bot";
+export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "bot" | "issues";
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs";
 
@@ -419,6 +422,8 @@ export interface UiState {
   mail?: MailViewState;
   /** The Work page, once opened: each bot's tasks and where their work is. */
   work?: WorkViewState;
+  /** Run health's Issues, as last read. Absent until the Issues tab (or the inspector) first asks. */
+  health?: HealthViewState;
   /**
    * Dead letters an older version kept and not yet imported, over the whole workspace (every bot), counted on their own:
    * `deadLetters` is capped and may be one bot's, so it cannot say whether there is anything to import.

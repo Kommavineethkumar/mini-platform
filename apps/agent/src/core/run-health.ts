@@ -55,6 +55,8 @@ export const THRESHOLDS = {
   issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
   // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
   snoozeDays: 7,
+  // Stage 2 timings of the view's own reads (not rule thresholds).
+  sweepDelayMs: 3_000, sweepEveryMs: 600_000, sweepMoreMs: 30_000, noticeRetryMs: [1_000, 4_000], noticeFreshMs: 30_000, bookCacheMs: 5_000, noticeCache: 200,
   // Stage 2: how many of the newest runs one backfill sweep looks at (was the store's private BACKFILL_LIMIT).
   sweepRuns: 200,
   // Stage 2: the most runs one automatic sweep pass stamps; a backlog drains over several passes.

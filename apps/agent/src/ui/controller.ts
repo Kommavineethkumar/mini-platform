@@ -66,6 +66,8 @@ import { createUiPlatform } from "../platform/ui";
 import { createMailPort, type BotMailPort } from "../platform/mail";
 import type { ControllerMail } from "./controllerMail";
 import type { ControllerWork } from "./controllerWork";
+import { HealthActions, type NoticeRead } from "./controllerHealth";
+import type { IssueChange } from "../core/run-health-issues";
 import { teamScope } from "./workScope";
 import { checkRules, resolveRules, rulesKeptAcrossAudience, type AcceptsFrom, type WorkRules } from "../core/work";
 import type { EffortLevel } from "@mini/kit";
@@ -295,6 +297,8 @@ export class Controller {
   /** Bots' work on team boards: the Work page and "Can take work" (`controllerWork.ts`). */
   private work?: ControllerWork;
   private workLoading?: Promise<ControllerWork>;
+  /** Run health: the Noticed read, the Issue list, the person's choices, Clear and the backfill sweep (`controllerHealth.ts`). */
+  private readonly health: HealthActions;
   private disposed = false;
   private memoryRead?: symbol;
   private pollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -495,6 +499,12 @@ export class Controller {
       labHeard((mini as { room?: unknown }).room);
       mini.on("room", labHeard);
     } catch { /* an older SDK, or outside the shell */ }
+    this.health = new HealthActions({
+      store: this.store, kv: platform.store,
+      getState: () => this.state, set: (patch) => this.set(patch),
+      on: () => readSettings(this.mini.settings).runHealth,
+      isDisposed: () => this.disposed,
+    });
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
@@ -763,6 +773,7 @@ export class Controller {
     this.scheduler?.stop();
     this.mail?.stop();
     this.work?.stop();
+    this.health.stop();
     this.stopPoll();
     clearTimeout(this.wakeTimer);
     clearTimeout(this.tasksTimer);
@@ -808,6 +819,7 @@ export class Controller {
       if (found.some(Boolean)) convs = await this.store.listConversations().catch(() => convs);
     }
     this.set({ convs, ready: true });
+    this.health.start();
     // Start templates, schedules & bots' mail concurrently so they never block initial conversation display. Mail starts
     // here, as soon as the chats are listed; its watcher is fetched now, apart from the view's own code.
     const bgBoot = Promise.allSettled([
@@ -5411,6 +5423,14 @@ export class Controller {
   workTeam(): boolean {
     return !!teamScope(this.mini);
   }
+
+  // ---------------------------------------------------------------- run health (controllerHealth.ts)
+  /** Run health is on (the runHealth setting). The marker shows nothing when it is off; the Issues tab says so and keeps its Clear action. */
+  healthOn(): boolean { return this.health.enabled(); }
+  runNotice(run: Run): Promise<NoticeRead> { return this.health.runNotice(run); }
+  loadIssues(): Promise<void> { return this.health.loadIssues(); }
+  changeIssue(fp: string, change: IssueChange): Promise<"changed" | "unchanged" | "failed"> { return this.health.changeIssue(fp, change); }
+  clearHealthData(): Promise<boolean> { return this.health.clearData(); }
 
   /** Bot Studio's "Can take work": registered at the portal with whose work it starts on, and saved on the bot. */
   async setBotTakesWork(botId: string, on: boolean, acceptsFrom: AcceptsFrom) {
