@@ -1,7 +1,9 @@
 // The Browser's side of Mini's sidebar: publish every tab as a `shell.sidebar` entry and answer what the person does there
 // (`sidebar.activate/close/snooze/move/action`). The shell draws the list; this file only keeps the entries true.
 // Today's closed tabs (the Shift+Cmd+T ring) are published too, as `closed:` entries, for the shell's Earlier fold and
-// its time ribbon (flows TAB-33, TAB-11); activating one, or its Reopen action, reopens it through the same path.
+// its time ribbon (flows TAB-33, TAB-11); activating one, or its Reopen action, reopens it through the same path. Only while
+// the shell says the "Closed tabs in the sidebar" lab is on (closedTabsLab.ts; off by default): the sidebar list is also read
+// by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
 import { buildEntries, closedEntries, CommandError, MAX_ENTRIES, REOPEN_ACTION, diffEntries, planCommand, type Effect, type SentEntry, type SidebarEntry } from "./core/sidebar";
@@ -20,6 +22,7 @@ import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
 import { closedList, closeTab, copyAndToast, duplicateTab, loadClosed, reopenClosed, reopenOrNavigate, sleepNow, splitTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
+import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
 import { pauseAgent, resume, takeOver } from "./agent";
 import { placeSpots } from "./placeSpot";
@@ -91,6 +94,8 @@ function entryOwners(now: number) {
  */
 let closedSeenFor: string | null = null;
 async function freshClosed(force: boolean): Promise<void> {
+  // Lab off: nothing closed is published, so nothing to read; turning it on reads the ring afresh.
+  if (!closedTabsOn.value) { closedSeenFor = null; return; }
   const ids = tabs.value.tabs.map((t) => t.id).sort().join("\u0001");
   if (!force && ids === closedSeenFor) return;
   closedSeenFor = ids;
@@ -99,6 +104,7 @@ async function freshClosed(force: boolean): Promise<void> {
 
 export const currentEntries = (now = Date.now()): SidebarEntry[] => {
   const live = liveEntries(now);
+  if (!closedTabsOn.value) return live;
   return [...live, ...closedEntries(closedList.value, { now, icons: siteIcons.value, room: MAX_ENTRIES - live.length })];
 };
 
@@ -159,7 +165,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, engineList.value, siteRules.value, currentEngine.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.
@@ -264,6 +270,8 @@ export async function handleSidebarCommand(name: string, args: unknown): Promise
  */
 async function closedCommand(name: string, a: Record<string, unknown>): Promise<{ ok: true; ids: string[] }> {
   const id = a.id as string;
+  // With the lab off no closed tab is published, so none can be asked for by its sidebar id.
+  if (!closedTabsOn.value) throw new MiniApiError("conflict", "Closed tabs are not shown in the sidebar.");
   const reopen = name === "sidebar.activate" || (name === "sidebar.action" && a.action === REOPEN_ACTION);
   if (!reopen) throw new MiniApiError("conflict", "That tab is closed. Reopen it first.");
   const more = name === "sidebar.activate" && Array.isArray(a.ids) ? a.ids.filter(isClosedId).slice(0, CLOSED_CAP) : [];

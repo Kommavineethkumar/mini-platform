@@ -2,12 +2,15 @@
 // Flows TAB-33 and TAB-11 in the sidebar: today's closed tabs in the Earlier fold (Thread's Day and Tabs lenses, the Browser and
 // Day layouts) and the Tabs filter, each reopening through the Browser; the time ribbon scrubbed by keys and by pointer, the
 // list showing what was open at that hour, Restore, "Reopen this hour" and Escape back to now. Pure part: state/sidebarHistory.test.ts.
+// Closed tabs are behind the "Closed tabs in the sidebar" lab (labs.closedtabs, off by default): most of this file runs with it
+// on; the last block checks that with it off none of them shows anywhere while the ribbon scrub still works from live tabs.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { apps, focusedId, layout } from "../../state/store";
 import { closedRows, entries, folded, lensByApp, now, seedSidebar, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
+import { labClosedTabs } from "../../state/labSignals";
 import { ThreadList } from "./Thread";
 import { ArcList } from "./Arc";
 import { DayList } from "./Day";
@@ -36,15 +39,17 @@ beforeEach(() => {
   ] }, "w");
   lensByApp.value = {}; folded.value = new Set();
   now.value = at(15, 0);
+  labClosedTabs.value = true;
   cmd.mockClear();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); labClosedTabs.value = false; });
 
 const list = () => act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
 const byLabel = (start: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(start));
 const closedTitles = () => [...root.querySelectorAll(".sb-closed .t")].map((el) => el.textContent);
 const liveTitles = () => [...root.querySelectorAll(".sb-item[data-entry] .sb-r .t")].map((el) => el.textContent);
 const ribbon = () => root.querySelector<HTMLElement>(".th-ribbon[role='slider']");
+const ribbonWords = () => root.querySelector(".th-ribbon")?.previousElementSibling?.textContent;
 const key = (el: Element | null, k: string) => act(() => { el?.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
 
 describe("closed tabs stay off the live list", () => {
@@ -213,5 +218,65 @@ describe("TAB-11: scrubbing the time ribbon", () => {
     act(() => { lensByApp.value = { browser: "day" }; });
     expect(root.querySelector(".th-hour")).toBeNull();
     expect(ribbon()?.getAttribute("aria-valuetext")).toBe("Now, 3:00");
+  });
+});
+
+describe("with the Closed tabs lab off (labs.closedtabs, the default)", () => {
+  beforeEach(() => { labClosedTabs.value = false; });
+
+  it("closedRows is empty even when a Browser still sends closed: rows, and entries still leaves them out", () => {
+    expect(entries.value.map((e) => e.id)).toEqual(["Docs", "Mail"]);
+    expect(closedRows.value).toEqual([]);
+    act(() => { labClosedTabs.value = true; });
+    expect(closedRows.value).toHaveLength(3);
+  });
+
+  it("Day lens: no closed rows, no Closed today, and the ribbon counts only live tabs", () => {
+    folded.value = new Set(["open:thread:ribbon", "open:thread:earlier"]);
+    list();
+    expect(closedTitles()).toEqual([]);
+    expect(root.querySelector(".sb-closed-list")).toBeNull();
+    expect(root.textContent).not.toContain("Closed today");
+    expect([...root.querySelectorAll("button")].some((b) => /closed/.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
+    expect(ribbonWords()).toBe("Tabs touched today by hour: 9 AM 1, 10 AM 0, 11 AM 0, 12 PM 0, 1 PM 0, 2 PM 1, 3 PM 0");
+  });
+
+  it("the ribbon still scrubs (TAB-11), from live tabs only: no closed since, no Restore, no Reopen this hour", () => {
+    folded.value = new Set(["open:thread:ribbon"]);
+    list();
+    for (let i = 0; i < 5; i++) key(ribbon(), "ArrowLeft"); // 10 AM
+    expect(ribbon()?.getAttribute("aria-valuetext")).toBe("10 AM, 2 tabs open");
+    expect(root.querySelector(".th-hour-h")?.textContent).toContain("Open at 10:00 AM");
+    expect(liveTitles()).toEqual(["Docs", "Mail"]);
+    expect(closedTitles()).toEqual([]);
+    expect(byLabel("Restore")).toBeUndefined();
+    expect(byLabel("Reopen this hour")).toBeUndefined();
+    key(ribbon(), "Escape");
+    expect(root.querySelector(".th-hour")).toBeNull();
+    expect(cmd).not.toHaveBeenCalled();
+  });
+
+  it("Tabs lens: the fold and the filter leave closed tabs out", () => {
+    lensByApp.value = { browser: "tabs" };
+    folded.value = new Set(["open:thread:earlier"]);
+    list();
+    expect(closedTitles()).toEqual([]);
+    expect(byLabel("Earlier today")?.getAttribute("aria-label")).toBe("Earlier today, 1 item");
+    const field = root.querySelector<HTMLInputElement>(".sb-filter input");
+    act(() => { if (field) { field.value = "bulk"; field.dispatchEvent(new Event("input", { bubbles: true })); } });
+    expect(closedTitles()).toEqual([]);
+    expect(root.querySelector(".sb-filter-n")?.textContent).not.toContain("4");
+  });
+
+  it("the Browser and Day layouts show none, and turning the lab on brings them back", () => {
+    act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
+    expect(byLabel("Earlier today")?.getAttribute("aria-label")).toBe("Earlier today, 1 tab");
+    expect(closedTitles()).toEqual([]);
+    act(() => render(null, root));
+    act(() => render(h(DayList, { onMenu: vi.fn() }), root));
+    expect(closedTitles()).toEqual([]);
+    expect(root.textContent).not.toContain("closed");
+    act(() => { labClosedTabs.value = true; });
+    expect(closedTitles()).toEqual(["Bulk indexing tips", "ES bulk API errors"]);
   });
 });

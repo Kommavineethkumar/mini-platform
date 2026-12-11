@@ -3618,7 +3618,7 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   "safely"). The Tasks list's Recent rows have no card (a run summary does not carry the reason or steps); open the chat or
   the trace. The run page header keeps inline buttons rather than the row menu. Not looked at in a running Mini window.
 
-## Flows TAB-33 and TAB-11: closed tabs in Earlier today, and scrubbing the time ribbon (`sidebar.html#flow=TAB-33`, `#flow=TAB-11`; on by default, no Labs entry)
+## Flows TAB-33 and TAB-11: closed tabs in Earlier today, and scrubbing the time ribbon (`sidebar.html#flow=TAB-33`, `#flow=TAB-11`; closed tabs behind Labs › "Closed tabs in the sidebar", off; the ribbon scrub on for everyone)
 
 - What was there on main (BUILD.md's "Partial" was right): older rows folded into "Earlier today" / "Earlier" in every
   layout, but the Browser published only live tabs, so closed ones were never in the fold. The Thread layout's Day lens drew
@@ -3643,22 +3643,36 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   open during it that closed since, each with Restore; "Reopen this hour" sends one `activate` with every closed id of the
   hour and comes back to now; Back to now and Escape anywhere in the list return too, as do closing the ribbon or another
   lens. The slider's value says the hour, how many tabs were open and how many closed since.
-- On by default: it fully works end to end, needs nothing from the Rust host (the host already stores any `tab` entry; the
-  `closed:` id prefix is the only marker), sends nothing new off the device beyond what the shell's own sidebar list already
-  carries (the entries live in the host's sidebar store on this device, read only by the shell; a paired remote shell, if
-  the person set one up, reads that list as it does for live tabs), and gives the agent nothing new (`GET /api/v1/sidebar` is
-  shell-only, and closed rows are kept out of `entries`, so Tidy and every other agent hand-off never see them).
+- Behind a Labs switch, off: "Closed tabs in the sidebar" (core setting `labs.closedtabs`, appended at the end of LABS).
+  Why: the closed entries (titles and addresses of tabs the person closed today) go out on the `shell.sidebar` channel, and
+  a remote shell paired through the relay reads that same list, so turning this on newly shows closed tabs on that other
+  device. That waits for the owner to look at it, so it is off by default and the lab's sentence says so. How: the switch
+  is a core setting the Browser cannot read, so the shell tells Browser frames whether it is on (frame/closedTabsBrowser.ts,
+  the same path as Pre-mended's `labs.premended`: a `labs.closedtabs {on}` command on every change, and to a new Browser
+  document once it is ready while the lab is on). The Browser (apps/browser/src/closedTabsLab.ts) publishes `closed:`
+  entries only while it heard `on: true`, so a Browser that never hears the switch publishes none and does not even read
+  the ring for them; turning it off removes the ones already published from the host, and a `closed:` id asked for while
+  it is off reopens nothing. The shell hides them itself too (`closedRows` is empty while the lab is off), so with the lab
+  off no layout shows a closed row or "Closed today", the ribbon counts none, the Tabs filter finds none and a past hour
+  offers no Restore or "Reopen this hour". Shift+Cmd+T and the closed ring are unchanged either way. The ribbon scrub
+  (TAB-11) stays on for everyone: with the lab off, scrubbing to an hour lists what was still open then from live tabs only.
+  Otherwise it would qualify for on: it needs nothing from the Rust host (the host already stores any `tab` entry; the
+  `closed:` id prefix is the only marker) and gives the agent nothing new (`GET /api/v1/sidebar` is shell-only, and closed
+  rows are kept out of `entries`, so Tidy and every other agent hand-off never see them).
 - Code: apps/browser/src/core/closed.ts (`openedAt`, `closedIds`, `closedToday`, `takeClosed`), core/sidebar.ts
-  (`closedEntries`), tabActions.ts (`closedList`, `reopenClosed`), sidebar.ts (publishing, `closedCommand`);
-  ui/shell/src/state/sidebarHistory.ts (closed rows, `openAtHour`, `scrubKey`, `scrubAtPoint`), state/sidebar.ts
+  (`closedEntries`), tabActions.ts (`closedList`, `reopenClosed`), sidebar.ts (publishing, `closedCommand`), closedTabsLab.ts (the lab word);
+  ui/shell/src/frame/closedTabsBrowser.ts (telling the Browser), state/sidebarHistory.ts (closed rows, `openAtHour`, `scrubKey`, `scrubAtPoint`), state/sidebar.ts
   (`closedRows`), state/threadModel.ts (ribbon counts), frame/sidebar/ClosedTabs.tsx + history.css, Thread.tsx (`Ribbon`,
   the hour view, the folds), Arc.tsx, Day.tsx, thread.css. Tests: apps/browser/src/core/closedSidebar.test.ts,
-  sidebar.test.ts ("today's closed tabs in the sidebar"), features.test.ts ("Reopen from the core sidebar");
-  ui/shell/src/state/sidebarHistory.test.ts, frame/sidebar/thread.history.ui.test.ts.
+  sidebar.test.ts ("today's closed tabs in the sidebar", with the lab on and off), features.test.ts ("Reopen from the core
+  sidebar"); ui/shell/src/state/sidebarHistory.test.ts, frame/sidebar/thread.history.ui.test.ts (lab on, and "with the
+  Closed tabs lab off"), frame/closedTabsBrowser.ui.test.ts, state/labs.ui.test.ts.
 - Left: the Browser's full history (visits) is not in the fold, only the closed ring (20 tabs, today's part); a tab closed
   before this change has no opening time, so it counts as open only from its close. Restore reopens a tab as a new tab
   (opened now), so it leaves the past hour's list rather than staying drawn there; the mock's "restored as a room with its
   old split" is not built (tabs come back in their group, not their panes). The past hour is a flat list with a stack dot
   per row, not grouped under stack headers as drawn. Rooms, Lanes, Sites and Stacks lenses have no Earlier fold and are
   unchanged. Two Browser views closing tabs at the same moment can briefly publish different rings until the next change of
-  the tab list. Not looked at in a running Mini window.
+  the tab list. Not looked at in a running Mini window. Whether closed tabs may reach a
+  paired remote shell (and so whether the lab can turn on by default) waits for the owner; the Browser cannot yet tell the
+  local shell's list from the relay's, so the lab gates both.

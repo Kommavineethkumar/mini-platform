@@ -1,5 +1,5 @@
 // The Browser's sidebar side against a fake host: what is published to shell.sidebar, and how commands change tabs.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = new Map<string, unknown>();
 const caps: { cap: string; op: string; args: any }[] = [];
@@ -28,6 +28,7 @@ const P = await import("./pages");
 const B = await import("./sidebar");
 const T = await import("./thumbs");
 const I = await import("./icons");
+const CL = await import("./closedTabsLab");
 
 const open = (id: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url: `https://${id}.example/`, title: `Title ${id}`, now: Date.now(), ...extra } as any);
 const sidebarCalls = () => caps.filter((c) => c.cap === "shell.sidebar");
@@ -318,10 +319,12 @@ describe("Labs, Ask from where it asked: a waiting permission card on the tab's 
   });
 });
 
-describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
+describe("today's closed tabs in the sidebar (TAB-33, TAB-11), with the lab on", () => {
   type Pub = { id: string; title?: string };
   const lastEntries = (): Pub[] => { const c = sidebarCalls().at(-1); return c?.op === "set" ? c.args.entries : []; };
   const publishAll = async () => { B.resetPublished(); await B.publishNow(); return lastEntries(); };
+  beforeEach(() => { CL.closedTabsOn.value = true; });
+  afterEach(() => { CL.closedTabsOn.value = false; });
 
   it("publishes a tab closed today as a closed: entry after the live ones; a private tab closed leaves nothing", async () => {
     await open("a"); await open("b"); await open("p", { private: true });
@@ -392,5 +395,70 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11)", () => {
     await B.publishNow();
     const up = sidebarCalls().filter((c) => c.op === "upsert").flatMap((c) => c.args.entries);
     expect(up.some((e: Pub) => e.id.startsWith("closed:") && e.title === "Title a")).toBe(true);
+  });
+});
+
+describe("today's closed tabs with the Closed tabs lab off (labs.closedtabs, the default)", () => {
+  type Pub = { id: string; title?: string };
+  const lastEntries = (): Pub[] => { const c = sidebarCalls().at(-1); return c?.op === "set" ? c.args.entries : []; };
+  const publishAll = async () => { B.resetPublished(); await B.publishNow(); return lastEntries(); };
+  // A listener like the one main.tsx installs: what the shell's `labs.closedtabs` command does to the Browser.
+  const shellSays = (name: string, args?: unknown) => {
+    let fn: ((cmd: { name: string; args?: unknown }) => void) | undefined;
+    const off = CL.watchClosedTabs({ on: (_ev, f) => { fn = f; return () => {}; } });
+    fn?.({ name, args });
+    off();
+  };
+  afterEach(() => { CL.closedTabsOn.value = false; });
+
+  it("a Browser that never heard the switch publishes only live tabs, and does not read the ring for them", async () => {
+    expect(CL.closedTabsOn.value).toBe(false);
+    await open("a"); await open("b");
+    await cmd("sidebar.close", { id: "a" });
+    store.set("browser.closed", [...((store.get("browser.closed") as unknown[]) ?? []), { url: "https://older.example/", title: "Older", closedAt: Date.now() - 60_000 }]);
+    const entries = await publishAll();
+    expect(entries.map((e) => e.id)).toEqual(["b"]);
+    expect(JSON.stringify(entries)).not.toContain("a.example");
+    expect(JSON.stringify(entries)).not.toContain("older.example");
+    expect(B.currentEntries().some((e) => e.id.startsWith("closed:"))).toBe(false);
+    // Shift+Cmd+T's ring still keeps the closed tab: only the sidebar publishing is behind the lab.
+    expect((store.get("browser.closed") as { url: string }[]).map((r) => r.url)).toContain("https://a.example/");
+  });
+
+  it("follows only the shell's labs.closedtabs word, and only a literal true turns it on", () => {
+    shellSays("labs.premended", { on: true });
+    expect(CL.closedTabsOn.value).toBe(false);
+    shellSays("labs.closedtabs", { on: "yes" });
+    expect(CL.closedTabsOn.value).toBe(false);
+    shellSays("labs.closedtabs", { on: true });
+    expect(CL.closedTabsOn.value).toBe(true);
+    shellSays("labs.closedtabs", {});
+    expect(CL.closedTabsOn.value).toBe(false);
+  });
+
+  it("turning it on publishes today's closed tabs; turning it off again takes them back off the host", async () => {
+    await open("keep");
+    store.set("browser.closed", [{ url: "https://gone.example/", title: "Gone", closedAt: Date.now() - 60_000 }]);
+    expect((await publishAll()).map((e) => e.id)).toEqual(["keep"]);
+    shellSays("labs.closedtabs", { on: true });
+    await B.publishNow();
+    const up = sidebarCalls().filter((c) => c.op === "upsert").flatMap((c) => c.args.entries as Pub[]);
+    const closedId = up.find((e) => e.id.startsWith("closed:") && e.title === "Gone")?.id;
+    expect(closedId).toBeTruthy();
+    shellSays("labs.closedtabs", { on: false });
+    await B.publishNow();
+    const removed = sidebarCalls().filter((c) => c.op === "remove").flatMap((c) => c.args.ids as string[]);
+    expect(removed).toContain(closedId);
+    expect((await publishAll()).map((e) => e.id)).toEqual(["keep"]);
+  });
+
+  it("a closed: id asked for while it is off reopens nothing", async () => {
+    CL.closedTabsOn.value = true;
+    store.set("browser.closed", [{ url: "https://gone.example/", title: "Gone", closedAt: Date.now() - 60_000 }]);
+    const [entry] = (await publishAll()).filter((e) => e.id.startsWith("closed:"));
+    CL.closedTabsOn.value = false;
+    await expect(cmd("sidebar.activate", { id: entry?.id })).rejects.toMatchObject({ code: "conflict" });
+    expect(S.tabs.value.tabs.some((t) => t.url === "https://gone.example/")).toBe(false);
+    expect(store.get("browser.closed")).toHaveLength(1);
   });
 });

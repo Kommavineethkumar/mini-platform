@@ -10,7 +10,7 @@ import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
 import { visibleInterval } from "./visibleInterval";
-import { labKin } from "./labSignals";
+import { labClosedTabs, labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
 import { PREVIEW } from "./packPreview";
 import { startAskPulse } from "./askPulse";
@@ -174,8 +174,12 @@ const published = computed<SbEntry[]>(() => {
  * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
  */
 export const entries = computed<SbEntry[]>(() => published.value.filter((e) => !isClosedRow(e)));
-/** Today's closed tabs as the Browser published them, after the same privacy step as the live list. */
-export const closedRows = computed<SbEntry[]>(() => published.value.filter(isClosedRow));
+/**
+ * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
+ * "Closed tabs in the sidebar" lab is off (labs.closedtabs, the default): then no layout lists them, the ribbon counts none
+ * and a past hour offers no Restore or Reopen this hour, even if a Browser that has not heard the switch yet still sends some.
+ */
+export const closedRows = computed<SbEntry[]>(() => (labClosedTabs.value ? published.value.filter(isClosedRow) : []));
 
 /** A row that exists only as a kin link: an Agent run's item (id `found:…`) whose links are all `found` or `made`. */
 export function kinOnlyRow(e: SbEntry): boolean {
