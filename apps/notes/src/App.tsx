@@ -25,6 +25,7 @@ import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote } from "./kinLinks";
+import { useGravityFront } from "./gravityFront";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -607,6 +608,8 @@ export function App() {
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
   const keepsSpots = () => store.current === api;
+  // Gravity (labs, gravityFront.ts): tell the shell what the open note links to, so tabs that sank and are related can be offered back.
+  useGravityFront(current, draft, keepsSpots());
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;

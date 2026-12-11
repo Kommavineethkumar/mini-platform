@@ -20,6 +20,7 @@ import { liftGroups, liftLens, liftRows } from "../../state/attention";
 import { attendedEntries, attentionLookup } from "../../state/attentionStore";
 import { floated, lastVisit, liftTabs, notNowResurface, resurfaceNotNow, setTabsSort, tabsSort, weightOf } from "../../state/gravity";
 import { resurfaceOf, resurfaceSentence, type Resurface } from "../../state/gravityResurface";
+import { noteInFront, resurfaceOfNote } from "../../state/gravityFront";
 import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
@@ -381,7 +382,10 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const lifted = byWeight ? floated.value : null;
   // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
   const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
-  const offer = tabs && byWeight && gravity ? resurfaceOf(selected, tabs.sunk.map((r) => r.entry), list, rowPrivate) : null;
+  // The note open in the focused Notes pane comes first (state/gravityFront.ts: what it links to, saved from or opened), then the
+  // row in front.
+  const sunkRows = tabs && byWeight && gravity ? tabs.sunk.map((r) => r.entry) : null;
+  const offer = sunkRows ? resurfaceOfNote(noteInFront(focused.value), sunkRows, rowPrivate) ?? resurfaceOf(selected, sunkRows, list, rowPrivate) : null;
   const shownOffer = offer && !resurfaceNotNow.value.has(offer.id) ? offer : null;
   // Gravity (lab): tabs that sank since the person last looked are named once, with why, when no related offer is up.
   const sunkNow = tabs && byWeight && gravity ? newlySunk(tabs.sunk.map((r) => r.entry), (e) => lastVisit(e, t), {}, rowPrivate) : [];
