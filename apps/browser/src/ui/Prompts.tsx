@@ -7,8 +7,8 @@ import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, p
 import { askWhereOn, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
-import { earlyAnchorOf } from "../askEarly";
-import { ASK_WHERE_UNKNOWN, askCostCell, askUndoCell, askWhatCell } from "../core/askCells";
+import { earlyAnchorOf, pageOriginOf } from "../askEarly";
+import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
 import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
@@ -105,7 +105,10 @@ export type PageAnchor = (a: AnchorArgs) => Promise<unknown>;
  * another) finds again the control that was pressed as the request arrived (askEarly.ts), at that box and by its name, through the
  * page script, and outlines it. When it can't (the page changed), the card still names it, without claiming an outline.
  */
-function usePageAnchor(ref: { current: HTMLElement | null }, prompt: PermissionPrompt, evalPage?: PageEval, anchorPage?: PageAnchor) {
+/** What usePageAnchor needs of a request: a permission request, or (round thirty-nine) a file chooser with the page's own origin. */
+type AnchoredAsk = Pick<PermissionPrompt, "requestId" | "origin" | "at" | "agent">;
+
+function usePageAnchor(ref: { current: HTMLElement | null }, prompt: AnchoredAsk, evalPage?: PageEval, anchorPage?: PageAnchor) {
   const [anchor, setAnchor] = useState<AskAnchor | null>(null);
   const [place, setPlace] = useState<{ left: number; tip: number } | null>(null);
   // False when the anchor is only what was found as the request arrived, not outlined on the page now (round thirty-four).
@@ -442,23 +445,102 @@ export function PageDialog({ prompt, host }: { prompt: DialogPrompt; host: strin
   );
 }
 
-/** A page wants a file. Choosing opens the operating system's own dialog; the Browser never sees the paths. */
-export function FileBar({ prompt, host }: { prompt: FilePrompt; host: string }) {
-  const kinds = prompt.accept.length ? ` (${prompt.accept.slice(0, 4).join(", ")}${prompt.accept.length > 4 ? ", …" : ""})` : "";
-  const choose = async () => {
-    settlePrompt(prompt.requestId, "chose a file");
-    await wv.answerFileChooser(prompt.wvId, prompt.requestId, { pick: true }).catch(failed("The page didn't get your file."));
-  };
-  const cancel = async () => {
-    settlePrompt(prompt.requestId, "cancelled");
-    await wv.answerFileChooser(prompt.wvId, prompt.requestId, { cancel: true }).catch(() => {});
-  };
+/**
+ * A page wants a file. Choosing opens the operating system's own dialog; the Browser never sees the paths.
+ * Round thirty-nine, with the Labs switch `labsAskWhere` on and `anchored` (no permission card is up in the same view, since one
+ * outline is drawn at a time): the request is the Ask from where it asked card instead (AskFile).
+ */
+export function FileBar(props: { prompt: FilePrompt; host: string; anchored?: boolean; tab?: { id: string; url: string; agent?: boolean }; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+  return askWhereOn.value && props.anchored ? <AskFile {...props} /> : <FileBarClassic prompt={props.prompt} host={props.host} />;
+}
+
+const answerFile = async (prompt: FilePrompt, pick: boolean) => {
+  settlePrompt(prompt.requestId, pick ? "chose a file" : "cancelled");
+  if (pick) await wv.answerFileChooser(prompt.wvId, prompt.requestId, { pick: true }).catch(failed("The page didn't get your file."));
+  else await wv.answerFileChooser(prompt.wvId, prompt.requestId, { cancel: true }).catch(() => {});
+};
+
+function FileBarClassic({ prompt, host }: { prompt: FilePrompt; host: string }) {
+  const kinds = fileKinds(prompt.accept);
   return (
     <div class="prompt-bar" role="alertdialog" aria-label="File request">
       <span class="prompt-ic"><Icon name="upload" size={15} /></span>
       <span class="prompt-t"><b>{host || "This page"}</b> wants {prompt.multiple ? "files" : "a file"}{kinds}{waitingLine(prompt)}</span>
-      <Button size="sm" onClick={() => void cancel()}>Cancel</Button>
-      <Button size="sm" kind="primary" onClick={() => void choose()}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+      <Button size="sm" onClick={() => void answerFile(prompt, false)}>Cancel</Button>
+      <Button size="sm" kind="primary" onClick={() => void answerFile(prompt, true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+    </div>
+  );
+}
+
+/**
+ * Labs, Ask from where it asked, round thirty-nine: a page's file request ("Upload photo" opening the file chooser) as the same
+ * compact card as a permission request, grown out of the control that asked. Where the page can tell (usePageAnchor, the engine's
+ * page layer first, the page-script guess as fallback, and what was pressed as the request arrived for a card drawn later), the
+ * card points at the control, it is outlined, and on the person's own tab the rest of the page waits behind the veil, all exactly
+ * as for a permission; it all goes when the request leaves the queue (askPageMarks.ts). The four cells say what is asked, where it
+ * came from, what the page gets and that Mini can't take a file back. The answers are unchanged: Cancel (Escape) and Choose file,
+ * which opens the operating system's own dialog. Choose file waits ASK_GUARD_MS after the card appears, so a click aimed at the
+ * page can't open it; Cancel is safe at once. A file chooser leaves no mark: nothing is allowed that lasts.
+ */
+function AskFile({ prompt, host, tab, evalPage, anchorPage }: { prompt: FilePrompt; host: string; tab?: { id: string; url: string; agent?: boolean }; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const done = useRef(false);
+  const x = useAddressAnchor(ref);
+  const origin = pageOriginOf(tab?.url);
+  const agent = !!(tab?.agent || prompt.agent);
+  // Nothing is looked for on a page with no web origin: the card says it couldn't tell.
+  const at = usePageAnchor(ref, { requestId: prompt.requestId, origin, at: prompt.at, ...(agent ? { agent: true } : {}) }, origin ? evalPage : undefined, origin ? anchorPage : undefined);
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  useEffect(() => {
+    const t = setTimeout(() => { armedRef.current = true; setArmed(true); }, ASK_GUARD_MS);
+    return () => clearTimeout(t);
+  }, []);
+  const answer = async (pick: boolean) => {
+    if (done.current) return;
+    if (pick && !armedRef.current) return;
+    done.current = true;
+    await answerFile(prompt, pick);
+  };
+  useEffect(() => {
+    const el = ref.current;
+    const take = () => { if (el && !done.current && cardMayTakeFocus(document)) el.focus({ preventScroll: true }); };
+    take();
+    window.addEventListener("focus", take);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const a = document.activeElement;
+      if (a && a !== document.body && !el?.contains(a)) return;
+      e.preventDefault();
+      void answer(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); window.removeEventListener("focus", take); };
+  }, []);
+  const site = host || "This page";
+  const wants = prompt.multiple ? "files" : "a file";
+  return (
+    <div ref={ref} class={`ask-where ask-file${at.place ? " anchored at-page" : x === null ? "" : " anchored"}`} style={at.place ? { "--ask-x": `${at.place.left}px`, "--ask-tip": `${at.place.tip}px` } : x === null ? undefined : { "--ask-x": `${x}px` }} role="alertdialog" aria-label={`${site} wants ${wants}`} aria-describedby={`ask-${prompt.requestId}`} tabIndex={-1} data-mini-region="file-ask" data-mini-region-label="File request">
+      <div class="ask-head">
+        <span class="prompt-ic"><Icon name="upload" size={15} /></span>
+        <span class="ask-t"><span class="ask-origin"><b>{site}</b></span> wants {wants}</span>
+      </div>
+      <div id={`ask-${prompt.requestId}`}>
+        <dl class="ask-cells">
+          <div class="ask-cell" data-cell="what"><dt>What</dt><dd>{fileWhatCell(prompt.multiple, prompt.accept, host)}</dd></div>
+          <div class="ask-cell" data-cell="where"><dt>Where</dt><dd>
+            {at.anchor?.kind === "element" ? <div class="ask-from"><Icon name="cursor" size={13} /><span>{anchorLine(at.anchor, agent ? "the agent" : "you", at.outlined)}</span></div> : <span class="muted">{ASK_WHERE_UNKNOWN}</span>}
+            {at.held && <div class="ask-held muted" data-held="">{ASK_HELD_LINE}</div>}
+          </dd></div>
+          <div class="ask-cell" data-cell="cost"><dt>Cost</dt><dd>{fileCostCell(prompt.multiple, host)}</dd></div>
+          <div class="ask-cell" data-cell="undo"><dt>Undo</dt><dd><Icon name="history" size={12} /><span>{FILE_UNDO_CELL}</span></dd></div>
+        </dl>
+        {prompt.waiting && <div class="ask-sub muted">{prompt.waiting.label} is waiting for your answer.</div>}
+      </div>
+      <div class="ask-acts">
+        <Button size="sm" kind="primary" disabled={!armed} onClick={() => void answer(true)}>{prompt.multiple ? "Choose files" : "Choose file"}</Button>
+        <Button size="sm" onClick={() => void answer(false)}>Cancel</Button>
+      </div>
     </div>
   );
 }

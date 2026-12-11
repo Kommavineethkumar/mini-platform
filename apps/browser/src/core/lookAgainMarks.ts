@@ -115,7 +115,8 @@ const BOX_ALL = "rgba(255,212,0,.38)", BOX_CUR = "rgba(255,166,0,.72)";
  *
  * `place` (a step to a removed paragraph, core/lookAgainGaps.ts): with `quiet`, the page is scrolled to where the removed text stood,
  * found by a paragraph that is on the page now (`text`; its end when `end`, else its start). Nothing is drawn for it, and the
- * removed text is never in the script. Answers `placed` too: whether that paragraph was found.
+ * removed text is never in the script. Answers `placed` too: whether that paragraph was found. This works with no passages at all
+ * too (a page whose only changes are removals): nothing is drawn and the page is only scrolled.
  */
 export function marksScript(passages: readonly string[] | null, index = 0, quiet = false, place: { text: string; end: boolean } | null = null): string {
   return `(function(){
@@ -169,7 +170,7 @@ if(!m){found.push(false);continue;}
 try{marks.push(rangesOf(m));found.push(true);from=m[1];}
 catch(e){found.push(false);}
 }
-if(!marks.length)return {ok:true,found:found,count:0,index:0,how:'none'};
+if(!marks.length&&!G)return {ok:true,found:found,count:0,index:0,how:'none'};
 if(I>=marks.length)I=0;
 var docs=[],per=[];
 for(var i=0;i<marks.length;i++){for(var j=0;j<marks[i].length;j++){var r=marks[i][j].r,rt=marks[i][j].t,d=r.startContainer.ownerDocument,x=docs.indexOf(d);
@@ -198,9 +199,9 @@ e.style.cssText='position:absolute;pointer-events:none;left:'+(b.left+sx)+'px;to
 layer.appendChild(e);made++;}}
 (d.body||d.documentElement).appendChild(layer);};
 draw();w[K+'Resize']=draw;w.addEventListener('resize',draw);}
-var how='highlight';
+var how=marks.length?'highlight':'none';
 for(var i=0;i<docs.length;i++){if(!highlight(docs[i],per[i])){boxes(docs[i],per[i]);how='boxes';}}
-if(!Q)try{var first=marks[I][0].r,sc=first.startContainer,el=sc.nodeType===3?(sc.parentElement||(sc.parentNode&&sc.parentNode.host)):sc;
+if(!Q&&marks.length)try{var first=marks[I][0].r,sc=first.startContainer,el=sc.nodeType===3?(sc.parentElement||(sc.parentNode&&sc.parentNode.host)):sc;
 var own=sc.ownerDocument!==document,rr=first.getBoundingClientRect(),vh=window.innerHeight||0;
 if(own||rr.top<0||rr.bottom>vh){var still=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 if(el&&el.scrollIntoView)el.scrollIntoView({block:rr.height>vh*0.6?'start':'center',inline:'nearest',behavior:still?'auto':'smooth'});}}catch(e){}

@@ -5,7 +5,7 @@
 // ("Nothing changed since 09:41."). It only ever starts from the person's own press; with the switch off, or on a page with
 // nothing kept, the control is plain Reload and does what Reload always did. Option-click (Alt) on the control only reloads.
 import { CHURN_VISITS, mayKeep, normalisePageUrl } from "./core/lookAgain";
-import { markablePassages } from "./core/lookAgainMarks";
+import { hasStops } from "./core/lookAgainGaps";
 import { baselineSince } from "./core/lookAgainPlace";
 import { changeNotes, hasKeptReading, lookAgainOn, lookingAgain, neverHosts, nextRead, openChanges, snapshots, type LookingAgain, type ReadResult } from "./lookAgain";
 import { showMarks } from "./lookAgainMarks";
@@ -50,7 +50,7 @@ async function showWhatChanged(s: number, tabId: string, url: string, since: num
   if (note && note.url === url) {
     lookingAgain.value = null;
     openChanges(tabId);
-    if (markablePassages(note.entries, 1).length) void showMarks(tabId);
+    if (hasStops(note.entries, note.gaps)) void showMarks(tabId);
     return;
   }
   const after = await snapshots().read(url, profile).catch(() => undefined);

@@ -23,8 +23,11 @@ import type { ShownPane } from "./seamDivider";
 import { recordSeam } from "./seamsSession";
 import { appById, toast } from "./store";
 
-/** The apps whose panes take a quote (`seam.quote`). Notes puts it in the note being written. */
-export const QUOTE_TAKERS: readonly string[] = ["dev.mini.notes"];
+/**
+ * The apps whose panes take a quote (`seam.quote`). Notes puts it in the note being written; the Agent puts it in the
+ * message box of the chat on screen as an unsent draft (round thirty-nine), which the person reads and sends, or not.
+ */
+export const QUOTE_TAKERS: readonly string[] = ["dev.mini.notes", "dev.mini.agent"];
 /** How long the receiving app has to answer. */
 export const SEAM_QUOTE_TIMEOUT_MS = 5000;
 

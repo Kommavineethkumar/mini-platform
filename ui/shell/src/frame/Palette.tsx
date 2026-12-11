@@ -33,6 +33,7 @@ import { PASTED_GROUP_KEY, PASTED_ID, PASTED_MISS_ID, isPastedRow, parseCallLine
 import { SHOW_CALLS_KEY, ariaShowCalls, copyCallKey, holdShowsCalls, isCopyCallKey } from "./palette/callToggle";
 import { callsToggled, copyCallLine, hideCalls, toggleCalls, useCallsShown } from "./callView";
 import { findControl, showPastedHand } from "./PastedHand";
+import { performPasted } from "./PastedPerform";
 import { openedFrom } from "./callOpen";
 import { controlSentence } from "./palette/pastedControl";
 import { paintSmoothly, themePillText, themeRows, themeSwatch, tryOn, type ThemeRow } from "./palette/reelThemes";
@@ -1014,6 +1015,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       void ran.then((status) => { if (status === "ok") showPastedHand(run); });
     }
   };
+  /** A pasted line's confirm step, "Run it on the button": the person's second press, as Run is, but Mini's hand moves to the
+   *  control on screen that sends this exact call and presses it there, so they see where it acts and can stop it before the
+   *  press (PastedPerform.tsx). It runs exactly what the step showed, through the same path as Run. */
+  const performConfirmed = (e: MouseEvent) => {
+    const c = confirm;
+    if (!c || standalone || !isPastedRow(c.itemId)) return;
+    const from = (e.currentTarget as HTMLElement | null)?.getBoundingClientRect?.() ?? null;
+    const run = { appId: c.action.appId, actionId: c.action.id, title: c.action.title, input: c.input };
+    close();
+    if (!performPasted(run, () => runAction(c.action, c.input, { asked: true }), from)) toast("The button is no longer on screen, so the pasted line did not run.", { icon: "info" });
+  };
   /** The bar's one undo, on the person's press (Return, a click, ⌘Z or the detail's button). One that deletes or sends
    *  waits for the confirm step's own press, as any such action in the bar does; the rest run now. */
   const runUndo = (row: PaletteItem) => {
@@ -1357,8 +1369,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
                   {pastedWhere && <div class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-pasted-control">{controlSentence(pastedWhere.match)} Mini points to it once the line has run.</div>}
+                  {pastedWhere?.match.exact && <div id="pal-perform-why" class="muted" style={{ fontSize: textPx(12.5) }} data-testid="pal-perform-why">Or let Mini's hand press it there so you see where it runs. Esc stops it before the press.</div>}
                   <div style={{ display: "flex", gap: "var(--sp-2)" }}>
                     <Button kind={a.sideEffect === "destructive" ? "danger" : "primary"} size="sm" onClick={runConfirmed}>Run {a.title}</Button>
+                    {pastedWhere?.match.exact && <Button size="sm" class="pal-perform" describedBy="pal-perform-why" onClick={performConfirmed}>Run it on the button</Button>}
                     <Button size="sm" onClick={() => { setConfirm(null); input.current?.focus(); }}>Back</Button>
                   </div>
                 </div>

@@ -8,14 +8,18 @@
 // "Read the file now" reads it again from disk through the Agent's read path (`Controller.replayReadNow`, reads only)
 // and says plainly whether the disk still matches that. Above the steps, one box per app the chat changed (ReplayApps)
 // shows that app at the cut, marked when something there changed after it; each step in the list carries a mark saying
-// whether what it did can be taken back ("Can't be taken back" for a step that left Mini). Both only show.
+// whether what it did can be taken back ("Can't be taken back" for a step that left Mini). Both only show. With the chat's
+// steps given, "Scrub the steps" (ReplayStepScrub) lays them on one timeline across turns: moving it picks a step, and
+// the turn scrubber follows through `onTurn`; it only moves this view.
 import { Button, Pill } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { timelineIndex } from "../core/replay-timeline";
 import type { DiskRead, WorldAt, WorldCache, WorldCut, WorldFile, WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
 import { DiffView } from "./DiffView";
 import { markOf, ReplayApps } from "./ReplayApps";
 import { ReplayInverse, type InverseSource } from "./ReplayInverse";
+import { ReplayStepScrub } from "./ReplayStepScrub";
 import { ReplayTakeBack, type TakeBackSource } from "./ReplayTakeBack";
 import { ReplayToStep, type ToStepSource } from "./ReplayToStep";
 
@@ -55,6 +59,10 @@ export interface ReplayWorldProps {
   turn: number;
   /** A step a step row of the run view opened Replay at (`WorldStep.id`); a new `n` picks it again. */
   focusStep?: { turn: number; id: string; n: number };
+  /** Every tool step of the chat (`worldSteps`): shows "Scrub the steps", one timeline across turns. */
+  allSteps?: readonly WorldStep[];
+  /** A step picked on that timeline lies in another turn: move the turn scrubber there. */
+  onTurn?: (turn: number) => void;
 }
 
 /** "Rewrote it · changed src/a.ts", for a step's button and screen readers. */
@@ -162,7 +170,7 @@ function FileThen({ f, id, readNow }: { f: WorldFile; id: string; readNow?: () =
 }
 
 /** The world at the previewed turn, or at one of its steps: files as they were, the change since, and the steps so far. */
-export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps) {
+export function ReplayWorld({ c, conv, runs, turn, focusStep, allSteps, onTurn }: ReplayWorldProps) {
   // A picked step belongs to the turn it was picked in; a new turn starts at its end.
   const [picked, setPicked] = useState<{ turn: number; id: string } | undefined>(focusStep ? { turn: focusStep.turn, id: focusStep.id } : undefined);
   useEffect(() => { if (focusStep) setPicked({ turn: focusStep.turn, id: focusStep.id }); }, [focusStep?.n]);
@@ -190,6 +198,12 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
   const shown = at ? at.steps.slice(-WORLD_STEPS_SHOWN) : [];
   const earlier = at ? at.steps.length - shown.length : 0;
   const pick = (id: string) => setStep(step === id ? undefined : id);
+  // The timeline goes by the cut asked for, not the one loaded, so arrowing on is never held back by a slow read.
+  const timelineAt = allSteps ? timelineIndex(allSteps, { turn, ...(step ? { step } : {}) }) : -1;
+  const pickOnTimeline = (s: WorldStep) => {
+    setPicked({ turn: s.turn, id: s.id });
+    if (s.turn !== turn) onTurn?.(s.turn);
+  };
   const stepButton = (s: WorldStep, later: boolean) => {
     const current = at?.step ? s.id === at.step.id : !later && s === shown[shown.length - 1] && s.turn === at?.turn;
     const mark = markOf(s);
@@ -217,6 +231,7 @@ export function ReplayWorld({ c, conv, runs, turn, focusStep }: ReplayWorldProps
       <div role="status" class="sr-only">{at ? `Showing files as they were ${where}.` : ""}</div>
       {error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{error}</div>}
       {at && <ReplayApps at={at} />}
+      {allSteps && allSteps.length > 0 && <ReplayStepScrub steps={allSteps} at={timelineAt} onPick={pickOnTimeline} />}
       {at && (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--sp-3)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>

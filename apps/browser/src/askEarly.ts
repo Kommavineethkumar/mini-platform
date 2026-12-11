@@ -22,7 +22,14 @@ import type { AnchorArgs } from "./webview";
 export interface EarlyHow {
   run(tabId: string, script: string): Promise<unknown>;
   engine?(tabId: string, a: AnchorArgs): Promise<unknown>;
+  /** Round thirty-nine: the tab's address, so a file chooser (which names no origin) is looked for with the page's own. */
+  urlOf?(tabId: string): string | undefined;
 }
+
+/** The page's own origin from a tab's address; "" for anything that is not a web page (nothing is looked for then). */
+export const pageOriginOf = (url: string | undefined): string => {
+  try { const u = new URL(url ?? ""); return u.protocol === "http:" || u.protocol === "https:" ? u.origin : ""; } catch { return ""; }
+};
 
 const early = new Map<string, Promise<AskAnchor | null>>();
 let started = false;
@@ -56,10 +63,16 @@ export function earlyAnchorOf(requestId: string): Promise<AskAnchor | null> | un
   return early.get(requestId);
 }
 
-/** A permission request was queued: look at once, with the switch on. Exported for tests; startAskEarly wires it. */
+/**
+ * A permission request was queued: look at once, with the switch on. Exported for tests; startAskEarly wires it. Round thirty-nine:
+ * a file chooser too, looked for with the page's own origin (it is always the page that asks for a file), so its card drawn later
+ * (behind a permission card, or handed over by a run) still finds the control.
+ */
 export function noteQueued(p: Prompt, how: EarlyHow): void {
-  if (p.kind !== "permission" || !askWhereOn.peek() || early.has(p.requestId)) return;
-  const found = identifyEarly(p, how).then((a) => (askWhereOn.peek() && waiting(p.requestId) ? a : null));
+  if ((p.kind !== "permission" && p.kind !== "file") || !askWhereOn.peek() || early.has(p.requestId)) return;
+  const origin = p.kind === "permission" ? p.origin : pageOriginOf(how.urlOf?.(p.tabId));
+  if (!origin) return;
+  const found = identifyEarly({ requestId: p.requestId, tabId: p.tabId, at: p.at, origin }, how).then((a) => (askWhereOn.peek() && waiting(p.requestId) ? a : null));
   early.set(p.requestId, found);
   // Whatever was found goes if the request left the queue or the switch went off while the page answered.
   void found.then(sweep);
