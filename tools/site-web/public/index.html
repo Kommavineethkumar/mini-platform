@@ -498,10 +498,10 @@
       <div class="wrap">
         <p class="eyebrow">Measured, not promised</p>
         <h2 id="numbers-title">The numbers we wrote down.</h2>
-        <p class="sec-lede">From Mini's performance record of 17 Nov 2026 (<code>docs/PERFORMANCE-2026-11-17.md</code>). Limits are the budgets the build is checked against.</p>
+        <p class="sec-lede">Binary and catalogue sizes are from a release build on macOS (Apple silicon) measured on 11 Dec 2026 (<code>docs/performance/2026-12-11/size-budget.json</code>). The startup and timing figures are from Mini's performance record of 17 Nov 2026 (<code>docs/PERFORMANCE-2026-11-17.md</code>). Limits are the budgets the build is checked against.</p>
         <div class="stats">
-          <div class="stat"><p class="stat-v">19,324,864<small> bytes</small></p><p class="stat-k">Binary size</p><p class="stat-s">Limit 26,214,400 bytes</p></div>
-          <div class="stat"><p class="stat-v">5,102,300<small> bytes</small></p><p class="stat-k">Catalogue size</p><p class="stat-s">Limit 8,388,608 bytes</p></div>
+          <div class="stat"><p class="stat-v">31,218,944<small> bytes</small></p><p class="stat-k">Binary size</p><p class="stat-s">Over the 26,214,400-byte limit by 5,004,544 bytes</p></div>
+          <div class="stat"><p class="stat-v">7,096,185<small> bytes</small></p><p class="stat-k">Catalogue size</p><p class="stat-s">Limit 8,388,608 bytes</p></div>
           <div class="stat"><p class="stat-v">188,546<small> bytes</small></p><p class="stat-k">Reader startup JavaScript</p><p class="stat-s">Down from 1,820,765 bytes</p></div>
           <div class="stat"><p class="stat-v">21<small> of 21</small></p><p class="stat-k">Main views in the startup smoke test</p><p class="stat-s">Loaded with zero uncaught page errors</p></div>
         </div>
@@ -516,8 +516,8 @@
         </div>
         <ul class="caveats" >
           <li>Timings come from a native macOS run (WKWebView). They measure callbacks and visible embedding, not a fully painted terminal.</li>
-          <li>The binary size and the 21-package count predate the current 26-app catalog.</li>
-          <li>Design targets, not measurements: a binary of 25 MB or less and an idle host of 40 MB RSS or less.</li>
+          <li>The 21-package count predates the current 26-app catalog.</li>
+          <li>Design targets, not measurements: a binary of 25 MB or less and an idle host of 40 MB RSS or less. The binary is over that target today.</li>
         </ul>
       </div>
     </section>
