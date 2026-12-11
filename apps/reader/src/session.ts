@@ -263,19 +263,20 @@ export class ReaderSession {
 
   /** Loads run one after another, each after the documents before it have closed. */
   private load(page?: number, password?: string): Promise<DocState> {
+    const generation = this.state.generation;
     const before = this.lastLoad;
     const run = (async () => {
       await this.within(before, "finish loading");
+      if (this.state.generation !== generation) return this.state;
       // A destroy that never answers is given up on once: later opens must not wait for it again.
       if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
-      return this.loadNow(page, password);
+      return this.loadNow(generation, page, password);
     })();
     this.lastLoad = run.then(() => undefined, () => undefined);
     return run;
   }
 
-  private async loadNow(page?: number, password?: string): Promise<DocState> {
-    const generation = this.state.generation;
+  private async loadNow(generation: number, page?: number, password?: string): Promise<DocState> {
     const stale = () => this.state.generation !== generation;
     if (stale()) return this.state;
     let doc: PdfDocument;

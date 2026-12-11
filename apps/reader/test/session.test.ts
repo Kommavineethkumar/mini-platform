@@ -760,8 +760,34 @@ describe("ReaderSession: closing documents never overlaps the next open", () => 
     await s.openBytes(bytes(), "first.pdf");
     const [a, b, c] = [s.openBytes(bytes(), "a.pdf"), s.openBytes(bytes(), "b.pdf"), s.openBytes(bytes(), "c.pdf")];
     await Promise.all([a, b, c]);
+    expect(e.opens).toBe(2); // One initial document and only the final replacement.
     expect(e.refused).toBe(0);
     expect(s.state).toMatchObject({ status: "ready", name: "c.pdf" });
+  });
+
+  it("does not give a queued Reader password to a replacement PDF", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockRejectedValueOnce(new PdfPasswordError(false));
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const locked = bytes(), replacement = bytes();
+    expect((await s.openBytes(locked, "locked.pdf")).status).toBe("password");
+    const old = s.submitPassword("synthetic-old-password");
+    const next = s.openBytes(replacement, "replacement.pdf");
+    await Promise.all([old, next]);
+    expect(h.openPdf.mock.calls.map(([, password]) => password)).toEqual([undefined, undefined]);
+    expect(h.openPdf.mock.calls[1]?.[0]).toBe(replacement);
+    expect(s.state).toMatchObject({ status: "ready", name: "replacement.pdf" });
+    s.close();
+  });
+
+  it("does not start parsing a queued PDF after it closes", async () => {
+    const s = new ReaderSession();
+    h.openPdf.mockImplementation(() => openFixture("structured-fixture.pdf"));
+    const queued = s.openBytes(bytes(), "closed.pdf");
+    s.close();
+    await queued;
+    expect(h.openPdf).not.toHaveBeenCalled();
+    expect(s.state.status).toBe("idle");
   });
 
   it("an open while a stale load is being discarded waits for that discard", async () => {
