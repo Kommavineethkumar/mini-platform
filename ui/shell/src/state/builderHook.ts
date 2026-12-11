@@ -1,6 +1,6 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
 import { signal } from "@preact/signals";
-import { appById, layout, openView } from "./store";
+import { appById, layout, openView, toast } from "./store";
 
 /** The app and the action a widget should be built for, or the sentence an app should be built from. */
 export interface BuilderPrefill {
@@ -38,7 +38,7 @@ export function builderCommand(p: Pick<BuilderPrefill, "app" | "action">): strin
 export const builderInstalled = (): boolean => appById.value.get(BUILDER_APP)?.enabled === true;
 
 /**
- * The single entry point. Called by the Suggested shelf ("Build one") and nothing else. Opens the Builder app with the prefill when
+ * The single entry point. Called by the Suggested shelf ("Build one") only; the Agent route is `openAgentToBuild`. Opens the Builder app with the prefill when
  * it is installed; otherwise (or when the app could not be opened) shows the stand-in dialog. Says which one it used.
  *
  * A widget goes as `{app, appName, action?, actionTitle?, name, kind, surfaces, source: "shell"}`. An app to build goes as
@@ -70,15 +70,18 @@ export function launchBuilder(): boolean {
 /** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
 export const AGENT_APP = "dev.mini.agent";
 /**
- * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`, no checkout
- * needed) and then follows it. The person reads it, adds what the app should do, and presses send; nothing is sent for them.
+ * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`), reads the file
+ * it wrote into its own context (installing alone does not load it) and follows it. The skill itself says where an app folder may
+ * live (inside a Mini checkout, unless it is a `--script` service). The person reads the draft, adds what the app should do, and
+ * presses send; nothing is sent for them.
  */
-export const AGENT_BUILD_DRAFT = "Build me a Mini app. First run `mini skill install` so you have the mini-app skill, then follow it: scaffold with `mini app new`, check with `mini app check`, and pack with `mini app pack`. Do not install it yourself; I review and install it in Library. The app should: ";
+export const AGENT_BUILD_DRAFT = "Build me a Mini app. First run `mini skill install`, then read .claude/skills/mini-app/SKILL.md (in the folder you ran it from) and follow it. If `mini` is not found or the skill is not where it says, stop and tell me instead of guessing. Use `mini app new`, `mini app check` and `mini app pack`. Do not install the app yourself; I review and install it in Library. The app should: ";
 /** Is the Agent here and switched on? */
 export const agentInstalled = (): boolean => appById.value.get(AGENT_APP)?.enabled === true;
 /** Open the Agent on the unsent build draft. Says whether it opened. `source` is not `palette`, so the Agent never sends it. */
 export function openAgentToBuild(): boolean {
-  if (!agentInstalled()) return false;
+  if (!agentInstalled()) { toast("The Agent is off or not installed.", { icon: "warn" }); return false; }
+  // A refusal from openView has already toasted its own reason; a second one here would only repeat it.
   return openView({ appId: AGENT_APP, params: { prefill: AGENT_BUILD_DRAFT, source: "builder" } }) !== null;
 }
 

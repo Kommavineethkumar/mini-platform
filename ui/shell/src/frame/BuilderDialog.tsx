@@ -13,7 +13,7 @@ function AppToBuild({ sentence, retry }: { sentence: string; retry: () => void }
   };
   return (
     <Dialog title="Build a small app" sub="Start in the Builder from this sentence." width={520} onClose={closeBuilder}
-      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button>{agentInstalled() && <Button onClick={() => { if (openAgentToBuild()) closeBuilder(); else shellToast("The Agent could not be opened.", undefined, "error"); }}>Build with the Agent</Button>}<Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
+      footer={<><Button kind="ghost" onClick={closeBuilder}>Close</Button>{agentInstalled() && <Button onClick={() => { if (openAgentToBuild()) closeBuilder(); }}>Build with the Agent</Button>}<Button onClick={() => void copy()}>Copy sentence</Button><Button kind="primary" onClick={() => {if(builderInstalled())retry();else{closeBuilder();openView({appId:"core",viewId:"library",params:{q:"Builder"}});}}}>{builderInstalled()?"Open Builder":"Find Builder in Library"}</Button></>}>
       <div data-testid="builder-sentence">
         <p style={{ margin: 0, userSelect: "all" }}>{sentence}</p>
         <p class="muted" style={{ margin: "var(--sp-25) 0 0", fontSize: "var(--fs-sm)" }}>It names actions and their apps, nothing of yours. Paste it where the Builder asks you to describe the app.</p>

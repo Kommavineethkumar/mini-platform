@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, layout } from "../state/store";
+import { apps, layout, toasts } from "../state/store";
 import { AGENT_APP, AGENT_BUILD_DRAFT, BUILDER_APP, builderRequest, closeBuilder } from "../state/builderHook";
 import { PALETTE_COMMANDS, paletteCommands, runCommand } from "./commands";
 import { BuilderDialog } from "./BuilderDialog";
@@ -58,5 +58,29 @@ describe("Build an app with the Agent", () => {
     await act(async () => { b?.click(); });
     expect(agentItems()).toHaveLength(1);
     expect(builderRequest.value).toBeNull();
+  });
+  it("tells the person when the Agent cannot open, instead of failing silently", () => {
+    const noView = { ...(app(AGENT_APP) as object), manifest: { name: "Agent", category: "developer", capabilities: [], entry: { ui: "index.html" }, views: [] } } as never;
+    apps.value = [noView];
+    toasts.value = [];
+    runCommand("buildWithAgent");
+    expect(agentItems()).toHaveLength(0);
+    // openView already says why; the command must not stack a second toast on it.
+    expect(toasts.value.map((t) => t.text)).toEqual(["Agent has nothing to show."]);
+  });
+  it("says the Agent is off, once, when it is not installed", () => {
+    apps.value = [];
+    toasts.value = [];
+    runCommand("buildWithAgent");
+    expect(agentItems()).toHaveLength(0);
+    expect(toasts.value.map((t) => t.text)).toEqual(["The Agent is off or not installed."]);
+  });
+  it("keeps the stop condition and the command list in separate sentences", () => {
+    expect(AGENT_BUILD_DRAFT).toContain("tell me instead of guessing. Use `mini app new`, `mini app check` and `mini app pack`.");
+  });
+  it("asks the agent to read the installed skill, and does not claim no checkout is needed", () => {
+    expect(AGENT_BUILD_DRAFT).toContain("mini skill install");
+    expect(AGENT_BUILD_DRAFT).toContain(".claude/skills/mini-app/SKILL.md");
+    expect(AGENT_BUILD_DRAFT).not.toMatch(/no checkout/i);
   });
 });

@@ -12,6 +12,7 @@ import type { PageProps } from "../common/shell";
 import { apps as appsSignal, catalogVersion } from "../../state";
 import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
+import { agentInstalled, openAgentToBuild } from "../../state/builderHook";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
 import { labGrow, labLibBlocked, labStreet } from "../../state/labs";
@@ -171,6 +172,7 @@ export function LibraryPage(props: PageProps) {
             <Button icon="upload" onClick={() => setFileDlg(true)}>Install from file...</Button>
             <Button icon="send" onClick={() => setPublishDlg(true)}>Publish...</Button>
             <Button icon="list" onClick={() => setListings({})}>My listings</Button>
+            {agentInstalled() && <Button icon="plus" onClick={() => { openAgentToBuild(); }}>Build with the Agent</Button>}
             <Button icon="code" onClick={() => props.navigate("settings", { section: "developer" })}>Developer</Button>
           </div>} />
         <div class="lib-bar" style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
