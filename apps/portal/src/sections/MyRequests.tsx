@@ -10,6 +10,7 @@ import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { MyAiSpend } from "./MyAiSpend";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
@@ -45,6 +46,7 @@ function ScopedMyRequests() {
     <Page>
       <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+      <MyAiSpend org={org} />
       {tab === "all" ? (
         <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
           {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />}

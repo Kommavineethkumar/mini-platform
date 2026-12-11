@@ -11,3 +11,15 @@ export function templatePreview(items: Pick<TemplateItem, "packageId" | "require
     line: i.required ? "Installed for them" : "Offered, not installed",
   }));
 }
+
+const joinNames = (names: string[]) => names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/** One line on what a saved template gives a new member (PTL-36, PTL-49): "New members get Team board, and are offered Focus." */
+export function templateSummary(items: Pick<TemplateItem, "packageId" | "required">[], nameOf: (id: string) => string): string {
+  const get = items.filter((i) => i.required).map((i) => nameOf(i.packageId));
+  const offered = items.filter((i) => !i.required).map((i) => nameOf(i.packageId));
+  if (!get.length && !offered.length) return "New members get no default apps.";
+  if (!offered.length) return `New members get ${joinNames(get)}.`;
+  if (!get.length) return `New members are offered ${joinNames(offered)}.`;
+  return `New members get ${joinNames(get)}, and are offered ${joinNames(offered)}.`;
+}

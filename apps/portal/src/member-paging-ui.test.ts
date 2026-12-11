@@ -116,6 +116,10 @@ it("does not fetch a roster at boot, pages Members, and loads complete options o
   expect(root.textContent).not.toContain("alpha-first@example.test");
   const select = need(root.querySelector<HTMLSelectElement>("tbody select"), "role select");
   act(() => { select.value = "developer"; select.dispatchEvent(new Event("change")); });
+  // Every role change asks first and says what the new role does (PTL-26).
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("They will use org apps and publish apps and recipes."));
+  expect(state.requests.some((r) => r.method === "PATCH")).toBe(false);
+  await act(async () => { need([...document.querySelectorAll("button")].find((b) => b.textContent === "Change role"), "Change role").click(); });
   await vi.waitFor(() => expect(state.requests).toContainEqual({ method: "PATCH", path: "/orgs/alpha/members/alpha-second", body: { role: "developer" } }));
   expect(state.requests.filter((r) => r.method === "GET" && r.path.split("?")[0].endsWith("/members")).every(({ path }) => path.includes("limit=50"))).toBe(true);
   click("Open audit");

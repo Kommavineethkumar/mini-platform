@@ -195,8 +195,9 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {room && state.status !== "loading" && (
         <div class="chat-log">
+          {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
-          {!shown.length && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
+          {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           <ol aria-label="Threads">
             {ordered.map((v) => (
               <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}

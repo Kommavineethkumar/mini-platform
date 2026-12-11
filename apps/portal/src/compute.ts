@@ -163,3 +163,21 @@ export function grantBody(d: GrantDraft, pool: { maxQueue: number; teams: { id: 
 
 /** How much of the queue is not yet promised to a team. */
 export const unallocated = (pool: { maxQueue: number; teams: { maxQueued: number }[] }): number => pool.maxQueue - pool.teams.reduce((s, t) => s + t.maxQueued, 0);
+
+// ---------------------------------------------------------------- summary strip (PTL-17)
+
+export interface ComputeSummary { runnersOnline: number; runners: number; running: number; queued: number }
+
+/**
+ * The strip above the pools: runners online of all the runners in pools this organisation owns or was given (a drained
+ * runner is not counted as online), and this team's own jobs running and waiting, from the same pools and jobs reads.
+ */
+export function computeSummary(pools: ComputePools, jobs: readonly ComputeJob[]): ComputeSummary {
+  const all = [...pools.owned.flatMap((p) => p.runners), ...pools.granted.flatMap((p) => p.runners)];
+  return {
+    runners: all.length,
+    runnersOnline: all.filter((r) => r.online && r.status !== "drained").length,
+    running: jobs.filter((j) => j.state === "leased").length,
+    queued: jobs.filter((j) => j.state === "queued").length,
+  };
+}
