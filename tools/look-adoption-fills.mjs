@@ -73,3 +73,45 @@ export function shadowExcluded(text) {
 export function isRingLayer(layer) {
   return /(^|\s)0(px)?\s+0(px)?\s+0(px)?\s+1px\s+var\(\s*--hair/i.test(layer);
 }
+
+/**
+ * Rule 6 (the pair table): variables of the slot table (spec section 2) that belong together on one control. A rule that reads the
+ * `reads` variable leaves the control half-themed unless the control also reads each variable of `needs`: a look that gives rows a
+ * radius, or cards an elevation, would otherwise restyle the fill of a control and leave its shape or edge behind. `control` is the
+ * name used in the message. `chip-sh` is not here: rule 5 asks it of every rule, because a chip with no shadow at all is the fault.
+ *
+ * `strict` pairs fail the check. The others are only counted by `--report` (the "half" column): the app conversions have not reached
+ * them yet (45 card radii and 16 card shadows are still literals), and un-hooked declarations are not a failure yet. When the
+ * conversions are done, set `strict: true` on each pair and the check holds them.
+ */
+export const PAIRS = Object.freeze([
+  { control: "row", reads: ["row-hov-c", "row-sel-c"], needs: ["row-r"], strict: true },
+  { control: "card", reads: ["card-c"], needs: ["card-r", "card-sh"], strict: false },
+  { control: "tile", reads: ["tile-c"], needs: ["tile-r", "tile-sh"], strict: false },
+  { control: "group", reads: ["group-c"], needs: ["group-r", "group-sh"], strict: false },
+  { control: "button", reads: ["btn-c"], needs: ["btn-r", "btn-sh"], strict: false },
+  { control: "segmented control", reads: ["seg-c"], needs: ["seg-r"], strict: false },
+  { control: "segmented thumb", reads: ["thumb-c"], needs: ["thumb-r", "thumb-sh"], strict: false },
+  { control: "badge", reads: ["badge-c"], needs: ["badge-r"], strict: false },
+  { control: "chip", reads: ["chip-c"], needs: ["chip-r"], strict: false },
+]);
+
+/**
+ * A selector with the parts that name a state of the control rather than the control, so `.row`, `.row:hover` and
+ * `.row[aria-selected="true"]` are one element. (`stemOf` in the checker has already taken off `.dark` and `[data-theme]`.)
+ */
+export function elementStem(selector) {
+  return selector
+    .replace(/:(hover|active|focus-visible|focus-within)\b/g, "")
+    .replace(/\[(aria-selected|aria-current|aria-pressed|aria-checked|data-selected|data-current|data-active|data-state)(?:[~|^$*]?=[^\]]*)?\]/g, "")
+    .replace(/\.(sel|selected|is-selected|active|is-active|current)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** True when two element stems name the same element: equal, or one is the other under extra ancestors (`.app .row` and `.row`). */
+export function sameElement(a, b) {
+  if (a === b) return true;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short !== "" && long.endsWith(short) && /[\s>+~]/.test(long[long.length - short.length - 1] ?? "");
+}

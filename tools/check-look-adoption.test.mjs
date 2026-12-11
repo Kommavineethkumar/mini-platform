@@ -6,8 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { baseIsHead, checkText, main, parseClamp, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
-import { FILL_FALLBACKS, isRadiusFallback, radiusPx } from "./look-adoption-fills.mjs";
+import { baseIsHead, checkText, main, pairFindings, parseClamp, parseCss, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
+import { elementStem, FILL_FALLBACKS, isRadiusFallback, PAIRS, radiusPx, sameElement } from "./look-adoption-fills.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slots = readSlots(root);
@@ -272,6 +272,68 @@ test("chip edge: a rule that hooks the chip fill needs a box-shadow, and none co
   assert.deepEqual(check(base("background: var(--raised);"), base("background: var(--c-card-c, var(--raised));")), []);
 });
 
+// ---------------------------------------------------------------- the pair table (rule 6)
+
+const SEL = "background: var(--c-row-sel-c, var(--sel));";
+
+test("pairs: a row that reads the selected fill without the row radius fails, naming the rule and the missing variable", () => {
+  const base = '.row { border-radius: 6px; } .row[aria-selected="true"] { background: var(--sel); }';
+  const half = `.row { border-radius: 6px; } .row[aria-selected="true"] { ${SEL} }`;
+  const whole = `.row { border-radius: var(--c-row-r, 6px); } .row[aria-selected="true"] { ${SEL} }`;
+  for (const structure of [false, true]) {
+    const errors = checkText({ file: "a.css", base, current: half, slots, structure });
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.match(errors[0], /rule ".row\[aria-selected="true"\]": hooks --c-row-sel-c but its row ".row" does not hook --c-row-r/);
+    assert.deepEqual(checkText({ file: "a.css", base: `.row { border-radius: 6px; } .row[aria-selected="true"] { background: var(--sel); }`, current: whole, slots, structure }), []);
+  }
+});
+
+test("pairs: the hover fill of a row needs the row radius too, wherever the radius is declared for the same element", () => {
+  const css = (radius) => `.app .row { padding: 0; border-radius: ${radius}; } .row:hover { background: var(--c-row-hov-c, var(--hover)); }`;
+  const base = (radius) => css(radius).replace("var(--c-row-hov-c, var(--hover))", "var(--hover)");
+  assert.match(check(base("6px"), css("6px")).join("\n"), /hooks --c-row-hov-c but its row ".row" does not hook --c-row-r/);
+  assert.deepEqual(check(base("6px"), css("var(--c-row-r, 6px)")), [], "the hover rule is for the same element as `.app .row` under another ancestor");
+  assert.deepEqual(check(base("var(--r-sm)"), css("var(--c-row-r, var(--r-sm))")), [], "a kit radius token fallback");
+});
+
+test("pairs: nothing to hook is nothing missing (no radius, a pill, or a zero radius on the row)", () => {
+  for (const radius of ["", "border-radius: var(--r-pill);", "border-radius: 0;", "border-radius: 50%;"]) {
+    const base = `.row { ${radius} } .row.sel { background: var(--sel); }`;
+    assert.deepEqual(check(base, `.row { ${radius} } .row.sel { ${SEL} }`), [], radius || "no radius");
+  }
+});
+
+test("pairs: a rule in a focus block, @keyframes or forced-colors does not count as the element's radius", () => {
+  const base = '.row { padding: 0; } .row:focus-visible { border-radius: 6px; } .row.sel { background: var(--sel); }';
+  assert.deepEqual(check(base, base.replace("var(--sel)", "var(--c-row-sel-c, var(--sel))")), []);
+});
+
+test("pairs: card, tile and the other fills are counted by --report as half-hooked, and are not failures yet", () => {
+  const css = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }";
+  assert.deepEqual(check(css.replace("var(--c-card-c, var(--raised))", "var(--raised)"), css), []);
+  assert.equal(reportText(css).half, 2, "the card radius and the card shadow");
+  const whole = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); }";
+  assert.equal(reportText(whole).half, 0);
+  assert.ok(PAIRS.some((p) => p.strict && p.reads.includes("row-sel-c")), "the row pair is a failure");
+  assert.ok(PAIRS.some((p) => !p.strict && p.reads.includes("card-c") && p.needs.includes("card-sh")), "the card pair is listed");
+});
+
+test("pairs: a half-hooked card is found, naming each missing variable, and is not strict", () => {
+  const css = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }";
+  const found = pairFindings(parseCss(css));
+  assert.deepEqual(found.map((f) => f.strict), [false, false]);
+  assert.match(found[0].message, /hooks --c-card-c but its card ".card" does not hook --c-card-r/);
+  assert.match(found[1].message, /does not hook --c-card-sh/);
+});
+
+test("pairs: element stems drop state, mode and ancestors", () => {
+  assert.equal(elementStem('.row[aria-selected="true"]:hover'), ".row");
+  assert.equal(elementStem(".deck li[data-current]"), ".deck li");
+  assert.equal(elementStem(".row.sel .name"), ".row .name");
+  assert.ok(sameElement(".canvas-app .row", ".row"));
+  assert.ok(!sameElement(".sub-row", ".row"), "a name that merely ends the same way is another element");
+});
+
 // ---------------------------------------------------------------- --structure, --report and the command
 
 const tmpCss = (text) => {
@@ -298,6 +360,7 @@ test("--structure needs no git history: a directory that is not a repository pas
     [".b { border-radius: var(--c-btn-r, 6px); } .b:hover { border-radius: 8px; }", /twin/],
     ["textarea { border-radius: var(--c-field-r, 7px); }", /must be clamped/],
     [".c { background: var(--c-chip-c, var(--fill2)); }", /no box-shadow/],
+    [".r { border-radius: 6px; } .r.sel { background: var(--c-row-sel-c, var(--sel)); }", /does not hook --c-row-r/],
   ]) {
     fs.writeFileSync(path.join(dir, "a.css"), `${css}\n`);
     const r = run(["--structure", "a.css"], dir);
@@ -318,8 +381,8 @@ test("main rejects an unknown option and runs --report without changing the exit
   assert.equal(run(["--nope", "a.css"], dir).code, 2);
   const r = run(["--structure", "--report", "a.css"], dir);
   assert.equal(r.code, 0);
-  assert.match(r.out, /radius shadow fill {2}stylesheet/);
-  assert.match(r.out, /^ +1 +1 +1 {2}a\.css$/m);
+  assert.match(r.out, /radius shadow fill half {2}stylesheet/);
+  assert.match(r.out, /^ +1 +1 +1 +0 {2}a\.css$/m);
   assert.match(r.out, /total: 1 of 1 stylesheets have some/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -335,7 +398,7 @@ test("report: counts radius, shadow and fill declarations that are not hooked, a
     .f { box-shadow: 0 0 0 1px currentcolor; }
     .g { border-radius: min(var(--c-field-r, 7px), 16px); }
   `;
-  assert.deepEqual(reportText(css), { radius: 2, shadow: 1, fill: 1 });
+  assert.deepEqual(reportText(css), { radius: 2, shadow: 1, fill: 1, half: 0 });
 });
 
 test("baseIsHead is true when the merge-base is HEAD, and the command says so", () => {

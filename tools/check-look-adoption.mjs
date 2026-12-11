@@ -44,11 +44,31 @@
 //   5. Chip edge: a rule that hooks `--c-chip-c` also writes a `box-shadow`: `var(--c-chip-sh, none)` on the chip (`none` is allowed as
 //      the fallback because the rule had no shadow), or its own shadow, or `box-shadow: none` on a toned or pressed variant, which the
 //      kit leaves flat. Without it a look that gives chips an edge instead of a fill (a white chip on a white card) leaves the chip with neither.
+//   6. Pairs: a rule that reads one variable of a pair of PAIRS (tools/look-adoption-fills.mjs, from the slot table of spec section 2)
+//      is on a control that reads the rest, in this rule or another rule for the same element (same selector without `:hover`,
+//      `.dark`, `[data-theme]`, `[aria-selected]`, `[data-selected]`, `[data-current]`, `.sel`, `.selected`, `.active`, under any
+//      ancestors). STRICT today: `--c-row-hov-c` and `--c-row-sel-c` need `--c-row-r`. Counted by --report (the "half" column) and not
+//      yet failures: `--c-card-c` needs `--c-card-r` and `--c-card-sh`, and the same for tile, group, button, segmented control, thumb,
+//      badge and chip (radius). A missing variable only counts while the element still has a radius (not `0`, not a pill) or a
+//      box-shadow the hook could take. So `.row { border-radius: var(--r-sm) }` with `.row[aria-selected] { background: var(--c-row-sel-c,
+//      var(--sel)) }` fails until the base is `border-radius: var(--c-row-r, var(--r-sm))`. The failure names the rule and the variable.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLAMP_LIMIT_PX, FILL_FALLBACKS, isRadiusFallback, isRingLayer, propertyFits, radiusPx, shadowExcluded, suffixOf } from "./look-adoption-fills.mjs";
+import {
+  CLAMP_LIMIT_PX,
+  elementStem,
+  FILL_FALLBACKS,
+  isRadiusFallback,
+  isRingLayer,
+  PAIRS,
+  propertyFits,
+  radiusPx,
+  sameElement,
+  shadowExcluded,
+  suffixOf,
+} from "./look-adoption-fills.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(here, "..");
@@ -405,7 +425,69 @@ export function checkText({ file, current, base, slots, structure = false }) {
       }
     }
   }
+  for (const f of pairFindings(parsed)) if (f.strict) fail(f.rule, f.message);
   return errors;
+}
+
+/** True for a rule whose declarations are focus, `@keyframes` or forced-colour paint: spec 7.2 keeps those out of the look. */
+function excludedContext(node) {
+  return (
+    node.selector.split(",").some((s) => FOCUS.test(s)) ||
+    node.ancestors.some((s) => FOCUS.test(s)) ||
+    node.atStack.some((a) => KEYFRAMES.test(a) || FORCED.test(a))
+  );
+}
+
+/** Whether a declaration is a radius or a shadow that a hook could still take (the same test the report counts): "r", "sh" or null. */
+function hookable(decl) {
+  const { r, text } = reducedForm(decl.value);
+  if (r.hooks.length) return null;
+  const value = stripImportant(text);
+  if (propertyFits("x-r", decl.prop)) return isRadiusFallback(value) && radiusPx(value) !== 0 ? "r" : null;
+  if (decl.prop === "box-shadow") return value !== "none" && !/^(inherit|initial|unset|revert)$/i.test(value) && !shadowExcluded(value) ? "sh" : null;
+  return null;
+}
+
+/**
+ * Rule 6, the pair table (PAIRS in tools/look-adoption-fills.mjs): a rule that reads one variable of a pair must be on a control that
+ * reads the rest of it, in this rule or in another rule for the same element (its stem: no `:hover`, `.dark`, `[data-theme]`,
+ * `[aria-selected]`, `.sel`, and so on, under any ancestors). A missing variable is only a failure when the element still has a radius or
+ * a shadow of its own that the hook could take: an element with no radius, or only a pill, has nothing to hook. Returns
+ * `{ rule, strict, message }`; only the strict pairs of PAIRS fail the check, the others are counted by `--report`.
+ */
+export function pairFindings(parsed) {
+  const findings = [];
+  const elements = [];
+  for (const node of parsed) {
+    if (node.kind !== "rule" || excludedContext(node)) continue;
+    const hooks = new Set();
+    const open = new Set();
+    for (const decl of node.decls) {
+      const { r } = reducedForm(decl.value);
+      for (const h of r.hooks) hooks.add(h.name);
+      const kind = hookable(decl);
+      if (kind) open.add(kind);
+    }
+    for (const part of topLevel(node.selector)) elements.push({ node, part, stem: elementStem(stemOf(part)), hooks, open });
+  }
+  const seen = new Set();
+  for (const e of elements) {
+    for (const pair of PAIRS) {
+      const read = pair.reads.find((name) => e.hooks.has(name));
+      if (!read) continue;
+      const mates = elements.filter((o) => sameElement(o.stem, e.stem));
+      for (const need of pair.needs) {
+        if (mates.some((o) => o.hooks.has(need))) continue;
+        const kind = suffixOf(need);
+        if (!mates.some((o) => o.open.has(kind))) continue;
+        const key = `${e.part}\n${need}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        findings.push({ rule: show(e.node), strict: pair.strict, message: `hooks --c-${read} but its ${pair.control} "${e.stem}" does not hook --c-${need}: a look that restyles the ${pair.control}'s fill would leave its ${kind === "r" ? "radius" : "shadow"} behind (spec 7.1 rule 6); hook it too, as var(--c-${need}, <the value it has today>)` });
+      }
+    }
+  }
+  return findings;
 }
 
 // ---------------------------------------------------------------- the base file and the command
@@ -439,9 +521,11 @@ function chipBare(node) {
  * which control a rule draws (step 2 of the decision procedure) is for a person.
  */
 export function reportText(source) {
-  const counts = { radius: 0, shadow: 0, fill: 0 };
+  const counts = { radius: 0, shadow: 0, fill: 0, half: 0 };
+  const parsed = parseCss(source);
+  counts.half = pairFindings(parsed).filter((f) => !f.strict).length;
   const fillTokens = new Set(Object.values(FILL_FALLBACKS));
-  for (const node of parseCss(source)) {
+  for (const node of parsed) {
     if (node.kind !== "rule") continue;
     if (node.atStack.some((a) => KEYFRAMES.test(a) || FORCED.test(a))) continue;
     if (topLevel(node.selector).some((s) => FOCUS.test(s)) || node.ancestors.some((s) => FOCUS.test(s))) continue;
@@ -493,12 +577,13 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
 
 function printReport(rows, log) {
   const sum = (k) => rows.reduce((n, r) => n + r[k], 0);
-  const total = (r) => r.radius + r.shadow + r.fill;
+  const total = (r) => r.radius + r.shadow + r.fill + r.half;
   const open = rows.filter((r) => total(r) > 0).sort((a, b) => total(b) - total(a) || a.file.localeCompare(b.file));
   log("look adoption report: declarations an app could still hook (upper bounds; the control a rule draws is not checked)");
-  log("radius shadow fill  stylesheet");
-  for (const r of open) log(`${String(r.radius).padStart(6)} ${String(r.shadow).padStart(6)} ${String(r.fill).padStart(4)}  ${r.file}`);
-  log(`${String(sum("radius")).padStart(6)} ${String(sum("shadow")).padStart(6)} ${String(sum("fill")).padStart(4)}  total: ${open.length} of ${rows.length} stylesheets have some`);
+  log('"half" counts the controls that read a fill but not the radius or shadow that goes with it (the non-strict pairs of PAIRS)');
+  log("radius shadow fill half  stylesheet");
+  for (const r of open) log(`${String(r.radius).padStart(6)} ${String(r.shadow).padStart(6)} ${String(r.fill).padStart(4)} ${String(r.half).padStart(4)}  ${r.file}`);
+  log(`${String(sum("radius")).padStart(6)} ${String(sum("shadow")).padStart(6)} ${String(sum("fill")).padStart(4)} ${String(sum("half")).padStart(4)}  total: ${open.length} of ${rows.length} stylesheets have some`);
 }
 
 // ---------------------------------------------------------------- Z7: nothing in the code is specific to one theme

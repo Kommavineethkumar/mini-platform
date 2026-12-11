@@ -162,7 +162,7 @@ Every step runs even after a failure. One line per step (`PASS|FAIL|MISSING <ste
 | Step | Command | In |
 |------|---------|----|
 | `check-case` | `node tools/check-case.mjs` | `--fast` and default |
-| `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch) | `--fast` and default |
+| `check-look-adoption` | `node tools/check-look-adoption.mjs --structure`: the app stylesheets' look hooks, without git history (the zero-change proof is `pnpm check:look-adoption`, on a branch). Besides the slots, fallbacks and twins it fails a row whose selected or hover fill is hooked but whose radius is not (`--c-row-sel-c` without `--c-row-r`); `--report` also counts the other half-hooked controls (card, tile, group, button, segmented, thumb, badge, chip radius) that are not failures yet. The accepted forms are in the comment at the top of `tools/check-look-adoption.mjs` | `--fast` and default |
 | `typecheck` | `pnpm typecheck` | `--fast` and default |
 | `lint` | `pnpm lint` | `--fast` and default |
 | `lint-style` | `pnpm lint:style` | `--fast` and default |
