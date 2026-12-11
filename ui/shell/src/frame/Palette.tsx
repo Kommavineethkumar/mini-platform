@@ -6,6 +6,7 @@
 import { effect } from "@preact/signals";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { AppIcon, Banner, BotAvatar, Button, Icon, IconButton, Kbd, MenuItem, Pill, Popover, Segmented, Tile, formatShortcut, modKey, modPressed, platformKind, popups, useExit, useFocusScope, textPx, longTip } from "@mini/kit";
+import { LeadTile } from "./LeadTile";
 import type { ActionInfo } from "@mini/types";
 import { loadUsage, usageInfo } from "../state/usage";
 import { activeChordHints, shortcutOs } from "../state/shortcuts";
@@ -258,7 +259,7 @@ function ItemMark({ it, size, radius = 8 }: { it: PaletteItem; size: number; rad
   // The name is on the row beside it, so the avatar carries no label of its own.
   // The picture is read after the rows are up (`loadBotPictures`); until it comes, and when it cannot be read, the face is drawn from the look.
   if (hit?.look) return <BotAvatar seed={hit.look.seed} hue={hit.look.hue} glyph={hit.look.glyph} src={hit.ref ? botPictures.value[hit.ref] : undefined} state={hit.state} size={size} />;
-  return <Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} />;
+  return <LeadTile><Tile icon={it.icon ?? (it.kind === "app" ? "box" : "doc")} size={size} radius={radius} /></LeadTile>;
 }
 
 function TilePreview({ op }: { op: TileOp }) {
