@@ -47,6 +47,7 @@ import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
+import { reportStarted } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -346,6 +347,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
+            // LIB-10: the first start of a new version is reported once (state/probation.ts); the host keeps it on probation.
+            reportStarted(a);
             // A new document always hears where it stands, whatever the last one was told.
             visSent.current = visibleNow;
             post(reg.ctx, { type: "visibility", visible: visibleNow });

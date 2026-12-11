@@ -24,7 +24,11 @@ import { readStreetView, saveStreetView, type StreetView as StreetMode } from ".
 import { AppDetail } from "./AppDetail";
 import { AppSettings } from "./AppSettings";
 import { FileDialog } from "./FileDialog";
-import { OfflineNote } from "./OfflineNote";
+import { OfflineNote, useOnline } from "./OfflineNote";
+import { ProbationNotes } from "./ProbationNotes";
+import { CatalogSources } from "./CatalogSources";
+import { cardSources, contextKey, mergeSave, offlineSources, readSaved, sourceLabel, sourceRows, sourcesByPackage, withSaved, writeSaved, type WithSaved } from "./savedCatalog";
+import { activeContext } from "../../state/store";
 import { InstallFlow, type InstallTarget } from "./InstallFlow";
 import { UpdatesList } from "./UpdatesList";
 import { askedOf } from "./installSteps";
@@ -69,10 +73,30 @@ export function LibraryPage(props: PageProps) {
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
   const refresh = () => { void catalog.reload(); void apps.reload(); };
 
+  // LIB-27: the last good list of each source is saved on this device; an offline source shows it, marked with its date.
+  const online = useOnline();
+  const ctxKey = contextKey(activeContext.value);
+  // The connected portals; before the account list has loaded (or with no host), the ones saved here.
+  const portals = useMemo(() => tree.data ? tree.data.accounts.map((a) => `portal:${a.id}`) : Object.keys(readSaved(ctxKey) ?? {}).filter((k) => k.startsWith("portal:")), [tree.data, ctxKey]);
+  const hostDown = !!catalog.error && !catalog.data;
+  const uncheckedAccounts = new Set((catalog.data?.uncheckedUpdates ?? []).flatMap((u) => { const src = apps.data?.find((a) => a.id === u.id)?.source; return src?.startsWith("portal:") ? [src.slice("portal:".length)] : []; }));
+  const offline = offlineSources({ portals, online, hostDown, uncheckedAccounts });
+  const offlineKey = [...offline].sort().join(",");
+  const savedCat = useMemo(() => readSaved(ctxKey), [ctxKey, catalog.data, offlineKey]);
+  useEffect(() => {
+    if (!catalog.data || catalog.error) return;
+    const prev = readSaved(ctxKey);
+    const drop = tree.data ? Object.keys(prev ?? {}).filter((k) => k.startsWith("portal:") && !portals.includes(k)) : [];
+    writeSaved(ctxKey, mergeSave(prev, catalog.data.entries, Date.now(), drop), Date.now());
+  }, [catalog.data, catalog.error, ctxKey, portals]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sourceList = useMemo(() => sourceRows({ live: catalog.data?.entries ?? [], saved: savedCat, offline, portals, tree: tree.data }), [catalog.data, savedCat, offlineKey, portals, tree.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  // LIB-24: every source that offers a package, for the source pills on its card.
+  const sources = useMemo(() => sourcesByPackage(catalog.data?.entries ?? []), [catalog.data]);
   const entries = useMemo(() => {
-    const saved = dedupeCatalog((catalog.data?.entries ?? []) as RichEntry[]);
+    const installedIds = new Set((apps.data ?? []).map((a) => a.id));
+    const saved = dedupeCatalog(withSaved((catalog.data?.entries ?? []) as RichEntry[], savedCat, offline, installedIds));
     return catalog.error ? saved.map(e => e.updateAvailable ? { ...e, updateAvailable: false } : e) : saved;
-  }, [catalog.data, catalog.error]);
+  }, [catalog.data, catalog.error, savedCat, offlineKey, apps.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const unchecked = catalog.data?.uncheckedUpdates ?? [];
   const uncheckedNames = unchecked.slice(0, 2).map((app) => app.name).join(" and ");
   const filtersActive = !!query.trim() || scope !== "all" || kind !== "all";
@@ -91,7 +115,11 @@ export function LibraryPage(props: PageProps) {
       openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })} />;
   }
 
-  const get = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined,
+  const get = (e: WithSaved<RichEntry>) => {
+    if (e.savedAt) { props.toast(`${e.name} can’t be installed while ${sourceLabel(e.source, tree.data)} is offline.`, undefined, "error"); return; }
+    getNow(e);
+  };
+  const getNow = (e: RichEntry) => setFlow({ source: installSource(e), name: e.name, icon: e.icon, category: e.category, appId: e.installed ? e.packageId : undefined,
     ...(e.installed ? {} : { version: e.version, asks: askedOf(e as RichEntry & { manifest?: unknown }) }) });
   const update = (e: RichEntry) => {
     if (catalog.error) return;
@@ -121,6 +149,7 @@ export function LibraryPage(props: PageProps) {
             <Button size="sm" disabled={catalog.loading} onClick={() => void catalog.reload()}>Check catalogue again</Button>
           </div>}
           <ErrorNote error={toggle.error} />
+          <ProbationNotes apps={apps.data ?? []} onChanged={refresh} toast={props.toast} />
           {growOn && <fieldset class="grow-view"><legend class="sr-only">Show installed apps as</legend>
             <Button size="sm" kind={growView === "garden" ? "" : "ghost"} pressed={growView === "garden"} onClick={() => setGrowView("garden")}>Garden</Button>
             <Button size="sm" kind={growView === "list" ? "" : "ghost"} pressed={growView === "list"} onClick={() => setGrowView("list")}>List</Button>
@@ -147,7 +176,7 @@ export function LibraryPage(props: PageProps) {
         </>
       );
     }
-    if (catalog.error && !catalog.data) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
+    if (catalog.error && hostDown && !entries.length) return <ErrorState error={catalog.error} cause={catalog.cause} onRetry={catalog.reload} title="Mini cannot load the library" safe="Your installed apps were not changed." />;
     if (catalog.loading && !catalog.data) return <Loading rows={5} />;
     if (!shown.length) {
       if (tab === "updates") {
@@ -166,7 +195,7 @@ export function LibraryPage(props: PageProps) {
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={shown} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
+    return <CatalogGrid entries={shown} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
   };
 
   return (
@@ -205,6 +234,7 @@ export function LibraryPage(props: PageProps) {
           <Button size="sm" kind={streetMode === "list" ? "" : "ghost"} pressed={streetMode === "list"} onClick={() => setStreetMode("list")}>Plain list</Button>
         </fieldset>}
         {tab === "apps" && <OfflineNote />}
+        {tab === "apps" && <CatalogSources rows={sourceList} busy={catalog.loading} onRetry={() => void catalog.reload()} />}
         {tab === "apps" && updates.length > 0 && (
           <div role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", padding: "var(--sp-25) var(--sp-35)", borderRadius: "var(--r-lg)", background: "var(--progress-wash)", color: "var(--ink)", fontSize: "var(--fs-body)" }}>
             <span style={{ color: "var(--progress)", display: "flex" }}><Icon name="refresh" size={15} /></span>
@@ -238,15 +268,15 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, tree, apps, selected, onOpen, onGet, onUpdate }: {
-  entries: RichEntry[]; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
+export function CatalogGrid({ entries, sources, tree, apps, selected, onOpen, onGet, onUpdate }: {
+  entries: RichEntry[]; sources?: Map<string, string[]>; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
   onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
 }) {
   const grid = useRovingGrid(entries.length);
   return (
     <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
       {entries.map((e, i) => (
-        <CatalogCard key={catalogKey(e)} entry={e} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+        <CatalogCard key={catalogKey(e)} entry={e} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
           tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
       ))}
     </div>
@@ -254,8 +284,8 @@ export function CatalogGrid({ entries, tree, apps, selected, onOpen, onGet, onUp
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
-  entry: RichEntry; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
+function CatalogCard({ entry: e, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
+  entry: WithSaved<RichEntry>; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
 }) {
   const status = entryStatus(e, tree);
   const dev = installedApp?.source === "dev";
@@ -281,6 +311,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
             : status?.kind === "danger" && !e.updateAvailable ? null
             : e.updateAvailable ? <Button size="sm" kind="primary" label={`Update ${e.name}`} tabIndex={tabIndex} onClick={onUpdate}>Update</Button>
             : status ? <Pill kind={status.kind} dot={status.kind === "ok"}>{status.text}</Pill>
+            : e.savedAt ? <Pill kind="warn">Offline</Pill>
             : <Button size="sm" label={`Get ${e.name}`} tabIndex={tabIndex} onClick={onGet}>Get</Button>}
         </>}
       </div>
@@ -289,6 +320,7 @@ function CatalogCard({ entry: e, tree, installedApp, onOpen, onGet, onUpdate, se
       <span style={{ flex: 1 }} />
       <div class="lib-tags">
         <Pill>{kindLabel(e)}</Pill>
+        {sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
     </div>

@@ -252,3 +252,9 @@
   text-align: start;
 }
 .lib-upd-name:hover { text-decoration: underline; }
+
+/* LIB-27: one line per catalogue source while one is offline (CatalogSources.tsx). */
+.lib-sources ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-1); }
+.lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
+.lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
+.lib-sources b { font-weight: var(--fw-semibold); }
