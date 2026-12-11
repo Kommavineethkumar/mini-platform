@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bootTable, type PackModule } from "../../bootPacks";
 import pearl from "../themes/pearl/theme.json";
 import * as themePack from "./themePack";
-import { PACK_BOOT_LS, PACK_STYLE_ID, applyThemePack, packLook, paintPack, parseThemePack, themePackCss, type ThemePack } from "./themePack";
+import { PACK_BOOT_V2_LS, PACK_STYLE_ID, applyThemePack, packLook, paintPack, parseThemePack, themePackCss, type ThemePack } from "./themePack";
 
 type Theme = Record<string, unknown>;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -116,7 +116,7 @@ describe("boot memory (spec 5.4)", () => {
     for (const a of [...document.documentElement.attributes]) document.documentElement.removeAttribute(a.name);
     localStorage.clear();
   });
-  const remembered = (): { attrs: Record<string, string>; css: string } => JSON.parse(localStorage.getItem(PACK_BOOT_LS) ?? "{}");
+  const remembered = (): { attrs: Record<string, string>; css: string } => JSON.parse(localStorage.getItem(PACK_BOOT_V2_LS) ?? "{}");
 
   it("keeps data-look, and the sheet with the look in it", () => {
     applyThemePack(marked);

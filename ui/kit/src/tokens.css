@@ -361,7 +361,7 @@ button, input, textarea, select {
    Text controls take min-height from the density tokens, so the text scale and a finger both grow them. The two that apps
    size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
    field still works, and no size of text is clipped. */
-.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
+.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--c-btn-r, var(--r-sm));display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
 .row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--c-row-r, var(--r-sm));color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
@@ -1116,7 +1116,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs { box-shadow: none; }
   :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button[aria-selected="true"] { background: var(--c-tab-sel-c); font-weight: 600; }
   :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
-  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--x-check-ring, var(--hair3)); box-sizing: border-box; }
   :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
   :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
   :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }

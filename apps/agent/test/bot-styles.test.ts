@@ -51,7 +51,7 @@ describe("the bot screens' styles", () => {
       for (const { selector, body } of rules) {
         expect(body, selector).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
         for (const size of body.matchAll(/font-size:\s*([^;]+)/g)) expect(size[1], selector).toMatch(/^var\(--fs-[a-z]+\)$/);
-        for (const r of body.matchAll(/border-radius:\s*([^;]+)/g)) expect(r[1], selector).toMatch(/^(var\(--r-[a-z0-9]+\)|0|50%)$/);
+        for (const r of body.matchAll(/border-radius:\s*([^;]+)/g)) expect(r[1], selector).toMatch(/^(var\(--r-[a-z0-9]+\)|var\(--c-[a-z]+-r, var\(--r-[a-z0-9]+\)\)|0|50%)$/);
       }
     });
   }

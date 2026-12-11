@@ -110,6 +110,7 @@ export function App() {
   /** The answer to a search, with the exact query it answers: it is shown only while the box still holds that query. */
   const [hits, setHits] = useState<{ query: string; list: SearchHit[]; error?: string } | null>(null);
   const [searchAttempt, setSearchAttempt] = useState(0);
+  const retryableSearch = useRef<NonNullable<typeof hits>>();
   const [save, setSave] = useState<SaveState>("idle");
   const [saveErr, setSaveErr] = useState<string | null>(null);
   /** Pre-mended (labs, STA-17): the three-part card for the failed save whose words `saveErr` holds right now. Drawn only while
@@ -526,9 +527,14 @@ export function App() {
     const stillHere = () => live && from === store.current && ws === workspace.current && ws === mini.context?.workspace;
     const t = setTimeout(() => {
       from.search(query).then((list) => { if (stillHere()) setHits({ query, list }); })
-        .catch((e) => { if (stillHere()) setHits({ query, list: [], error: explain(e) }); });
+        .catch((e) => {
+          if (!stillHere()) return;
+          const failure = { query, list: [], error: explain(e) };
+          retryableSearch.current = failure;
+          setHits(failure);
+        });
     }, 160);
-    return () => { live = false; clearTimeout(t); };
+    return () => { live = false; retryableSearch.current = undefined; clearTimeout(t); };
   }, [query, notes, searchAttempt]);
 
   // ---- navigation
@@ -1821,7 +1827,12 @@ export function App() {
           </div>}
           {!inTrash && hits?.query === query && hits.error && <div class="pad">
             <ErrorNote error={hits.error} />
-            <Button size="sm" icon="refresh" onClick={() => { setHits(null); setSearchAttempt(n => n + 1); }}>Retry search</Button>
+            <Button size="sm" icon="refresh" onClick={() => {
+              if (retryableSearch.current !== hits || workspace.current !== mini.context?.workspace) return;
+              retryableSearch.current = undefined;
+              setHits(null);
+              setSearchAttempt(n => n + 1);
+            }}>Retry search</Button>
           </div>}
           {inTrash && trashError !== null && <div class="pad">
             <ErrorNote error={`Could not verify Trash: ${trashError}`} />

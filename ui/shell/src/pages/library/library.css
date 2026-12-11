@@ -7,12 +7,12 @@
 }
 .lib-grid .lib-card {
   padding: var(--lb-pad-top) var(--lb-pad-x) var(--sp-25);
-  border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
   --lb-aw-a: light-dark(hsl(var(--h) 62% 55%), hsl(var(--h) 45% 40%));
   --lb-aw-b: light-dark(hsl(var(--h) 70% 90%), hsl(var(--h) 25% 24%));
 }
 /* The press area and the focus ring take the card's corners (the button itself has none to inherit). */
-.lib-grid .lib-open::after { border-radius: var(--r-md) var(--r-md) var(--r-lg) var(--r-lg); }
+.lib-grid .lib-open::after { border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-lg) var(--r-lg)); }
 /* Room for the name: the icon and the Get button share the top row, so a card narrower than --lb-card-min left the name a few letters ("Ag…"). A long name wraps to two lines before it is cut; the full name is the button's title. */
 .lib-grid[role="list"] { --lb-card-min: 220px; grid-template-columns: repeat(auto-fill, minmax(var(--lb-card-min), 1fr)); }
 /* WebKit does not clamp a <button> itself, so the clamp sits on a span inside it (B18). */
@@ -22,7 +22,7 @@
   position: absolute;
   inset: 0 0 auto 0;
   height: var(--lb-aw-height);
-  border-radius: var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg);
+  border-radius: var(--c-card-r, var(--r-md) var(--r-md) var(--r-2xl) var(--r-2xl) / var(--r-md) var(--r-md) var(--r-lg) var(--r-lg));
   background: repeating-linear-gradient(90deg, var(--lb-aw-a) 0 var(--lb-aw-stripe), var(--lb-aw-b) var(--lb-aw-stripe) calc(var(--lb-aw-stripe) * 2));
   pointer-events: none;
 }
@@ -42,7 +42,7 @@
   --pub-card-line-on: var(--accent);
   display: flex; flex-direction: column; gap: var(--sp-15);
 }
-.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--r-md); }
+.pub-scopes .pub-card { border: var(--bw) solid var(--pub-card-line); border-radius: var(--c-card-r, var(--r-md)); }
 .pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
 .pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
 .pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -74,8 +74,8 @@
   position: relative;
   display: flex; flex-direction: column; gap: var(--sp-15);
   padding: var(--sp-25);
-  border-radius: var(--r-lg);
-  background: var(--raised);
+  border-radius: var(--c-card-r, var(--r-lg));
+  background: var(--c-card-c, var(--raised));
   border: var(--bw) solid var(--line);
   transition: background var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease);
 }

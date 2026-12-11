@@ -239,7 +239,7 @@ describe("check (rows 29 and 30)", () => {
       expect(r.head).not.toMatch(/:checked/);
       expect(r.body).toContain("box-sizing: border-box");
     }
-    expect(declsOf(rules.find((r) => r.head.endsWith(":not([data-checked])")))).toBe("box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box");
+    expect(declsOf(rules.find((r) => r.head.endsWith(":not([data-checked])")))).toBe("box-shadow: none; border: 1.5px dashed var(--x-check-ring, var(--hair3)); box-sizing: border-box");
     expect(declsOf(rules.find((r) => r.head.endsWith("[data-checked]")))).toBe("border: 1.5px dashed transparent; box-sizing: border-box");
   });
 });

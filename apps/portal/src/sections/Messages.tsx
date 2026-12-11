@@ -275,7 +275,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
     let live = true;
     const h = msgs.open(id);
     handle.current = h;
-    setStatus("loading"); setError(""); setItems([]);
+    setStatus("loading"); setError(""); setItems([]); setOlder(false);
     const offs = [
       h.subscribe("message", (m) => setItems((l) => upsert(l, m))),
       h.subscribe("error", (f) => setFailed((x) => ({ ...x, [f.clientId]: plainText(f.error.message) }))),
@@ -298,21 +298,34 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
   // What is held now, for paging back several times in a row (a link to an old message) without a render in between.
   const held = useRef<ChatMessage[]>([]);
   held.current = items;
-  const loadOlder = async (): Promise<ChatMessage[] | null> => {
+  const olderFlight = useRef<{ handle: ConversationHandle; page: Promise<ChatMessage[] | null> }>();
+  const loadOlder = (): Promise<ChatMessage[] | null> => {
     const h = handle.current;
+    if (h && olderFlight.current?.handle === h) return olderFlight.current.page;
     const p = olderPage(oldestSeq(held.current));
-    if (!h || !p) { setMore(false); return null; }
+    if (!h || !p) { setMore(false); return Promise.resolve(null); }
     setOlder(true);
-    try {
-      const page = await h.history(p.since, p.limit);
-      const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
-      const r = mergeOlder(held.current, page, oldestSeq(held.current));
-      held.current = r.list;
-      setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
-      setMore(r.more);
-      requestAnimationFrame(() => { if (el) el.scrollTop = el.scrollHeight - before; });
-      return r.list;
-    } catch (e) { toast(explain(e), "error"); return null; } finally { setOlder(false); }
+    const readPage = Promise.resolve().then(async () => {
+      try {
+        const page = await h.history(p.since, p.limit);
+        if (handle.current !== h) return null;
+        const el = log.current, before = el ? el.scrollHeight - el.scrollTop : 0;
+        const r = mergeOlder(held.current, page, oldestSeq(held.current));
+        held.current = r.list;
+        setItems((l) => mergeOlder(l, page, oldestSeq(l)).list);
+        setMore(r.more);
+        requestAnimationFrame(() => { if (el && handle.current === h) el.scrollTop = el.scrollHeight - before; });
+        return r.list;
+      } catch (e) {
+        if (handle.current === h) toast(explain(e), "error");
+        return null;
+      } finally {
+        if (olderFlight.current?.handle === h) olderFlight.current = undefined;
+        if (handle.current === h) setOlder(false);
+      }
+    });
+    olderFlight.current = { handle: h, page: readPage };
+    return readPage;
   };
 
   // A link to one message: page back until it is there (or the thread starts), then show it.

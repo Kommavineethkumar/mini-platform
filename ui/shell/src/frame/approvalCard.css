@@ -1,5 +1,5 @@
 /* The approval card (TRUST-SPEC.md 5.1). Risk is an edge plus a word; Undo is a glyph plus words; colour is never alone. */
-.approval-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--bw-heavy)); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+.approval-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3) var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--bw-heavy)); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .approval-card::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: var(--r-2xs); background: var(--ok); }
 .approval-card.risk-medium::before { background: var(--warn); }
 .approval-card.risk-high::before { background: var(--danger); }
@@ -68,7 +68,7 @@
 .ac-sheet { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border-radius: var(--r-md); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
 .ac-sentence { font-weight: var(--fw-semibold); }
 .ac-chips { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
-.ac-chip { border: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--raised); box-shadow: inset 0 0 0 var(--bw) var(--hair); font: inherit; font-size: var(--fs-sm); }
+.ac-chip { border: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--raised)); box-shadow: var(--c-chip-sh, inset 0 0 0 var(--bw) var(--hair)); font: inherit; font-size: var(--fs-sm); }
 .ac-chip.on { box-shadow: 0 0 0 var(--bw-md) var(--sys-accent); font-weight: var(--fw-semibold); }
 .ac-sheet-row { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 /* A verb's box draws nothing: it only says the button in it is an approval verb, for the remote hand (@mini/types/remoteHand). */

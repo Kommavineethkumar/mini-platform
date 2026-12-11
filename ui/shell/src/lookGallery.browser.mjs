@@ -36,8 +36,8 @@ const MODES = ["light", "dark"];
 
 /** What the theme file asks for, in computed form (colours as Chrome writes them). */
 const WANT = {
-  light: { thumb: "rgb(255, 255, 255)", rowSel: "rgb(238, 238, 238)", rowSelTile: "rgb(255, 255, 255)", rowHover: "rgb(242, 242, 242)", ring: "rgb(108, 108, 108) 0px 0px 0px 1px" },
-  dark: { thumb: "rgb(46, 46, 46)", rowSel: "rgb(40, 40, 40)", rowSelTile: "rgb(46, 46, 46)", rowHover: "rgb(34, 34, 34)", ring: "rgb(153, 153, 153) 0px 0px 0px 1px" },
+  light: { thumb: "rgb(255, 255, 255)", rowSel: "rgb(238, 238, 238)", rowSelTile: "rgb(255, 255, 255)", rowHover: "rgb(242, 242, 242)", ring: "rgba(0, 0, 0, 0.06) 0px 0px 0px 1px" },
+  dark: { thumb: "rgb(46, 46, 46)", rowSel: "rgb(40, 40, 40)", rowSelTile: "rgb(46, 46, 46)", rowHover: "rgb(34, 34, 34)", ring: "rgba(255, 255, 255, 0.1) 0px 0px 0px 1px" },
 };
 const SIZE = { fine: "16x16", coarse: "20x20" };
 

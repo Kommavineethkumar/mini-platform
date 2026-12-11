@@ -258,9 +258,14 @@ describe("a thread", () => {
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
-    await act(async () => button(/^Show earlier messages$/).click());
+    await act(async () => {
+      const earlier = button(/^Show earlier messages$/);
+      earlier.click(); earlier.click();
+    });
     await settle();
-    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    expect(world.calls.filter(c => c[0] === "history" && c[1] === "c1" && c[2] === 0)).toEqual([
+      ["history", "c1", 0, 10],
+    ]);
     expect(items()[0]).toBe("message 1");
     expect(items()).toHaveLength(61);
     expect(button(/^Show earlier messages$/)).toBeUndefined();
@@ -575,7 +580,7 @@ it.each([true, false])("keeps a late conversation send refusal on its original v
   await open(/^Direct message: Bea Lund/);
   const message = () => {
     const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
-    if (!box) throw new Error("no Message box");
+    if (!box) throw new Error("the Message box is not on the page");
     return box;
   };
   await type(message(), "A private first conversation draft");
