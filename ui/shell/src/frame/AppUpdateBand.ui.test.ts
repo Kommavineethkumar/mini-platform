@@ -17,6 +17,7 @@ import { appUpdate } from "../state/appUpdate";
 
 let root: HTMLElement;
 const status = (available: boolean) => ({ current: "1.4.0", configured: true, enabled: true, checkedAt: 1, error: null,
+  stage: null, canDownload: false,
   available: available ? { version: "1.5.0", url: "https://example.invalid/r", prerelease: false, published: null } : null });
 
 beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); openCore.mockClear(); appUpdate.value = null; });
