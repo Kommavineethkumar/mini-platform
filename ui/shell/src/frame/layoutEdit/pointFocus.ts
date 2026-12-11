@@ -12,12 +12,12 @@ import type { PointFocusedMessage } from "@mini/types/pointParts";
 import { frameById, handleCentrally, post, type FrameCtx } from "../bridge";
 import { focused } from "../../state/store";
 import { canPoint, openPartByGesture, partElOf, pointPhase, pointTargets, startPointing } from "./point";
-import { clearFramePart, frameEl, framePartOf, paneItemOf, showFramePart } from "./pointFrame";
+import { clearFramePart, frameEl, framePartOf, frameItemOf, showFramePart } from "./pointFrame";
 
 /** How long the shell waits for an app frame to say which of its parts holds focus before it opens the pane's panel. */
 export const FOCUS_ANSWER_MS = 300;
 
-const bodyOf = (itemId: string, targets: readonly HTMLElement[]) => targets.find((el) => paneItemOf(el) === itemId) ?? null;
+const bodyOf = (itemId: string, targets: readonly HTMLElement[]) => targets.find((el) => frameItemOf(el) === itemId) ?? null;
 
 /**
  * The shell part the keyboard is in: the part around the focused element, the pane's body when focus is in an app frame (frames may
@@ -65,7 +65,7 @@ export function changeThis(origin?: Element | null): "part" | "asking" | "pointi
   if (pointPhase.peek() !== "off" || !canPoint()) return "none";
   const body = partOfFocus(origin === undefined ? document.activeElement : origin);
   if (!body) return startPointing("gesture") ? "pointing" : "none";
-  const itemId = paneItemOf(body);
+  const itemId = frameItemOf(body);
   const ctx = itemId ? frameById(itemId) : undefined;
   if (itemId && ctx?.ready && frameEl(itemId)) {
     const n = ++seq;

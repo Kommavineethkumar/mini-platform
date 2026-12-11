@@ -3392,6 +3392,8 @@ export class Controller {
     if (stop.kind === "files") return fail("A workspace file is not brought across. Ask in its room instead.");
     // Round forty-two: a tab or note the person put in another Room stays there; the one way is to ask in its Room.
     if (stop.kind === "panes") return fail("What you put in another room is not brought across. Ask in its room instead.");
+    // Round forty-seven: nor is a terminal session a run used in another Room.
+    if (stop.kind === "terminal") return fail("A terminal session is not brought across. Ask in its room instead.");
     const ctx = this.bringContext(run, room);
     say("bringing");
     try {
@@ -3423,7 +3425,7 @@ export class Controller {
     const run = this.state.runs[runId] ?? (await this.store.getRun(runId).catch(() => undefined));
     const stop = cleanStop(run?.steps.find((s) => s.id === stepId)?.customs);
     const room = roomOfContext(run?.context);
-    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.room === room.id || isHallway(room.id)) return false;
+    if (!run || !stop || !room || stop.kind === "results" || stop.kind === "notes" || stop.kind === "files" || stop.kind === "panes" || stop.kind === "terminal" || stop.room === room.id || isHallway(room.id)) return false;
     const r = await this.memory.peekAcross(stop.itemId, this.bringContext(run, room), { author: "person", chatId: run.conversationId }).catch((e) => ({ status: "refused" as const, reason: errMessage(e) }));
     if (r.status !== "ok") {
       this.set({ customs: { ...this.state.customs, [stepId]: { state: "failed", text: r.reason } } });
