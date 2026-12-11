@@ -47,9 +47,55 @@ export function movingSelectors(files: CssFile[]): { f: string; sel: string }[] 
     }));
 }
 
-/** "<f>: <sel>" for every moving selector without a reduced entry in the given form ("own" = Mini's Reduced, "system" = the OS setting), sorted. */
+// The leading `:root` compound of a selector: `:root` (optionally `html:root`) followed by attribute selectors and `:not(...)`s,
+// then a descendant combinator and the rest. `[data-motion="reduced"]` and `:not([data-motion="full"])` are the two motion
+// markers; every other token ("[data-frame=\"dial\"]", "[data-pack-working]", ...) is a scope.
+const ROOT = /^(?:html)?:root((?:\[[^\]]*\]|:not\(\[[^\]]*\]\))*)\s+(\S[\s\S]*)$/;
+const TOKEN = /\[[^\]]*\]|:not\(\[[^\]]*\]\)/g;
+const norm = (s: string) => s.replace(/\s+/g, " ").replace(/'/g, '"').trim();
+const MOTION_OWN = '[data-motion="reduced"]';
+const MOTION_SYSTEM = ':not([data-motion="full"])';
+interface Split { scopes: string[]; motion: string[]; rest: string }
+function split(sel: string): Split {
+  const m = ROOT.exec(norm(sel));
+  if (!m) return { scopes: [], motion: [], rest: norm(sel) };
+  const tokens = present(m[1]).match(TOKEN) ?? [];
+  const isMotion = (t: string) => t.includes("data-motion");
+  return { scopes: tokens.filter((t) => !isMotion(t)), motion: tokens.filter(isMotion), rest: norm(present(m[2])) };
+}
+
+/**
+ * "<f>: <sel>" for every moving selector without a reduced entry in the given form ("own" = Mini's Reduced, "system" = the OS
+ * setting), sorted.
+ *
+ * Matching rule. A moving selector is covered when EVERY one of its `:is()` expansions is covered. Both sides are split into
+ * comma-listed selectors and `:is()` expansions, and each into (scopes, rest): a leading `:root`/`html:root` compound gives its
+ * attribute selectors other than the motion one as `scopes`, and what follows the compound as `rest` (no `:root` compound: no
+ * scopes, rest = the whole selector). A reduced selector is a reduced form for the given form only if its compound carries exactly
+ * the form's motion marker (`[data-motion="reduced"]` for own, `:not([data-motion="full"])` for system), in any position among
+ * the attributes, and its rule sets `transition`. A reduced selector covers a moving one when the rests are equal and every
+ * scope of the reduced selector is also a scope of the moving one. So a frame-scoped reduced form covers moving rules under that
+ * frame only (a rule with more scopes than the reduced form is still covered); it never excuses an unscoped rule, nor another
+ * frame's. An unscoped reduced form covers a scoped moving rule with the same rest. The old exact match (the reduced remainder
+ * equals the whole moving selector) is kept too.
+ */
 export function missingReduced(files: CssFile[], form: "own" | "system"): string[] {
   const prefix = form === "own" ? FORM_A : FORM_B;
-  const have = new Set(rulesOf(files).filter((r) => r.sel.includes(prefix.trim()) && /transition/.test(r.body)).flatMap((r) => commas(r.sel).flatMap((s) => s.startsWith(prefix) ? expand(s.slice(prefix.length)) : [])));
-  return movingSelectors(files).filter((m) => !(have.has(m.sel) || expand(m.sel).some((e) => have.has(e)))).map((m) => `${m.f}: ${m.sel}`).sort();
+  const marker = form === "own" ? MOTION_OWN : MOTION_SYSTEM;
+  const reduced = rulesOf(files).filter((r) => r.sel.includes("data-motion") && /transition/.test(r.body));
+  const exact = new Set<string>();
+  const forms: Split[] = [];
+  for (const r of reduced) for (const s of commas(r.sel)) {
+    if (s.startsWith(prefix)) for (const e of expand(s.slice(prefix.length))) exact.add(e);
+    for (const e of expand(s)) {
+      const sp = split(e);
+      if (sp.motion.length === 1 && sp.motion[0] === marker) forms.push(sp);
+    }
+  }
+  const covered = (alt: string) => {
+    if (exact.has(alt)) return true;
+    const m = split(alt);
+    return forms.some((r) => r.rest === m.rest && r.scopes.every((t) => m.scopes.includes(t)));
+  };
+  return movingSelectors(files).filter((m) => !(exact.has(m.sel) || expand(m.sel).every(covered))).map((m) => `${m.f}: ${m.sel}`).sort();
 }
