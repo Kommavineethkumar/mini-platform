@@ -1,16 +1,20 @@
-// Local workspaces: create, rename, set folder, delete. They never leave this Mac.
+// Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
+// They never leave this Mac.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, textPx } from "@mini/kit";
+import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
 import { api } from "../../api/client";
 import { refreshContexts, switchContext } from "../../state";
 import { current } from "../../state/environments";
+import { addedBackText, BOTH_TEXT, CHOICE_TEXT, deleteConfirmed, keptSub, removedText, type RemoveChoice } from "../../state/keptWorkspaces";
+import { addBackWorkspace, forgetKept, keptWorkspaces, removeLocalWorkspace, restoreKept } from "../../state/keptWorkspacesStore";
 import { useContexts } from "../common/data";
+import { humanError } from "../common/errors";
 import { useAction } from "../common/hooks";
 import { teamGaps } from "../common/teamLogic";
 import { TeamWorkspace } from "../common/TeamWorkspace";
 import { ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, SectionHead, RowMenu, Setting, SettingGroup } from "./SettingsUi";
 import { folderPickFrom, validateWorkspace, type WsForm } from "./workspacesLogic";
 
 type Local = { id: string; name: string; folder?: string };
@@ -19,7 +23,6 @@ export function Workspaces(props: PageProps) {
   const tree = useContexts();
   const [edit, setEdit] = useState<{ ws?: Local; pickFolder?: boolean } | undefined>();
   const [del, setDel] = useState<Local | undefined>();
-  const act = useAction();
   const t = tree.data;
   // An app's "Choose folder" (Files with no folder, APP-FILES-07) opens this page on one workspace's folder field:
   // params {edit: <workspace id>, focus: "folder"}. Each such opening is taken once, when the workspaces are known.
@@ -52,12 +55,13 @@ export function Workspaces(props: PageProps) {
               {t.active.workspace === w.id ? <Pill kind="ok" dot>Open</Pill> : <Button size="sm" onClick={() => void switchContext({ workspace: w.id })}>Open</Button>}
               <RowMenu label={`Workspace ${w.name}`} items={[
                 { text: "Rename or set folder", icon: "edit", run: () => setEdit({ ws: w }) },
-                { text: "Delete", icon: "trash", danger: true, run: () => { act.setError(undefined); setDel(w); } },
+                { text: "Remove…", icon: "trash", danger: true, run: () => setDel(w) },
               ]} />
             </div>
           ))
         )}
       </SettingGroup>
+      <KeptWorkspaces toast={props.toast} />
       {teamGaps(t).map((g) => (
         <SettingGroup id={`team-${g.account.id}-${g.kind === "no-org" ? "org" : g.org.id}`} title={g.kind === "no-org" ? `Team on ${g.account.portalUrl.replace(/^https?:\/\//, "")}` : g.org.name}>
           <div style={{ padding: "var(--sp-2) 0 var(--sp-35)" }}><TeamWorkspace gap={g} onDone={() => props.toast("Team workspace created")} /></div>
@@ -65,13 +69,7 @@ export function Workspaces(props: PageProps) {
       ))}
 
       {edit && <WorkspaceDialog ws={edit.ws} pickFolder={edit.pickFolder} names={names} onClose={() => setEdit(undefined)} onSaved={(msg) => { setEdit(undefined); props.toast(msg); void refreshContexts(); }} />}
-      {del && (
-        <ConfirmDialog title={`Delete ${del.name}?`} sub="Its saved layout is removed. Files in its folder are not touched." confirm="Delete workspace" danger busy={act.busy} error={act.error} onClose={() => setDel(undefined)}
-          disabled={t.local.length <= 1}
-          onConfirm={async () => { const ok = await act.run(() => api.deleteLocalWorkspace(del.id)); if (ok !== undefined) { setDel(undefined); props.toast("Workspace deleted"); await refreshContexts(); if (t.active.workspace === del.id) { const next = t.local.find((w) => w.id !== del.id); if (next) void switchContext({ workspace: next.id }); } } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>{t.local.length <= 1 ? "It is your only local workspace, so it cannot be deleted. Create another first." : "Apps installed just for this workspace stay installed for you."}</div>
-        </ConfirmDialog>
-      )}
+      {del && <RemoveWorkspaceDialog ws={del} only={t.local.length <= 1} onClose={() => setDel(undefined)} toast={props.toast} onRemoved={() => setDel(undefined)} />}
     </>
   );
 }
@@ -98,5 +96,84 @@ function WorkspaceDialog({ ws, pickFolder, names, onClose, onSaved }: { ws?: Loc
       <div ref={folderBox}><Field label="Folder (optional)" value={f.folder} onInput={(v) => setF({ ...f, folder: v })} mono error={errs.folder} placeholder="~/projects/mini" onEnter={pickFolder ? save : undefined} hint={current.value.kind === "remote" ? `Path on ${current.value.name}` : "Apps that work with files start in this folder."} /></div>
       <ErrorNote error={act.error} />
     </Dialog>
+  );
+}
+
+type Toast = PageProps["toast"];
+
+/** Flow ACC-08: what happens to a removed workspace's data, keep (default, with Undo) or delete (after typing its name). */
+function RemoveWorkspaceDialog({ ws, only, onClose, onRemoved, toast }: { ws: Local; only: boolean; onClose: () => void; onRemoved: () => void; toast: Toast }) {
+  const [choice, setChoice] = useState<RemoveChoice>("keep");
+  const [typed, setTyped] = useState("");
+  const act = useAction();
+  const ready = !only && (choice === "keep" || deleteConfirmed(typed, ws.name));
+  const remove = async () => {
+    if (!ready || act.busy) return;
+    const r = await act.run(() => removeLocalWorkspace(ws, choice));
+    if (r === undefined) return;
+    onRemoved();
+    const kept = r.kept;
+    if (!kept) { toast(removedText("delete", ws.name)); return; }
+    toast(removedText("keep", ws.name), {
+      label: "Undo",
+      run: () => {
+        addBackWorkspace(kept.key, { open: r.wasOpen })
+          .then((b) => toast(addedBackText(kept.name, b.name, b.folderGone)))
+          .catch((e) => toast(humanError(e), undefined, "error"));
+      },
+    });
+  };
+  return (
+    <ConfirmDialog title={`Remove “${ws.name}”?`} sub={only ? undefined : "Choose what happens to its data."} confirm={choice === "delete" ? "Remove and delete data" : "Remove workspace"} danger
+      busy={act.busy} error={act.error} onClose={onClose} disabled={!ready} onConfirm={() => void remove()}>
+      {only ? <div style={{ fontSize: "var(--fs-body)" }}>It is your only local workspace, so it cannot be removed. Create another first.</div> : (
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+          <div role="radiogroup" aria-label="What happens to its data" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
+            {(["keep", "delete"] as const).map((c) => (
+              <Choice key={c} name={`remove-${c}`} selected={choice === c} onClick={() => { setChoice(c); act.setError(undefined); }} title={CHOICE_TEXT[c].label} sub={CHOICE_TEXT[c].sub}
+                lead={<span style={{ color: c === "delete" ? "var(--danger)" : "var(--muted)", display: "flex" }}><Icon name={c === "delete" ? "trash" : "folder"} size={16} /></span>} />
+            ))}
+          </div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{BOTH_TEXT}</div>
+          {choice === "delete" && (
+            <Field label={`Type “${ws.name}” to delete its data`} value={typed} onInput={setTyped} autoFocus onEnter={() => void remove()}
+              hint="This cannot be undone." />
+          )}
+        </div>
+      )}
+    </ConfirmDialog>
+  );
+}
+
+/** Removed workspaces whose data is kept on this Mac: Add back, or Forget (with Undo). Hidden when there are none. */
+function KeptWorkspaces({ toast }: { toast: Toast }) {
+  const list = keptWorkspaces.value;
+  const [busy, setBusy] = useState<string | undefined>();
+  if (!list.length) return null;
+  const now = Date.now();
+  const addBack = async (key: string, name: string) => {
+    setBusy(key);
+    try { const b = await addBackWorkspace(key); toast(addedBackText(name, b.name, b.folderGone), { label: "Open", run: () => void switchContext({ workspace: b.id }) }); }
+    catch (e) { toast(humanError(e), undefined, "error"); }
+    finally { setBusy(undefined); }
+  };
+  const forget = (key: string) => {
+    const e = forgetKept(key);
+    if (e) toast(`Forgot “${e.name}”. It cannot be added back now.`, { label: "Undo", run: () => restoreKept(e) });
+  };
+  return (
+    <SettingGroup id="kept-workspaces" title="Removed, kept on this Mac" sub="Their name, folder and layout, so you can add them back. Files in their folders were never touched.">
+      {list.map((e) => (
+        <div class="set-row set-row-inline" data-setting={`kept-${e.key}`}>
+          <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>
+          <div class="tx">
+            <div class="ti">{e.name}</div>
+            <div class="su mono">{keptSub(e, now)}</div>
+          </div>
+          <Button size="sm" disabled={busy !== undefined} onClick={() => void addBack(e.key, e.name)}>{busy === e.key ? "Adding back..." : "Add back"}</Button>
+          <RowMenu label={`Removed workspace ${e.name}`} items={[{ text: "Forget it", icon: "trash", danger: true, run: () => forget(e.key) }]} />
+        </div>
+      ))}
+    </SettingGroup>
   );
 }
