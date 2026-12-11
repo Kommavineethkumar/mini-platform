@@ -119,6 +119,12 @@ it("shows a manually written preview and sends only after the explicit second st
   await click("Review offer");
   expect(panel.textContent).toContain(copy.question);
   expect(posts(f.request)).toHaveLength(0);
+  const oldSend = need([...panel.querySelectorAll("button")].find((b) => b.textContent === "Send offer"), "previous Send");
+  const edit = need([...panel.querySelectorAll("button")].find((b) => b.textContent === "Edit offer"), "Edit offer");
+  await act(async () => { edit.click(); oldSend.click(); });
+  expect(posts(f.request)).toHaveLength(0);
+  expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+  await click("Review offer");
   await click("Send offer");
   await vi.waitFor(() => expect(panel.textContent).toContain("Portal: offered"));
   expect(posts(f.request)).toHaveLength(1);
