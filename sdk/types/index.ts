@@ -910,6 +910,10 @@ export type BridgeMessage =
   // hands the question to the Agent there as an unsent draft (`view.params {prefill, source: "customs"}`). Any other app is refused.
   | { mini: 1; type: "room.ask"; id: string; room: string; text: string }
   | { mini: 1; type: "room.ask.result"; re: string; ok: boolean; reason?: RoomAskRefusal }
+  // Kin (labs, core setting `labs.kin`): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail. The tab and a
+  // token the shell gave that Browser frame for it with `command labs.kin.page {tabId, rows}`, never a row id; the shell opens
+  // the row as pressing it in the sidebar does, only from that Browser frame, for its tab still in front, with the lab on.
+  | { mini: 1; type: "kin.open"; tabId: string; ref: string }
   // Widget suggestions (AK10, CONTRACT § 3.7): an app → shell `widgets.suggest` (answered with `widgets.suggest.result {re, accepted, reason?}`);
   // shell → the Dashboard `suggestions {cards}` (names and a reason, never data), and the Dashboard → shell `suggestion.act` and `suggestions.watch`.
   | { mini: 1; type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: "glance" }
