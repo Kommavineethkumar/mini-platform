@@ -18,7 +18,7 @@ const fixtures: Fixture[] = [];
 type Reply = { jointRun?: { events: { kind: string; by: string }[] }; jointRuns?: { settlementReview?: unknown }[] };
 
 const fx = vi.hoisted(() => ({ request: vi.fn(), saved: new Map<string, unknown>(), context: { workspace: "joint-fixture" }, device: {} as { kv?: Kv }, account: "requester", org: "org", person: "asker" }));
-vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, me: { user: { id: fx.person } }, role: "member", isOperator: false }) }));
+vi.mock("./session", () => ({ useSession: () => ({ account: fx.account, org: { id: fx.org }, me: { user: { id: fx.person } }, role: "member", isOperator: false, nameOf: (id: string) => id }) }));
 vi.mock("@mini/sdk", async orig => ({ ...(await orig<object>()), mini: { context: fx.context, portal: { request: fx.request }, kv: {
   get: async (key: string, workspace: string) => fx.device.kv ? fx.device.kv.get(key, workspace) : fx.saved.get(workspace + key),
   compareExchange: async (key: string, before: unknown, after: unknown, workspace: string) => {
