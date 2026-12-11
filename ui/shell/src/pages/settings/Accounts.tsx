@@ -14,6 +14,8 @@ import { accountStatus, connectBody, connectDoneText, connectLabel, normalisePor
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
+import { labDoor } from "../../state/labSignals";
+import { inviteCard } from "../../state/orgJoin";
 
 export function Accounts(props: PageProps) {
   const tree = useContexts();
@@ -218,6 +220,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
+      {f.mode === "invite" && !labDoor.value && <InviteCardView invite={inv} portal={f.portal} />}
       {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
@@ -230,6 +233,27 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
       {c.error && c.detail && <details class="muted" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono">{c.detail}</span></details>}
     </div>
+  );
+}
+
+/**
+ * Before Join, what the invite itself says (flow ACC-03): the portal it points at, and plainly what an invite link does not
+ * carry. Built from the pasted text alone; nothing is read from the portal. With The door on (Labs), the door shows instead.
+ */
+export function InviteCardView({ invite, portal }: { invite: ReturnType<typeof parseInvite>; portal: string }) {
+  const card = inviteCard(invite, normalisePortalUrl(portal));
+  if (!card) return null;
+  return (
+    <section class="invite-card" aria-label="Your invite" data-invite-card
+      style={{ display: "grid", gap: "var(--sp-1)", padding: "var(--sp-2) var(--sp-25)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
+      <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="org" size={13} />Your invite</div>
+      {card.rows.length > 0 && (
+        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "var(--sp-05) var(--sp-2)" }}>
+          {card.rows.map((r) => [<dt key={`${r.label}-t`} class="muted">{r.label}</dt>, <dd key={`${r.label}-d`} style={{ margin: 0 }} class="ell">{r.value}</dd>])}
+        </dl>
+      )}
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.note}</div>
+    </section>
   );
 }
 

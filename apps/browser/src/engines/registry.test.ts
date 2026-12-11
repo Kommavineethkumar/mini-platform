@@ -73,3 +73,46 @@ it("only takes its own site-rule key, app and workspace as a rules change", () =
   expect(R.rulesChangedElsewhere({ ...ok, workspace: "local:work" }, "dev.mini.browser", "local:me")).toBe(false);
   expect(R.rulesChangedElsewhere(null, "dev.mini.browser", "local:me")).toBe(false);
 });
+
+it("Always on the question saves the site rule and the answer; changing or removing the rule drops the answer (ENG-06)", async () => {
+  const kv = new Map<string, unknown>([["browser.siteEngines", { "other.example": "system" }]]);
+  get.mockImplementation(async (key?: unknown) => kv.get(key as string));
+  set.mockImplementation(async (key: string, value: unknown) => { kv.set(key, JSON.parse(JSON.stringify(value))); });
+  try {
+    await R.loadRules(); await R.loadAlways();
+    await R.alwaysOpen("www.Meet.example", "chromium");
+    expect(kv.get("browser.siteEngines")).toEqual({ "other.example": "system", "meet.example": "chromium" });
+    expect(kv.get("browser.siteEnginesAlways")).toEqual({ "meet.example": "chromium" });
+    expect(R.alwaysSite("https://meet.example/room", "chromium")).toBe(true);
+    // Pointed at another engine from the site menu: the question comes back.
+    await R.saveRule("meet.example", "webkit-pack");
+    expect(kv.get("browser.siteEnginesAlways")).toEqual({});
+    expect(R.alwaysSite("https://meet.example/room", "webkit-pack")).toBe(false);
+    // Settings removes the rule (ENG-07) while this view runs: the answer goes with it.
+    await R.alwaysOpen("meet.example", "chromium");
+    kv.set("browser.siteEngines", { "other.example": "system" });
+    R.startEngineEvents();
+    listeners.get("storage.changed")?.({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEngines" });
+    await vi.waitFor(() => expect(kv.get("browser.siteEnginesAlways")).toEqual({}));
+    expect(R.alwaysRules.value).toEqual({});
+  } finally { get.mockReset(); set.mockReset(); get.mockImplementation(async () => savedRules); }
+});
+
+it("does not claim Always was saved when storage refuses (ENG-06)", async () => {
+  const kv = new Map<string, unknown>();
+  get.mockImplementation(async (key?: unknown) => kv.get(key as string));
+  set.mockImplementation(async (key: string, value: unknown) => { if (key === "browser.siteEnginesAlways") throw new Error("Storage unavailable"); kv.set(key, value); });
+  try {
+    await R.loadRules(); await R.loadAlways();
+    await expect(R.alwaysOpen("meet.example", "chromium")).rejects.toThrow("Storage unavailable");
+    expect(R.alwaysSite("https://meet.example/", "chromium")).toBe(false);
+  } finally { get.mockReset(); set.mockReset(); get.mockImplementation(async () => savedRules); }
+});
+
+it("re-reads the Always answers when another view writes them", async () => {
+  R.startEngineEvents();
+  savedRules = { "meet.example": "chromium" };
+  listeners.get("storage.changed")?.({ appId: "dev.mini.browser", workspace: "local:me", key: "browser.siteEnginesAlways" });
+  await vi.waitFor(() => expect(R.alwaysRules.value).toEqual({ "meet.example": "chromium" }));
+  expect(R.rulesChangedElsewhere({ appId: "dev.mini.browser", workspace: "local:work", key: "browser.siteEnginesAlways" }, "dev.mini.browser", "local:me", "browser.siteEnginesAlways")).toBe(false);
+});

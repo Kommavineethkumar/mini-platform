@@ -116,10 +116,11 @@ export function createHost(mini: Mini, getSettings: () => VoiceSettings): Host {
         return r.output as { status?: string; text?: string };
       });
     },
-    async getRun(id) {
-      const result = await mini.invoke("agent.run.get.v1", { task: id });
+    async getRun(id, o) {
+      // `card` only for per-step narration (Labs): the plan's step titles and the current one, never what a step read or wrote.
+      const result = await mini.invoke("agent.run.get.v1", { task: id, ...(o?.card ? { card: true } : {}) });
       if (result.status !== "ok") throw new Error("The Agent run is unavailable.");
-      return result.output as { status: string; text?: string };
+      return result.output as { status: string; text?: string; card?: unknown };
     },
     async cancelRun(runId) {
       // Always by id: without one the Agent stops whichever run is newest, which may not be ours.

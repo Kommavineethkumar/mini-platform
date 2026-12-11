@@ -51,6 +51,10 @@ it("finds a row by its id, scrolls to it and flashes it once", () => {
 it("reads Voice's settings the way the app does, and merges without dropping what it already had", () => {
   expect(readVoicePrefs(undefined)).toMatchObject({ speakReplies: true, rate: 1, noiseGate: true, narrate: true, wake: "listen" });
   expect(readVoicePrefs({ rate: 9, wake: "tap", noiseGate: "yes", voice: 3 })).toMatchObject({ rate: 2, wake: "tap", noiseGate: true, voice: "" });
+  // VOI-04: one line unless Each step is saved; the Labs switch "Narrate each step" is Voice's own setting, off unless saved true.
+  expect(readVoicePrefs(undefined)).toMatchObject({ narration: "line", labsNarrateSteps: false });
+  expect(readVoicePrefs({ narration: "steps", labsNarrateSteps: true })).toMatchObject({ narration: "steps", labsNarrateSteps: true });
+  expect(readVoicePrefs({ narration: "every", labsNarrateSteps: 1 })).toMatchObject({ narration: "line", labsNarrateSteps: false });
   expect(mergeVoiceSettings({ shortcut: "Mod+Shift+KeyM", language: "de-DE" }, { rate: 1.2 })).toEqual({ shortcut: "Mod+Shift+KeyM", language: "de-DE", rate: 1.2 });
   expect(engineOptions([{ id: "oa" }], "gone").map((o) => o.value)).toEqual(["", "browser", "oa", "gone"]);
 });

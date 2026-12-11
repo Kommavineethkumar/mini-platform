@@ -7,11 +7,11 @@ import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type Age
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
 import { face, initial, isOpen, reduce, type Event } from "./core/session";
-import { effectiveLanguage } from "./core/settings";
+import { effectiveLanguage, narratesSteps } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
 import { CLOSING_WARN_MS } from "./core/liveBits";
-import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
+import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -40,7 +40,8 @@ export interface Platform {
   botPictures?(bots: BotTarget[], have?: Record<string, string>): Promise<Record<string, string>>;
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
-  getRun?(id: string): Promise<{ status: string; text?: string }>;
+  /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
+  getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
   cancelRun?(runId: string): Promise<void>;
   /** Open the Agent panel with the message (`openView`). */
@@ -161,6 +162,8 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { if (s.mode === "toggle") void this.stop(); return; }
+    // Barge-in (VOI-04): starting to talk silences Mini at once, before the microphone is even asked for.
+    this.bargeIn();
     if (this.starting) return;
     if (s.phase === "thinking") this.interruptThinking();
     this.pressedAt = this.p.now();
@@ -187,6 +190,7 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { void this.stop(); return; }
+    this.bargeIn();
     if (this.starting) return;
     if (s.phase === "thinking") this.interruptThinking();
     if (s.phase === "off") { void this.start("orb"); return; }
@@ -482,6 +486,7 @@ export class VoiceController {
     let stopWaiting!: () => void;
     const stopped = new Promise<typeof stop>((resolve) => { stopWaiting = () => resolve(stop); });
     const cancelDeadline = p.after(25_000, stopWaiting);
+    const steps = new StepNarration();
     let cancelPoll: (() => void) | undefined;
     // What the Agent does for us: once asked, a headless run exists (it may not be listed yet) until the ask returns.
     let asked = false;
@@ -538,8 +543,10 @@ export class VoiceController {
         }
         if (mine !== this.session) return;
         if (runId) {
-          const run = await whileRunning(p.getRun!(runId).catch(() => undefined));
+          const perStep = narratesSteps(p.settings());
+          const run = await whileRunning(p.getRun!(runId, perStep ? { card: true } : undefined).catch(() => undefined));
           if (run === stop || run === finished) break;
+          if (perStep && run?.status === "running" && mine === this.session) this.narrateStep(steps, run.card);
           if (run && (run.status === "waiting" || run.status === "done" || run.status === "error" || run.status === "stopped")) { outcome = run; break; }
         }
         if (mine !== this.session || outcome || failure) continue;
@@ -626,10 +633,24 @@ export class VoiceController {
   /** One short line while the agent works ("On it."), if the person wants it and Mini can speak. Cut short by the reply. */
   private narrate(text: string) {
     const settings = this.p.settings();
-    const tts = this.p.tts;
-    if (!settings.narrate || !settings.speakReplies || !tts) return;
+    if (!settings.narrate || !settings.speakReplies || !this.p.tts) return;
     const line = acknowledgement(text);
-    if (!line) return;
+    if (line) this.speakAside(line);
+  }
+
+  /** Per-step narration (VOI-04, Labs "Narrate each step"): the run's current step, when it is new and there is room to say it. */
+  private narrateStep(steps: StepNarration, card: unknown) {
+    const settings = this.p.settings();
+    if (!settings.speakReplies || !this.p.tts || this.s.phase !== "thinking") return;
+    const line = steps.next(card, this.p.now(), this.speaking);
+    if (line) this.speakAside(line);
+  }
+
+  /** Say a line while the agent works (shown by presenters too). The reply, a press or the end of the session cuts it short. */
+  private speakAside(line: string) {
+    const settings = this.p.settings();
+    const tts = this.p.tts;
+    if (!tts) return;
     this.narrationSink?.(line);
     this.rememberSpoken(line);
     const token = ++this.speakToken;
@@ -656,6 +677,12 @@ export class VoiceController {
   }
 
   stopSpeaking() { this.stopSpeechOutput(); }
+  /**
+   * Barge-in (VOI-04): the person starts to talk (the Talk shortcut goes down, the orb is pressed), so whatever Mini is saying stops now,
+   * not once the microphone is open. Voice never listens while Mini speaks (it stops speaking first), so speech it detects can't
+   * interrupt; a press can, and does at once.
+   */
+  private bargeIn() { if (this.speaking) this.stopSpeechOutput(); }
   private stopSpeechOutput() {
     this.speakToken++;
     this.p.tts?.cancel();
