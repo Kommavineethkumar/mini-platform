@@ -1,4 +1,4 @@
-// K2 of docs/superpowers/plans/2026-12-11-theme-format-2.md: every hooked row of the slot table (spec 2.1) is declared as exactly
+// K2 and K3 of docs/superpowers/plans/2026-12-11-theme-format-2.md: every hooked row of the slot table (spec 2.1) is declared as exactly
 // `var(--c-NAME, <today's literal>)` by the named selector, the kit reads no variable outside the table, and the one rule K2 adds
 // (the dark thumb under forced colours) restores the literal.
 import { readdirSync, readFileSync } from "node:fs";
@@ -94,6 +94,13 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [6, ".mini-seg > button", "border-radius", "thumb-r", "var(--r-sm)"],
   [7, ".mini-seg .thumb", "box-shadow", "thumb-sh", "var(--pill-shadow)"],
   [7, ".mini-seg [data-fallback]", "box-shadow", "thumb-sh", "var(--pill-shadow)"],
+  [8, ".mini-lr", "border-radius", "row-r", "var(--r-sm)"],
+  [8, ".mini-lr-main", "border-radius", "row-r", "var(--r-sm)"],
+  [9, ".mini-lr[data-interactive]:hover", "background", "row-hov-c", "var(--hover)"],
+  [10, ".mini-lr[data-selected]", "background", "row-sel-c", "var(--sel)"],
+  [10, ".mini-lr[data-selected][data-interactive]:hover", "background", "row-sel-c", "var(--sel-strong)"],
+  [10, '[data-material="liquid"] .mini-lr[data-selected]', "background", "row-sel-c", "var(--sel-strong)"],
+  [10, '[data-material="liquid"] .mini-lr[data-selected][data-interactive]:hover', "background", "row-sel-c", "var(--sel-strong-line)"],
   [14, ".mini-tile", "background", "tile-c", "var(--raised)"],
   [15, ".mini-tile", "border-radius", "tile-r", "8px"],
   [16, ".mini-tile", "box-shadow", "tile-sh", "var(--pill-shadow)"],
