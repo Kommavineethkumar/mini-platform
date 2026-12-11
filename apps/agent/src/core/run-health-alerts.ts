@@ -184,8 +184,9 @@ async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire">, candidates: A
 }
 
 async function forgetBots(kv: KvStore, items: readonly Observed[]): Promise<void> {
-  for (const o of items) {
-    const key = alertBotKey(o.bot.id);
+  // The device's notice record goes with the switch too, so turning it back on starts from nothing; it is dropped even when there are no bots to look at.
+  const keys = [...items.map((o) => alertBotKey(o.bot.id)), ALERT_DEVICE_KEY];
+  for (const key of keys) {
     try { if ((await kv.get<unknown>(key)) != null) await dropKey(kv, key); } catch { /* one key that cannot be removed does not stop the others */ }
   }
 }

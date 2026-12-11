@@ -75,6 +75,29 @@ describe("the alert observer", () => {
     expect(r.fired).toEqual(["circuit_opened"]);
   });
 
+  it("1c: turning alerts off forgets the device record too, and with nothing stored nothing is written or deleted", async () => {
+    const r = rig();
+    const on = { alerts: true };
+    const deps = () => r.deps({ enabled: async () => ({ health: true, alerts: on.alerts }) });
+    await observeBot(deps(), bot("b1"));
+    r.state.now = T0 + 10;
+    expect(await observeBot(deps(), bot("b1", open(T0 + 5)))).toBe("sent");
+    expect(r.kv.data.has(ALERT_DEVICE_KEY)).toBe(true);
+    expect(r.kv.data.has(alertBotKey("b1"))).toBe(true);
+    on.alerts = false;
+    r.state.now = T0 + 20;
+    await observeBot(deps(), bot("b1", open(T0 + 5)));
+    expect(r.kv.data.has(alertBotKey("b1"))).toBe(false);
+    expect(r.kv.data.has(ALERT_DEVICE_KEY)).toBe(false);
+    // nothing stored: no write, no delete
+    const set = vi.spyOn(r.kv, "set");
+    const del = vi.spyOn(r.kv, "delete");
+    await observeBot(deps(), bot("b1", open(T0 + 5)));
+    await observeBots(deps(), []);
+    expect(set).not.toHaveBeenCalledWith(ALERT_DEVICE_KEY, expect.anything());
+    expect(del).not.toHaveBeenCalled();
+  });
+
   it("2: with run health off nothing is recorded, no Issue and no alert state", async () => {
     const r = rig({ health: false });
     expect(await observeBot(r.deps(), bot("b1", open(500)), failed("r1", "trigger:t1"))).toBe("off");
