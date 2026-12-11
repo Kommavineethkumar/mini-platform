@@ -1,7 +1,7 @@
 // A bot's run ledger: what fired it, what it cost and how it ended, newest first. Any run can be replayed (as a dry
 // run, or for real) or put on the Test Bench with the payload it was fired with.
 import { Button, Chip, Spinner } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { BotRunEntry, Conversation } from "../../core/types";
 import { stampText } from "../bot";
 import { dur, kTokens, openRun } from "../common";
@@ -15,6 +15,8 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
   const [ledger, setLedger] = useState<BotLedger | undefined>();
   const [busy, setBusy] = useState("");
   const pending = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>();
   const [failed, setFailed] = useState<string | undefined>();
   const [rev, setRev] = useState(0);
@@ -25,24 +27,26 @@ export function RunLedger({ c, s, conv, onLoad }: { c: Controller; s: UiState; c
     return () => { on = false; };
   }, [conv.id, rev, running, s.tasks.runs.length]);
   const act = async (e: BotRunEntry, what: "load" | "dry" | "live", fn: () => Promise<string>) => {
-    if (pending.current || (what === "live" && running)) return;
+    if (!live.current || pending.current || (what === "live" && running)) return;
     pending.current = true;
     setBusy(`${what}:${e.runId}`);
     setNote(undefined);
     try {
-      setNote({ ok: true, text: await fn() });
+      const text = await fn();
+      if (!live.current) return;
+      setNote({ ok: true, text });
       setRev((n) => n + 1);
     } catch (err) {
-      setNote({ ok: false, text: errText(err) });
+      if (live.current) setNote({ ok: false, text: errText(err) });
     } finally {
       pending.current = false;
-      setBusy("");
+      if (live.current) setBusy("");
     }
   };
   const load = (e: BotRunEntry) => act(e, "load", async () => {
     const { input, exact } = await ledgerTestInput(c, conv, e.runId);
     const text = exact ? `Loaded the run from ${stampText(e.at)}.` : `Loaded the run from ${stampText(e.at)}. Its payload is no longer kept, so only a preview could be shown.`;
-    onLoad({ input, note: text });
+    if (live.current) onLoad({ input, note: text });
     return text;
   });
   const h = ledger?.health;

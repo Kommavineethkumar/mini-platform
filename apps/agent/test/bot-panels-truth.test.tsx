@@ -18,6 +18,7 @@ vi.mock("../src/ui/bots/actions", async (orig) => ({
   ...(await orig<typeof import("../src/ui/bots/actions")>()),
   loadFleet: vi.fn(),
   loadBotLedger: vi.fn(),
+  ledgerTestInput: vi.fn(),
   readBotMemory: vi.fn(),
 }));
 
@@ -113,6 +114,32 @@ it("issues one ledger replay when actions are pressed before repaint", async () 
   await click(byText("Replay as dry run"));
   expect(invoke).toHaveBeenCalledTimes(2);
   expect(invoke).toHaveBeenLastCalledWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: true });
+});
+
+it("does not load a replay payload after the original bot ledger closes", async () => {
+  const makeLedger = (id: string): actions.BotLedger => ({
+    entries: [{ runId: `run-${id}`, conversationId: id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
+      tokens: { inputTokens: 2, outputTokens: 3 } }],
+    health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
+  });
+  const other = { ...bot, id: "b2", title: "Reader" };
+  mocked.loadBotLedger.mockImplementation(async (_c, selected) => makeLedger(selected.id));
+  type Result = Awaited<ReturnType<typeof actions.ledgerTestInput>>;
+  let finish!: (result: Result) => void;
+  mocked.ledgerTestInput.mockReturnValueOnce(new Promise<Result>((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce({ input: { prompt: "Current fixture prompt" }, exact: true });
+  const onLoad = vi.fn();
+  const root = mount(<RunLedger key={bot.id} c={C} s={S} conv={bot} onLoad={onLoad} />);
+  await tick();
+  await click(byText("Load into Test Bench"));
+  expect(mocked.ledgerTestInput).toHaveBeenCalledExactlyOnceWith(C, bot, "run-b1");
+  await act(async () => render(<RunLedger key={other.id} c={C} s={S} conv={other} onLoad={onLoad} />, root));
+  await act(async () => finish({ input: { prompt: "Old fixture prompt" }, exact: true }));
+  await tick();
+  expect(onLoad).not.toHaveBeenCalled();
+  await click(byText("Load into Test Bench"));
+  await vi.waitFor(() => expect(onLoad).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: { prompt: "Current fixture prompt" } })));
+  expect(mocked.ledgerTestInput).toHaveBeenLastCalledWith(C, other, "run-b2");
 });
 
 describe("Work", () => {
