@@ -4,6 +4,7 @@ import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
 import { api, explain } from "./api";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
 import { makeHandlers } from "./handlers";
@@ -300,6 +301,16 @@ export function App() {
     const offs = (Object.keys(handlers) as (keyof typeof handlers)[]).map((id) => mini.handle(id, handlers[id] as never));
     return () => offs.forEach((off) => off());
   }, []);
+
+  // The bar knows the pane: a dry run of going to a page, opening, searching, switching the view, forgetting a recent PDF or
+  // saving preferences, drawn from what the view already holds when the shell asks (BarDryRun.tsx, barPreview.ts).
+  const dryRun = useBarDryRun(() => {
+    const st = session.state;
+    return {
+      status: st.status, path: st.path, name: st.name, title: st.title, pages: st.pages, page: st.page, model: st.model,
+      textless: st.textless, extracted: st.extracted, outline: st.outline, view: ui.current.view(), prefs: prefsRef.current, recent,
+    };
+  });
 
   // ---- title, announcements, reading position ---------------------------------------------------------------
   useEffect(() => {
@@ -841,6 +852,7 @@ export function App() {
           {notice && s.status !== "idle" && <div class="notice" role="alert">{notice}<button type="button" class="tool plain" aria-label="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
         </div>
       )}
+      {dryRun && !presenting && <BarDryRunView run={dryRun} />}
       {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{announce}</div>
     </div>

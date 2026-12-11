@@ -110,6 +110,8 @@ export interface InstalledCellsInput {
   scopeKind: string;
   /** Capabilities revoked from the map whose Undo is still offered (the map's recent revokes with an Undo). */
   pending?: readonly string[];
+  /** Capabilities "Don't allow any of it" took whose one Undo for 10 minutes is still offered (round forty-nine). */
+  held?: readonly string[];
 }
 
 const seconds = (ms: number): string => `${Math.round(ms / 1000)} seconds`;
@@ -134,6 +136,8 @@ function installedUndo(i: InstalledCellsInput, revocable: readonly TouchTile[]):
   // A revoke whose Undo is still offered comes first: its tile is no longer lit, so name it from the tile table.
   const waiting = (i.pending ?? []).map(tileNameOf);
   if (waiting.length) return { state: "undoable", text: window, sub: `${andList(waiting)} can still come back, from ${waiting.length === 1 ? "its tile" : "their tiles"} or the toast` };
+  const back = (i.held ?? []).map(tileNameOf);
+  if (back.length) return { state: "undoable", text: "Undo for 10 minutes", sub: `${andList(back)} can still come back, from Undo under the map` };
   if (!revocable.length) return { state: "readonly", text: "Nothing to undo", sub: litTiles(i.lines).length ? "Automatic access goes only when you uninstall it" : undefined };
   const held = (t: TouchTile) => grantsToRevoke(i.grants, t.id);
   const kept = revocable.filter((t) => held(t).every(restorable));

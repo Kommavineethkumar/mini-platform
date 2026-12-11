@@ -7,7 +7,8 @@ import { act } from "preact/test-utils";
 const origins = vi.fn();
 const overlay = vi.fn();
 const stored = vi.fn();
-vi.mock("../webview", () => ({ wv: { origins, overlay, stored } }));
+const network = vi.fn();
+vi.mock("../webview", () => ({ wv: { origins, overlay, stored, network } }));
 const cutState = vi.hoisted(() => ({ page: "", sites: [] as string[], paused: false, pausedOutside: false, isPrivate: false, everywhere: [] as string[], everywhereOutside: [] as string[], spared: [] as string[], letThrough: [] as string[], letThroughOutside: [] as string[], lets: [] as [string, string, boolean][], every: [] as [string, string, boolean][], everySites: [] as [string, string[], boolean][], calls: [] as [string, string, boolean][], noted: [] as [string, unknown][], pauses: [] as [string, boolean][], reloads: [] as string[] }));
 vi.mock("../xrayCuts", async () => {
   const { signal } = await import("@preact/signals");
@@ -41,10 +42,23 @@ const show = async () => { await act(async () => { render(h(XraySection, { wvId:
 const rows = () => [...root.querySelectorAll(".xray-list li")].map((li) => li.textContent);
 const o = (origin: string, count: number, kinds = ["script"]) => ({ origin, count, failed: 0, kinds });
 
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); });
+beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); origins.mockReset(); overlay.mockReset().mockResolvedValue({}); stored.mockReset().mockResolvedValue({ top: null, cookies: null, local: null, session: null }); network.mockReset().mockRejectedValue({ code: "unsupported" }); });
 afterEach(() => { render(null, root); root.remove(); });
 
 describe("X-ray in site information", () => {
+  it("shows the page's scripts by layer, counted from the same moment as its other sites", async () => {
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2)] });
+    network.mockResolvedValue({ next: 3, complete: true, entries: [
+      { seq: 1, url: "https://ads.old/x.js", type: "script", ts: 10, bytes: 10 },
+      { seq: 2, url: "https://news.test/app.js", type: "script", ts: 60, bytes: 2048 },
+      { seq: 3, url: "https://securepubads.g.doubleclick.net/t.js", type: "script", ts: 70, bytes: 6144 },
+    ] });
+    await show();
+    expect(network).toHaveBeenCalledWith("wv_1", { limit: 500 });
+    expect([...root.querySelectorAll(".xray-layer")].map((li) => li.textContent)).toEqual(["This site · 1 script · 2 kB", "Ads · 1 script · 6 kBdoubleclick.net"]);
+    expect(root.textContent).not.toContain("ads.old");
+  });
+
   it("asks the host for this page's counts and lists other sites, most requests first, without the page's own", async () => {
     origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.news.test", 9, ["image"]), o("https://px.ads.test", 3, ["image"]), o("https://ads.test", 2)] });
     await show();
