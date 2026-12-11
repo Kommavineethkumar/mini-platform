@@ -17,7 +17,7 @@
 /* ───────────── list and card ───────────── */
 .rh-wrap { position: fixed; z-index: 32; /* style-ok: over panes (1) and occlusion pictures (20), under menus (35) and dialogs */
   display: flex; align-items: flex-start; gap: var(--sp-2); -webkit-app-region: no-drag; }
-.rh-list, .rh-card { box-sizing: border-box; border-radius: var(--r-lg); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow);
+.rh-list, .rh-card { box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   animation: rh-pop var(--dur-fast) var(--ease); }
 .rh-list { width: 252px; padding: var(--sp-15); }
 @keyframes rh-pop { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }

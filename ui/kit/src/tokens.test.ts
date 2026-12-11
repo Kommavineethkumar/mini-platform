@@ -258,7 +258,7 @@ describe("materials (NU9)", () => {
     expect(themes.light.get("--float-bg")).toBe("var(--mat-thin)");
     expect(themes.dark.get("--float-bg")).toBe("var(--mat-thin)");
     expect(mac.get("--menu-bg")).toBe("var(--mat-thin)");
-    expect(code).toMatch(/\.mini-menu \{[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--menu-shadow\);/);
+    expect(code).toMatch(/\.mini-menu \{[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--c-pop-sh, var\(--menu-shadow\)\);/);
     expect(code).toMatch(/\.mini-toast \{[^}]*background: var\(--mat-thin\);[^}]*backdrop-filter: var\(--mat-thin-filter\);[^}]*box-shadow: var\(--mat-rim\), var\(--pop-shadow\);/);
   });
 });

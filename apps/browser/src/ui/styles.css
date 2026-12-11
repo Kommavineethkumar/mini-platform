@@ -90,7 +90,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .lens-opt:focus-visible { outline: var(--bw-strong) solid var(--lens); outline-offset: 1px; }
 .lens-site { padding: 0 var(--sp-2); }
 .lens-foot { display: flex; justify-content: flex-end; padding: 0 var(--sp-15); }
-.sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--r-lg); background: var(--pop); border: 1px solid var(--hair2); box-shadow: var(--pop-shadow); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+.sug { position: absolute; left: 0; right: 0; top: 32px; z-index: 36; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); border: 1px solid var(--hair2); box-shadow: var(--c-pop-sh, var(--pop-shadow)); padding: 5px; min-width: min(320px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
 .sug-foot { display: flex; gap: var(--sp-35); padding: var(--sp-15) var(--sp-2) 3px; margin-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
 .sug-foot span { display: inline-flex; gap: 5px; align-items: center; }
 /* Labs, Look again: "2 changes since Tue" on a row whose page holds changes not looked at yet. */
@@ -174,9 +174,9 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .perm-row .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prompt-rem { display: inline-flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
 /* Labs, Ask from where it asked: the permission card hangs from the address field (--ask-x is its measured left edge). */
-.ask-where { position: relative; flex: none; align-self: flex-start; width: min(440px, calc(100% - var(--sp-6))); margin: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--pop-shadow); font-size: var(--fs-body); outline: none; }
+.ask-where { position: relative; flex: none; align-self: flex-start; width: min(440px, calc(100% - var(--sp-6))); margin: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-3); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-pop-r, var(--r-lg)); background: var(--c-pop-c, var(--pop)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-body); outline: none; }
 .ask-where.anchored { margin-left: var(--ask-x); width: min(440px, calc(100% - var(--ask-x) - var(--sp-3))); }
-.ask-where::before { content: ""; position: absolute; top: calc(var(--sp-15) * -1); left: var(--sp-5); width: var(--sp-25); height: var(--sp-25); background: var(--pop); border-radius: var(--r-2xs); transform: rotate(45deg); }
+.ask-where::before { content: ""; position: absolute; top: calc(var(--sp-15) * -1); left: var(--sp-5); width: var(--sp-25); height: var(--sp-25); background: var(--c-pop-c, var(--pop)); border-radius: var(--r-2xs); transform: rotate(45deg); }
 .ask-where:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ask-head { position: relative; display: flex; align-items: center; gap: var(--sp-2); }
 .ask-t { flex: 1; min-width: 0; }
@@ -301,7 +301,7 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 @keyframes hl-flash { 0%, 40% { outline: 4px solid var(--hl); } 100% { outline: 0 solid var(--hl); } }
 @media (prefers-reduced-motion: reduce) { .reader mark.hl.hl-flash { animation: none; outline: 2px solid var(--hl); } }
 .hl-bar { position: absolute; z-index: var(--z-hl-bar, 5); transform: translate(-50%, -100%); display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2);
-  border-radius: var(--r-pill); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--sans); }
+  border-radius: var(--r-pill); background: var(--c-pop-c, var(--pop)); color: var(--ink); box-shadow: var(--pop-shadow); font-family: var(--sans); }
 .hl-dot { width: 20px; height: 20px; border-radius: var(--r-round); border: 1px solid var(--line); background: var(--hl); cursor: pointer; padding: 0; }
 .hl-dot[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 2px; }
 .hl-rail { width: 288px; position: sticky; top: 0; max-height: 100%; overflow: auto; box-sizing: border-box; padding: var(--sp-8) var(--sp-4) var(--sp-8) var(--sp-1); font-family: var(--sans); font-size: var(--fs-body); }

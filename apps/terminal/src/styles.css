@@ -189,9 +189,9 @@ body { overflow: hidden; }
   max-width: calc(100% - 16px);
   box-sizing: border-box;
   padding: var(--sp-1) var(--sp-15);
-  border-radius: var(--r-md);
-  background: var(--pop);
-  box-shadow: var(--pop-shadow);
+  border-radius: min(var(--c-pop-r, var(--r-md)), 12px); /* style-ok: a one-row bar stays under a stadium: the look's popover radius is clamped to 12px */
+  background: var(--c-pop-c, var(--pop));
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
 }
 .term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--c-field-r, var(--r-sm)); font-size: 12.5px; }
 .term .findbar .findn { min-width: 56px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -202,7 +202,7 @@ body { overflow: hidden; }
 .term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
-.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-xl); background: var(--sheet); border: 1px solid var(--hair); box-shadow: var(--pop-shadow); }
+.term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--sheet)); border: 1px solid var(--hair); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .term .histpick .histq { width: 100%; height: 28px; font-size: 12.5px; flex: none; }
 .term .histpick .histn { font-size: 11.5px; color: var(--muted); padding: 0 var(--sp-1); flex: none; }
 .term .histpick .histlist { overflow: auto; min-height: 0; }

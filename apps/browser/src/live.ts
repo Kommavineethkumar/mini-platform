@@ -49,8 +49,12 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
   return next.find((d, i) => d !== before[i])!;
 }
-export const clearDownloads = () => {
-  downloads.value = downloads.value.filter(d => d.state === "started");
+export const clearDownloads = (reviewed?: readonly Download[]) => {
+  const current = downloads.value;
+  const seen = reviewed === undefined ? undefined : new Set(reviewed);
+  const next = current.filter(d => d.state === "started" || (seen !== undefined && !seen.has(d)));
+  if (seen && next.length === current.length) return;
+  downloads.value = next;
   saveDismissedHistory();
 };
 export const cancellingDownloads = signal<string[]>([]);

@@ -29,7 +29,7 @@ export interface LookSlot {
   mark: string | null;
 }
 
-/** The 42 rows of spec 2.1, in table order. Keep each row on one line: tools/look-adoption-*.mjs read it by regular expression. */
+/** The 46 rows of spec 2.1, in table order. Keep each row on one line: tools/look-adoption-*.mjs read it by regular expression. */
 export const LOOK_SLOTS: readonly LookSlot[] = Object.freeze([
   { component: "tab", state: "rest", slot: "shape", kind: "enum:pill", variable: null, mark: "tab-pill" },
   { component: "tab", state: "selected", slot: "fill", kind: "fill", variable: "tab-sel-c", mark: null },
@@ -73,9 +73,13 @@ export const LOOK_SLOTS: readonly LookSlot[] = Object.freeze([
   { component: "group", state: "rest", slot: "elevation", kind: "elevation", variable: "group-sh", mark: null },
   { component: "label", state: "rest", slot: "weight", kind: "weight", variable: "label-wt", mark: null },
   { component: "label", state: "rest", slot: "case", kind: "enum:plain", variable: null, mark: "label-plain" },
+  { component: "popover", state: "rest", slot: "fill", kind: "fill", variable: "pop-c", mark: null },
+  { component: "popover", state: "rest", slot: "radius", kind: "radius", variable: "pop-r", mark: null },
+  { component: "popover", state: "rest", slot: "elevation", kind: "elevation", variable: "pop-sh", mark: null },
+  { component: "dialog", state: "rest", slot: "radius", kind: "radius", variable: "dlg-r", mark: null },
 ].map((r) => Object.freeze(r)));
 
-/** `"--c-" + variable` for every row whose `variable` is not null, in table order: 37 names, frozen. */
+/** `"--c-" + variable` for every row whose `variable` is not null, in table order: 41 names, frozen. */
 export const LOOK_PROPS: readonly string[] = Object.freeze(LOOK_SLOTS.flatMap((s) => (s.variable === null ? [] : [`--c-${s.variable}`])));
 
 export const LOOK_LIMITS = Object.freeze({

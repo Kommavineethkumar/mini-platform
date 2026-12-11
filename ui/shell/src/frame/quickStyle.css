@@ -3,8 +3,8 @@
    narrow window. The --ns-* glass tokens come from @mini/kit and turn opaque when transparency is reduced. */
 .qs { position: fixed; z-index: 66; top: var(--qs-top, 56px); right: calc(10px + var(--safe-right)); width: min(352px, calc(100vw - 20px)); box-sizing: border-box;
   max-height: calc(100 * var(--dvh) - var(--qs-top, 56px) - 12px - var(--bottom-inset)); display: flex; flex-direction: column; overflow: hidden; outline: none;
-  border-radius: var(--r-2xl); border: 1px solid var(--ns-glass-border, var(--hair)); background: var(--mat-regular);
-  -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow);
+  border-radius: var(--c-pop-r, var(--r-2xl)); border: 1px solid var(--ns-glass-border, var(--hair)); background: var(--c-pop-c, var(--mat-regular));
+  -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--c-pop-sh, var(--mat-rim), var(--pop-shadow));
   color: var(--ink); font-size: var(--fs-sm); -webkit-app-region: no-drag; transform-origin: top right; animation: qs-in var(--dur-fast) var(--ease); }
 /* Not shown until the native pages are pictures (a panel must never be seen behind one); focusable at once. */
 .qs[data-ready="0"] { opacity: 0 !important; pointer-events: none; animation: none !important; }

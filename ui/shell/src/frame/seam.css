@@ -23,7 +23,7 @@
 .seam-badge .n { font-variant-numeric: tabular-nums; }
 
 .seam-ledger { position: absolute; top: var(--sp-12); left: var(--sp-4); width: max-content; max-width: 300px; pointer-events: auto;
-  padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--sheet); box-shadow: var(--pop-shadow); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
+  padding: var(--sp-2) var(--sp-25); border-radius: var(--c-pop-r, var(--r-md)); background: var(--c-pop-c, var(--sheet)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); color: var(--ink); font-size: var(--fs-sm); line-height: 1.4; }
 .seam-ledger[hidden] { display: none; }
 .seam-ledger .lg-sub { color: var(--ink2); }
 .seam-ledger .lg-note { margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-micro); }
