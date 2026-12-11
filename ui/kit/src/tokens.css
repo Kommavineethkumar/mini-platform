@@ -391,7 +391,7 @@ button, input, textarea, select {
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair-0);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
@@ -617,10 +617,10 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 /* One unbroken word (a path, an address, a name without spaces) wraps instead of running under the edge. */
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
-.mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
+.mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair-0); background: color-mix(in srgb, var(--wash) 55%, transparent); }
 .mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
-.mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair); }
+.mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair-0); }
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px); mask-image: linear-gradient(to bottom, transparent, #000 28px); } /* style-ok: #000 is mask alpha, not a colour */
 .mini-sheet .db[data-more-top][data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 28px, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */

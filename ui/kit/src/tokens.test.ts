@@ -408,6 +408,9 @@ describe("light surfaces and hairlines", () => {
   it("has a --hair-0 line half as strong as --hair, derived so a pack's own --hair carries it, used by list rows and the sidebar", () => {
     for (const theme of ["light", "dark"] as const) expect(themes[theme].get("--hair-0"), theme).toBe("color-mix(in srgb, var(--hair) 50%, transparent)");
     expect(code).toMatch(/\.tbl td\{[^}]*border-bottom:1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.tbl th\{[^}]*border-bottom:1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.mini-dialog \.df, \.mini-sheet \.df \{[^}]*border-top: 1px solid var\(--hair-0\)/);
+    expect(code).toMatch(/\.mini-sheet \.dh \{[^}]*border-bottom: 1px solid var\(--hair-0\)/);
     const sidebar = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../../shell/src/sidebar.css"), "utf8");
     expect(sidebar.match(/--sb-sep: var\(--hair-0, /g)).toHaveLength(2);
     expect(sidebar).not.toMatch(/--sb-sep: var\(--hair,/);
