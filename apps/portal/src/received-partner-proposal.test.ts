@@ -225,8 +225,23 @@ it.skipIf(Boolean(process.env.MINI_P69_RECEIVER_BASE && !process.env.MINI_P69_CO
   await put("Revised acceptance condition", "Provide rollback notes and two checks");
   await click("Preview counteroffer");
   expect(writes()).toHaveLength(0);
-  await put("Revised objective", "Review release and recovery");
+  const oldConfirm = button("Confirm counteroffer")!;
+  await act(async () => {
+    const input = field("Revised objective");
+    input.value = "Review release and recovery";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    oldConfirm.click();
+  });
+  expect(writes()).toHaveLength(0);
   expect(button("Confirm counteroffer")).toBeUndefined();
+
+  await click("Preview counteroffer");
+  const cancelledConfirm = button("Confirm counteroffer")!;
+  await act(async () => { button("Cancel counteroffer")!.click(); cancelledConfirm.click(); });
+  expect(writes()).toHaveLength(0);
+  await click("Draft counteroffer");
+  await put("Revised objective", "Review release and recovery");
+  await put("Revised acceptance condition", "Provide rollback notes and two checks");
   await click("Preview counteroffer");
   expect(topic()).toContain("Exact revised terms");
   expect(topic()).toContain("Review release and recovery");
