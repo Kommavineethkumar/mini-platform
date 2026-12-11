@@ -332,8 +332,9 @@ export interface BotLedger { entries: BotRunEntry[]; health: BotHealth; stamps: 
 /** A bot's run ledger, newest first (dry runs included), its health rolled up from it, and the stamps and versions that say which version ran each run. */
 export async function loadBotLedger(c: Controller, conv: Pick<Conversation, "id" | "botHealth">, limit = 50): Promise<BotLedger> {
   const all = await listBotRunLedger(c.store.kv, conv.id, { limit: 200, includeDryRun: true });
+  // The stamps are only read while Run health is on (an older controller that cannot say counts as on).
   const [stamps, versions] = await Promise.all([
-    readStamps(c.store.kv, all.map((e) => e.runId)),
+    c.healthOn?.() === false ? new Map<string, RunStamp>() : readStamps(c.store.kv, all.map((e) => e.runId)),
     readBotHistory(c.store.kv, conv.id).catch(() => [] as BotVersion[]),
   ]);
   return { entries: all.slice(0, limit), health: rollupBotHealth(conv.botHealth, all.filter((e) => !e.dryRun)), stamps, versions };

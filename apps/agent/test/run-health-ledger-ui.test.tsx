@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Run health stage 3 on the Bot Studio's Run ledger: each row says which version of the bot ran and what it cost, and a
 // strip above the rows says what each of the newest versions did. Both come from stamps; neither may break the ledger.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { appendBotRunLedger } from "../src/core/bot-ledger";
 import type { RunStamp } from "../src/core/run-health";
 import { runStampKey } from "../src/core/run-health-records";
@@ -136,5 +136,44 @@ describe("Run ledger when a read fails", () => {
     expect(row("r1")).toBeTruthy();
     expect(row("r1").textContent).not.toContain("$0.012");
     expect(strip()).toBeNull();
+  });
+});
+
+describe("Run ledger with the Run health switch", () => {
+  const watching = () => {
+    const reads: string[] = [];
+    return { reads, host: { kvGet: (key: string, stored: unknown) => { reads.push(key); return stored; } } };
+  };
+
+  it("draws no strip and reads no stamp while the switch is off", async () => {
+    const w = watching();
+    const s = await h.setup(w.host);
+    seedHistory(s.data, s.scout);
+    await seedRun(s, "r1", 1, { botVersionAt: AT.v3, costUsd: 0.012 });
+    vi.spyOn(s.c, "healthOn").mockReturnValue(false);
+    await h.open(s.c, s.scout, "runs");
+    expect(row("r1")).toBeTruthy();
+    expect(strip()).toBeNull();
+    expect(w.reads.filter((k) => k.startsWith("runstamp:"))).toEqual([]);
+  });
+
+  it("draws the strip as before while the switch is on, and when the controller cannot say", async () => {
+    for (const healthOn of [() => true, undefined]) {
+      const s = await h.setup();
+      seedHistory(s.data, s.scout);
+      await seedRun(s, "r1", 1, { botVersionAt: AT.v3, costUsd: 0.012 });
+      (s.c as unknown as { healthOn?: () => boolean }).healthOn = healthOn;
+      await h.open(s.c, s.scout, "runs");
+      expect(stripRows()).toEqual(["v3: 1 run · no problems · $0.012 avg"]);
+    }
+  });
+
+  it("does not crash on a stamp whose signals hold null", async () => {
+    const s = await h.setup();
+    seedHistory(s.data, s.scout);
+    await seedRun(s, "r1", 1, { botVersionAt: AT.v3, signals: [null] as never });
+    await h.open(s.c, s.scout, "runs");
+    expect(row("r1")).toBeTruthy();
+    expect(strip()).toBeTruthy();
   });
 });

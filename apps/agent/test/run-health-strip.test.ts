@@ -5,7 +5,7 @@ import type { BotVersion } from "../src/core/bot-history";
 import type { RunStamp } from "../src/core/run-health";
 import { runStampKey } from "../src/core/run-health-records";
 import { readStamps, versionStrip } from "../src/core/run-health-strip";
-import { EDITED_DURING_RUN } from "../src/core/run-health-versions";
+import { EDITED_DURING_RUN, instrHashOf } from "../src/core/run-health-versions";
 import { MemoryKv } from "../src/core/store";
 import type { KvStore } from "../src/core/types";
 
@@ -83,5 +83,62 @@ describe("versionStrip", () => {
   });
   it("gives nothing for no stamps", () => {
     expect(versionStrip([], VERSIONS)).toEqual([]);
+  });
+  describe("is total on any JSON the store may hold", () => {
+    const dirty = (x: unknown) => x as RunStamp;
+    const clean = [stamp({ botVersionAt: 400, costUsd: 0.01, signals: [bad] }), stamp({ botVersionAt: 400, costUsd: 0.03 }), stamp({ botVersionAt: 300 })];
+    const garbage: RunStamp[] = [
+      dirty(stamp({ botVersionAt: 400, signals: [null] as never })),
+      dirty(stamp({ botVersionAt: 400, signals: [undefined, { level: "bad" }] as never })),
+      dirty(stamp({ botVersionAt: 400, signals: "bad" as never })),
+      dirty(stamp({ botVersionAt: 400, signals: [{ level: 7 }] as never })),
+      stamp({ botVersionAt: 400, costUsd: Number.NaN }),
+      stamp({ botVersionAt: 400, costUsd: Number.POSITIVE_INFINITY }),
+      dirty(stamp({ botVersionAt: 400, costUsd: "3" as never })),
+      dirty(null), dirty("stamp"),
+    ];
+    const finite = (rows: ReturnType<typeof versionStrip>) => rows.every((r) => r.avgUsd === undefined || Number.isFinite(r.avgUsd));
+
+    it("returns normally for each malformed stamp and never lets a NaN reach the average", () => {
+      for (const g of garbage) {
+        const rows = versionStrip([g], VERSIONS);
+        expect(rows.length).toBeLessThanOrEqual(3);
+        expect(finite(rows)).toBe(true);
+      }
+    });
+    it("counts a malformed signal as no problem, and a hit with a bad level next to it as one", () => {
+      expect(versionStrip([garbage[0] as RunStamp], VERSIONS)[0]).toMatchObject({ runs: 1, problems: 0 });
+      expect(versionStrip([garbage[1] as RunStamp], VERSIONS)[0]).toMatchObject({ runs: 1, problems: 1 });
+      expect(versionStrip([garbage[3] as RunStamp], VERSIONS)[0]).toMatchObject({ runs: 1, problems: 0 });
+    });
+    it("treats a bad cost as no cost", () => {
+      for (const g of garbage.slice(4, 7)) expect("avgUsd" in (versionStrip([g], VERSIONS)[0] ?? {})).toBe(false);
+    });
+    it("gives the same rows for the clean stamps with garbage mixed in", () => {
+      const noisy = versionStrip([...garbage.slice(7), ...clean, garbage[2] as RunStamp], VERSIONS);
+      expect(noisy).toEqual(versionStrip(clean, VERSIONS));
+    });
+    it("survives versions that are null or lack at or settings", () => {
+      const bent = [null, { n: 3 }, { at: 300, n: 3 }, ...VERSIONS] as unknown as BotVersion[];
+      expect(() => versionStrip(clean, bent)).not.toThrow();
+      expect(Array.isArray(versionStrip(clean, bent))).toBe(true);
+      expect(versionStrip(clean, [null, undefined] as never)).toEqual([]);
+    });
+  });
+
+  describe("runs from before the first save", () => {
+    const v = (at: number, n: number, botInstructions: string): BotVersion => ({ at, n, title: "Bot", settings: { botInstructions } }) as BotVersion;
+    const versions = [v(200, 2, "B"), v(100, 1, "A")];
+    it("count under v1 when they carry only v1's instruction hash", () => {
+      const stamps = [stamp({ instrHash: instrHashOf("A") }), stamp({ instrHash: instrHashOf("A") }), stamp({ botVersionAt: 200 })];
+      expect(versionStrip(stamps, versions).map((r) => [r.n, r.runs])).toEqual([[2, 1], [1, 2]]);
+    });
+    it("count nowhere when the hash differs or is missing, or the run was edited during", () => {
+      const stamps = [stamp({ instrHash: instrHashOf("B") }), stamp(), stamp({ botVersionAt: EDITED_DURING_RUN, instrHash: instrHashOf("A") })];
+      expect(versionStrip(stamps, versions)).toEqual([]);
+    });
+    it("count nowhere when no kept version is v1", () => {
+      expect(versionStrip([stamp({ instrHash: instrHashOf("A") })], [versions[0] as BotVersion])).toEqual([]);
+    });
   });
 });
