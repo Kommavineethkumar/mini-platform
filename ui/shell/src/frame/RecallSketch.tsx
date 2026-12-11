@@ -16,10 +16,16 @@
 // pane's place (`recall:thing:<id>/<n>@here`, Undo brings the pane back). Keyboard first: one tab stop for the
 // screen (arrows move between cells, Space or Return places, Delete clears, S marks sure), the chip rows as in the clue
 // form, and the results (arrows, Return opens, Delete says Not it).
+//
+// Round fifty-three, Forget this thing: "Forget" on a result (or Shift+Delete) takes that one thing (its kept file, site,
+// note or title) out of every layout kept on this device that held it (`forgetRecalledThing`); the layouts stay, with only
+// the app in its place. Only on the person's press. The line under the clues says what went, and Undo puts it back while
+// the sketch stays open; what was taken is held in memory only. Nothing is opened, fetched or sent.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
-import { keepRecallTitles, recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { forgetRecalledThing, keepRecallTitles, recallAppName, recallRecord, unforgetRecalledThing, type ForgottenThing } from "../state/layoutRecallStore";
+import { forgotThingLine, keepsThing } from "../state/recallForgetThing";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
   SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, keptNameFits, namePhrase, nameWords, placeChoiceId, placeNear, placeThing, setKind, setName, setSketchLevel, setWhen, setWho,
@@ -54,9 +60,12 @@ function ResultMap({ entry, index }: { entry: RecallEntry; index: number }) {
   );
 }
 
-export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: string) => void }) {
+export function RecallSketch({ seed, onOpen, onForget }: { seed: string; onOpen: (ref: string) => void; /** The record changed (a Forget or its Undo). */ onForget?: () => void }) {
   const now = useMemo(() => Date.now(), []);
-  const record = useMemo(() => recallRecord(now), [now]);
+  // Read again after a Forget or its Undo.
+  const [record, setRecord] = useState(() => recallRecord(now));
+  // The last Forget, held here only, so Undo can put it back while the sketch is open.
+  const [forgot, setForgot] = useState<{ f: ForgottenThing; label: string } | null>(null);
   const choices = useMemo(() => recallChoices(record, recallAppName), [record]);
   // Who: Me, then the Agent and the apps that sent or handed over something kept in the record (state/recallWho.ts).
   const senderName = (id: string) => choices.apps.find((a) => a.id === id)?.name ?? recallAppName(id, "");
@@ -181,6 +190,25 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     list.current?.focus({ preventScroll: true });
   };
 
+  const forget = (h: SketchHit) => {
+    const f = forgetRecalledThing(h.entry.id, h.index);
+    if (!f) { setNote(`${h.label} is no longer in your layout history.`); return; }
+    setRecord(recallRecord(now));
+    setForgot({ f, label: h.label });
+    setNote(forgotThingLine(h.label, recallAppName(h.view.appId, h.view.app), f.before.length));
+    onForget?.();
+    list.current?.focus({ preventScroll: true });
+  };
+  const undoForget = () => {
+    if (!forgot) return;
+    const back = unforgetRecalledThing(forgot.f);
+    setRecord(recallRecord(now));
+    setNote(back ? `Put ${forgot.label} back in your layout history.` : "That could not be put back.");
+    setForgot(null);
+    onForget?.();
+    list.current?.focus({ preventScroll: true });
+  };
+
   // Return (or a press on the row) opens it beside the pane you are in; Shift+Return or "Open here" in that pane's place.
   const open = (h: SketchHit, here = false) => onOpen(`${h.entry.id}/${h.index}${here ? RECALL_HERE : ""}`);
   const onListKey = (e: KeyboardEvent) => {
@@ -190,6 +218,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
     else if (e.key === "Home") { e.preventDefault(); setActive(0); }
     else if (e.key === "End") { e.preventDefault(); setActive(results.length - 1); }
     else if (e.key === "Enter" && cur) { e.preventDefault(); open(cur, e.shiftKey); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && e.shiftKey && cur) { e.preventDefault(); if (keepsThing(cur.view)) forget(cur); }
     else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur); }
   };
 
@@ -264,6 +293,14 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
           </div>
         </div>
       )}
+      {forgot && (
+        <div class="rcl-loosened">
+          <div class="rcl-loosen rsk-forgot">
+            <span class="muted">Forgotten on this device. Undo works until you leave the sketch.</span>
+            <Button size="sm" kind="ghost" onClick={undoForget} label={`Undo forget: ${forgot.label}`}>Undo</Button>
+          </div>
+        </div>
+      )}
       {loosened && canPutBack && (
         <div class="rcl-loosened">
           <Button size="sm" kind="ghost" onClick={putBack} label={`Put ${q(loosened.name)} back`}>Put it back</Button>
@@ -291,6 +328,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
               <span class="rcl-acts">
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); open(h, true); }} aria-label={`Open here, in place of the pane you are in: ${h.label}`}>Open here</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(h); }} aria-label={`Not it: ${h.label}`}>Not it</button>
+                {keepsThing(h.view) && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(h); }} aria-label={`Forget this thing: ${h.label}`}>Forget</button>}
                 {selected && <Kbd>↵</Kbd>}
               </span>
             </div>
@@ -308,7 +346,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
       </div>
       <div class="rcl-foot">
         <span><Kbd>←→↓</Kbd> screen</span><span><Kbd>space</Kbd> place</span><span><Kbd>⌫</Kbd> clear</span><span><Kbd>S</Kbd> sure or maybe</span>
-        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↑↓</Kbd> things</span><span><Kbd>↵</Kbd> open beside</span><span><Kbd>⇧↵</Kbd> open here</span><span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </>
   );

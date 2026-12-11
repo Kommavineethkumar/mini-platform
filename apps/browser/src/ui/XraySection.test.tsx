@@ -34,7 +34,7 @@ vi.mock("../xrayCuts", async () => {
     noteStopped: (id: string, r: unknown) => { cutState.noted.push([id, r]); },
   };
 });
-const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote } = await import("./XraySection");
+const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 
 let root: HTMLElement;
 const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -412,6 +412,30 @@ describe("X-ray in site information", () => {
     await show();
     expect(root.querySelector(".xray-layer-ads")).not.toBeNull();
     expect([...root.querySelectorAll(".xray-layer button")].map((b) => b.textContent)).not.toContain("Cut");
+    cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
+  });
+
+  it("draws the sites as threads on Threads, in place of the list, each with a Cut through the same path, none while paused", async () => {
+    cutState.page = "news.test"; cutState.sites = []; cutState.everywhere = []; cutState.letThrough = []; cutState.paused = false; cutState.calls = [];
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://stats.g.doubleclick.net", 4), o("https://px.ads.test", 2)] });
+    await show();
+    const toggle = [...root.querySelectorAll("button")].find((b) => b.textContent === "Threads") as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(root.querySelector(".xray-threads")).toBeNull();
+    await act(async () => { toggle.click(); });
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    expect(root.querySelector(".xray-list")).toBeNull();
+    expect(root.querySelector(".xray-threads")?.textContent).toContain("Threads to 1 company and 1 other site.");
+    expect(cutState.calls).toEqual([]);
+    const google = root.querySelector(".xray-thread") as HTMLElement;
+    await act(async () => { ([...google.querySelectorAll("button")].find((b) => b.textContent === "Cut") as HTMLButtonElement).click(); });
+    expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true]]);
+    cutState.paused = true; cutState.sites = ["doubleclick.net"];
+    render(null, root);
+    await show();
+    expect(root.querySelector(".xray-threads"), "the choice lasts while the Browser is open").not.toBeNull();
+    expect([...root.querySelectorAll(".xray-thread button")]).toHaveLength(0);
+    xrayThreadsOn.value = false;
     cutState.page = ""; cutState.sites = []; cutState.paused = false; cutState.calls = [];
   });
 });

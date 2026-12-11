@@ -29,12 +29,12 @@ const cells = (asked: string[], grants: Grant[], o: { pending?: string[]; where?
   installedCells({ lines: heldLines(caps(...asked) as never, grants), grants, where: o.where ?? "Just me", scopeKind: o.kind ?? "user", pending: o.pending });
 
 describe("installedCells", () => {
-  it("says a press revokes an area, where, and an Undo for 10 seconds when every grant came from a request", () => {
+  it("says a press revokes an area, where, and an Undo for 10 minutes when every grant came from a request", () => {
     const c = cells(["host.pty", "net.fetch", "storage.kv"], [grant("g1", "host.pty", "request"), grant("g2", "net.fetch", "request")]);
     expect(c.what).toEqual({ text: "Revoke an area", sub: "Press a lit tile. Now it reaches 3 areas, 2 sensitive." });
     expect(c.where).toEqual({ text: "Library · just you", sub: "A revoke takes effect at once" });
     expect(c.cost).toEqual({ text: "Free" });
-    expect(c.undo).toMatchObject({ state: "undoable", text: "Undo for 10 seconds" });
+    expect(c.undo).toMatchObject({ state: "undoable", text: "Undo for 10 minutes" });
   });
 
   it("claims no undo for grants from the install review, and names them", () => {
@@ -46,7 +46,7 @@ describe("installedCells", () => {
 
   it("is partly undoable when only some tiles can come back", () => {
     const c = cells(["host.pty", "net.fetch"], [grant("g1", "host.pty", "user"), grant("g2", "net.fetch", "request")]);
-    expect(c.undo).toMatchObject({ state: "partly", text: "Undo for 10 seconds, not for all" });
+    expect(c.undo).toMatchObject({ state: "partly", text: "Undo for 10 minutes, not for all" });
     expect(c.undo.sub).toContain("Network can come back.");
     expect(c.undo.sub).toContain("Terminal was allowed when it was installed");
   });
@@ -70,7 +70,7 @@ describe("installedCells", () => {
 
   it("names a revoke whose Undo is still offered, even once its tile is no longer lit", () => {
     const c = cells([], [], { pending: ["host.pty"] });
-    expect(c.undo).toMatchObject({ state: "undoable", text: "Undo for 10 seconds", sub: "Terminal can still come back, from its tile or the toast" });
+    expect(c.undo).toMatchObject({ state: "undoable", text: "Undo for 10 minutes", sub: "Terminal can still come back: press its tile again" });
   });
 
   it("names AI token use and a shared scope", () => {
@@ -111,7 +111,7 @@ describe("the Library page", () => {
     expect(dl.querySelectorAll("button, a, input, [tabindex]").length).toBe(0);
     expect(cell("what")).toContain("Revoke an area");
     expect(cell("where")).toContain("Library · just you");
-    expect(cell("undo")).toContain("Undo for 10 seconds, not for all");
+    expect(cell("undo")).toContain("Undo for 10 minutes, not for all");
     expect(cell("undo")).toContain("Network was allowed when it was installed");
   });
 
@@ -126,6 +126,6 @@ describe("the Library page", () => {
     expect(revokeTrust).toHaveBeenCalledWith("grant:g1");
     expect(revokeGrant).not.toHaveBeenCalled();
     expect(cell("what")).toContain("Nothing to revoke");
-    expect(cell("undo")).toContain("Terminal can still come back, from its tile or the toast");
+    expect(cell("undo")).toContain("Terminal can still come back: press its tile again");
   });
 });

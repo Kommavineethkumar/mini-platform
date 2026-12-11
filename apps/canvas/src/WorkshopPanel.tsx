@@ -123,7 +123,7 @@ function WorkshopPane(p: WorkshopProps) {
                   room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
-                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} />}
+                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={() => !closed.current} />}
               {session.stage === "vote" && <Vote isOpen={() => !closed.current} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
@@ -396,13 +396,14 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   );
 }
 
-function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
+function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
   const activeReview = useRef<typeof review>(null);
+  useLayoutEffect(() => () => { activeReview.current = null; }, []);
   const setReview = (next: typeof review) => {
     activeReview.current = next;
     showReview(next);
@@ -420,7 +421,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
+    if (!p.isOpen() || !review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);

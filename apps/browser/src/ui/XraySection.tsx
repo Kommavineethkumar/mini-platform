@@ -19,11 +19,16 @@
 // "Scripts by layer" (ui/XrayLayers.tsx, core/xrayLayers.ts) folds the script files the page loaded into this site, the
 // purposes Mini knows and the rest, with counts and sizes ("scripts become layers"); each other sites' layer has Cut,
 // which cuts that layer's sites on this site on a press, with Reload and Undo, while cuts can be made here.
+// "Threads" (ui/XrayThreads.tsx, core/xrayThreads.ts) draws the same rows as threads from this page to each company,
+// thicker the busier, marked for known trackers and broken when cut, each with its own Cut ("cut a thread"); the choice
+// between the list and the threads lasts while the Browser is open and is never stored.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
+import { XrayThreads } from "./XrayThreads";
+import { signal } from "@preact/signals";
 import { stoppedLine, stoppedOf, stoppedTitle, type Stopped } from "../core/xrayStopped";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
 import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "../core/xrayTrackers";
@@ -31,6 +36,8 @@ import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, noteStopped, everyw
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
+/** Threads instead of the list, while the Browser is open (never stored). */
+export const xrayThreadsOn = signal(false);
 
 export function XraySection({ wvId }: { wvId: string }) {
   const [x, setX] = useState<Xray | null>(null);
@@ -79,14 +86,16 @@ export function XraySection({ wvId }: { wvId: string }) {
       {x && <div style={{ fontSize: "var(--fs-sm)" }}>{xraySummary(x)}</div>}
       {grouped && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{grouped}</div>}
       {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} everywhere={cutAll} isPrivate={isPrivate} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onEverywhere={(sites, on) => setEverywhereSites(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
-      {shown.length > 0 && (
+      {owners.length > 0 && <Button size="sm" kind="ghost" pressed={xrayThreadsOn.value} title="Draw the sites this page reached as threads from it, each with its own Cut" onClick={() => { xrayThreadsOn.value = !xrayThreadsOn.value; }}>Threads</Button>}
+      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
+      {!xrayThreadsOn.value && shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
             ? <OwnerItem key={`c:${r.name}`} row={r} page={page} cut={cut} onCut={(sites, on) => setCuts(wvId, sites, on)} />
             : <SiteItem key={r.name} s={r.sites[0]} page={page} cut={cut} onCut={(site) => setCut(wvId, site, true)} />)}
         </ul>
       )}
-      {owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
+      {!xrayThreadsOn.value && owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
       {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
