@@ -482,6 +482,22 @@ describe("the River on its own", () => {
     expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(task, { from: 11 * 60 + 30, to: 12 * 60 + 30 });
   });
 
+  it("does not plan the previous River task after selecting another one", async () => {
+    const second = { ...task, id: "board:t2", title: "Review launch notes" };
+    const p = props({ tasks: [task, second] });
+    await act(() => render(<River {...p} />, root));
+    await act(() => need(buttonStarting("Write the release notes"), "first task").click());
+    const oldPlan = need(buttonStarting("Plan here"), "previous Plan here");
+    await act(() => {
+      need(buttonStarting("Review launch notes"), "second task").click();
+      oldPlan.click();
+    });
+    expect(p.onPlan).not.toHaveBeenCalled();
+    const current = need(buttonStarting("Plan here"), "current Plan here");
+    await act(() => { current.click(); current.click(); });
+    expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(second, expect.anything());
+  });
+
   it("says a planned block is Only me only where there is an Only me room to put it in", async () => {
     await act(async () => render(<River {...props()} />, root));
     expect(root.querySelector(".river-hint")?.textContent).toContain("It becomes an Only me block on this device");
