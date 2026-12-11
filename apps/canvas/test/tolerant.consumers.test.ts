@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { shapeDetails, shapeLabel, target, targetPhrase } from "../src/annotate";
 import { frameBoard } from "../src/boardBots";
-import { buildTree, type Connector, type Doc, type Shape, type ShapeId, type ShapeKind } from "../src/model";
+import { buildTree, drawnOrder, type Connector, type Doc, type Shape, type ShapeId, type ShapeKind } from "../src/model";
 import { frameLabel, pieces } from "../src/nextVersion";
 import { shapeName } from "../src/review";
 import { Layout } from "../src/spatial";
@@ -199,3 +199,14 @@ describe("the live board around an unknown element", () => {
   });
 });
 
+describe("what select-all and the layer list walk", () => {
+  it("drawnOrder of a rect and a placeholder is both, and a hidden element is left out", () => {
+    const R = "r:1" as ShapeId, P = "p:1" as ShapeId, H = "h:1" as ShapeId;
+    const doc: Doc = new Map<ShapeId, Shape>([
+      [R, { kind: "rect", x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "neutral", stroke: "neutral", parent: { id: "root", pos: "a" } } as Shape],
+      [P, { kind: "sparkle", x: 20, y: 0, w: 10, h: 10, parent: { id: "root", pos: "b" } } as unknown as Shape],
+      [H, { kind: "sparkle", glow: 1, parent: { id: "root", pos: "c" } } as unknown as Shape],
+    ]);
+    expect(drawnOrder(doc, buildTree(doc))).toEqual([R, P]);
+  });
+});

@@ -17,10 +17,10 @@ import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { useLiveboard } from "./useLiveboard";
 import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
-  DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
-  topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
+  DEFAULT_FILL, center, drawnOrder, edgePos, emptyHistory, frameAt, isBox, isConnector, isKnown, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
+  textOf, topLevel, transact, validShape, type BoxKind, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
-import { TOOL_ENTRIES } from "./kinds";
+import { TOOL_ENTRIES, kindName } from "./kinds";
 import { connectorPath } from "./connector";
 import { connectorBetween, duplicateOps, quickAddOps, reattachOps, type Dir } from "./connectorOps";
 import { TEXT_SIZE, draw, readPalette, type Palette } from "./render";
@@ -124,7 +124,8 @@ const ZOOM_MIN = 0.1, ZOOM_MAX = 8, HOME: Viewport = { x: -40, y: -40, zoom: 1 }
 const VP_DEBOUNCE_MS = 100;
 const CURSOR_THROTTLE_MS = 60;
 const round = (r: Rect): Rect => ({ x: Math.round(r.x), y: Math.round(r.y), w: Math.max(1, Math.round(r.w)), h: Math.max(1, Math.round(r.h)) });
-const layerName = (s: Shape) => (s.kind === "text" && s.text?.trim() ? `Text: ${(s.text.trim().split("\n")[0] ?? "").slice(0, 40)}` : KIND_NAME[s.kind]);
+/** A layer row: a text shape by its first line, anything else by its kind (a kind this build does not know by its stored name). */
+const layerName = (s: Shape) => { const t = s.kind === "text" ? textOf(s)?.trim() : ""; return t ? `Text: ${(t.split("\n")[0] ?? "").slice(0, 40)}` : kindName(s.kind); };
 
 export function App() {
   /** A copy board this pane was opened on (Passing paper's Copy, duplicate.ts): a room on this device, or null for the shared board. */
@@ -587,7 +588,7 @@ export function App() {
     // A mind map node is dragged with its branch.
     mode.current = r.mode.kind === "dragging" && before.kind !== "dragging" ? { ...r.mode, ids: mind.carried(r.mode.ids) } : r.mode;
     if (r.mode.kind !== "dragging" && r.mode.kind !== "resizing") snapper.end();
-    if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(store.current.doc.get(r.mode.id)?.text ?? ""); setEditing(r.mode.id); }
+    if (before.kind !== "editingText" && r.mode.kind === "editingText") { setDraft(textOf(store.current.doc.get(r.mode.id)) ?? ""); setEditing(r.mode.id); }
     else if (before.kind === "editingText" && r.mode.kind !== "editingText") setEditing(null);
     for (const e of r.effects) apply(e);
     // A node let go: it hangs from the node it was dropped on, in the same undo step as the move.
@@ -599,7 +600,7 @@ export function App() {
     // A mind map node makes room for its text, and its map is laid out again around it.
     const mindOps = s && mind.text(id, text);
     if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
-    else if (s) {
+    else if (isKnown(s)) {
       const lines = text.split("\n").length;
       // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
       if (s.kind !== "text") { if (text !== (s.text ?? "")) commit([{ op: "update", id, patch: { text } }]); }
@@ -695,9 +696,10 @@ export function App() {
     if (readOnly) return;
     const at = toWorld(local(e)), layout = store.current;
     const hit = hitTest(layout, at.x, at.y, 3 / vpRef.current.zoom);
-    // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label.
-    const kind = hit ? layout.doc.get(hit)?.kind : undefined;
-    if (hit && kind && kind !== "frame") dispatch({ type: "edit", id: hit });
+    // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
+    // build does not know has no text it can vouch for, so nothing opens on it.
+    const s = hit ? layout.doc.get(hit) : undefined;
+    if (hit && isKnown(s) && s.kind !== "frame") dispatch({ type: "edit", id: hit });
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
@@ -723,7 +725,7 @@ export function App() {
       if (!onCanvas) return;
       // A selected mind map node has keys of its own (mindmap.tsx); any other selection keeps the ones below.
       if (mode.current.kind === "idle" && a.mindKey(e)) return;
-      if (mod && k === "a") { e.preventDefault(); a.setSelection([...store.current.tree.order]); return; }
+      if (mod && k === "a") { e.preventDefault(); a.setSelection(drawnOrder(store.current.doc, store.current.tree)); return; }
       const writes = !roomRef.current?.readOnly;
       if (mod && k === "d" && !e.altKey) { e.preventDefault(); if (writes && selRef.current.length) a.duplicateSelection(); return; }
       const dir = QUICK_DIR[e.key];
@@ -1010,7 +1012,8 @@ export function App() {
   const status = STATUS[rs.status] ?? STATUS_LOADING;
   const editShape = editing ? store.current.textRect(editing) : undefined;
   const hasSel = selection.length > 0 && !readOnly;
-  const order = store.current.tree.order;
+  // What is on the canvas, back to front: an element this build cannot draw is in the document but not in this list.
+  const order = drawnOrder(store.current.doc, store.current.tree);
   // Frames are named by their place on the canvas: what a person can find again by looking.
   const frameNo = new Map<ShapeId, number>();
   for (const id of order) if (store.current.doc.get(id)?.kind === "frame") frameNo.set(id, frameNo.size + 1);
@@ -1063,7 +1066,8 @@ export function App() {
   linkOpen.current = nav.openParams;
   const describeShape = (id: ShapeId) => {
     const s = store.current.doc.get(id), b = store.current.bounds(id);
-    if (!s || !b) return null;
+    // A kind this build does not know is not described to the Agent: there is nothing true to say about it but its box.
+    if (!isKnown(s) || !b) return null;
     const holder = frameOf(store.current.doc, store.current.tree, id);
     return target(id, s, b, s.kind === "frame" ? frameName(id) : undefined, holder && holder !== id ? frameName(holder) : undefined);
   };
@@ -1262,8 +1266,8 @@ export function App() {
     const ready = here?.status === "ready" ? here.proposal : null;
     const text = new Map(views.map((v) => [v.id, v.value.text]));
     return (
-      <reviewMod.NextVersion frame={frame} label={frameLabel(doc.get(frame))} open={roundComments(views, frame).length}
-        chain={lineage(made, frame).map((id) => ({ id, label: frameLabel(doc.get(id)), exists: doc.get(id)?.kind === "frame" }))}
+      <reviewMod.NextVersion frame={frame} label={frameLabel({ text: textOf(doc.get(frame)) })} open={roundComments(views, frame).length}
+        chain={lineage(made, frame).map((id) => ({ id, label: frameLabel({ text: textOf(doc.get(id)) }), exists: doc.get(id)?.kind === "frame" }))}
         draft={here} busyElsewhere={!!other}
         blocked={readOnly ? "Your access to this canvas is view only, so Mini cannot add a version to it." : !feedback.room || fs.readOnly ? "Comments are not open on this board yet." : null}
         compare={ready ? compareProposal(doc, tree, ready) : prior ? compareVersion(doc, tree, prior) : null}
