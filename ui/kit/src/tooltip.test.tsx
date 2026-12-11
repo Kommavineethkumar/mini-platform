@@ -58,6 +58,13 @@ const row = () => (
 );
 const mount = (ui = row()) => { act(() => { render(ui, root); }); };
 
+describe("timing constants", () => {
+  it("the rest is 500 ms and the skip window is 300 ms", () => {
+    expect(TOOLTIP_REST_MS).toBe(500);
+    expect(TOOLTIP_SKIP_MS).toBe(300);
+  });
+});
+
 describe("opening", () => {
   it("opens after the rest, with the label and the shortcut as keycaps", () => {
     mount();
@@ -328,20 +335,216 @@ describe("over a native page (obstacles)", () => {
     expect(document.querySelector(".mini-tooltip")).not.toBeNull();
     expect(btn("Add").hasAttribute("title")).toBe(false);
   });
-  it("asks for the obstacles only when a tooltip is about to open", () => {
+  it("asks for the obstacles at most twice per hover: when the pointer arrives and when it is about to show, never on a timer or a move", () => {
     stage();
     const get = vi.fn(() => []);
     setTooltipObstacles(get);
     mount();
     enter(btn("Add"));
-    expect(get).not.toHaveBeenCalled();
-    wait(TOOLTIP_REST_MS - 1);
-    expect(get).not.toHaveBeenCalled();
-    wait(1);
     expect(get).toHaveBeenCalledTimes(1);
+    wait(TOOLTIP_REST_MS - 1);
+    expect(get).toHaveBeenCalledTimes(1);
+    wait(1);
+    expect(get).toHaveBeenCalledTimes(2);
     act(() => { window.dispatchEvent(new Event("pointermove")); });
     wait(5000);
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("over a native page: decided when the pointer arrives", () => {
+  const rect = (x: number, y: number, w: number, h: number) => ({ x, y, left: x, top: y, width: w, height: h, right: x + w, bottom: y + h, toJSON() { return this; } }) as DOMRect;
+  const stage = () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains("mini-tooltip") ? rect(0, 0, 80, 24) : rect(100, 50, 20, 20);
+    });
+  };
+  const covering = () => [rect(0, 60, 1000, 700)];
+  const missing = () => [rect(0, 400, 1000, 300)];
+  const bubble = () => document.querySelector<HTMLElement>(".mini-tooltip");
+
+  it("an intersecting obstacle: the title is on the anchor at once, no bubble at 0 ms nor after the rest, no timer", () => {
+    stage();
+    setTooltipObstacles(covering);
+    mount();
+    const b = btn("Add");
+    enter(b);
+    expect(b.getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    expect(bubble()).toBeNull();
+    expect(b.hasAttribute("aria-describedby")).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+    wait(TOOLTIP_REST_MS * 2);
+    expect(bubble()).toBeNull();
+    expect(b.getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    leave(b);
+    expect(b.hasAttribute("title")).toBe(false);
+  });
+  it("a non-intersecting obstacle: a hidden bubble waits, invisible to assistive technology and to the pointer, and is shown at the rest", () => {
+    stage();
+    setTooltipObstacles(missing);
+    mount();
+    const b = btn("Add");
+    enter(b);
+    const hidden = present(bubble());
+    expect(hidden.getAttribute("data-ready")).toBe("0");
+    expect(hidden.getAttribute("aria-hidden")).toBe("true");
+    expect(hidden.hasAttribute("role")).toBe(false);
+    expect(tip()).toBeNull();
+    expect(b.hasAttribute("aria-describedby")).toBe(false);
+    expect(b.hasAttribute("title")).toBe(false);
+    wait(TOOLTIP_REST_MS - 1);
+    expect(tip()).toBeNull();
+    expect(b.hasAttribute("aria-describedby")).toBe(false);
+    wait(1);
+    const shown = present(tip());
+    expect(shown).toBe(hidden);
+    expect(shown.hasAttribute("aria-hidden")).toBe(false);
+    expect(shown.hasAttribute("data-ready")).toBe(false);
+    expect(b.getAttribute("aria-describedby")).toBe(shown.id);
+    expect(b.hasAttribute("title")).toBe(false);
+  });
+  it("a getter that returns no rects mounts nothing before the rest", () => {
+    stage();
+    setTooltipObstacles(() => []);
+    mount();
+    enter(btn("Add"));
+    expect(bubble()).toBeNull();
+    wait(TOOLTIP_REST_MS - 1);
+    expect(bubble()).toBeNull();
+    wait(1);
+    expect(tip()).not.toBeNull();
+  });
+  it("leaving before the rest removes the hidden bubble and leaves no timer", () => {
+    stage();
+    setTooltipObstacles(missing);
+    mount();
+    enter(btn("Add"));
+    expect(bubble()).not.toBeNull();
+    leave(btn("Add"));
+    expect(bubble()).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("an obstacle that appears between the arrival and the show triggers the backstop", () => {
+    stage();
+    let list = missing();
+    setTooltipObstacles(() => list);
+    mount();
+    const b = btn("Add");
+    enter(b);
+    expect(bubble()).not.toBeNull();
+    list = covering();
+    wait(TOOLTIP_REST_MS);
+    expect(bubble()).toBeNull();
+    expect(b.getAttribute("title")).toBe(shortcutTitle("Add", "Mod+K"));
+    expect(b.hasAttribute("aria-describedby")).toBe(false);
+  });
+  it("inside the skip window the bubble is shown at once, after the same placement test", () => {
+    stage();
+    setTooltipObstacles(missing);
+    mount();
+    enter(btn("Add")); wait(TOOLTIP_REST_MS); leave(btn("Add"));
+    wait(TOOLTIP_SKIP_MS - 1);
+    enter(btn("Close"));
+    expect(present(tip()).textContent).toContain("Close");
+    leave(btn("Close"));
+    setTooltipObstacles(covering);
+    enter(btn("Find"));
+    expect(bubble()).toBeNull();
+    expect(btn("Find").getAttribute("title")).toBe("Find");
+  });
+});
+
+describe("any key closes it", () => {
+  const open = () => { mount(); enter(btn("Add")); wait(TOOLTIP_REST_MS); expect(tip()).not.toBeNull(); };
+  it("a non-special key (b with the meta key) closes it, is not stopped, and it stays closed until the pointer leaves and returns", () => {
+    open();
+    const seen = vi.fn();
+    document.addEventListener("keydown", seen);
+    const ev = new KeyboardEvent("keydown", { key: "b", metaKey: true, bubbles: true, cancelable: true });
+    act(() => { document.body.dispatchEvent(ev); });
+    document.removeEventListener("keydown", seen);
+    expect(tip()).toBeNull();
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(ev.defaultPrevented).toBe(false);
+    wait(TOOLTIP_REST_MS * 2);
+    expect(tip()).toBeNull();
+    leave(btn("Add"));
+    enter(btn("Add"));
+    wait(TOOLTIP_REST_MS);
+    expect(tip()).not.toBeNull();
+  });
+  it("keeps exactly one keydown listener while open", () => {
+    const add = vi.spyOn(window, "addEventListener");
+    open();
+    expect(add.mock.calls.filter(([type]) => type === "keydown").length).toBe(1);
+    const onButton = vi.spyOn(btn("Add"), "addEventListener");
+    expect(onButton).not.toHaveBeenCalled();
+  });
+  it("a key closes a hidden-mounted bubble and a pending rest, and the title that stands in for it", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    setTooltipObstacles(() => [{ x: 0, y: 400, left: 0, top: 400, width: 1, height: 1, right: 1, bottom: 401, toJSON() { return this; } } as DOMRect]);
+    mount();
+    enter(btn("Add"));
+    expect(document.querySelector(".mini-tooltip")).not.toBeNull();
+    key(document.body, "x");
+    expect(document.querySelector(".mini-tooltip")).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    wait(TOOLTIP_REST_MS * 2);
+    expect(tip()).toBeNull();
+  });
+});
+
+describe("one pending tooltip at a time", () => {
+  it("focus on B while A's rest is pending: A never replaces B", () => {
+    mount();
+    enter(btn("Add"));
+    wait(TOOLTIP_REST_MS - 100);
+    focusVisible(true);
+    focusIn(btn("Close"));
+    expect(present(tip()).textContent).toContain("Close");
+    wait(TOOLTIP_REST_MS * 2);
+    expect(tips().length).toBe(1);
+    expect(present(tip()).textContent).toContain("Close");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it("a hidden bubble of A goes when B starts", () => {
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1000 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    setTooltipObstacles(() => [{ x: 0, y: 700, left: 0, top: 700, width: 1, height: 1, right: 1, bottom: 701, toJSON() { return this; } } as DOMRect]);
+    mount();
+    enter(btn("Add"));
+    expect(document.querySelectorAll(".mini-tooltip").length).toBe(1);
+    focusVisible(true);
+    focusIn(btn("Close"));
+    expect(document.querySelectorAll(".mini-tooltip").length).toBe(1);
+    expect(present(tip()).textContent).toContain("Close");
+    wait(TOOLTIP_REST_MS * 2);
+    expect(tips().length).toBe(1);
+    expect(present(tip()).textContent).toContain("Close");
+  });
+});
+
+describe("what the description adds", () => {
+  const open = (ui: preact.JSX.Element) => { act(() => { render(ui, root); }); enter(btn("Close")); wait(TOOLTIP_REST_MS); expect(tip()).not.toBeNull(); };
+  it("a tooltip that only repeats the name: role tooltip, no aria-describedby", () => {
+    open(<IconButton icon="x" label="Close" />);
+    expect(btn("Close").hasAttribute("aria-describedby")).toBe(false);
+    expect(present(tip()).getAttribute("role")).toBe("tooltip");
+  });
+  it("a title equal to the label adds nothing either", () => {
+    open(<IconButton icon="x" label="Close" title="Close" />);
+    expect(btn("Close").hasAttribute("aria-describedby")).toBe(false);
+  });
+  it("a shortcut adds something: aria-describedby points at the tooltip", () => {
+    open(<IconButton icon="x" label="Close" shortcut="Esc" />);
+    expect(btn("Close").getAttribute("aria-describedby")).toBe(present(tip()).id);
+  });
+  it("a title that differs from the label adds something", () => {
+    open(<IconButton icon="x" label="Close" title="Close this panel" />);
+    expect(btn("Close").getAttribute("aria-describedby")).toBe(present(tip()).id);
   });
 });
 

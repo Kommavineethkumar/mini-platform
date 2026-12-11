@@ -59,6 +59,8 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
 export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string }) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
+  // The tooltip is a description only when it says more than the control's name: a shortcut, or a title that differs from the label.
+  if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
       <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}

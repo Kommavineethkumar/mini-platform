@@ -16,8 +16,8 @@ export type TooltipMode = "kit" | "native";
 let mode: TooltipMode = "native";
 export function setTooltipMode(next: TooltipMode): void { mode = next; }
 
-/** The areas a tooltip must not cover (native pages drawn above the page). Asked once per tooltip, when it is about to
- *  open; `null` (the default) means there are none. */
+/** The areas a tooltip must not cover (native pages drawn above the page). Asked at most twice per hover: when the pointer arrives
+ *  and when the tooltip is about to show; `null` (the default) means there are none. */
 let obstacles: (() => DOMRect[]) | null = null;
 export function setTooltipObstacles(get: (() => DOMRect[]) | null): void { obstacles = get; }
 
@@ -29,14 +29,18 @@ export const TOOLTIP_SKIP_MS = 300;
 const GAP = 6;
 const EDGE = 8;
 
-/** One tooltip at a time, module-wide, and when the last one closed. */
+/** One tooltip at a time, module-wide, and when the last one closed. `pending` is the one control whose rest timer is
+ *  running or whose hidden bubble is waiting: starting or showing any tooltip cancels it. */
 interface Slot { close(): void }
 let current: Slot | null = null;
+let pending: Slot | null = null;
 let closedAt = Number.NEGATIVE_INFINITY;
 let seq = 0;
 
-type Phase = "closed" | "measuring" | "open" | "title";
+/** "hidden": mounted but not shown yet (a native page is listed, so the placement is tested on arrival). "title": handed over to the OS `title`. */
+type Phase = "closed" | "hidden" | "measuring" | "open" | "title";
 const focusVisible = (el: Element): boolean => { try { return el.matches(":focus-visible"); } catch { return false; } };
+const NO_RECTS: DOMRect[] = [];
 
 export interface TooltipAnchor {
   onPointerEnter(e: PointerEvent): void;
@@ -44,7 +48,6 @@ export interface TooltipAnchor {
   onPointerDown(): void;
   onFocus(e: FocusEvent): void;
   onBlur(): void;
-  onKeyDown(e: KeyboardEvent): void;
   "aria-describedby"?: string;
   title?: string;
 }
@@ -58,57 +61,84 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   const text = shortcut ? shortcutTitle(label, shortcut) : label;
   const [phase, setPhase] = useState<Phase>("closed");
   const [id] = useState(() => `mini-tip-${++seq}`);
-  const s = useRef({ el: null as HTMLElement | null, timer: 0, hushed: false, phase: "closed" as Phase, slot: null as Slot | null });
+  const s = useRef({ el: null as HTMLElement | null, timer: 0, hushed: false, phase: "closed" as Phase, slot: null as Slot | null, onKey: null as (() => void) | null, rects: NO_RECTS });
   const r = s.current;
 
   const hide = () => {
     window.clearTimeout(r.timer);
     r.timer = 0;
+    if (pending === r.slot) pending = null;
+    if (r.onKey) window.removeEventListener("keydown", r.onKey, true);
     const was = r.phase;
     if (was === "closed") return;
     r.phase = "closed";
     if (r.slot && current === r.slot) { current = null; if (was === "open") closedAt = Date.now(); }
     setPhase("closed");
   };
-  if (!r.slot) r.slot = { close: hide };
-  // The slot is made once, but `hide` closes over this render's setters, which are stable, so the first one stays right.
+  // Any key closes it, and it stays closed until the pointer leaves and returns or focus moves. One listener, never stopped:
+  // Escape and every other key go on to whatever is behind. Armed when a hover or focus starts, off when it ends.
+  // The slot and the listener are made once; `hide` closes over this render's setters, which are stable, so the first one stays right.
+  if (!r.slot) {
+    r.slot = { close: () => hide() };
+    r.onKey = () => { r.hushed = true; hide(); };
+  }
 
-  const show = (el: HTMLElement) => {
+  const toTitle = () => {
+    window.clearTimeout(r.timer);
+    r.timer = 0;
+    if (pending === r.slot) pending = null;
+    if (r.slot && current === r.slot) current = null;
+    r.phase = "title";
+    setPhase("title");
+  };
+  const show = (el: HTMLElement, rects?: DOMRect[]) => {
+    if (pending === r.slot) pending = null;
     if (mode !== "kit" || disabled || el.getAttribute("aria-expanded") === "true") return;
-    if (r.phase !== "closed") return;
-    current?.close();
+    if (r.phase !== "closed" && r.phase !== "hidden") return;
+    if (current && current !== r.slot) current.close();
     current = r.slot;
     r.el = el;
+    r.rects = rects ?? obstacles?.() ?? NO_RECTS;
     r.phase = "measuring";
     setPhase("measuring");
   };
   const request = (el: HTMLElement, now: boolean) => {
     if (mode !== "kit" || disabled || r.hushed) return;
     window.clearTimeout(r.timer);
-    if (now || Date.now() - closedAt <= TOOLTIP_SKIP_MS) show(el);
-    else r.timer = window.setTimeout(() => show(el), TOOLTIP_REST_MS);
+    if (pending && pending !== r.slot) pending.close();
+    if (r.onKey) window.addEventListener("keydown", r.onKey, true);
+    // Where a native page is listed, the placement is tested now, as the pointer arrives, so a `title` is there before the pointer rests.
+    const rects = obstacles?.() ?? NO_RECTS;
+    if (now || Date.now() - closedAt <= TOOLTIP_SKIP_MS) { show(el, rects); return; }
+    pending = r.slot;
+    r.timer = window.setTimeout(() => show(el), TOOLTIP_REST_MS);
+    if (rects.length > 0 && r.phase === "closed") {
+      r.el = el;
+      r.rects = rects;
+      r.phase = "hidden";
+      setPhase("hidden");
+    }
   };
-  const placed = (ok: boolean) => {
-    if (r.phase !== "measuring") return;
-    r.phase = ok ? "open" : "title";
-    if (!ok && r.slot && current === r.slot) current = null;
-    setPhase(r.phase);
+  const placed = (blocked: boolean) => {
+    if (r.phase !== "hidden" && r.phase !== "measuring") return;
+    if (blocked) toTitle();
+    else if (r.phase === "measuring") { r.phase = "open"; setPhase("open"); }
   };
 
-  // Everything that moves on closes it; Escape is only watched, never stopped, so it goes on to a menu or dialog behind.
+  // Scroll and resize close it (Escape and the other keys are the listener above).
   useEffect(() => {
     if (phase === "closed") return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") hide(); };
     window.addEventListener("scroll", hide, true);
     window.addEventListener("resize", hide);
-    window.addEventListener("keydown", onKey, true);
-    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); window.removeEventListener("keydown", onKey, true); };
+    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
   }, [phase]);
   useEffect(() => { if (disabled) hide(); }, [disabled]);
   // Preact clears a removed `title` by writing "", which leaves an empty attribute behind; drop it so the control has none.
   useLayoutEffect(() => { if (phase !== "title" && r.el?.getAttribute("title") === "" && !(mode === "native" || disabled)) r.el.removeAttribute("title"); }, [phase]);
   useEffect(() => () => {
     window.clearTimeout(r.timer);
+    if (r.onKey) window.removeEventListener("keydown", r.onKey, true);
+    if (pending === r.slot) pending = null;
     if (r.slot && current === r.slot) { current = null; if (r.phase === "open") closedAt = Date.now(); }
     r.phase = "closed";
   }, []);
@@ -116,28 +146,28 @@ export function useTooltip(opts: { label: string; shortcut?: string; disabled?: 
   const anchor: TooltipAnchor = {
     onPointerEnter: (e) => { if (e.pointerType === "mouse" || e.pointerType === "pen") request(e.currentTarget as HTMLElement, false); },
     onPointerLeave: () => { r.hushed = false; hide(); },
-    // A press (or the key that presses) hides it and keeps it hidden until the pointer leaves or focus moves on.
+    // A press hides it and keeps it hidden until the pointer leaves or focus moves on.
     onPointerDown: () => { r.hushed = true; hide(); },
     onFocus: (e) => { const el = e.currentTarget as HTMLElement; if (focusVisible(el)) request(el, true); },
     onBlur: () => { r.hushed = false; hide(); },
-    onKeyDown: (e) => {
-      if (e.key === "Escape") hide();
-      else if (e.key === "Enter" || e.key === " ") { r.hushed = true; hide(); }
-    },
   };
   if (phase === "open") anchor["aria-describedby"] = id;
   if (mode === "native" || disabled || phase === "title") anchor.title = text;
 
-  const tip = (phase === "measuring" || phase === "open") && r.el
-    ? <Portal><Bubble anchor={r.el} id={id} label={label} shortcut={shortcut} placed={placed} /></Portal>
+  const tip = (phase === "hidden" || phase === "measuring" || phase === "open") && r.el
+    ? <Portal><Bubble anchor={r.el} id={id} label={label} shortcut={shortcut} rects={r.rects} visible={phase !== "hidden"} placed={placed} /></Portal>
     : null;
   return { anchor, tip };
 }
 
-function Bubble({ anchor, id, label, shortcut, placed }: { anchor: HTMLElement; id: string; label: string; shortcut?: string; placed(ok: boolean): void }) {
+// Until it is shown the bubble is `hidden` the way the kit hides a menu that has not been placed (`data-ready="0"`, see
+// `.mini-menu[data-ready="0"]`: invisible, no pointer events), and also `visibility: hidden` and `aria-hidden`, with no role, so it is
+// not in the accessibility tree and nothing counts it as a tooltip. `getBoundingClientRect` still measures it.
+function Bubble({ anchor, id, label, shortcut, rects, visible, placed }: { anchor: HTMLElement; id: string; label: string; shortcut?: string; rects: DOMRect[]; visible: boolean; placed(blocked: boolean): void }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Before the first paint: measure, place (centred under the anchor, above it when it would leave the window, 8 px in from
-  // the edges: the same clamp as `Popover`), ask for the obstacles once, then fade in or hand over to the title.
+  // Before paint: measure, place (centred under the anchor, above it when it would leave the window, 8 px in from the edges: the
+  // same clamp as `Popover`), test the placed box against the listed native pages, then hand over to the title or (when it is
+  // meant to be visible) fade in.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -149,14 +179,15 @@ function Bubble({ anchor, id, label, shortcut, placed }: { anchor: HTMLElement; 
     if (top + h > window.innerHeight - EDGE) top = Math.max(EDGE, a.top - GAP - h);
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
-    const blocked = (obstacles?.() ?? []).some((o) => left < o.right && left + w > o.left && top < o.bottom && top + h > o.top);
-    if (blocked) { placed(false); return; }
-    el.getBoundingClientRect(); // settle the starting opacity so the change below is a transition
-    el.setAttribute("data-shown", "1");
-    placed(true);
-  }, []);
+    const blocked = rects.some((o) => left < o.right && left + w > o.left && top < o.bottom && top + h > o.top);
+    if (!blocked && visible) {
+      el.getBoundingClientRect(); // settle the starting opacity so the change below is a transition
+      el.setAttribute("data-shown", "1");
+    }
+    placed(blocked);
+  }, [rects, visible]);
   return (
-    <div ref={ref} id={id} role="tooltip" class="mini-tooltip">
+    <div ref={ref} id={id} role={visible ? "tooltip" : undefined} aria-hidden={visible ? undefined : "true"} data-ready={visible ? undefined : "0"} class="mini-tooltip">
       <span>{label}</span>
       {shortcut && <kbd class="kbd">{formatShortcut(shortcut)}</kbd>}
     </div>
