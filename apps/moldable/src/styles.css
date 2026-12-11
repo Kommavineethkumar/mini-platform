@@ -59,7 +59,7 @@
 .mo-body[data-layout="full"] .mo-dock { flex: 1; }
 .mo-dock-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); border-bottom: 1px solid var(--hair); flex: none; }
 .mo-crumbs { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; overflow: hidden; }
-.mo-crumb { min-height: 28px; max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mo-crumb { min-height: 28px; max-width: 160px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mo-crumb:hover { background: var(--hover); }
 .mo-crumb[aria-current] { color: var(--ink); font-weight: var(--fw-semibold); }
 .mo-panes { flex: 1; min-height: 0; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x proximity; }
@@ -73,7 +73,9 @@
 .mo-pane:focus-within .mo-tabs { background: var(--raised); }
 .mo-tabs [role="tab"] { min-height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); white-space: nowrap; }
 .mo-tabs [role="tab"]:hover { background: var(--hover); }
-.mo-tabs [role="tab"][aria-selected="true"] { background: var(--sel); color: var(--ink); font-weight: var(--fw-semibold); }
+.mo-tabs [role="tab"][aria-selected="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); font-weight: var(--fw-semibold); }
+/* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) { :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mo-tabs [role="tab"] { border-radius: var(--r-pill); } }
 .mo-panel { padding: var(--sp-2); display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 
 /* views */

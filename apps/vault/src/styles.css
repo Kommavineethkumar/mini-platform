@@ -557,13 +557,13 @@ h1, h2, h3, p { margin: 0; }
   font: 500 11.5px var(--mono);
   color: var(--muted);
   background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
   cursor: pointer;
 }
 .checks input:checked + span {
   background: var(--sel);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--hair3);
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair3));
 }
 .checks input:disabled + span { cursor: not-allowed; opacity: 0.6; }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }

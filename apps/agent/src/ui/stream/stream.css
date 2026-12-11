@@ -151,7 +151,7 @@
 
 /* Echoes: under a reply, the earlier entries it points back at, in your own words; under those, where they came up again. */
 .st-echoes, .st-backlinks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.st-echo { width: 100%; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
+.st-echo { width: 100%; display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: var(--fill); color: var(--ink2); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; transition: background var(--dur-fast) var(--ease); }
 .st-echo:hover { background: var(--fill2); }
 .st-echo:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .st-echo > svg, .st-backlink > svg { flex: none; color: var(--muted); }

@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { baseIsHead, checkText, main, pairFindings, parseClamp, parseCss, readBase, readSlots, reportText, scanMist } from "./check-look-adoption.mjs";
-import { elementStem, FILL_FALLBACKS, isChipPillFallback, isRadiusFallback, localRadiusTokens, PAIRS, radiusPx, sameElement } from "./look-adoption-fills.mjs";
+import { elementStem, FILL_FALLBACKS, isChipPillFallback, isPillFallback, isRadiusFallback, localRadiusTokens, PAIRS, radiusPx, sameElement } from "./look-adoption-fills.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const slots = readSlots(root);
@@ -182,9 +182,8 @@ test("twins: a rest fill that is only a reset (transparent, none, inherit) has n
     const b = `.r { border-radius: 6px; background-color: ${reset}; } .r:hover { background: var(--hover); }`;
     assert.deepEqual(check(b, `.r { border-radius: var(--c-row-r, 6px); background-color: ${reset}; } .r:hover { background: var(--c-row-hov-c, var(--hover)); }`), [], reset);
   }
-  // a real fill at rest is still a twin of the hooked hover, and so is a reset in a theme form, which would hide the hooked fill there
-  const filled = ".r { border-radius: 6px; background: var(--fill); } .r:hover { background: var(--hover); }";
-  assert.match(check(filled, ".r { border-radius: var(--c-row-r, 6px); background: var(--fill); } .r:hover { background: var(--c-row-hov-c, var(--hover)); }").join("\n"), /twin/);
+  // a real fill at rest is not a twin of a hooked row hover either (the row slots have no rest fill: see the stage 1 tests below), but a
+  // reset in a theme form is, because it would hide the hooked fill there
   const dark = ".r { border-radius: 6px; background: var(--hover); } .dark .r { background: transparent; }";
   assert.match(check(dark, ".r { border-radius: var(--c-row-r, 6px); background: var(--c-row-hov-c, var(--hover)); } .dark .r { background: transparent; }").join("\n"), /twin/);
   // only a fill reset is exempt: a transparent box-shadow-less property or a shadow `none` is not
@@ -265,11 +264,23 @@ test("radius: a token the stylesheet declares from kit tokens is a fallback, and
   assert.match(check(wrap("textarea.t { border-radius: var(--r-in); }"), wrap("textarea.t { border-radius: min(var(--c-field-r, var(--r-in)), 16px); }")).join("\n"), /clamp/);
 });
 
-test("radius: only a chip may fall back to the pill", () => {
+test("radius: a chip may fall back to the pill", () => {
   assert.deepEqual(check(".c { border-radius: var(--r-pill); }", ".c { border-radius: var(--c-chip-r, var(--r-pill)); }"), []);
   assert.match(check(".c { border-radius: var(--r-pill); }", ".c { border-radius: var(--c-card-r, var(--r-pill)); }").join("\n"), /kit radius token/);
   assert.equal(isChipPillFallback("var(--r-pill)"), true);
   assert.equal(isChipPillFallback("var(--r-round)"), false);
+});
+
+test("radius: a badge, button, chip, segmented control or its thumb that is a pill today may fall back to the pill, a badge to the circle; nothing else", () => {
+  const one = (slot, token) => check(`.c { border-radius: var(${token}); }`, `.c { border-radius: var(--c-${slot}-r, var(${token})); }`);
+  for (const [slot, token] of [["chip", "--r-pill"], ["badge", "--r-pill"], ["btn", "--r-pill"], ["badge", "--r-round"], ["seg", "--r-pill"], ["thumb", "--r-pill"]]) assert.deepEqual(one(slot, token), [], `${slot} ${token}`);
+  for (const [slot, token] of [["btn", "--r-round"], ["chip", "--r-round"], ["card", "--r-pill"], ["tile", "--r-pill"], ["row", "--r-pill"], ["group", "--r-round"], ["field", "--r-pill"], ["seg", "--r-round"], ["thumb", "--r-round"]]) {
+    assert.match(one(slot, token).join("\n"), /kit radius token/, `${slot} ${token}`);
+  }
+  // the fallback is still the old text: a different token fails the zero-change proof
+  assert.match(check(".c { border-radius: var(--r-pill); }", ".c { border-radius: var(--c-badge-r, var(--r-round)); }").join("\n"), /var\(--r-round\).*var\(--r-pill\)/);
+  assert.equal(isPillFallback("btn-r", "var(--r-pill)"), true);
+  assert.equal(isPillFallback("btn-r", "var(--r-round)"), false);
 });
 
 test("radius: a hook whose token fallback differs from the old token fails the zero-change proof", () => {
@@ -279,6 +290,15 @@ test("radius: a hook whose token fallback differs from the old token fails the z
 // ---------------------------------------------------------------- the clamp form
 
 const clampOf = (decls, selector = "textarea.t") => check(`${selector} { ${decls.replace(/min\(var\(--c-field-r, ([^)]*)\), 16px\)/, "$1")} }`, `${selector} { ${decls} }`);
+
+test("clamp: a scrolling card may be written min(var(--c-card-r, X), 10px), with exactly that limit and a fallback up to 10px", () => {
+  const card = (decls) => check(`.r { ${decls.replace(/min\(var\(--c-card-r, ([^)]*\)?)\), (\d+)px\)/, "$1")} }`, `.r { ${decls} }`);
+  assert.deepEqual(card("border-radius: min(var(--c-card-r, var(--r-md)), 10px); overflow: auto;"), []);
+  assert.deepEqual(card("border-radius: min(var(--c-card-r, 8px), 10px);"), []);
+  assert.match(card("border-radius: min(var(--c-card-r, var(--r-md)), 16px);").join("\n"), /in a clamp/);
+  assert.match(card("border-radius: min(var(--c-card-r, var(--r-3xl)), 10px);").join("\n"), /in a clamp/);
+  assert.match(card("border-radius: min(var(--c-tile-r, 8px), 10px);").join("\n"), /in a clamp/);
+});
 
 test("clamp: min(var(--c-field-r, X), 16px) passes, reduces to X for the zero-change proof, and is the only wrapper", () => {
   assert.deepEqual(clampOf("border-radius: min(var(--c-field-r, 7px), 16px);"), []);
@@ -353,8 +373,10 @@ test("pairs: the hover fill of a row needs the row radius too, wherever the radi
   assert.deepEqual(check(base("var(--r-sm)"), css("var(--c-row-r, var(--r-sm))")), [], "a kit radius token fallback");
 });
 
-test("pairs: nothing to hook is nothing missing (no radius, a pill, or a zero radius on the row)", () => {
-  for (const radius of ["", "border-radius: var(--r-pill);", "border-radius: 0;", "border-radius: 50%;"]) {
+test("pairs: nothing to hook is nothing missing (no radius, a zero radius or a percentage on the row); a pill is a radius", () => {
+  const pillBase = ".row { border-radius: var(--r-pill); } .row.sel { background: var(--sel); }";
+  assert.equal(check(pillBase, pillBase.replace("var(--sel)", "var(--c-row-sel-c, var(--sel))")).length, 1);
+  for (const radius of ["", "border-radius: 0;", "border-radius: 50%;"]) {
     const base = `.row { ${radius} } .row.sel { background: var(--sel); }`;
     assert.deepEqual(check(base, `.row { ${radius} } .row.sel { ${SEL} }`), [], radius || "no radius");
   }
@@ -365,22 +387,81 @@ test("pairs: a rule in a focus block, @keyframes or forced-colors does not count
   assert.deepEqual(check(base, base.replace("var(--sel)", "var(--c-row-sel-c, var(--sel))")), []);
 });
 
-test("pairs: card, tile and the other fills are counted by --report as half-hooked, and are not failures yet", () => {
-  const css = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }";
-  assert.deepEqual(check(css.replace("var(--c-card-c, var(--raised))", "var(--raised)"), css), []);
-  assert.equal(reportText(css).half, 2, "the card radius and the card shadow");
-  const whole = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, var(--card-shadow)); }";
-  assert.equal(reportText(whole).half, 0);
-  assert.ok(PAIRS.some((p) => p.strict && p.reads.includes("row-sel-c")), "the row pair is a failure");
-  assert.ok(PAIRS.some((p) => !p.strict && p.reads.includes("card-c") && p.needs.includes("card-sh")), "the card pair is listed");
+// Table-driven over PAIRS: a pair added to the table later is covered here without a new test.
+const PROP = { r: "border-radius", sh: "box-shadow" };
+const LITERAL = { r: "6px", sh: "0 1px 2px #000" };
+const suffixOf = (name) => name.slice(name.lastIndexOf("-") + 1);
+/** One rule that reads `read` and, of the variables in `needs`, hooks only those in `hooked`; the base text is the same rule unhooked. */
+const pairRule = (read, needs, hooked) => {
+  const decl = (name, hooks) => {
+    const sfx = suffixOf(name);
+    const value = sfx === "c" ? FILL_FALLBACKS[name] : LITERAL[sfx];
+    return `${sfx === "c" ? "background" : PROP[sfx]}: ${hooks ? `var(--c-${name}, ${value})` : value};`;
+  };
+  const rule = (hooksFor) => `.x { ${[decl(read, hooksFor(read)), ...needs.map((n) => decl(n, hooksFor(n)))].join(" ")}${read === "chip-c" ? " box-shadow: var(--c-chip-sh, none);" : ""} }`;
+  const baseRule = `.x { ${[decl(read, false), ...needs.map((n) => decl(n, false))].join(" ")}${read === "chip-c" ? " box-shadow: none;" : ""} }`;
+  return { base: baseRule, current: rule((n) => n === read || hooked.includes(n)) };
+};
+
+test("pairs: every pair is strict, so no stylesheet may read a fill without the radius or shadow that goes with it", () => {
+  assert.deepEqual(PAIRS.filter((p) => !p.strict).map((p) => p.control), []);
+  // --report's "half" column counts only the pairs that are not strict, so it reads 0 for any stylesheet; the failure is the check itself.
+  assert.equal(reportText(".card { background: var(--c-card-c, var(--raised)); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }").half, 0);
 });
 
-test("pairs: a half-hooked card is found, naming each missing variable, and is not strict", () => {
-  const css = ".card { background: var(--c-card-c, var(--raised)); border-radius: var(--r-lg); box-shadow: var(--card-shadow); }";
-  const found = pairFindings(parseCss(css));
-  assert.deepEqual(found.map((f) => f.strict), [false, false]);
-  assert.match(found[0].message, /hooks --c-card-c but its card ".card" does not hook --c-card-r/);
-  assert.match(found[1].message, /does not hook --c-card-sh/);
+for (const pair of PAIRS) {
+  for (const read of pair.reads) {
+    test(`pairs: a ${pair.control} reading --c-${read} without ${pair.needs.join(" or ")} fails, naming the control and the missing variable; the complete one passes`, () => {
+      for (const structure of [false, true]) {
+        for (const missing of pair.needs) {
+          const { base, current } = pairRule(read, pair.needs, pair.needs.filter((n) => n !== missing));
+          const errors = checkText({ file: "a.css", base, current, slots, structure });
+          assert.equal(errors.length, 1, `${missing}\n${current}\n${errors.join("\n")}`);
+          assert.match(errors[0], new RegExp(`hooks --c-${read} but its ${pair.control} ".x" does not hook --c-${missing}:`));
+          assert.match(errors[0], /spec 7\.1 rule 6/);
+        }
+        const whole = pairRule(read, pair.needs, pair.needs);
+        assert.deepEqual(checkText({ file: "a.css", base: whole.base, current: whole.current, slots, structure }), [], whole.current);
+      }
+      const half = pairRule(read, pair.needs, []);
+      const found = pairFindings(parseCss(half.current));
+      assert.deepEqual(found.map((f) => f.strict), pair.needs.map(() => true));
+    });
+  }
+}
+
+// A pill or a circle is a radius a slot of PILL_SLOTS may hook; a control with one is half-converted without it, like any other radius.
+for (const pair of PAIRS) {
+  for (const read of pair.reads) {
+    for (const need of pair.needs.filter((n) => suffixOf(n) === "r")) {
+      test(`pairs: a ${pair.control} reading --c-${read} with a pill or circle radius and no --c-${need} fails (${need})`, () => {
+        for (const radius of ["var(--r-pill)", "var(--r-round)"]) {
+          const fill = read.endsWith("-c") ? FILL_FALLBACKS[read] ?? "var(--hover)" : "";
+          const rest = `.x { background: ${fill}; border-radius: ${radius}; ${read === "chip-c" ? "box-shadow: none;" : ""} }`;
+          const hooked = rest.replace(`background: ${fill}`, `background: var(--c-${read}, ${fill})`).replace("box-shadow: none", "box-shadow: var(--c-chip-sh, none)");
+          const others = pair.needs.filter((n) => n !== need && suffixOf(n) === "sh");
+          for (const structure of [false, true]) {
+            const errors = checkText({ file: "a.css", base: rest, current: others.length ? hooked.replace("}", `box-shadow: var(--c-${others[0]}, 0 1px 2px #000); }`).replace(" }", " }") : hooked, slots, structure }).filter((e) => e.includes(`--c-${need}:`));
+            assert.equal(errors.length, 1, `${radius}\n${errors.join("\n")}`);
+          }
+          // and with the radius hooked (pill fallback only where the slot allows it) the half is gone
+          const slotAllows = isPillFallback(need, radius);
+          const full = hooked.replace(`border-radius: ${radius}`, `border-radius: var(--c-${need}, ${radius})`);
+          const left = pairFindings(parseCss(full)).filter((f) => f.message.includes(`--c-${need}:`));
+          assert.equal(left.length, 0, `${need} ${radius} ${slotAllows}`);
+        }
+      });
+    }
+  }
+}
+
+test("pairs: a pill radius on a slot that may not fall back to one names the slot to use", () => {
+  const css = ".x { background: var(--c-card-c, var(--raised)); border-radius: var(--r-pill); box-shadow: var(--c-card-sh, none); }";
+  const [f] = pairFindings(parseCss(css));
+  assert.match(f.message, /may not fall back to/);
+  const seg = ".x { background: var(--c-seg-c, var(--fill2)); border-radius: var(--r-pill); }";
+  assert.match(pairFindings(parseCss(seg))[0].message, /does not hook --c-seg-r/);
+  assert.deepEqual(pairFindings(parseCss(seg.replace("border-radius: var(--r-pill)", "border-radius: var(--c-seg-r, var(--r-pill))"))), []);
 });
 
 test("pairs: element stems drop state, mode and ancestors", () => {
@@ -521,7 +602,12 @@ const MIST_PACK = {
     new RegExp(`^\\s*\\[${WORD}, "themes/${WORD}/theme\\.json"\\],$`),
   ],
 };
-const ALLOW = [MIST_ENTRY, MIST_PACK];
+// The visual gate's matrix lists Mist as a pack and gives it the classic frame: data for the gate, two lines of JSON, no code path.
+const MIST_GATE = {
+  path: "tools/visual-gate/manifest.json",
+  patterns: [new RegExp(`^\\s*"packs": \\[.*"${WORD}"\\],$`), new RegExp(`^\\s*"frames": \\{.*"${WORD}": "classic" \\},$`)],
+};
+const ALLOW = [MIST_ENTRY, MIST_PACK, MIST_GATE];
 const scan = (files, over = {}) => scanMist(files, { allow: ALLOW, required: () => false, ...over });
 const file = (p, ...lines) => ({ path: p, text: lines.join("\n") });
 
@@ -578,4 +664,98 @@ test("Z7: the repository has no code specific to one theme", () => {
   const packText = files.find((f) => f.path === MIST_PACK.path)?.text ?? "";
   const required = (p) => (p === MIST_ENTRY.path ? themeFile : p === MIST_PACK.path ? packText.includes(`themes/${WORD}/theme.json`) : false);
   assert.deepEqual(scanMist(files, { allow: ALLOW, required }), []);
+});
+
+// ---------------------------------------------------------------- stage 1 of pass 3: what the rules refused although the value was proven
+
+const ALIAS = ":root { --tb-pill: var(--pill); }";
+const withSiblings = (base, current, siblings, baseSiblings = siblings) => checkText({ file: "a.css", base, current, slots, siblings, baseSiblings });
+
+test("fill: a local alias that resolves to the kit token is a fallback (and rule 4 still compares the old text)", () => {
+  const base = `${ALIAS} .b { background: var(--tb-pill); }`;
+  assert.deepEqual(check(base, `${ALIAS} .b { background: var(--c-btn-c, var(--tb-pill)); }`), []);
+  const chain = ":root { --a: var(--b); --b: var(--pill); }";
+  assert.deepEqual(check(`${chain} .b { background: var(--a); }`, `${chain} .b { background: var(--c-btn-c, var(--a)); }`), []);
+});
+
+test("fill: an alias that resolves to something else, is redeclared, or is not declared still fails", () => {
+  const other = ":root { --tb-pill: var(--fill2); }";
+  assert.match(check(`${other} .b { background: var(--tb-pill); }`, `${other} .b { background: var(--c-btn-c, var(--tb-pill)); }`).join("\n"), /must be exactly var\(--pill\)/);
+  const twice = `${ALIAS} .dark { --tb-pill: var(--fill2); }`;
+  assert.equal(check(`${twice} .b { background: var(--tb-pill); }`, `${twice} .b { background: var(--c-btn-c, var(--tb-pill)); }`).length, 1);
+  assert.equal(check(".b { background: var(--tb-pill); }", ".b { background: var(--c-btn-c, var(--tb-pill)); }").length, 1);
+  const loop = ":root { --a: var(--b); --b: var(--a); }";
+  assert.equal(check(`${loop} .b { background: var(--a); }`, `${loop} .b { background: var(--c-btn-c, var(--a)); }`).length, 1);
+  // the alias of one token may not stand in for another slot's token
+  assert.equal(check(`${ALIAS} .b { background: var(--tb-pill); }`, `${ALIAS} .b { background: var(--c-chip-c, var(--tb-pill)); }`).length >= 1, true);
+});
+
+test("fill: the alias does not loosen rule 4: a fallback that differs from the old value still fails", () => {
+  const errors = check(`${ALIAS} .b { background: var(--tb-pill); }`, `${ALIAS} .b { background: var(--c-btn-c, var(--pill)); }`);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0], /merge-base version has "background: var\(--tb-pill\)"/);
+});
+
+test("fill: an alias declared in another stylesheet of the app resolves only if every declaration there resolves", () => {
+  const base = ".b { background: var(--tb-pill); }";
+  const now = ".b { background: var(--c-btn-c, var(--tb-pill)); }";
+  assert.deepEqual(withSiblings(base, now, [ALIAS]), []);
+  assert.equal(withSiblings(base, now, [ALIAS, ":root { --tb-pill: var(--sel); }"]).length, 1);
+  assert.equal(withSiblings(base, now, []).length, 1);
+});
+
+test("fill: rule 4 also compares what the alias meant at the merge-base (the same declarations, in the sheet and its siblings)", () => {
+  const use = ".b { background: var(--c-btn-c, var(--tb-pill)); }";
+  const old = ".b { background: var(--tb-pill); }";
+  // re-pointed in the same stylesheet: no-look colour would change from fill2 to pill behind an unchanged var(--tb-pill)
+  assert.match(check(`:root { --tb-pill: var(--fill2); } ${old}`, `${ALIAS} ${use}`).join("\n"), /alias whose declarations differ from the merge-base/);
+  // undeclared at the merge-base, declared now
+  assert.match(check(old, `${ALIAS} ${use}`).join("\n"), /alias whose declarations differ from the merge-base/);
+  // re-pointed in a sibling stylesheet
+  assert.equal(withSiblings(old, use, [ALIAS], [":root { --tb-pill: var(--fill2); }"]).length, 1);
+  assert.deepEqual(withSiblings(old, use, [ALIAS], [ALIAS]), []);
+  // unchanged definition stays accepted; an unrelated extra declaration of another name does not matter
+  assert.deepEqual(check(`${ALIAS} ${old}`, `${ALIAS} :root { --other: 1px; } ${use}`), []);
+  // structure mode has no base to compare
+  assert.deepEqual(checkText({ file: "a.css", current: `${ALIAS} ${use}`, slots, structure: true }), []);
+});
+
+test("radius: a token declared in another stylesheet of the same app is a fallback; an unknown or ambiguous one is not", () => {
+  const base = ".c { border-radius: var(--r-in); }";
+  const now = ".c { border-radius: var(--c-card-r, var(--r-in)); }";
+  assert.deepEqual(withSiblings(base, now, [":root { --r-in: var(--r-sm); }"]), []);
+  assert.equal(withSiblings(base, now, [":root { --r-in: var(--set-by-script); }"]).length, 1);
+  assert.equal(withSiblings(base, now, [":root { --r-in: var(--r-sm); } .x { --r-in: var(--set-by-script); }"]).length, 1);
+  assert.equal(withSiblings(base, now, []).length, 1);
+  // zero change still holds: the fallback is the old text, not a neighbour's value
+  assert.equal(withSiblings(base, ".c { border-radius: var(--c-card-r, var(--r-sm)); }", [":root { --r-in: var(--r-sm); }"]).length, 1);
+});
+
+test("radius: one declaration of a token that cannot be sized spoils it even when another declaration can", () => {
+  const css = ":root { --r-in: var(--r-sm); } .x { --r-in: var(--elsewhere); } .c { border-radius: var(--c-card-r, var(--r-in)); }";
+  assert.equal(check(css, css).length, 1);
+});
+
+test("twins: a literal rest fill beside a hooked hover fill is allowed when the slot has no rest fill (row-hov-c)", () => {
+  const base = ".r { border-radius: 8px; background: var(--fill2); } .r:hover { background: var(--hover); }";
+  const now = ".r { border-radius: var(--c-row-r, 8px); background: var(--fill2); } .r:hover { background: var(--c-row-hov-c, var(--hover)); }";
+  assert.deepEqual(check(base, now), []);
+});
+
+test("twins: a hooked rest fill still needs its hover twin hooked, and a .dark or [data-theme] twin is still a twin", () => {
+  const base = ".b { background: var(--pill); } .b:hover { background: var(--hover); }";
+  const half = ".b { background: var(--c-btn-c, var(--pill)); } .b:hover { background: var(--hover); }";
+  assert.match(check(base, half).join("\n"), /twin/);
+  const dark = ".r { border-radius: var(--c-row-r, 8px); } .r:hover { background: var(--c-row-hov-c, var(--hover)); } .dark .r:hover { background: var(--hover); }";
+  const darkBase = ".r { border-radius: 8px; } .r:hover { background: var(--hover); } .dark .r:hover { background: var(--hover); }";
+  assert.match(check(darkBase, dark).join("\n"), /twin/);
+  const themeRestBase = ".r { border-radius: 8px; background: var(--fill2); } [data-theme=x] .r { background: var(--fill2); } .r:hover { background: var(--hover); }";
+  const themeRest = ".r { border-radius: var(--c-row-r, 8px); background: var(--fill2); } [data-theme=x] .r { background: var(--fill2); } .r:hover { background: var(--c-row-hov-c, var(--hover)); }";
+  assert.match(check(themeRestBase, themeRest).join("\n"), /twin/);
+});
+
+test("twins: a hooked hover with a hooked selected twin of the same element keeps passing; a hooked button fill with a literal rest does not get the exemption", () => {
+  const base = ".r { border-radius: 8px; background: var(--fill2); } .r:hover { background: var(--hover); }";
+  const now = ".r { border-radius: var(--c-row-r, 8px); background: var(--c-btn-c, var(--fill2)); } .r:hover { background: var(--c-row-hov-c, var(--hover)); }";
+  assert.match(check(base, now).join("\n"), /btn-c|must be exactly/);
 });

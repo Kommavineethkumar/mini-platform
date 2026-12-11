@@ -146,7 +146,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .backlink { max-width: 220px; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
-.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
+.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes .conflict-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .conflict-help, .notes .conflict-error { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .conflict-error { color: var(--danger-ink, var(--ink)); }
@@ -184,7 +184,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .baton-holder { color: var(--ink2); }
 .notes .baton-marker { color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); background: var(--agent-wash); }
 .notes .baton-marker.on { background: var(--agent-wash); color: var(--ink); }
-.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; }
+.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 .notes .baton-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .baton-help, .notes .baton-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .baton-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }

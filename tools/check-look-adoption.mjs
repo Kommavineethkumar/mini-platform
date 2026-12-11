@@ -16,18 +16,22 @@
 //
 //   -r   border-radius (also the longhands such as border-top-left-radius). FALLBACK is either one literal length (`7px`, `0.5rem`, a
 //        bare `0`), one kit radius token `var(--r-2xs)` .. `var(--r-3xl)` (`--r-2xs --r-xs --r-sm --r-md --r-lg --r-xl --r-2xl
-//        --r-3xl`), or one radius token the same stylesheet declares from those (`var(--r-in)` where `--r-in: var(--r-sm)`, or a
-//        `calc()` of kit and local tokens; localRadiusTokens in tools/look-adoption-fills.mjs). The one exception to the next rule is
-//        that `--c-chip-r` may fall back to `var(--r-pill)`. Not a list (`0 14px 14px 0`), not a percentage, not `--r-round`, and not
-//        `--r-pill` outside a chip (dots, avatars and swatches stay literal). A local token whose value is not made of those (a
-//        variable set elsewhere) does not count, and its size is unknown, so it cannot be clamped. The one wrapper allowed is the CLAMP
-//        FORM below.
+//        --r-3xl`), or one radius token declared from those in the same APP (`var(--r-in)` where `--r-in: var(--r-sm)`, in this
+//        stylesheet or another stylesheet of `apps/<app>/`, or a `calc()` of kit and local tokens; localRadiusTokens in
+//        tools/look-adoption-fills.mjs). Every declaration of a local token must be of that kind. The exception to the next rule: a pill
+//        today may fall back to `var(--r-pill)` on a chip, badge, button, segmented control or its thumb, and a badge to `var(--r-round)`
+//        (PILL_SLOTS, isPillFallback). Not a list (`0 14px 14px 0`), not a percentage, and not a pill or a circle on any other slot (dots,
+//        avatars and swatches stay literal). A local token whose value is not made of those (a variable set elsewhere) does not count,
+//        and its size is unknown, so it cannot be clamped. The one wrapper allowed is the CLAMP FORM below.
 //   -sh  box-shadow. FALLBACK is the shadow the rule has today, whole. Not `currentcolor`, `canvas`, `canvastext` or a focus ring (they are
 //        forced-colour or focus paint), and not a hairline ring (`inset 0 0 0 1px var(--hair)`) mixed with a second layer; a ring on its
 //        own is fine. A hook on a rule that has no box-shadow today may add `box-shadow: var(--c-NAME-sh, none)`, and only with `none`.
-//   -c   background or background-color. FALLBACK must be exactly the kit token in FILL_FALLBACKS (tools/look-adoption-fills.mjs), the
-//        "Today" column of spec 2.1: `--c-chip-c` falls back to `var(--fill2)`, `--c-row-sel-c` to `var(--sel)`, and so on. The -c
-//        names that are ink (`chip-glyph-c`, `row-sel-ink-c`) are not read by an app.
+//   -c   background or background-color. FALLBACK is the kit token in FILL_FALLBACKS (tools/look-adoption-fills.mjs), the "Today" column of
+//        spec 2.1: `--c-chip-c` falls back to `var(--fill2)`, `--c-row-sel-c` to `var(--sel)`, and so on, OR an alias of it the app
+//        declares (`var(--tb-pill)` where `--tb-pill: var(--pill)`): every declaration of the alias in the app must end in that token
+//        (aliasResolvesTo), and rule 4 also requires the alias to have the same declarations as at the merge-base (aliasDeclarations),
+//        so re-pointing an alias cannot change a no-look colour. The -c names that are ink (`chip-glyph-c`, `row-sel-ink-c`) are not
+//        read by an app.
 //   -wt  font-weight.
 //
 //   CLAMP FORM. A box that can grow (a textarea, or a rule that sets `min-height` and no `height`) must not take a pill radius, so its field
@@ -40,9 +44,10 @@
 //      shell does), and never writes `var(--c-x)` without a fallback.
 //   2. Exclusions (spec 7.2): no hook in a `:focus` rule, inside `@keyframes`, or inside a forced-colors block.
 //   3. Twins: the rules that share a stem (the same selector without `:hover`, `.dark` and `[data-theme]`) are hooked together, property by
-//      property, or none of them is. A rest `background` that is only a reset (`transparent`, `none` or `inherit`) has no slot to hook and
-//      is not counted as an un-hooked twin, so a row with a transparent rest fill can hook its hover and selected fills; a `.dark` or
-//      `[data-theme]` form of it still is, because it would hide the hooked fill in that theme.
+//      property, or none of them is. Two exemptions, neither for a `.dark` or `[data-theme]` form (it would hide the hooked fill in that
+//      theme). A rest `background` that is only a reset (`transparent`, `none` or `inherit`) has no slot to hook. And when the hooked
+//      twins are only state fills of a slot with no rest fill (STATE_ONLY_FILL: `--c-row-hov-c`, `--c-row-sel-c`), the literal rest fill
+//      is not an un-hooked twin of them, whatever it paints: a row can keep its `--fill` and hook its hover and selected fills.
 //   4. Zero change (not in --structure): for every hooked declaration, the declaration with the hook replaced by its fallback is a
 //      declaration the merge-base version has under the same selector (and at-rule) and the same property, with the same value. Nothing
 //      else in the file is compared, so unrelated edits are not failures, and nothing is pinned to a commit. A new file has no merge-base
@@ -55,20 +60,25 @@
 //   6. Pairs: a rule that reads one variable of a pair of PAIRS (tools/look-adoption-fills.mjs, from the slot table of spec section 2)
 //      is on a control that reads the rest, in this rule or another rule for the same element (same selector without `:hover`,
 //      `.dark`, `[data-theme]`, `[aria-selected]`, `[data-selected]`, `[data-current]`, `.sel`, `.selected`, `.active`, under any
-//      ancestors). STRICT today: `--c-row-hov-c` and `--c-row-sel-c` need `--c-row-r`. Counted by --report (the "half" column) and not
-//      yet failures: `--c-card-c` needs `--c-card-r` and `--c-card-sh`, and the same for tile, group, button, segmented control, thumb,
-//      badge and chip (radius). A missing variable only counts while the element still has a radius (not `0`, not a pill) or a
-//      box-shadow the hook could take. So `.row { border-radius: var(--r-sm) }` with `.row[aria-selected] { background: var(--c-row-sel-c,
+//      ancestors). Every pair is STRICT: `--c-row-hov-c` and `--c-row-sel-c` need `--c-row-r`; `--c-card-c` needs `--c-card-r` and
+//      `--c-card-sh`, and the same for tile, group, button, segmented control, thumb, badge and chip (radius). `--report` shows 0 in its
+//      "half" column, which counts only pairs that are not strict. A missing variable only counts while the element still has a radius
+//      (not `0`, not a percentage; a pill or circle IS a radius, and on a slot that is not in PILL_SLOTS the failure says to use the
+//      slot that is a pill) or a box-shadow the hook could take. So `.row { border-radius: var(--r-sm) }` with `.row[aria-selected] { background: var(--c-row-sel-c,
 //      var(--sel)) }` fails until the base is `border-radius: var(--c-row-r, var(--r-sm))`. The failure names the rule and the variable.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  aliasDeclarations,
+  aliasResolvesTo,
   CLAMP_LIMIT_PX,
+  CLAMP_LIMITS,
   elementStem,
+  FILL_ALSO,
   FILL_FALLBACKS,
-  isChipPillFallback,
+  isPillFallback,
   isRadiusFallback,
   localRadiusTokens,
   isRingLayer,
@@ -292,9 +302,19 @@ function zeroChange(baseValues, node, prop, text, isShadowHook) {
   return `declaration "${prop}: ${text}" where the merge-base version has ${[...values].map((v) => `"${prop}: ${v}"`).join(" or ")}`;
 }
 
+/**
+ * Every declaration of this stylesheet and of the other stylesheets of the same app (`siblings`, their texts), for reading custom properties.
+ * Only what a name is declared as matters, so the siblings are never checked here; they are checked as stylesheets of their own.
+ */
+function appDecls(parsed, siblings) {
+  return [...parsed, ...siblings.flatMap((text) => parseCss(text))].flatMap((n) => n.decls);
+}
+
 const FOCUS = /:focus/;
 const KEYFRAMES = /^@(-[a-z]+-)?keyframes\b/i;
 const FORCED = /forced-colors/i;
+/** The fill variables of a slot that has no rest fill: only a hover or a selected fill (`row-hov-c`, `row-sel-c`). */
+const STATE_ONLY_FILL = /^row-(hov|sel)-c$/;
 
 /** Splits on commas that are not inside parentheses. */
 function topLevel(text) {
@@ -363,7 +383,7 @@ function growable(node) {
   return has("min-height") && !has("height") && !has("block-size");
 }
 
-function checkHook({ hook, node, decl, whole, clamp, slots, locals }) {
+function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls }) {
   const out = [];
   const name = hook.name;
   if (!slots.has(name)) return [`--c-${name} is not a slot of LOOK_SLOTS (sdk/js/src/themeLook.ts)`];
@@ -376,8 +396,9 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals }) {
   }
   if (clamp) {
     const px = radiusPx(hook.fallback);
-    if (name !== "field-r" || clamp.limit !== CLAMP_LIMIT_PX || px === null || px > CLAMP_LIMIT_PX) {
-      out.push(`--c-${name} in a clamp: the clamp form is exactly min(var(--c-field-r, <px length or kit radius token up to ${CLAMP_LIMIT_PX}px>), ${CLAMP_LIMIT_PX}px)`);
+    const limit = CLAMP_LIMITS[name];
+    if (limit === undefined || clamp.limit !== limit || px === null || px > limit) {
+      out.push(`--c-${name} in a clamp: the clamp form is exactly min(var(--c-field-r, <px length or kit radius token up to ${CLAMP_LIMIT_PX}px>), ${CLAMP_LIMIT_PX}px), or min(var(--c-card-r, <up to ${CLAMP_LIMITS["card-r"]}px>), ${CLAMP_LIMITS["card-r"]}px) on a scrolling card`);
     }
   } else if (name === "field-r" && growable(node)) {
     out.push(`--c-field-r on a box that can grow (a textarea, or a rule with min-height and no height) must be clamped: min(var(--c-field-r, ${hook.fallback}), ${CLAMP_LIMIT_PX}px)`);
@@ -387,13 +408,13 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals }) {
   }
   if (node.atStack.some((a) => KEYFRAMES.test(a))) out.push(`--c-${name} is inside @keyframes: animated values are excluded (spec 7.2)`);
   if (node.atStack.some((a) => FORCED.test(a))) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
-  if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !(name === "chip-r" && isChipPillFallback(hook.fallback))) {
+  if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !isPillFallback(name, hook.fallback)) {
     out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length, one kit radius token (--r-2xs to --r-3xl) or one radius token this stylesheet declares: a radius hook replaces exactly one length (spec 7.1)`);
   }
   if (suffix === "c" && decl.prop.startsWith("background")) {
     const want = FILL_FALLBACKS[name];
     if (!want) out.push(`--c-${name} has no fill fallback in FILL_FALLBACKS: an app stylesheet may not hook it`);
-    else if (collapse(hook.fallback) !== want) out.push(`--c-${name} fallback "${hook.fallback}" must be exactly ${want} (the kit token it draws today)`);
+    else if (collapse(hook.fallback) !== want && !(FILL_ALSO[name] ?? []).includes(collapse(hook.fallback)) && !aliasResolvesTo(collapse(hook.fallback), want, customDecls)) out.push(`--c-${name} fallback "${hook.fallback}" must be exactly ${want}${FILL_ALSO[name] ? ` or ${FILL_ALSO[name].join(" or ")}` : ""} (the kit token it draws today)`);
   }
   if (suffix === "sh") {
     if (shadowExcluded(hook.fallback)) out.push(`--c-${name} fallback "${hook.fallback}" is excluded: currentcolor, canvas, canvastext and focus-ring shadows stay literal (spec 7.2)`);
@@ -409,12 +430,15 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals }) {
  * Checks one stylesheet. `current` and `base` are its text now and at the merge-base. Returns the failures as strings, each starting
  * with the file; empty when the file passes.
  */
-export function checkText({ file, current, base, slots, structure = false }) {
+export function checkText({ file, current, base, slots, structure = false, siblings = [], baseSiblings = [] }) {
   const errors = [];
   const fail = (rule, message) => errors.push(`${file}: ${rule ? `rule "${rule}": ` : ""}${message}`);
   const parsed = parseCss(current);
-  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
+  // Custom properties are read across the whole app: a token this stylesheet reads may be declared in another stylesheet of the same app.
+  const customDecls = appDecls(parsed, siblings);
+  const locals = localRadiusTokens(customDecls);
   const baseValues = structure ? null : indexBase(base ?? "");
+  const baseDecls = structure ? null : appDecls(parseCss(base ?? ""), baseSiblings);
 
   const entries = [];
   for (const node of parsed) {
@@ -428,13 +452,27 @@ export function checkText({ file, current, base, slots, structure = false }) {
       const bare = stripImportant(r.text);
       for (const hook of r.hooks) {
         const whole = bare === hook.fallback;
-        for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+        for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls })) fail(show(node), `declaration "${decl.prop}": ${m}`);
+      }
+      if (baseDecls) {
+        // An alias fallback (`var(--tb-pill)` for `var(--pill)`) is the kit token only through what the alias is declared as. Rule 4 compares
+        // the fallback's text, so the alias must also have meant the same at the merge-base: the same declarations, in this stylesheet and in
+        // the other stylesheets of the app, as they were there.
+        for (const hook of r.hooks) {
+          const want = decl.prop.startsWith("background") && hook.name.endsWith("-c") ? FILL_FALLBACKS[hook.name] : null;
+          const fb = collapse(hook.fallback);
+          if (!want || fb === want || !aliasResolvesTo(fb, want, customDecls)) continue;
+          const now = aliasDeclarations(fb, customDecls).join("\n");
+          if (now !== aliasDeclarations(fb, baseDecls).join("\n")) {
+            fail(show(node), `declaration "${decl.prop}": --c-${hook.name} fallback "${hook.fallback}" is an alias whose declarations differ from the merge-base (now: ${now.replace(/\n/g, "; ")}; there: ${aliasDeclarations(fb, baseDecls).join("; ") || "none"}): the no-look colour could change; write the old value, or leave the alias as it was (spec 7.1 rule 4)`);
+          }
+        }
       }
       if (baseValues && r.hooks.length) {
         const message = zeroChange(baseValues, node, decl.prop, text, r.hooks.length === 1 && r.hooks[0].name.endsWith("-sh"));
         if (message) fail(show(node), message);
       }
-      if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0, noSlot: isFillReset(decl) });
+      if (node.kind === "rule") for (const part of topLevel(node.selector)) entries.push({ node, part, prop: decl.prop, hooked: r.hooks.length > 0, names: r.hooks.map((h) => h.name), noSlot: isFillReset(decl) });
     }
     if (node.kind === "rule" && chipBare(node)) {
       fail(show(node), "hooks --c-chip-c but has no box-shadow: a look that gives chips an edge instead of a fill (--c-chip-sh) would leave this chip with neither; add box-shadow: var(--c-chip-sh, none), or box-shadow: none on a toned or pressed variant");
@@ -451,13 +489,17 @@ export function checkText({ file, current, base, slots, structure = false }) {
   for (const list of groups.values()) {
     const hooked = list.filter((e) => e.hooked);
     if (!hooked.length) continue;
+    // A fill slot that only has a hover or selected state (`row-hov-c`, `row-sel-c`) names no rest fill: the control has no variable for the
+    // rest rule to read, so a rest fill that stays a literal is not an un-hooked twin of it. (`.dark` and `[data-theme]` forms still are.)
+    const stateOnly = hooked.every((h) => h.names.length > 0 && h.names.every((n) => STATE_ONLY_FILL.test(n)));
     for (const e of list) {
-      if (!e.hooked && !(e.noSlot && !themeVariant(e.part)) && hooked.some((h) => h.part !== e.part)) {
+      const restOfState = stateOnly && !themeVariant(e.part) && !/:hover\b/.test(e.part);
+      if (!e.hooked && !(e.noSlot && !themeVariant(e.part)) && !restOfState && hooked.some((h) => h.part !== e.part)) {
         fail(e.part, `declaration "${e.prop}" is not hooked, but its twin "${hooked.find((h) => h.part !== e.part).part}" is: hook all twins of a property or none (spec 7.1)`);
       }
     }
   }
-  for (const f of pairFindings(parsed)) if (f.strict) fail(f.rule, f.message);
+  for (const f of pairFindings(parsed, siblings)) if (f.strict) fail(f.rule, f.message);
   return errors;
 }
 
@@ -475,7 +517,11 @@ function hookable(decl, locals) {
   const { r, text } = reducedForm(decl.value);
   if (r.hooks.length) return null;
   const value = stripImportant(text);
-  if (propertyFits("x-r", decl.prop)) return isRadiusFallback(value, locals) && radiusPx(value) !== 0 ? "r" : null;
+  if (propertyFits("x-r", decl.prop)) {
+    if (isRadiusFallback(value, locals) && radiusPx(value) !== 0) return "r";
+    // a pill or a circle is a radius too: a slot of PILL_SLOTS may hook it, so a control that has one is not "nothing to hook" for those
+    return /^var\(\s*(--r-pill|--r-round)\s*\)$/.test(value) ? `r:${value}` : null;
+  }
   if (decl.prop === "box-shadow") return value !== "none" && !/^(inherit|initial|unset|revert)$/i.test(value) && !shadowExcluded(value) ? "sh" : null;
   return null;
 }
@@ -487,8 +533,8 @@ function hookable(decl, locals) {
  * a shadow of its own that the hook could take: an element with no radius, or only a pill, has nothing to hook. Returns
  * `{ rule, strict, message }`; only the strict pairs of PAIRS fail the check, the others are counted by `--report`.
  */
-export function pairFindings(parsed) {
-  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
+export function pairFindings(parsed, siblings = []) {
+  const locals = localRadiusTokens(appDecls(parsed, siblings));
   const findings = [];
   const elements = [];
   for (const node of parsed) {
@@ -512,11 +558,15 @@ export function pairFindings(parsed) {
       for (const need of pair.needs) {
         if (mates.some((o) => o.hooks.has(need))) continue;
         const kind = suffixOf(need);
-        if (!mates.some((o) => o.open.has(kind))) continue;
+        // A pill or a circle is a radius too. A slot of PILL_SLOTS may hook it; for any other slot (a card, a row, a tile) it is a
+        // half-converted control all the same: the fill is the look's and the radius is not, and the slot is probably the wrong one.
+        const pills = mates.flatMap((o) => [...o.open].filter((k) => k.startsWith("r:")).map((k) => k.slice(2)));
+        const pillOnly = kind === "r" && !mates.some((o) => o.open.has("r")) && pills.length > 0;
+        if (!mates.some((o) => o.open.has(kind)) && !(kind === "r" && pills.length)) continue;
         const key = `${e.part}\n${need}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        findings.push({ rule: show(e.node), strict: pair.strict, message: `hooks --c-${read} but its ${pair.control} "${e.stem}" does not hook --c-${need}: a look that restyles the ${pair.control}'s fill would leave its ${kind === "r" ? "radius" : "shadow"} behind (spec 7.1 rule 6); hook it too, as var(--c-${need}, <the value it has today>)` });
+        findings.push({ rule: show(e.node), strict: pair.strict, message: `hooks --c-${read} but its ${pair.control} "${e.stem}" does not hook --c-${need}: a look that restyles the ${pair.control}'s fill would leave its ${kind === "r" ? "radius" : "shadow"} behind (spec 7.1 rule 6); ${pillOnly && !pills.some((v) => isPillFallback(need, v)) ? `its radius is ${pills[0]}, which --c-${need} may not fall back to: hook the slot that is a pill (--c-btn-r, --c-chip-r, --c-badge-r, --c-seg-r, --c-thumb-r), not this one` : `hook it too, as var(--c-${need}, <the value it has today>)`}` });
       }
     }
   }
@@ -553,11 +603,12 @@ function chipBare(node) {
  * is exactly a kit token of FILL_FALLBACKS. Focus rules, `@keyframes` and forced-colors blocks do not count. These are upper bounds:
  * which control a rule draws (step 2 of the decision procedure) is for a person.
  */
-export function reportText(source) {
+export function reportText(source, siblings = []) {
   const counts = { radius: 0, shadow: 0, fill: 0, half: 0 };
   const parsed = parseCss(source);
-  const locals = localRadiusTokens(parsed.flatMap((n) => n.decls));
-  counts.half = pairFindings(parsed).filter((f) => !f.strict).length;
+  const customDecls = appDecls(parsed, siblings);
+  const locals = localRadiusTokens(customDecls);
+  counts.half = pairFindings(parsed, siblings).filter((f) => !f.strict).length;
   const fillTokens = new Set(Object.values(FILL_FALLBACKS));
   for (const node of parsed) {
     if (node.kind !== "rule") continue;
@@ -569,7 +620,7 @@ export function reportText(source) {
       if (r.hooks.length) continue;
       if (/^border(-(top|bottom|start|end|left|right))*-radius$/.test(decl.prop) && isRadiusFallback(value, locals) && radiusPx(value) !== 0) counts.radius++;
       else if (decl.prop === "box-shadow" && value !== "none" && !shadowExcluded(value)) counts.shadow++;
-      else if (/^background(-color)?$/.test(decl.prop) && fillTokens.has(value)) counts.fill++;
+      else if (/^background(-color)?$/.test(decl.prop) && (fillTokens.has(value) || [...fillTokens].some((want) => aliasResolvesTo(value, want, customDecls)))) counts.fill++;
     }
   }
   return counts;
@@ -591,7 +642,22 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
   const slots = readSlots(root);
   if (!structure && baseIsHead({ cwd })) log("look adoption: the merge-base is HEAD (a push to main), so the zero-change rule has nothing to compare; run it on a branch");
   const args = argv.filter((a) => !a.startsWith("--"));
-  const files = args.length ? args : git(["ls-files", "--", "apps"], cwd).split("\n").filter((f) => /\.css$/.test(f));
+  const listTracked = () => git(["ls-files", "--", "apps"], cwd).split("\n").filter((f) => /\.css$/.test(f));
+  const tracked = args.length ? (() => { try { return listTracked(); } catch { return []; } })() : listTracked();
+  const files = args.length ? args : tracked;
+  const appOf = (rel) => /^apps\/[^/]+\//.exec(rel)?.[0] ?? null;
+  const siblingsOf = (rel) => {
+    const app = appOf(rel);
+    return app ? tracked.filter((f) => f !== rel && f.startsWith(app) && fs.existsSync(path.resolve(cwd, f))).map((f) => fs.readFileSync(path.resolve(cwd, f), "utf8")) : [];
+  };
+  // The same stylesheets as they were at the merge-base (the files of the app that existed there), for comparing what an alias meant.
+  const baseSiblingsOf = (rel) => {
+    const app = appOf(rel);
+    if (!app) return [];
+    let names = [];
+    try { names = git(["ls-tree", "-r", "--name-only", git(["merge-base", "HEAD", process.env.LOOK_ADOPTION_BASE || "origin/main"], cwd).trim(), "--", app], cwd).split("\n"); } catch { return []; }
+    return names.filter((f) => /\.css$/.test(f) && f !== rel).map((f) => readBase(f, { cwd })).filter((t) => t != null);
+  };
   let failed = false;
   const rows = [];
   for (const file of files) {
@@ -599,10 +665,12 @@ export function main(argv, { cwd = REPO, root = REPO, log = console.log } = {}) 
     const rel = path.relative(cwd, abs).split(path.sep).join("/");
     const current = fs.readFileSync(abs, "utf8");
     const base = structure ? null : readBase(rel, { cwd });
-    const errors = checkText({ file, current, base, slots, structure });
+    const siblings = siblingsOf(rel);
+    const baseSiblings = structure ? [] : baseSiblingsOf(rel);
+    const errors = checkText({ file, current, base, slots, structure, siblings, baseSiblings });
     for (const e of errors) log(e);
     if (errors.length) failed = true;
-    if (flags.includes("--report")) rows.push({ file, ...reportText(current) });
+    if (flags.includes("--report")) rows.push({ file, ...reportText(current, siblings) });
   }
   if (!failed) log(`look adoption${structure ? " (structure only)" : ""}: ${files.length} stylesheet${files.length === 1 ? "" : "s"} ok`);
   if (rows.length) printReport(rows, log);

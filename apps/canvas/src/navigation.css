@@ -31,5 +31,5 @@
 .canvas-app .canvas-present-skipped { color: var(--muted); font-size: var(--fs-meta); }
 /* Who is presenting, with Follow: a corner of the board, so it covers no tool and waits on nothing. */
 .canvas-app .canvas-follow { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 4; display: flex; flex-direction: column; gap: var(--sp-1); max-width: calc(100% - var(--sp-6)); margin: 0; padding: 0; list-style: none; } /* style-ok: above the stage's layers (3), below the presentation (5) */
-.canvas-app .canvas-follow li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); color: var(--ink); }
+.canvas-app .canvas-follow li { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--pop); color: var(--ink); } /* a floating presenter toast (role=status), like the other overlays of the canvas: literal, not a chip */
 .canvas-app .canvas-follow-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
