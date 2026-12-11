@@ -222,6 +222,24 @@ it.each(["role refresh", "leaving Members"])("does not submit a removal after %s
   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
 });
 
+it("does not re-review a revoked invitation from a stale member list", async () => {
+  await findText("Open members");
+  await click("Open members");
+  const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+  await vi.waitFor(() => expect(invited()).toBeDefined());
+  await act(() => need(invited(), "Invited tab").click());
+  await findText("guest@example.test");
+  await click("Revoke");
+  await click("Revoke invite");
+  const writes = () => state.requests.filter(r => r.method === "DELETE");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  // The fixture keeps reporting the old pending invitation during the list refresh.
+  await findText("guest@example.test");
+  await act(() => button("Revoke")?.click());
+  expect(button("Revoke invite")).toBeUndefined();
+  expect(writes().map(r => r.path)).toEqual(["/orgs/alpha/invites/alpha-invite"]);
+});
+
 it.each(["switch org", "invite accepted"])("discards an invitation revocation review after %s", async (transition) => {
   await findText("Open members");
   await click("Open members");
