@@ -126,6 +126,28 @@ describe("Inspect", () => {
   });
 });
 
+describe("Inspect: a shape of a kind this build does not know", () => {
+  const U = "c1:9" as ShapeId;
+  const withUnknown = new Map<ShapeId, unknown>([...doc, [U, { kind: "sparkle", parent: { id: F, pos: "a9" }, x: 1, y: 2, w: 30, h: 40, rot: 0, fill: "plaid", stroke: "accent", text: 42 }]]) as Doc;
+
+  it("names it, says it cannot be edited, and offers no field", () => {
+    const { el } = mount({ doc: withUnknown, selection: [U] });
+    expect(el.querySelector(".review-title, header")?.textContent).toContain("sparkle");
+    expect(el.querySelector('[data-note="unknown-kind"]')?.textContent).toBe("Mini does not recognise this shape, so it cannot be edited here. It stays on the board unchanged.");
+    expect(el.querySelector('[aria-label="Width in pixels"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Text"], [aria-label="Label"]')).toBeNull();
+    expect(el.querySelector('[aria-label="Fill"], [aria-label="Outline"]')).toBeNull();
+  });
+
+  it("a colour picked for a mixed selection is written to the known shapes only", async () => {
+    const { el, writes } = mount({ doc: withUnknown, selection: [R, U] });
+    expect(el.querySelector('[data-note="unknown-kind"]')?.textContent).toBe("1 selected shape is not recognised by Mini and is left unchanged.");
+    const red = el.querySelector<HTMLButtonElement>('[aria-label="Fill"] [data-fill="danger"]');
+    await act(async () => { must(red).click(); });
+    expect(writes.at(-1)).toEqual([{ op: "update", id: R, patch: { fill: "danger" } }]);
+  });
+});
+
 describe("comments pinned in Inspect", () => {
   it("pins a new comment to the shape, filed under its frame", async () => {
     const { el, room } = mount();
@@ -244,7 +266,7 @@ describe("Inspect: line style", () => {
   const wire = (o: Partial<Connector> = {}): Connector => ({
     kind: "connector", parent: { id: "root", pos: "V" }, from: { x: 0, y: 0 }, to: { x: 50, y: 50 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "accent", ...o,
   });
-  const wires = new Map<ShapeId, Shape | Connector>([...doc, [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]) as Doc;
+  const wires: Doc = new Map<ShapeId, Shape | Connector>([...(doc as Map<ShapeId, Shape>), [C1, wire()], [C2, wire({ line: "dashed" })], [C3, wire({ line: "thick" })]]);
   const style = (el: HTMLElement) => el.querySelector<HTMLElement>('[role="tablist"][aria-label^="Line style"]');
   const choose = async (el: HTMLElement, label: string) => {
     const b = [...must(style(el)).querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent === label);

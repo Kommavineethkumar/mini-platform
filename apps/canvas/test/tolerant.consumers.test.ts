@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { shapeDetails, shapeLabel, target, targetPhrase } from "../src/annotate";
 import { frameBoard } from "../src/boardBots";
-import type { Shape, ShapeId, ShapeKind } from "../src/model";
+import { buildTree, type Doc, type Shape, type ShapeId, type ShapeKind } from "../src/model";
+import { frameLabel, pieces } from "../src/nextVersion";
 import { shapeName } from "../src/review";
 import { Layout } from "../src/spatial";
 
@@ -71,5 +72,24 @@ describe("consumers handed an element whose fields are not what a known kind sto
     const view = frameBoard(layout, F, U);
     expect(view?.shapes).toEqual([{ kind: "sparkle", x: 10, y: 20, w: 50, h: 40, pinned: true }]);
     expect(view?.pinned).toBe("sparkle");
+  });
+});
+
+describe("version diffs over a frame that holds an unknown kind", () => {
+  it("frameLabel falls back to Frame when the text field is not text", () => {
+    expect(frameLabel(unk())).toBe("Frame");
+    expect(frameLabel(unk({ text: 42 }))).toBe("Frame");
+    expect(frameLabel({ text: "  Checkout  " })).toBe("Checkout");
+  });
+
+  it("pieces lists the frame's known boxes and leaves the unknown element out", () => {
+    const F = "f:1" as ShapeId, R = "r:1" as ShapeId, U = "u:1" as ShapeId;
+    const box = { x: 10, y: 20, w: 50, h: 40, rot: 0, fill: "neutral", stroke: "neutral" };
+    const doc = new Map<ShapeId, unknown>([
+      [F, { ...box, kind: "frame", x: 0, y: 0, w: 400, h: 300, parent: { id: "root", pos: "a" } }],
+      [R, { ...box, kind: "rect", parent: { id: F, pos: "a" } }],
+      [U, { ...box, kind: "sparkle", w: "wide", parent: { id: F, pos: "b" } }],
+    ]) as Doc;
+    expect(pieces(doc, buildTree(doc), F)?.map((x) => x.id)).toEqual([R]);
   });
 });
