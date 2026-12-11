@@ -199,6 +199,8 @@ export const KV = {
   newTabProfile: "browser.newTabProfile",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
   siteEngines: "browser.siteEngines",
+  /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
+  siteZoom: "browser.siteZoom",
 } as const;
 
 export const HISTORY_CAP = 5000;

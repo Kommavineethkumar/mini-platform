@@ -41,14 +41,20 @@ export interface VoiceSessionState {
   wake: "listen" | "tap";
   /** Which recogniser is in use, for a "set up" hint. */
   engineLabel: string;
-  history: { id: string; text: string; at: number; agent: string | null }[];
+  /** What was asked (`text`) and, once Mini answered, what it said back (`reply`, empty until then). */
+  history: { id: string; text: string; at: number; agent: string | null; reply: string }[];
   shortcut: { accelerator: string; supported: boolean; registered: boolean; reason?: string };
+  /**
+   * When the open session closes for silence (epoch ms), set only during the last stretch before it does (VOI-02), else null. A presenter
+   * counts down to it ("Closing in N s") and offers the `keep` call. An older Voice never sets it.
+   */
+  closesAt: number | null;
 }
 
 export const emptyVoiceSession = (): VoiceSessionState => ({
   v: 1, n: 0, phase: "off", face: "off", muted: false, mode: null, engine: null, interim: "", heard: "", reply: "", replyKind: null, agent: null, error: null,
   speaking: false, status: "", text: "", soft: true, action: null, muteLabel: "Mute", wake: "listen", engineLabel: "", history: [],
-  shortcut: { accelerator: "", supported: true, registered: false },
+  shortcut: { accelerator: "", supported: true, registered: false }, closesAt: null,
 });
 
 const str = (v: unknown, max: number, d = "") => (typeof v === "string" ? v.slice(0, max) : d);
@@ -70,13 +76,14 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
     agent: typeof d.agent === "string" ? d.agent.slice(0, 24) : null, error: err, speaking: bool(d.speaking),
     status: str(d.status, 40), text: str(d.text, 800), soft: bool(d.soft, true), action: act, muteLabel: d.muteLabel === "Unmute" ? "Unmute" : "Mute",
     wake: d.wake === "tap" ? "tap" : "listen", engineLabel: str(d.engineLabel, 80),
-    history: Array.isArray(d.history) ? d.history.slice(0, 5).filter(isRecord).map((h) => ({ id: str(h.id, 40), text: str(h.text, 200), at: typeof h.at === "number" && Number.isFinite(h.at) ? h.at : 0, agent: typeof h.agent === "string" ? h.agent.slice(0, 24) : null })) : [],
-    shortcut: sc,
+    history: Array.isArray(d.history) ? d.history.slice(0, 5).filter(isRecord).map((h) => ({ id: str(h.id, 40), text: str(h.text, 200), at: typeof h.at === "number" && Number.isFinite(h.at) ? h.at : 0, agent: typeof h.agent === "string" ? h.agent.slice(0, 24) : null, reply: str(h.reply, 300) })) : [],
+    shortcut: sc, closesAt: typeof d.closesAt === "number" && Number.isFinite(d.closesAt) && d.closesAt > 0 ? d.closesAt : null,
   };
 }
 
 /** The calls a consumer may make with `link.call`. Voice answers `{ok:true}` (or, for `say`, `{spoken, reason?}`). */
-export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say"] as const;
+/** `keep`: the person wants the open session to stay (the "Keep listening" of the closing countdown); it starts the silence clock again. */
+export const VOICE_CALLS = ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking", "say", "keep"] as const;
 export type VoiceCall = (typeof VOICE_CALLS)[number];
 export const isVoiceCall = (v: unknown): v is VoiceCall => typeof v === "string" && (VOICE_CALLS as readonly string[]).includes(v);
 
@@ -85,7 +92,13 @@ export function fitVoiceSession(s: VoiceSessionState, maxChars = 7000): VoiceSes
   let cur = s;
   const len = (x: VoiceSessionState) => JSON.stringify(x).length;
   if (len(cur) <= maxChars) return cur;
-  cur = { ...cur, history: cur.history.slice(0, 2).map((h) => ({ ...h, text: h.text.slice(0, 80) })) };
+  cur = { ...cur, history: cur.history.slice(0, 2).map((h) => ({ ...h, text: h.text.slice(0, 80), reply: h.reply.slice(0, 120) })) };
   if (len(cur) <= maxChars) return cur;
   return { ...cur, history: [], reply: cur.reply.slice(0, 300), text: cur.text.slice(0, 300), interim: cur.interim.slice(-200), heard: cur.heard.slice(0, 200) };
+}
+
+/** Whole seconds left before a session with `closesAt` closes for silence (never below 0), or null when it is not closing. */
+export function closingSeconds(closesAt: number | null, now: number): number | null {
+  if (closesAt === null || !Number.isFinite(closesAt)) return null;
+  return Math.max(0, Math.ceil((closesAt - now) / 1000));
 }

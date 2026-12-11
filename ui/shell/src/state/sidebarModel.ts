@@ -13,6 +13,7 @@
 // Times are local (Date), like the clock the person sees.
 
 import type { KinLink as PublishedKin } from "@mini/types";
+import { floatWaiting, floatWaitingEntries, waitsOnYou } from "./agentRow";
 
 export type SidebarLayout = "thread" | "rooms" | "browser" | "day" | "stacks" | "zero" | "sites" | "journal" | "tape";
 export const LAYOUTS: { id: SidebarLayout; label: string; hint: string }[] = [
@@ -163,7 +164,10 @@ export function snoozeChoices(now: number): SnoozeChoice[] {
 
 // ---------------------------------------------------------------- shared
 
-/** Not snoozed; entries with an `order` first (ascending), the rest as published. */
+/**
+ * Not snoozed; entries with an `order` first (ascending), the rest as published. A run waiting on the person and its chat float
+ * to the top (TAB-22, state/agentRow.ts).
+ */
 export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   const cmp = (a: { e: SbEntry; i: number }, b: { e: SbEntry; i: number }) => {
     const ao = a.e.order, bo = b.e.order;
@@ -172,14 +176,15 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
     if (ao === undefined && bo !== undefined) return 1;
     return a.i - b.i;
   };
-  return entries.map((e, i) => ({ e, i })).filter(({ e }) => !isSnoozed(e, now)).sort(cmp).map(({ e }) => e);
+  return floatWaitingEntries(entries.map((e, i) => ({ e, i })).filter(({ e }) => !isSnoozed(e, now)).sort(cmp).map(({ e }) => e));
 }
 
 export interface Node { entry: SbEntry; children: Node[] }
 
 /**
  * Lineage: an entry whose `parentId` names another entry in `list` nests under it (same app first, then any app,
- * so agent tabs can nest under their chat). Cycles and missing parents make roots. Order is kept.
+ * so agent tabs can nest under their chat). Cycles and missing parents make roots. Order is kept, except that a node waiting on
+ * the person (a waiting run, or a chat whose run waits) floats to the top of its list (TAB-22, state/agentRow.ts).
  */
 export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = list): Node[] {
   const nodes = new Map<string, Node>();
@@ -201,7 +206,8 @@ export function tree(list: readonly SbEntry[], parents: readonly SbEntry[] = lis
     if (parent) parent.children.push(n);
     else roots.push(n);
   }
-  return roots;
+  for (const n of nodes.values()) if (n.children.length > 1) n.children = floatWaiting(n.children, waitsOnYou);
+  return floatWaiting(roots, waitsOnYou);
 }
 
 /** Every entry under a node, the node included. */

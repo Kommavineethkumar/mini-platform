@@ -24,6 +24,7 @@ import { wireDeskTab } from "../state/deskTabStore";
 import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wirePremendedPortal } from "./premendedPortal";
+import { wireClosedTabsBrowser } from "./closedTabsBrowser";
 import { wireTouchPortal } from "./touchPortal";
 import { wireKinNotes } from "./kinNotes";
 import { wireGravityBrowser } from "./gravityBrowser";
@@ -81,6 +82,7 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { wireNarrowSheet } from "./narrowSheet";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
@@ -330,7 +332,9 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireTouchPortal(); wireKinNotes(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
+  // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
+  useEffect(() => wireNarrowSheet(), []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);

@@ -54,14 +54,14 @@ import { copyText } from "./copy";
 import type { MemoryContext, MemoryType, SaveResult, ScopeKind } from "../core/memory/types";
 import { readSettings, type FollowUpChoice } from "../core/settings";
 import { nightCrewOn } from "../core/nightcrew";
-import { parseSlash, skillAttachment } from "../core/skills";
+import { parseSlash, skillAttachment, usable as usableSkills } from "../core/skills";
 import { matchesRunSkillRead } from "../core/skillUse";
 import { DRAFT_MAX_TOKENS, MAX_PROMPTS, checkDraft, draftRequest, parseDraft, saveRefusal, skillName, templateDraft, type SkillDraft } from "../core/skillDraft";
 import { setHintState, toolActions, type HintState, type HintStore, type SkillOffer } from "../core/skillHints";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -95,6 +95,7 @@ import { checkAppTakeBacks, runAppTakeBacks, undoAppTakeBacks, type AppTakeBackC
 import { runInverse, stepInverseScope, wayBack, type InverseOutcome, type StepInverse, type StepInverseScope } from "../core/replay-inverse";
 import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
+import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
@@ -1214,6 +1215,24 @@ export class Controller {
       return;
     }
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+  }
+
+  /**
+   * Start a skill from a palette (SRC-21: the Agent's own ⌘K, or the shell's palette through `palette.skill`): `/name ` goes
+   * at the start of the message box, the draft after it, exactly as picking it from "/" leaves it. Nothing is sent. The
+   * person chose it, so it is their own words (never noted as handed in). Only a skill "/" would list here can start.
+   */
+  startSkill(name: string): { ok: true } | { ok: false; reason: string } {
+    const skill = usableSkills(this.state.skills ?? []).find((s) => s.name === name);
+    if (!skill) return { ok: false, reason: name ? `There is no skill called /${name} in this chat.` : "No skill was named." };
+    this.set({ prefill: { text: `/${skill.name} `, n: (this.state.prefill?.n ?? 0) + 1, skill: skill.name } });
+    return { ok: true };
+  }
+
+  /** The skills "/" lists here, for the shell's palette (`palette.skills`); read again when none are known yet. */
+  async paletteSkills(): Promise<SkillInfo[]> {
+    if (!(this.state.skills ?? []).length) await this.loadSkills().catch(() => undefined);
+    return this.state.skills ?? [];
   }
 
   /** The composer calls this once it has put the prefill in the textarea. */
@@ -5139,6 +5158,61 @@ export class Controller {
     return forgetRewind(this.replayHost());
   }
 
+  // ---------------------------------------------------------------- AGT-22: the checkpoint picker (on; files only)
+
+  /** Show or hide the open chat's checkpoint picker (its turns, "Rewind to here", "Add a checkpoint"). */
+  toggleCheckpoints(open?: boolean): void {
+    this.set({ checkpointsOpen: open ?? !this.state.checkpointsOpen });
+  }
+
+  /** What rewinding to just before message `itemId` would do to the files, checked without changing anything. */
+  previewTurnRewind(itemId: string): Promise<ReplayPreview> {
+    return previewReplay(this.replayHost(), itemId, { files: true });
+  }
+
+  /**
+   * The picker's "Rewind to here": the turns from message `itemId` on are set aside as a kept branch and the files their
+   * runs wrote are put back, except the ones in `choice.keep` and any changed since. Only files: no step goes back
+   * through its app. "Undo rewind" takes it back until the next message is sent.
+   */
+  rewindToTurn(itemId: string, choice: Pick<RewindChoice, "keep"> = {}): Promise<RewindOutcome> {
+    return rewindToMessage(this.replayHost(), itemId, choice.keep ? { keep: choice.keep } : {}, { files: true });
+  }
+
+  /**
+   * "Add a checkpoint": name the point the open chat is at now, so the picker lists it. A point that already has one is
+   * renamed instead. It is kept with the chat on this device and changes nothing else; refused while a run goes.
+   */
+  async addCheckpoint(label?: string): Promise<{ ok: true; mark: ChatMark; renamed: boolean } | { ok: false; error: string }> {
+    let res: AddMarkResult | undefined;
+    try {
+      await this.editConv((c) => {
+        res = addMark(c, label, { id: partId("mark"), now: Date.now() });
+        if (!res.ok) return false;
+      });
+    } catch (e) {
+      return { ok: false, error: errMessage(e) };
+    }
+    const r = res as AddMarkResult | undefined;
+    if (!r?.ok) return { ok: false, error: "Send a first message, then add a checkpoint." };
+    return r;
+  }
+
+  /** Forget a named checkpoint of the open chat. Nothing else changes: no file, no turn. */
+  async forgetCheckpoint(id: string): Promise<boolean> {
+    let ok = false;
+    try {
+      await this.editConv((c) => {
+        ok = removeMark(c, id);
+        if (!ok) return false;
+      });
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    return ok;
+  }
+
   /** Open Replay's scrubber at a turn of the open chat (from a step row), at one of its steps; it only looks. */
   focusReplay(focus: { turn: number; step?: string; rewind?: boolean }): void {
     const conv = this.state.conv;
@@ -5503,6 +5577,16 @@ export class Controller {
   /** Ignore mail that waits for its owner: it never starts the bot. */
   declineMail(botId: string, messageId: string) {
     return this.withMail(false, (mail) => mail.decline(botId, messageId));
+  }
+
+  /** Delete mail that waits for its owner (the Mail page's Delete): it never starts the bot and leaves the page. */
+  deleteMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.remove(botId, messageId));
+  }
+
+  /** Undo a delete on the Mail page: the mail waits for its owner again. */
+  restoreMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.restore(botId, messageId));
   }
 
   /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */

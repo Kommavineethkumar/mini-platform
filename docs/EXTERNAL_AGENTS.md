@@ -91,5 +91,5 @@ A connected agent is a guest. Its card shows the violet badge **Guest · {agent}
 
 * **Requests:** the one-time connection request (“… wants to connect to Mini”), then any action that needs your approval. Each request names the agent, the app, the action and its inputs.
 * **Activity:** every action an external agent calls, with its result. You can filter by agent.
-* **Settings › Connected agents:** the agents that have connected, when they were last seen, and **Disconnect**. Disconnecting takes effect at once. The agent's next call fails with a message saying access was revoked, and the next `mini mcp` start asks you again.
+* **Settings › Connected agents:** a connect block per client (Claude Code, Codex, Cursor, any client), the agents that have connected, when they were last seen, and **Disconnect**. A row opens its detail: the tools it may use, its calls this week from the local log and its pane scopes. Disconnecting takes effect at once. The agent's next call fails with a message saying access was revoked, and the next `mini mcp` start asks you again.
 * **Settings › Agent and access › Trust:** the agent's connection, its pane scopes and its task yeses (above).

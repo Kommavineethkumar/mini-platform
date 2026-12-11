@@ -75,14 +75,51 @@ export interface MigrationEnv {
 }
 export type Outcome = { ok: true } | { ok: false; reason: string };
 
+/** The switch's steps, in order, as the "Moving your settings" step shows them (VOI-11). */
+export type MigrationStep = "check" | "island" | "remove" | "voice" | "settings";
+export const MIGRATION_STEPS: readonly { id: MigrationStep; label: string }[] = [
+  { id: "check", label: "Checking what is needed" },
+  { id: "island", label: "Installing Island" },
+  { id: "remove", label: "Removing Voice Island" },
+  { id: "voice", label: "Installing Voice" },
+  { id: "settings", label: "Carrying your settings over" },
+];
+/** Voice Island's settings that carry over to Voice, by the words Voice's own settings use. History is not one of them. */
+export const CARRIED_SETTINGS: readonly { key: string; label: string }[] = [
+  { key: "shortcut", label: "Talk shortcut" },
+  { key: "provider", label: "Speech provider" },
+  { key: "speakReplies", label: "Spoken replies" },
+  { key: "wake", label: "When a session starts" },
+  { key: "afterReply", label: "After Mini answers" },
+  { key: "autoSend", label: "Send after I stop talking" },
+  { key: "inputDevice", label: "Input device" },
+  { key: "language", label: "Language" },
+  { key: "voice", label: "Voice" },
+  { key: "rate", label: "Speaking rate" },
+];
+/** The steps a planned switch goes through, for the progress list (Island only when it is installed, Voice only when it is). */
+export function stepsFor(plan: Plan): MigrationStep[] {
+  if (plan.kind === "none") return [];
+  const ids = plan.kind === "offer" ? plan.install.map((s) => s.packageId) : [];
+  const voice = ids.includes(VOICE_ID);
+  return MIGRATION_STEPS.map((s) => s.id).filter((id) => (id === "island" ? ids.includes(ISLAND_ID) : id === "remove" ? voice || plan.kind === "retire" : id === "voice" ? voice : true));
+}
+/** What the person can watch while the switch runs: each step as it starts, and which settings were carried over. */
+export interface MigrationWatch {
+  step?(s: MigrationStep): void;
+  /** Keys (CARRIED_SETTINGS) whose values were carried over to Voice. */
+  kept?(keys: string[]): void;
+}
+
 /** Capabilities the host grants without asking (`AUTO_GRANTED` in mini-contract). */
 const AUTO_GRANTED = ["storage.kv", "storage.docs", "notify", "shell.sidebar"];
 const failed = (e: unknown, fallback: string) => (e as Error)?.message || fallback;
 const needsMoreText = (id: string) => `${id} asks for permissions Voice Island did not have. Install it from the Library.`;
 const needsMore = (id: string): Outcome => ({ ok: false, reason: needsMoreText(id) });
 
-export async function runMigration(env: MigrationEnv, plan: Plan): Promise<Outcome> {
+export async function runMigration(env: MigrationEnv, plan: Plan, watch: MigrationWatch = {}): Promise<Outcome> {
   if (plan.kind === "none") return { ok: false, reason: plan.reason };
+  watch.step?.("check");
   let old: Record<string, unknown>;
   let allowed: string[] = [];
   // Everything that can fail without side effects comes first. Nothing is installed or removed until all of it passes.
@@ -104,18 +141,21 @@ export async function runMigration(env: MigrationEnv, plan: Plan): Promise<Outco
     const voiceStep = steps.find((s) => s.packageId === VOICE_ID);
     try {
       for (const step of steps.filter((s) => s !== voiceStep)) {
+        if (step.packageId === ISLAND_ID) watch.step?.("island");
         if ((await env.install(step, allowed)) === "needs_more") return needsMore(step.packageId);
       }
     } catch (e) {
       return { ok: false, reason: failed(e, "The switch did not finish. Voice Island is unchanged.") };
     }
     if (voiceStep) {
+      watch.step?.("remove");
       try {
         await env.uninstall(VOICE_ISLAND_ID);
       } catch (e) {
         return { ok: false, reason: failed(e, "Voice Island could not be removed. It is unchanged.") };
       }
       let why = "";
+      watch.step?.("voice");
       try {
         if ((await env.install(voiceStep, allowed)) === "installed") why = "ok";
         else why = needsMoreText(VOICE_ID);
@@ -125,6 +165,7 @@ export async function runMigration(env: MigrationEnv, plan: Plan): Promise<Outco
       if (why !== "ok") return restoreOld(env, plan, allowed, why);
     }
   } else {
+    watch.step?.("remove");
     try {
       await env.uninstall(VOICE_ISLAND_ID);
     } catch (e) {
@@ -133,13 +174,16 @@ export async function runMigration(env: MigrationEnv, plan: Plan): Promise<Outco
   }
 
   // Voice Island is gone and Voice is in: carry the settings over (read before the removal, kept in memory).
+  watch.step?.("settings");
   try {
     // The host reads settings back with the manifest defaults filled in, so on a Voice that was installed just now "mine" is only defaults
     // and must not win (found against the real host: wake "tap" came back as the default "listen"). On a Voice that was already there,
     // what the person set on it wins over what is carried over.
     const fresh = plan.kind === "offer" && plan.install.some((s) => s.packageId === VOICE_ID);
     const mine = fresh ? {} : await env.getSettings(VOICE_ID).catch(() => ({} as Record<string, unknown>));
-    await env.saveSettings(VOICE_ID, { ...mapVoiceIslandSettings(old), ...mine });
+    const carried = mapVoiceIslandSettings(old);
+    await env.saveSettings(VOICE_ID, { ...carried, ...mine });
+    watch.kept?.(CARRIED_SETTINGS.map((c) => c.key).filter((k) => k in carried));
     return { ok: true };
   } catch (e) {
     return { ok: false, reason: `Voice is installed, but your old settings could not be carried over: ${failed(e, "try again from Settings")}` };

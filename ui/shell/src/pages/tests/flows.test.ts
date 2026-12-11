@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
+  WELCOME_PATHS, moveChoice,
   DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection,
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
@@ -125,6 +126,26 @@ describe("onboarding", () => {
     expect(newAccountId(["a1"], after)).toBe("a2");
     expect(newAccountId(["a1", "a2"], after, "https://ACME.test")).toBe("a2");
     expect(newAccountId([], [])).toBeUndefined();
+  });
+});
+
+describe("onboarding: Welcome's path cards (ONB-02)", () => {
+  it("has the three paths, For me first and the only lead card", () => {
+    expect(WELCOME_PATHS.map((p) => p.v)).toEqual(["me", "org", "portal"]);
+    expect(WELCOME_PATHS.filter((p) => p.lead).map((p) => p.v)).toEqual(["me"]);
+    for (const p of WELCOME_PATHS) expect(p.detail.length).toBeGreaterThan(0);
+  });
+
+  it("moves the choice with arrows (wrapping), Home and End, and ignores other keys", () => {
+    expect(moveChoice("ArrowDown", 0, 3)).toBe(1);
+    expect(moveChoice("ArrowRight", 2, 3)).toBe(0);
+    expect(moveChoice("ArrowUp", 0, 3)).toBe(2);
+    expect(moveChoice("ArrowLeft", 1, 3)).toBe(0);
+    expect(moveChoice("Home", 2, 3)).toBe(0);
+    expect(moveChoice("End", 0, 3)).toBe(2);
+    expect(moveChoice("Enter", 0, 3)).toBeUndefined();
+    expect(moveChoice("a", 0, 3)).toBeUndefined();
+    expect(moveChoice("ArrowDown", 0, 0)).toBeUndefined();
   });
 });
 

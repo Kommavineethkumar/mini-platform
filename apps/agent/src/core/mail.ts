@@ -206,7 +206,7 @@ export interface BotMailRecord {
   at: number;
   state: MailRecordState;
   handledAt: number;
-  reason?: "hop_limit" | "rate_limited" | "declined" | "notice" | "not_accepted";
+  reason?: "hop_limit" | "rate_limited" | "declined" | "deleted" | "notice" | "not_accepted";
   /** The portal's "not delivered" notice about the bot's own mail: shown as a line from the portal, never run. */
   notice?: MessageNotice;
   /** Everyone in the thread, kept while the mail waits: the run the owner starts later answers to them. */
@@ -311,6 +311,32 @@ export const backToWaiting = (kv: KvStore, botId: string, messageId: string, mem
 export const declineBotMail = (kv: KvStore, botId: string, messageId: string, now: number) =>
   moveBotMail(kv, botId, messageId, (r) => r.state === "waiting", ({ members: _m, ...r }) => ({ ...r, state: "skipped", reason: "declined", handledAt: now }));
 
+/**
+ * The owner deletes a waiting mail from the Mail page (AGT-49): it never starts the bot and no longer shows. The record
+ * stays as a marker, so the message is never taken again; its thread members are kept so Undo can put it back.
+ */
+export const deleteBotMail = (kv: KvStore, botId: string, messageId: string, now: number) =>
+  moveBotMail(kv, botId, messageId, (r) => r.state === "waiting", (r) => ({ ...r, state: "skipped", reason: "deleted", handledAt: now }));
+
+/** Undo a delete: the mail waits for the owner again, only if it is still as the delete left it. */
+export const restoreBotMail = (kv: KvStore, botId: string, messageId: string) =>
+  moveBotMail(kv, botId, messageId, (r) => r.state === "skipped" && r.reason === "deleted", ({ reason: _r, ...r }) => ({ ...r, state: "waiting" }));
+
+/** The Mail page's tabs (AGT-49). */
+export type MailTab = "inbox" | "answers" | "held";
+
+/**
+ * Which tabs a record shows under: every mail (and the portal's notices) is in the Inbox; mail the bot answered is
+ * also under Answers; mail waiting for the owner is also under Held. A deleted mail shows nowhere.
+ */
+export function mailTabsOf(r: BotMailRecord): MailTab[] {
+  if (r.reason === "deleted") return [];
+  const out: MailTab[] = ["inbox"];
+  if (!r.notice && r.replies?.length) out.push("answers");
+  if (!r.notice && r.state === "waiting") out.push("held");
+  return out;
+}
+
 /** Give back a claim whose run never started (the bot was busy): the message waits for the next look. */
 export async function releaseBotMail(kv: KvStore, botId: string, messageId: string): Promise<void> {
   await updateKvAtomic<unknown[]>(kv, botMailKey(botId), (cur) => {
@@ -333,6 +359,7 @@ export function mailRecordLine(r: BotMailRecord): string {
   if (r.state === "waiting") return "Waiting for you";
   if (r.replies?.length) return r.replies.length === 1 ? "Replied" : `Replied ${r.replies.length} times`;
   if (r.reason === "declined") return "Ignored";
+  if (r.reason === "deleted") return "Deleted";
   if (r.reason) return r.reason === "hop_limit" ? "Not answered: this thread reached its hop limit." : "Not answered: too many answers to this sender in the last hour.";
   if (r.state === "handling") return r.runId ? "Working on it" : "Waiting to run";
   if (r.error || r.runStatus === "error") return `Not answered: the run failed${r.error ? ` (${r.error.slice(0, 120)})` : ""}.`;

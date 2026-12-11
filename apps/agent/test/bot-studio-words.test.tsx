@@ -44,7 +44,7 @@ describe("the Studio's words", () => {
     data.set(K.botDlqLegacy, [letter("dlq_old", scout)]);
     await h.open(c, scout);
     const seen: string[] = [];
-    for (const label of ["Profile", "Behaviour", "Automation", "Test", "Activity"]) {
+    for (const label of ["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]) {
       await h.goTab(label);
       seen.push(...readable(h.root()));
     }

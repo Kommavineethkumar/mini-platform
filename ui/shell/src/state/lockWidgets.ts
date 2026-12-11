@@ -94,3 +94,30 @@ export function lockLines(d: Record<string, unknown>): { text?: string }[] {
   if (typeof d.caption === "string") return [{ text: d.caption }];
   return [];
 }
+
+// ---------------------------------------------------------------- a press on a locked widget (flow VOI-16)
+
+/** What the lock screen says when a widget is pressed: nothing on it opens while Mini is locked. */
+export const LOCKED_PRESS_TEXT = "Locked: unlock Mini to open anything here.";
+/** Presses closer together than this are one burst: the note shows once for it. */
+export const PRESS_BURST_MS = 1500;
+/** How long the note stays up. */
+export const LOCKED_NOTE_MS = 3000;
+
+/** Does a press at `now` start a new burst (the last press was at `last`, or none yet)? */
+export const startsBurst = (last: number | null, now: number): boolean => last === null || now - last >= PRESS_BURST_MS;
+
+/** When the note was last raised (0: not up). The lock screen draws it while it is younger than `LOCKED_NOTE_MS`. */
+export const lockedPressNote = signal(0);
+let lastPress: number | null = null;
+
+/** A widget on the lock screen was pressed. Raises the note once per burst of presses; answers whether it did. */
+export function pressLockedWidget(now = Date.now()): boolean {
+  const fresh = startsBurst(lastPress, now);
+  lastPress = now;
+  if (fresh) lockedPressNote.value = now;
+  return fresh;
+}
+
+/** Put the note away (it timed out, or the lock screen went). The next press starts a new burst. */
+export function clearLockedPress(): void { lastPress = null; lockedPressNote.value = 0; }

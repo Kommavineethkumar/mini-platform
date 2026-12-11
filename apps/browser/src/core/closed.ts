@@ -1,5 +1,7 @@
 // Recently closed tabs (B1b): a small ring buffer kept in storage.kv so Shift+Cmd+T can bring the last one back with its
 // address, title, group and scroll position. Pure. Private tabs, agent tabs and the blank start page are never recorded.
+// The same ring is what the core sidebar lists as today's closed tabs (flows TAB-33 and TAB-11): each is published as a
+// `closed:` entry, and reopening one from there takes it out of the ring the way Shift+Cmd+T does (`takeClosed`).
 //
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
@@ -15,6 +17,8 @@ export interface ClosedTab {
   scroll?: { x: number; y: number };
   /** The project profile the tab was in (`project-<key>`): it comes back there, never in another profile. */
   profile?: string;
+  /** When the tab was opened (ms), so the sidebar's time ribbon can say it was open at an hour. Absent in older records. */
+  openedAt?: number;
   closedAt: number;
   /** Kin: the closed tab's own id, so "Reopen" on a pulled thread brings back this one tab, with the same id. */
   tabId?: string;
@@ -24,9 +28,11 @@ export interface ClosedTab {
 }
 
 interface Closing {
-  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string;
+  url: string; title: string; private: boolean; agent: boolean; pinned: boolean; group?: string | null; profile?: string; openedAt?: number;
   id?: string; parentId?: string | null; openedBy?: OpenedBy;
 }
+
+const validOpened = (t: unknown, closedAt: number): t is number => typeof t === "number" && Number.isFinite(t) && t > 0 && t <= closedAt;
 
 /** A tab id as the Browser makes them, read back from storage or from the shell. */
 export const isTabId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
@@ -41,6 +47,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
     ...(t.pinned ? { pinned: true } : {}),
     ...(t.profile ? { profile: t.profile } : {}),
+    ...(validOpened(t.openedAt, now) ? { openedAt: t.openedAt } : {}),
     ...(scroll && (scroll.x || scroll.y) ? { scroll: { x: Math.round(scroll.x), y: Math.round(scroll.y) } } : {}),
     ...(isTabId(t.id) ? { tabId: t.id } : {}),
     ...(isTabId(t.parentId) && t.parentId !== t.id ? { parentId: t.parentId } : {}),
@@ -76,9 +83,56 @@ export function readClosed(raw: unknown): ClosedTab[] {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
     const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
-    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}),
+    out.push({ url: r.url, title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
       ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
   }
   return out.slice(0, CLOSED_CAP);
+}
+
+// ---------------------------------------------------------------- in the core sidebar (TAB-33, TAB-11)
+
+/** The id prefix of a closed tab's sidebar entry. Never the id of a live tab (those come from `uid("t")`). */
+export const CLOSED_ID = "closed:";
+export const isClosedId = (id: unknown): id is string => typeof id === "string" && id.startsWith(CLOSED_ID);
+
+/** A short stable hash of an address, so an entry's id stays the same publish after publish. */
+function hash(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  return h.toString(36);
+}
+
+/** One sidebar id per record, in the list's order: `closed:<closedAt>:<hash of the address>`, unique within the list. */
+export function closedIds(list: readonly ClosedTab[]): string[] {
+  const seen = new Set<string>();
+  return list.map((e) => {
+    const base = `${CLOSED_ID}${Math.max(0, Math.round(e.closedAt)).toString(36)}:${hash(e.url)}`;
+    let id = base;
+    for (let n = 2; seen.has(id); n++) id = `${base}:${n}`;
+    seen.add(id);
+    return id;
+  });
+}
+
+/** Start of the local day `t` falls on. */
+export const dayStart = (t: number) => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
+
+/** The records closed today (local time), newest first, each with its sidebar id. */
+export function closedToday(list: readonly ClosedTab[], now: number): { id: string; tab: ClosedTab }[] {
+  const ids = closedIds(list);
+  const from = dayStart(now);
+  return list.map((tab, i) => ({ id: ids[i] ?? "", tab })).filter((x) => x.id && x.tab.closedAt >= from && x.tab.closedAt <= now);
+}
+
+/**
+ * Take the records with these sidebar ids out of the ring (one reopen each, like Shift+Cmd+T's pop). `taken` keeps the
+ * ring's order (newest first); an id that is not in the ring any more is skipped, so a second press reopens nothing twice.
+ */
+export function takeClosedById(list: readonly ClosedTab[], ids: readonly string[]): { taken: ClosedTab[]; rest: ClosedTab[] } {
+  const want = new Set(ids);
+  const all = closedIds(list);
+  const taken: ClosedTab[] = [], rest: ClosedTab[] = [];
+  list.forEach((e, i) => { (want.has(all[i] ?? "") ? taken : rest).push(e); });
+  return { taken, rest };
 }

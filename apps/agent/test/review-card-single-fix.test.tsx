@@ -13,8 +13,8 @@ it("requests each review finding's exact fix only once before repaint", async ()
       { id: "copy", severity: "warning", title: "Copy", body: "", fixPrompt: "Clarify the label." },
       { id: "spacing", severity: "suggestion", title: "Spacing", body: "", fixPrompt: "Align the margins." },
     ] }} onApplyFix={fix} />, root));
-    const label = root.querySelector<HTMLButtonElement>('[aria-label="Fix this: Copy"]');
-    const space = root.querySelector<HTMLButtonElement>('[aria-label="Fix this: Spacing"]');
+    const label = root.querySelector<HTMLButtonElement>('[aria-label="Ask for the fix: Copy"]');
+    const space = root.querySelector<HTMLButtonElement>('[aria-label="Ask for the fix: Spacing"]');
     if (!label || !space) throw new Error("Expected both finding actions");
     await act(() => { label.click(); label.click(); space.click(); space.click(); });
     expect(fix.mock.calls).toEqual([["Clarify the label."], ["Align the margins."]]);
