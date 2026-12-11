@@ -10,7 +10,7 @@ A thing moves only when the movement tells the person something they would other
 
 - **where it came from or went**: a menu grows out of the button that opened it, a sheet leaves by the edge it came in from;
 - **what changed**: the selected segment slides, a count pops once, a row settles into its new place;
-- **that a press registered**: a button dips;
+- **that a press registered**: a button shrinks a little, a row, tab or switch takes a darker colour;
 - **what belongs to what**: a scrim fades in with the dialog it backs.
 
 Everything else stays still. In particular:
@@ -20,7 +20,7 @@ Everything else stays still. In particular:
   frame, and only a picture of it fades (see "Exits").
 - Text the person is reading does not move. Search results do not slide while they type; a page's content does not
   travel when the page opens.
-- Only `transform` and `opacity` are animated. The few older exceptions animate `width` on something the layout has
+- Only `transform`, `opacity` and colours are animated. The few older exceptions animate `width` on something the layout has
   to follow anyway (the sidebar, a sliding indicator).
 
 ## 2. The three levels
@@ -69,7 +69,8 @@ must be in its final state. The ways the kit guarantees that:
 | `--dur-layout` | 140 ms | a dialog or sheet arriving, an indicator sliding, a row moving |
 | `--dur-enter` | 170 ms | larger arrivals (onboarding steps, the palette) |
 | `--dur-slow` | 240 ms | a slow settle: the window cross-fade, a count pop |
-| `--t-press` | 90 ms | the dip of a pressed control |
+| `--t-press` | 90 ms | how fast a pressed control shrinks or darkens; coming back takes `--t-release` (= `--dur-base`) |
+| `--press-scale` | `.97` | the scale a pressed button shrinks to; `1` under reduced and off |
 | `--t-stagger` | 14 ms | the gap between rows that arrive one after another |
 | `--ease` | `cubic-bezier(.2,.8,.2,1)` | arriving and moving: fast start, soft landing |
 | `--ease-exit` | `cubic-bezier(.4,0,1,1)` | leaving: accelerates away |
@@ -123,7 +124,24 @@ first paint). Reduced motion dips its opacity instead. For badges and counts.
 **Things that change place**: `useFlip` (`flip.ts`) moves rows from where they were to where they are (sidebar order,
 tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
 
-**Press**: `.btn`, `.ib`, tabs and switches dip on press from `tokens.css`; nothing to add per component.
+**Press**: one rule, in `tokens.css`, nothing to add per component.
+
+- Controls that scale (`.btn`, `.ib`, the tile and pill buttons in `tactile.css`, the pinned app tile in the sidebar) shrink to
+  `--press-scale` (`.97`) over `--t-press` and settle back over `--t-release`. A primary or danger button also darkens a little.
+  A new press scale reads the token; `ui/shell/src/pressScale.test.ts` fails on any other `scale()` in an `:active` rule
+  (the frame packs keep their own, see the follow-ups in the P1 notes).
+- Rows (`.row`, table and list rows, widget rows), segments, tabs, checkboxes, radios, switches and chips answer a press with a
+  colour change and do not scale, so a sliding indicator is never pulled out of line.
+- Under reduced and off `--press-scale` is `1`. Icon buttons, primary and danger buttons still show a colour step; a plain or
+  ghost `.btn` has no colour rule for a press, so it shows nothing then (measured in the motion lab, P1 notes, Follow-up).
+
+**Tooltip**: icon-only controls in the shell show the kit tooltip (`ui/kit/src/tooltip.tsx`, `tooltip.css`) instead of the OS
+`title`: the label and, where there is one, the shortcut as keycaps. It opens after the pointer rests for `TOOLTIP_REST_MS`
+(500 ms), or at once on keyboard focus; the next control within `TOOLTIP_SKIP_MS` (300 ms) of one closing opens without the
+wait. It fades in by opacity over `--dur-fast`, with no travel and no scale, and has no exit fade: it is gone when the pointer
+leaves, a key is pressed, the control is pressed, or the page scrolls or resizes. Under reduced and off it appears with no fade.
+It does not open for touch, for a disabled control, or for a control whose menu is open. Over a native page it hands over to the
+system `title`, because only the system can draw above that page. Apps are separate bundles and keep the `title`.
 
 ## 5. What moves in Mini
 
@@ -145,7 +163,8 @@ tab strip, toasts restacking). `Segmented` and `Tabs` slide their own indicator.
 | Theme, light/dark, saved Look | whole-window cross-fade, `--dur-slow` | | replaces a hard cut |
 | Checkbox | the tick pops in after the person ticks it | | boxes ticked on load do not move |
 | Toggle, segmented | knob and indicator slide | | unchanged |
-| Buttons | dip on press | | unchanged |
+| Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
+| Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
 | Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
 | Drag and drop | existing lift, drop zones, settle | | unchanged |
 | First run | steps slide in the direction of travel, lines stagger | | unchanged |
@@ -164,7 +183,7 @@ each case; none of it needs the library (see § 8).
 | Shared-element indicator (`layoutId` tabs, the "X tab bar" post) | already in `Segmented` and `Tabs` | Kept as it is. |
 | Layout animation for reorder (`Reorder`, `layout`) | already in `useFlip` | Kept as it is. |
 | Number and count changes (`AnimateNumber`, "characters remaining") | `useBump` | A badge that changes while the eye is elsewhere is easy to miss. One pop, no rolling digits: Mini's counts are one or two digits and are announced to assistive technology as text. |
-| Press feedback (`whileTap` scale) | already in the kit's press dip | Kept. Mini dips by 1 px and darkens instead of scaling, which keeps small labels sharp. |
+| Press feedback (`whileTap` scale) | already in the kit's press scale | Kept. Controls that scale shrink to `.97` through one token; rows, segments, tabs, checkboxes, radios and switches change colour instead, so small labels and sliding indicators stay put. Sharpness of 13 px labels while pressed is checked in the desktop app. |
 | Theme switch as one transition (View Transitions examples) | `crossfade()` | Changing theme repainted the window in one frame, which reads as a flash, worst from dark to light. A 240 ms cross-fade reads as "the same window, restyled". |
 | Checkbox tick (Forms examples) | `mini-tick` | Confirms the press at the point of the press. Opacity and scale on an 11 px glyph. |
 

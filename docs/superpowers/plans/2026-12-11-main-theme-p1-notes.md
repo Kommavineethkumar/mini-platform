@@ -725,3 +725,99 @@ Known limits: a page that opens under a tooltip that is already open, with no in
 - Lab (real mouse, Chromium, no obstacle): delay 511 to 514 ms, gap 6.00 px, skip to the neighbour opened at once (one tooltip), closes on leave, pointer down, Escape and on Meta+b, stays closed until the pointer leaves and returns; keyboard focus opens at once, "b" closes it; no `title` ever. "Close" (name only) has no `aria-describedby` while open; "Settings" and "Add" (shortcut) have it. With an obstacle set by script under "Close": `title="Close"` read straight after the pointer arrived and at 50 ms and 750 ms, no `[role=tooltip]` and no bubble in the overlay root at any animation frame (the hidden bubble exists inside one task between its mount and removal: two mutation records at the same millisecond), the getter called once, `title` gone on leave. A neighbour ("Add") whose tooltip misses the obstacle: at 60 ms a hidden bubble (no role, `aria-hidden`, `visibility: hidden`, `pointer-events: none`, opacity 0), no `aria-describedby`; after the rest the kit tooltip, `aria-describedby` = its id, no `title`. After clearing the obstacle the kit tooltip shows again.
 - Host look (shots host, Light, rebuilt binary): 0 of 8 `button.mini-ib` carry a `title`; "Hide sidebar" shows the kit tooltip 6 px below the button, in `#mini-overlay-root`, no `title`, no `aria-describedby` (its text is its name, M2); overlay root empty after leave. Same for "Open agent panel" and "Settings". Looks unchanged from the committed shots, so no PNG replaced.
 - For Task 11, logged: ids can collide across two kit copies in one document (apps are separate documents, so none today); the fifth copy of the `iframe[data-native]` query in `nativePageRects` (fold the four others into it); behaviour under root zoom (check with the shell's zoom setting in the desktop build); the tooltip draws over the remote hand and the drag ghost (cosmetic).
+
+## Task 11: docs, follow-ups and the whole-branch look
+
+Base `32ad28067`. Four carry-over fixes first (Step 0, commit `80e3bd7b4`), then the docs (this section's "What changed in the docs"), the Follow-up list, and the full gate and host walk on the tip (further down, written after they ran).
+
+### Step 0: four review carry-overs
+
+- (a) `ui/kit/src/tooltip.tsx` `request()` now returns at once for an anchor with `aria-expanded="true"` (one more condition on the guard line): no hidden bubble, no `title`, no timer, on pointer arrival or focus. New test in `tooltip.test.tsx` ("a control that owns an open menu gets no hidden bubble and no title, whether or not an obstacle is under the box"): an obstacle that intersects and one that misses; after `pointerenter` and after the rest and a keyboard focus the overlay has no `.mini-tooltip`, the anchor has no `title`, no timer is pending. Red first: `expected true to be false` on `b.hasAttribute("title")` (the intersecting obstacle put a `title` on a control whose menu was open). Green after.
+- (b) The "exactly one listener" test: the assertion on the button spy was vacuous (the spy was installed after the listeners). Made real, not deleted: spies on `window.addEventListener` and `HTMLElement.prototype.addEventListener` before anything mounts; the window gets exactly one `keydown`, no element gets one, and a sanity assertion that the element spy saw the button's own pointer and focus listeners. (A first try on `EventTarget.prototype` saw nothing in happy-dom, which is why the spy is on `HTMLElement.prototype`.)
+- (c) New test "Tab" in `tooltip.test.tsx`: two `IconButton`s in kit mode, the first focused with its tooltip open, a Tab keydown, focus moves to the second: the first tooltip is closed, the second is open, a document listener still saw the key and `defaultPrevented` is false. It passed on first run: the behaviour was already right, so there is no red for it; it is a pin, not a fix.
+- (d) `layoutEdit.css` `.ed-ib` and `.ed-scopebar button` are `var(--r-md)` (were 7px). Checked as in Task 9: no file under `ui/shell/src/frame/frames/` or elsewhere names either selector with a radius (grep for `ed-ib` and `ed-scopebar` outside layoutEdit.css, Toolbar.tsx, Inspector.tsx finds only `layoutEdit.ui.test.ts:78`, which queries `.ed-scopebar [role="radio"]`), and no test pins 7px there. Two `GRAMMAR` rows added to `ui/shell/src/radiusGrammar.test.ts`; red first: both rows `expected [ '7px' ] to deeply equal [ 'var(--r-md)' ]`; green: 33 of 33. `tools/lint-style-baseline.json`: `layoutEdit.css` radius 21 -> 19 (exactly the two literals; `pnpm lint:style` does not list the file as below baseline). `.ed-scope` (layoutEdit.css:127, a 7px dropdown trigger) was not in the instruction and is left, see the follow-up list.
+
+### What changed in the docs
+
+- `docs/design/design-system/motion.md`: line 13 (a press is a shrink or a darker colour); the "only `transform` and `opacity` are animated" line now says "`transform`, `opacity` and colours" (Tasks 3 to 8 added colour transitions; the old wording would have contradicted the press rule); table: `--t-press` and a new `--press-scale` row; § 4 "Press" rewritten (what scales, what changes colour, reduced and off) and a new "Tooltip" paragraph; § 5 table: the "Buttons" row and a new "Tooltip" row; § 6 "Taken" table: the `whileTap` row. The "Left out" list was not edited and nothing added contradicts it (hold to confirm stays Project 2).
+- `ui/kit/src/tokens.css`: the "motion tokens" comment now reads "fast 70 ms ..., base 100 ms ..., layout 140 ms ..., enter 170 ms, slow 240 ms, press 90 ms", the values of the declarations under it (`--dur-fast` 70ms, `--dur-base` 100ms, `--dur-layout` 140ms, `--dur-enter` 170ms, `--dur-slow` 240ms, `--t-press` 90ms). Comment only.
+- `docs/design/design-system/SPEC.md`: new § 2.6 "Control rules (Project 1)": the radius grammar table as applied, the single disabled opacity, the press rule, each with its test (`ui/shell/src/radiusGrammar.test.ts`, `disabledOpacity.test.ts`, `pressScale.test.ts`, `ui/kit/src/rowStates.test.ts`, `switch.test.tsx`, `checkRadio.test.tsx`, `parts/chip.test.tsx`). The status line and line 19 were not touched.
+
+Where code and the intended rule disagreed (the code won, the docs say what it does):
+- `ui/kit/src/radiusGrammar.test.ts` does not exist; the one test is the shell's, and it reads the kit CSS too. SPEC says so.
+- A plain or ghost `.btn` has no press colour (`tokens.css:408` scales it, `:523` and `:524` darken only `.btn.primary` and `.btn.danger`, `:527` is `.ib`). Under reduced and off `--press-scale` is 1, so a plain `.btn` shows no press at all there. Measured in the motion lab (table below: button press at reduced and off: no property changes during the hold). The docs say this; it is not fixed. It breaks the Reduced rule in motion.md § 2 ("fades and colour changes") only in that nothing at all answers.
+- "KEEPS" in `disabledOpacity.test.ts` is empty, so SPEC does not list kept kinds as test entries; it lists the kinds of thing the notes classified as not disabled controls (engine tile icon, stale title, pending marks).
+
+### Follow-up
+
+Nothing here was fixed in Task 11. Every count below comes from a command that can be re-run from the worktree root; the first one is a committed script, `docs/superpowers/plans/2026-12-11-main-theme-p1-tools/follow-up-counts.mjs` (source files only: `dist`, `node_modules`, `build`, `target` are skipped; `packages/` holds only built `.minipkg` archives and `catalog.json`, so every count there is 0).
+
+**1. Literals outside the reach (spec D9: apps and packages are counted, not changed).**
+
+```sh
+node docs/superpowers/plans/2026-12-11-main-theme-p1-tools/follow-up-counts.mjs --list
+```
+
+- `border-radius: <n>px` under `apps/` and `packages/`: 109 in 18 directories: browser 21, dashboard 20, agent 11, teamboard 9, reader 7, island 6, vault 6, notes 5, portal 4, terminal 4, editor 3, files 3, remote 3, sysmon 3, browser-chromium 1, builder 1, focus 1, voice 1; `packages/` 0. By value: 7px 37, 5px 25, 3px 12, 9px 6, 1px 6, 18px 4, 22px 3, others 16. (The total moved by a few lines between two runs because other sessions edit apps; re-run before relying on it.)
+- Inline `borderRadius: <n>` numbers in `.tsx` under `ui/kit/src` and `ui/shell/src` (not tests): 5 (`grep -rEn "borderRadius: *[0-9.]+[,} ]" ui/kit/src ui/shell/src --include='*.tsx' | grep -v test | wc -l`), among them `pages/map/index.tsx:108` (9, a card).
+- Left under `ui/kit/src` and `ui/shell/src` outside `frame/frames/` (CSS): 83 lines in 20 files (`grep -rcE "border-radius: *[0-9.]+px" ui/kit/src ui/shell/src --include='*.css' --exclude-dir=frames --exclude-dir=node_modules | grep -v ":0$" | sort -t: -k2 -nr`): `layoutEdit.css` 19 (editor chrome), `kit/tokens.css` 13, `widgetView.css` 7, `sidebar.css` 6, `pages/island/island.css` 6, `magnet.css` 6, `styles.css` 3, `sidebar/rooms.css` 3, `launcher.css` 3, `kit/widgets.css` 3, `kit/controls.css` 3, `quickStyle.css` 2, `kit/tactile.css` 2, one each in `onboarding.css`, `sidebarStatus.css`, `sidebar/thread.css`, `palette.css`, `lasso.css`, `intents.css`, `browserBand.css`. By value: 5px 12, 1px 11, 7px 10, 9px 8, 999px 7, 2px 7, 11px 7, 3px 6, 99px 4, 13px 4, 4px 2, 18px 2, 4.5px 1, 14px 1, 12px 1. By kind (from the selectors, notes of Tasks 9 and 9r1): decorations (a line, bar, track, tick or grip, 1 to 3px): 24; pills and dots (999px, 99px): 11 (a `--r-pill` candidate each); cards, panes, popovers and previews (11px, 12px, 13px, 14px, 18px: `.pane` x2, `.zone`, `.magnet-preview`, `.wg-card`, `.isl.pill`, `.lab-step`, `.rm-mini`, `.lc-ico`, `.onb-mark.busy`): 15; buttons and rows still on a literal (5px, 7px, 9px, 4px, 4.5px: `.sw-title`, `.sw-more`, `.sw-open`, `.sw-status button` 5px; `.rsw-row` 9px; `.bb-seg` 7px; `.ed-scope` 7px; `.acct`-family done; `.rm-ghost`-family 7px at `sidebar/rooms.css:21`; `.cb` 4.5px): the rest, about 30, each needing a read of the rule to know its kind. The `components.tsx` inline radii are not in this count.
+- In the frame packs (`ui/shell/src/frame/frames/`): 17 lines in 6 files (`grep -rcE "border-radius: *[0-9.]+px" ui/shell/src/frame/frames --include='*.css' | grep -v ":0$"`): sheet 7, island 5, dial 2, lamp 1, ruler 1, tint 1.
+
+**2. Disabled opacity.**
+
+- Decimal `opacity` in a rule with a disabled selector (the forms `disabledOpacity.test.ts` reads) under `apps/` and `packages/`: 19 rules in 10 apps (same script, `--list` prints each): agent 5, reader 3, remote 2, schedule 2, vault 2, browser, capital, island, portal, teamboard 1 each. Values .35 to .75 (`apps/capital/src/styles.css`: `button:disabled { opacity: .45 }`, a bare element selector). The notes said 25 for a rough one-line grep in Task 8; this is the multi-line aware count.
+- Remaining `KEEPS` in `ui/shell/src/disabledOpacity.test.ts:13`: none (empty array). Not flagged because they are not matched or not controls (Task 8): `engine.tsx:190` (`opacity: grey ? 0.62 : 1`, a tile icon), `Island.tsx:65` (stale title, 0.6), `.sb-pending`, `.zoom-pending`, `focusDim`. `UNDIM` (line 39) accepts `1` and `initial` on any disabled selector: narrow it to the two rules that need it (`.th-use:disabled`, `.mini-lr:disabled`).
+- Pack sites left alone (not scanned): `poster/poster.css:184, 190, 239` (`.5`) and `sheet/sheet.css:82` (`.mt-key`, `.32`).
+- Hover or press rules with no disabled exclusion on a control Task 8 touched (not checked one by one): `tokens.css:409` `.ib:hover` (the `:525` rule excludes it, `:409` does not), `parts/toolbar.css:26` `.mini-tb-btn.ib:hover`, `frame/layoutPicker.css:63` `.lp-savebtn:hover`, `frame/quickStyle.css:101` `.qs-btn:hover`, `frame/sidebar/rooms.css:60` `.rm-ghost:hover`, `pages/island/island.css:42` `.isl-btn:hover`, `pages/onboarding/onboarding.css:98` `.onb-check:hover`, `styles.css:320` `.onb-app:hover`, `sidebar.css:88` `.sb-ib:hover` and `:224` `.sb-foot .ib:hover`.
+
+**3. Press scale.**
+
+- `scale(<number>)` in an `:active` rule under `apps/` and `packages/`: 2 (island, remote; `.9x` form: `grep -rnE ":active[^{]*\{[^}]*scale\(\.9" apps --include=*.css --exclude-dir=node_modules --exclude-dir=dist`); none uses a token (apps do not read `--press-scale` unless they say so).
+- Pack sites that keep their own press scale, 15 in 6 packs (`grep -rnE ":active[^{]*\{[^}]*scale" ui/shell/src/frame/frames --include=*.css`, minus island's two reduced forms): tint 3 (`.tint-item:active` 178 and `.tint-hit:active` 179 `.985`, `.tint-lead:active` 232 `.96`), wall 1 (`wall.css:85` `.96`), dial 6 (`.dl-hub:active` 42, `.dl-b:active` 91, `.dl-add` 143, `.dl-x` 169, `.dl-side` 190, `.dl-ib` 217: `.94`, `.94`, `.88`, `.82`, `.9`, `.9`), island 1 (`island.css:87` `.is-orb:active i`, `.94`), sheet 2 (`sheet.css:81` and `:157`, `.93`), ruler 2 (`ruler.css:158` `.9` and `:163` `.94`). Not read by the guard (`PACK_DIR` is skipped).
+- Under reduced and off a plain or ghost `.btn` shows no press change (above).
+
+**4. Reduced-motion allowlists** (`ui/kit/src/kitMotion.test.ts:31` and `ui/shell/src/shellMotion.test.ts:14`):
+
+| List | Count | no reduced form | scan cannot read |
+| --- | --- | --- | --- |
+| kit `KNOWN_GAPS` | 0 | 0 | 0 |
+| shell `own` | 32 | 25 | 7 |
+| shell `system` | 33 | 18 | 15 |
+
+Of the 32 `own` entries 8 are in packs and 24 elsewhere; of the 33 `system` entries 7 are in packs and 26 elsewhere. Entries Task 7 fix round 1 made possibly unnecessary (re-check, then remove): `frame/voice/voice.css: .vi-mic` (`shellMotion.test.ts:31`, `:65`), `pages/onboarding/onboarding.css: .onb-press` (`:34`, `:68`), `sidebar.css: .sb-pin` (`:39`, `:73`); each entry also covers the rule's transition, so check before removing. Per-label counts only fall when a rule gets a reduced form.
+
+**5. Controls with a `title` that are not `IconButton`, and shortcut call sites.**
+
+- `<button ... title=` in `.tsx` under `ui/shell/src` and `ui/kit/src`, tests excluded: 212 tags in 71 files (`grep -rEn "<button[^>]*title=" ui/shell/src ui/kit/src --include=*.tsx | grep -v '\.test\.' | wc -l`; `grep -rEl ... | wc -l` for the files); 40 of them with class `ib` on the same line. The Task 10 report said about 239 in 82 files with a looser single-line pattern; this is the stricter count. They still use the OS title: `TopBand.tsx` (Controls, the pane-count buttons with the shortcut in the title text, Edit layout), `ToolbarButton` and `IconSwapButton` in the kit, pane headers.
+- `<IconButton` in `ui/shell/src` (non-test): 52, none with `shortcut=`. In `apps/`: 245 uses in 82 files, none with `shortcut=`; three put the shortcut in the label and could take the prop: `apps/terminal/src/App.tsx:1054` ("Command history (Ctrl+Alt+R)"), `apps/editor/src/App.tsx:1368` ("Find in files (⇧⌘F)") and `:1369` ("Quick open (⌘P)"). Apps stay on the OS `title` until each calls `setTooltipMode("kit")` (no app does; only the shell and the kit lab do).
+- Four more copies of the `iframe[data-native]` query to fold into `nativePageRects` (`state/tooltipSetup.ts`): `frame/Overlays.tsx`, `frame/TideLine.tsx`, `frame/DeskTab.tsx`, `frame/SeamMark.tsx`.
+
+**6. Items carried from the task sections and the ledger, one line each (de-duplicated).**
+
+*Could be done now, as later small changes*
+- Plain and ghost `.btn` have no press colour, so no press shows under reduced and off: add a colour rule next to `tokens.css:523` (the `.ib` one at `:527` is the model) and a case in `rowStates.test.ts`.
+- Remove the three shell allowlist entries above if the guard stays green; narrow `UNDIM` (`disabledOpacity.test.ts:39`).
+- Disabled exclusion on the hover and press rules listed in section 2; `.ib:hover` at `tokens.css:409` first.
+- Lower three more `lint-style` baselines the tool offers for `ui/kit/src/components.tsx` (color 15 -> 12, radius 3 -> 2, shadow 5 -> 2; earlier tasks' gains).
+- Convert the buttons and rows left on a literal: `.ed-scope` (`layoutEdit.css:127`), `frame/sidebar/rooms.css:21`, `.bb-seg` (`browserBand.css:89`), `.rsw-row` (`magnet.css:60`), `.sw-*` buttons (`widgetView.css:27-45`), `.lc-ico` (`launcher.css:41`), `pages/map/index.tsx:108`.
+- `Radio` has no `disabled` prop, so `.mini-radio.disabled` (`tokens.css:561`) is dead and the install flow dims a wrapper (`pages/library/InstallFlow.tsx:101`).
+- Kit `SubNav` rows (`components.tsx:488`) carry an inline `background` that defeats `.row` hover and press; a clickable `Card` has no hover or press rule; `.wv-foot` and `.mini-num-steps` have hover only.
+- Test tightening logged by reviews: `checkRadio.test.tsx` matches property names, not values; `washes.test.ts` reads transitions on root rules only (not the raw-chip `::before`, `.mini-chip-x::before`, `.mini-chip-main`); `a.chip:hover::before` has no `[aria-disabled="true"]` guard; the raw-chip overlay relies on `controls.css` giving raw chips `position: relative` (unpinned); no forced-colours rule for the chip overlays; `pressScale.test.ts` would flag `scale: var(--press-scale) !important` (none exists); `kitMotion.test.ts` has duplicate helpers and redundant blocks; the scan lets an unscoped reduced form excuse a frame-scoped moving rule with the same remainder, and accepts any transition as a reduced form (pre-existing).
+- Tooltip: ids can collide across two kit copies in one document (none today: apps are separate documents); the tooltip draws over the remote hand and the drag ghost (cosmetic).
+- The phone-dark `text-covered` pair on the Dashboard pane header (second and third unstable signatures): find the cause (probably the Quick style sheet still sliding in when the page is measured).
+- The `apps/*` follow-ups (not editable in this plan): `apps/capital/src/styles.css:266` `.cw-view .mini-seg > button:hover:not(:disabled)` outranks the kit press (Capital's segments show none); `apps/sysmon/src/styles.css:83` `.sm .tbl tbody tr:not(.grp):hover td` repaints a hovered selected row; the 109 radius, 19 disabled and 2 press literals in section 1 to 3.
+
+*Belongs to Project 2 or 3*
+- Project 2: hold to confirm on the approval card (revises motion.md's "Left out" row for it, and ships with a keyboard equivalent).
+- Project 3: the off-scale type weights and sizes (D8); selection and "on" colours (D4); the frame packs' own press scales, disabled opacities and radii (15, 4 and 17 sites above), which a pack owns; whether the Poster pack should stay square after `--r-md` reaches its buttons (its scale is 0).
+
+*Needs the owner's decision*
+- Plain `.app-btn` (`sidebar.css:106`, the 28 px strip button) is `--r-md`; the brief's table lists "app button" as a tile on `--r-lg`. Decide button or tile.
+- The pressed row and the selected row read alike while the button is down (`--press` .065 against `--sel` .06, Task 6): look decision.
+- Whether the apps' own literals are swept (and by which project), given the counts in sections 1 to 3.
+- The onboarding press moved from .985 to .97 (a visible, deeper press there) by design; confirm.
+- `aria-describedby` only when the tooltip says more than the name (a deviation from the wording of spec 7.6, same intent), and any key closing the tooltip.
+- The faintest disabled control in light (Settings > Appearance, "Liquid Glass", now .4): confirm it is legible at 1x on a real display.
+
+*Cannot be checked on this machine* (steps are in "For the owner to check in the desktop app", below)
+- The browser suites (`pnpm test:browser`: no Chrome here), WebKit (the shell's real engine; only Chromium headless shell is installed), a real native window (vibrancy, layering, the tooltip's fallback to the OS title over a native page), root zoom, label sharpness at 13 px while pressed on a Retina screen, the forced-colours and Increase Contrast runs (unit tests only), the Auto look, stack row, inbox row and share dialog surfaces (not reached in the host), and a live `.vi-mic` (measured only on a synthetic button).

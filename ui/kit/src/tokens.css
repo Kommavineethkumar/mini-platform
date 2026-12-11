@@ -306,8 +306,8 @@ button, input, textarea, select {
 }
 
 /* ---------------------------------------------------------------- motion tokens
-   fast 120 ms (hover, colour), base 150 ms (small state changes), layout 280 ms (panes, sheets, grids),
-   entrance 400 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
+   fast 70 ms (hover, colour), base 100 ms (small state changes), layout 140 ms (panes, sheets, grids),
+   enter 170 ms, slow 240 ms, press 90 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
 :root {
   --dur-fast: 70ms; --dur-base: 100ms; --dur-layout: 140ms; --dur-enter: 170ms; --dur-exit: 100ms;
   /* Duration scale: the five steps above plus --dur-slow (240 ms, a slow settle), and three looping durations for spinners,
