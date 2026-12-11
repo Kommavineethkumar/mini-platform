@@ -1623,3 +1623,11 @@ button.todo-strip:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .ag-main > .ag-bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
+
+/* AGT-74 · Research mode's cited report under a finished Research run's answer (ResearchReport.tsx). */
+.research-report { border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-25); margin: var(--sp-2) 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.research-report-head { display: flex; align-items: center; gap: var(--sp-15); }
+.research-report-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.research-report-sources { margin: 0; padding-inline-start: var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.research-report-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.research-report-note { margin: 0; font-size: var(--fs-micro); }
