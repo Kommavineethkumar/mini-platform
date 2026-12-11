@@ -18,7 +18,7 @@ vi.mock("./common", () => ({ titleOf: (tab: any) => tab.title, Popup: ({ childre
 vi.mock("../mini", () => ({ mini: { context: scope, intents: { send } } }));
 vi.mock("../live", () => ({ quietToast }));
 vi.mock("../tabActions", () => ({ copyText, openTab, splitTab }));
-vi.mock("../siteLayoutLive", () => ({ revertSite: vi.fn(), siteEditCount: () => 0 }));
+vi.mock("../siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
 const { PageActions } = await import("./PageActions");
 const { PageContextMenu } = await import("./PageContextMenu");
 const { OffscreenPages } = await import("./Offscreen");

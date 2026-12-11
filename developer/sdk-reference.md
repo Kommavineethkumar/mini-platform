@@ -98,7 +98,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
-| `mini.channels: MiniChannels` | The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. |
+| `mini.channels: MiniChannels` | The owner's connected chat channels (Telegram, Discord, Slack, WhatsApp and iMessage): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. |
 | `mini.on(event: "lifecycle", cb: (info: LifecycleInfo) => void): () => void` | Subscribe to a local event (`theme`, `context`, `visibility`, `rect`, `settings`, `command`, `intent`) or a host event such as `apps.changed`. Returns an unsubscribe function. |
 | `mini.on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void` | (overload) |
 | `mini.on(event: string, cb: (e: MiniEvent) => void): () => void` | (overload) |
@@ -324,7 +324,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Telegram is the only channel built, and it has not yet been run against a live bot. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [

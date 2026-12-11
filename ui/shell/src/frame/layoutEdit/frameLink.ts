@@ -6,6 +6,7 @@
 //   shell → app  layoutEdit.apply {overrides}           outside edit mode: when the frame is ready, and whenever what applies changes
 //                layoutEdit.enter {mode, scope, overrides} / mode / scope / overrides / patch / select / exit   while editing
 //   app → shell  layoutEdit.ready / selected / change / regions / key   (validated in state/bridgeMsg.ts; `key` Mod+Shift+L toggles the Look panel)
+//   Browser only  layoutEdit.sitesWanted / siteRevert / siteEdit / page   (phase 3, websites)
 //
 // The scope reaches each frame in the frame's own coordinates (`frameScopeFor`, from the iframe's box in the shell). Loaded with the
 // state at boot: applying never needs the editor's components.
@@ -14,8 +15,8 @@ import { QUICK_STYLE_KEY, isShellRegion, type FrameScope, type Overrides, type R
 import { allFrames, handleCentrally, onFrameReady, post, type FrameCtx } from "../bridge";
 import { activeWorkspaceId, appById, layout, winH, winW } from "../../state/store";
 import {
-  appliedAppOverrides, draftAppOverrides, draftSiteOverrides, editMode, frameScopeFor, frameSupport, framesEditing, handleLayoutEditKey, history, hooks, patchRegion,
-  patchRegions, phase, revertSite, saved, scope, selection, type Selection,
+  appliedAppOverrides, confirmScope, draftAppOverrides, draftSiteOverrides, editMode, frameScopeFor, frameSupport, framesEditing, handleLayoutEditKey, history, hooks, patchRegion,
+  patchRegions, phase, revertSite, saved, scope, selection, setScope, startEdit, type Selection,
 } from "../../state/layoutEdit";
 import { BROWSER_APP } from "../../state/layoutEditSites";
 import { toggleQuickStyleFromFrame } from "../../state/quickStyle";
@@ -158,6 +159,15 @@ export function wireFrameLink(o: { editor?: boolean } = {}) {
     syncFrame(ctx);
   });
   handleCentrally("layoutEdit.siteRevert", (ctx, msg) => { if (ctx.appId === BROWSER_APP && editor) void revertSite(msg.site); });
+  // Flow BRW-23: Page actions › "Change This Site's Layout…" starts the same edit mode as ⇧⌘E, already in Pane scope on that Browser pane
+  // (the scope bar is skipped: the person picked the pane by using its menu). Only from the Browser's own frame, and only while not editing.
+  handleCentrally("layoutEdit.siteEdit", (ctx) => {
+    if (ctx.appId !== BROWSER_APP || !editor || phase.peek() !== "off") return;
+    if (!layout.peek().items.some((i) => i.id === ctx.itemId)) return;
+    startEdit();
+    setScope({ kind: "pane", itemId: ctx.itemId });
+    confirmScope();
+  });
   handleCentrally("layoutEdit.page", (ctx, msg) => {
     if (ctx.appId !== BROWSER_APP || !editor) return;
     const st = sent.get(ctx);

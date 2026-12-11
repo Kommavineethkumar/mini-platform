@@ -8,7 +8,11 @@ import { addFolder } from "./bookmarks";
 import type { BookmarksState } from "./types";
 import { hostOf, parseUrl, urlKey } from "./url";
 
-export interface ImportedBookmark { url: string; title: string; folder: string | null; addedAt?: number }
+export interface ImportedBookmark {
+  url: string; title: string; folder: string | null; addedAt?: number;
+  /** Every folder it sits in in the file, outermost first, browser containers ("Bookmarks bar") included: what the preview shows. */
+  path?: string[];
+}
 export interface BookmarkImport {
   /** Bookmarks to add, in file order, already de-duplicated and capped. */
   items: ImportedBookmark[];
@@ -35,6 +39,8 @@ const CONTAINERS = new Set([
   "favorites", "favourites", "favorites bar", "favourites bar", "unsorted bookmarks", "imported", "menu",
 ]);
 const CONTAINER_ATTRS = ["personal_toolbar_folder", "unfiled_bookmarks_folder"];
+/** What the preview calls a folder the file gives no name. */
+export const UNTITLED = "Untitled folder";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
 export function decodeEntities(s: string): string {
@@ -82,6 +88,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
 
   const stack: Frame[] = [];
   let pending: Frame | undefined;
+  const pathFor = (): string[] => stack.filter((f): f is NonNullable<Frame> => !!f).map((f) => f.name || UNTITLED);
   const folderFor = (): string | null => {
     const path = stack.filter((f): f is NonNullable<Frame> => !!f);
     let i = 0;
@@ -131,6 +138,7 @@ export function parseBookmarkHtml(html: string, opts: { existing?: Iterable<stri
       url,
       title: clean(text, MAX_TITLE) || hostOf(url) || url,
       folder: folder ? folders.find((f) => f.toLowerCase() === folder.toLowerCase())! : null,
+      path: pathFor(),
       ...(Number.isFinite(added) && added > 0 ? { addedAt: added < 1e11 ? added * 1000 : Math.floor(added / 1000) } : {}),
     });
   }
@@ -183,4 +191,63 @@ export function undoBookmarkImport(s: BookmarksState, batch: Pick<ImportBatch, "
   const removed = s.items.length - items.length, foldersRemoved = s.folders.length - folders.length;
   if (!removed && !foldersRemoved) return { state: s, removed: 0, foldersRemoved: 0 };
   return { state: { folders, items }, removed, foldersRemoved };
+}
+
+// ---------------------------------------------------------------- preview (flow ONB-18)
+
+/** One folder of the file as the preview shows it: `count` new bookmarks directly in it, `total` with its subfolders. */
+export interface ImportFolderNode { key: string; name: string; depth: number; count: number; total: number; children: ImportFolderNode[] }
+/** The folder tree of an import, for ticking folders before anything is stored. `loose` counts new bookmarks in no folder. */
+export interface ImportFolderTree { folders: ImportFolderNode[]; loose: number }
+
+/** The key for bookmarks that sit in no folder at all (the preview's "Not in a folder" row). */
+export const LOOSE_KEY = "";
+const SEP = "\u001f";
+const keyOf = (path: readonly string[]) => path.join(SEP);
+
+/**
+ * The folder tree of `imp` (parsed with no cap, so every new bookmark counts), in file order. Only folders holding at
+ * least one new bookmark (here or below) appear; same-named sibling folders are one row, as the import merges them.
+ */
+export function importFolderTree(imp: Pick<BookmarkImport, "items">): ImportFolderTree {
+  const roots: ImportFolderNode[] = [];
+  const byKey = new Map<string, ImportFolderNode>();
+  let loose = 0;
+  for (const it of imp.items) {
+    const path = it.path ?? (it.folder ? [it.folder] : []);
+    if (!path.length) { loose++; continue; }
+    let siblings = roots;
+    for (let d = 0; d < path.length; d++) {
+      const key = keyOf(path.slice(0, d + 1));
+      let n = byKey.get(key);
+      if (!n) { n = { key, name: path[d] ?? UNTITLED, depth: d, count: 0, total: 0, children: [] }; byKey.set(key, n); siblings.push(n); }
+      n.total++;
+      if (d === path.length - 1) n.count++;
+      siblings = n.children;
+    }
+  }
+  return { folders: roots, loose };
+}
+
+/** Every folder key of the tree, parents before children (the preview's rows, in order). */
+export function flattenImportTree(nodes: readonly ImportFolderNode[]): ImportFolderNode[] {
+  return nodes.flatMap((n) => [n, ...flattenImportTree(n.children)]);
+}
+
+/**
+ * `imp` with only the ticked folders: a bookmark comes in when none of the folders it sits in is in `unticked` (so
+ * unticking a folder leaves out everything inside it), and a bookmark in no folder when `LOOSE_KEY` is not unticked.
+ * The cap applies to what is left, so leaving out a big folder makes room for the rest; `folders` is rebuilt to match.
+ */
+export function selectImport(imp: BookmarkImport, unticked: ReadonlySet<string>, max = IMPORT_MAX): BookmarkImport {
+  const keep = imp.items.filter((it) => {
+    const path = it.path ?? (it.folder ? [it.folder] : []);
+    if (!path.length) return !unticked.has(LOOSE_KEY);
+    for (let d = 1; d <= path.length; d++) if (unticked.has(keyOf(path.slice(0, d)))) return false;
+    return true;
+  });
+  const items = keep.slice(0, Math.max(0, max));
+  const folders: string[] = [];
+  for (const { folder } of items) if (folder && !folders.some((f) => f.toLowerCase() === folder.toLowerCase())) folders.push(folder);
+  return { ...imp, items, folders, skipped: { ...imp.skipped, overCap: keep.length - items.length } };
 }

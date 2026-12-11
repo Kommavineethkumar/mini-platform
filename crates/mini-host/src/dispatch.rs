@@ -2081,7 +2081,11 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
             // A read (`sideEffect: none`) an app's own view makes of its own action is not worth a row: any view that
             // refreshes would fill the log (CR RC5). Writes, other actors and other apps' actions are always logged.
             let own_quiet_read = def.side_effect == SideEffect::None && matches!(&actor, Actor::App { app_id } if app_id == &app.id);
-            if !own_quiet_read {
+            // Nor is a read the channels bridge makes for the person while their chat waits (it asks after a long run
+            // every few seconds). `channel` is a `via` only the host's own bridge passes: no token and no request body
+            // can name it. What the bridge does that acts (the ask, a stop) has a side effect, and is logged.
+            let channel_quiet_read = def.side_effect == SideEffect::None && actor == Actor::User && via == Some("channel");
+            if !own_quiet_read && !channel_quiet_read {
                 let summary = format!("{}: {}", actor.label(), def.title);
                 log_invoke(state, InvokeLog { actor, app_id: app.id, action: def.id, summary, result: "ok", detail, task: req.task, context: ctx, trust_use, leash_use }).await;
             }

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { IslandModeEvent } from "@mini/sdk";
 import { isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
-import type { VoiceCall, VoiceFace } from "@mini/sdk/voice-session";
+import { closingSeconds, type VoiceCall, type VoiceFace } from "@mini/sdk/voice-session";
 import { isEndKey, isMuteKey } from "../core/keys";
 import type { ModeClient } from "../core/modes";
 import { tailStart } from "../core/words";
@@ -35,6 +35,18 @@ const Expand = ({ stage }: { stage: boolean }) => (
 /** The words, one span each; a word keeps its key (its index in the whole text), so only new words slide in. */
 function Words({ words, from = 0 }: { words: string[]; from?: number }) {
   return <>{words.map((w, i) => <span key={from + i} class="w" style={{ "--i": Math.min(i, 8) } as never}>{w}{" "}</span>)}</>;
+}
+
+/** Seconds left before Voice closes the session for silence (VOI-02), ticking while it counts down; null when it is not closing. */
+function useClosingIn(closesAt: number | null): number | null {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (closesAt === null) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [closesAt]);
+  return closingSeconds(closesAt, now);
 }
 
 const orbLabel = (f: VoiceFace) => f === "listening" ? "Send what I said" : f === "thinking" ? "Working" : f === "muted" ? "Muted" : f === "starting" ? "Starting" : "Start listening";
@@ -117,6 +129,8 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
   const s = feed.state;
   const f = s.face;
+  const closingIn = useClosingIn(f === "off" ? null : s.closesAt);
+  const statusText = closingIn === null ? s.status : `Closing in ${closingIn} s`;
   const stage = modes.state.target === "stage";
   const label = shortcutLabel(s.shortcut.accelerator || "Mod+Shift+Space", isMac ? "mac" : "linux");
   const words = s.text.split(/\s+/).filter(Boolean);
@@ -138,11 +152,12 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
       <div ref={barUi} class="vi-bar">
         <div class="vi-cap">
-          <span class="vi-status">{s.status}</span>
+          <span class="vi-status">{statusText}</span>
           <span class="vi-text"><Words words={words.slice(start)} from={start} /></span>
         </div>
         <div class="vi-bar-btns">
           {act ? <button type="button" class="vi-btn" onClick={runAction}>{act.label}</button>
+            : closingIn !== null ? <button type="button" class="vi-btn" onClick={() => call("keep")}><Mic />Keep listening</button>
             : f !== "off" && <button type="button" class="vi-btn" aria-pressed={s.muted} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>}
           <button type="button" class="vi-btn vi-primary" onClick={() => call("done")}>{doneLabel}</button>
         </div>
@@ -150,11 +165,12 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
 
       <div ref={stageUi} class="vi-stage">
         <div class="vi-st-text">
-          <div class="vi-st-status">{s.status}</div>
+          <div class="vi-st-status">{statusText}</div>
           <p class="vi-st-words"><Words words={words} /></p>
         </div>
         <div class="vi-st-btns">
           {act && <button type="button" class="vi-btn vi-big" onClick={runAction}>{act.label}</button>}
+          {closingIn !== null && <button type="button" class="vi-btn vi-big" onClick={() => call("keep")}><Mic />Keep listening</button>}
           <button type="button" class="vi-btn vi-big" aria-pressed={s.muted} onClick={() => call("mute")}><Mic off={s.muted} />{s.muteLabel}</button>
           <button type="button" class="vi-btn vi-big vi-primary" onClick={() => call("done")}>{doneLabel}</button>
         </div>
@@ -164,7 +180,7 @@ export function VoiceSurface({ feed, modes, call, openSettings }: VoiceProps) {
       <button type="button" class="vi-toggle" aria-label={stage ? "Fold back into the bar" : "Open the full window"} title={stage ? "Fold back" : "Open full window"} onClick={toggleStage}>
         <Expand stage={stage} />
       </button>
-      <div class="vi-sr" role="status" aria-live="polite">{s.status ? `${s.status}. ${s.text}` : ""}</div>
+      <div class="vi-sr" role="status" aria-live="polite">{closingIn !== null ? "Voice closes soon for silence. Choose Keep listening to stay." : s.status ? `${s.status}. ${s.text}` : ""}</div>
     </div>
   );
 }

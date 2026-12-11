@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, ago, inShell } from "@mini/kit";
+import { Banner, BotAvatar, Button, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, Select, SettingRow, Spinner, Toggle, inShell } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import type { VoiceSessionState } from "@mini/sdk/voice-session";
 import { LANGUAGES, RATES, readSettings } from "../core/settings";
@@ -17,6 +17,7 @@ import type { VoiceInfo } from "../platform/tts";
 import { ShortcutRecorder } from "./Recorder";
 import { useBots } from "./useBots";
 import { useVoice, type VoiceView } from "./useVoice";
+import { ClosingCountdown, HistoryList, StatusCard } from "./LiveBits";
 
 const openModels = () => mini.ui.openView({ app: "core", view: "settings", params: { section: "models" } });
 const openAgent = async (latest = false) => {
@@ -59,6 +60,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
   const v = useVoice();
   const [cfg, setCfg] = useState<VoiceSettings>(settings.current);
   const [section, setSection] = useState<"live" | "settings" | "debrief">("live");
+  /** The setting the status card asked for, to bring into view when Settings opens. */
+  const [focusRow, setFocusRow] = useState<"shortcut" | "provider" | null>(null);
   const { bots, target, setTarget, pictures } = useBots(host.platform, shellShown);
   const [agentOk, setAgentOk] = useState<boolean | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
@@ -116,8 +119,8 @@ export function Main({ host, settings }: { host: Host; settings: { current: Voic
         <ModeNav section={section} onSection={setSection} />
       )}
       {section === "debrief" ? <LazyDebrief /> : section === "live"
-        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={() => setSection("settings")} />
-        : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} onDone={() => setSection("live")} />}
+        ? <Live v={v} cfg={cfg} platform={platform} agentOk={agentOk} bots={bots} pictures={pictures} target={target} onTarget={(id) => { setTarget(id); void mini.kv.set("voice.target", id).catch(() => mini.ui.toastError("Could not save the voice target.")); }} onSettings={(row) => { setFocusRow(row ?? null); setSection("settings"); }} />
+        : <SettingsView v={v} host={host} cfg={cfg} save={save} err={saveErr} focus={focusRow} onDone={() => { setFocusRow(null); setSection("live"); }} />}
     </div>
   );
 }
@@ -187,7 +190,7 @@ export function TargetSelector({ bots, target, onTarget, pictures }: { bots: Bot
   return <Listbox label="Target" value={target} options={options} onChange={onTarget} />;
 }
 
-function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: () => void }) {
+function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onSettings }: { v: VoiceView; cfg: VoiceSettings; platform: ReturnType<typeof detectPlatform>; agentOk: boolean | null; bots: BotTarget[]; pictures: Record<string, string>; target: string; onTarget: (id: string) => void; onSettings: (row?: "shortcut" | "provider") => void }) {
   const s = v.state;
   const label = shortcutLabel(cfg.shortcut, platform);
   const down = v.status.state === "down";
@@ -196,7 +199,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
 
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
-    return <div class="vbody"><div class="caprow">{inShell() ? <span /> : <div class="cap">Voice</div>}<IconButton icon="gear" label="Voice settings" onClick={onSettings} /></div><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
+    return <div class="vbody"><div class="caprow">{inShell() ? <span /> : <div class="cap">Voice</div>}<IconButton icon="gear" label="Voice settings" onClick={() => onSettings()} /></div><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div></div>;
   }
 
   return (
@@ -210,11 +213,12 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
 
       <div class="caprow">
         <div class="cap">{idle ? (setup ? "Set up" : "Ready") : s.status}</div>
-        <IconButton icon="gear" label="Voice settings" onClick={onSettings} />
+        <IconButton icon="gear" label="Voice settings" onClick={() => onSettings()} />
       </div>
 
       <TargetSelector bots={bots} pictures={pictures} target={target} onTarget={onTarget} />
-      {setup && <SetupCard />}
+      {setup ? <SetupCard /> : <StatusCard s={s} shortcut={label} onSettings={onSettings} />}
+      {!idle && s.phase !== "error" && <ClosingCountdown closesAt={s.closesAt} call={v.call} />}
 
       {idle && !setup && (
         <section class="vcard" aria-live="polite" data-mini-region="talk" data-mini-region-label="Talk card">
@@ -265,19 +269,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
         )
       )}
 
-      {s.history.length > 0 && (
-        <>
-          <div class="cap">Recent</div>
-          <ul class="history" aria-label="Recent requests">
-            {s.history.map((h) => (
-              <li key={h.id}>
-                <div class="q">{h.text}</div>
-                <div class="meta"><AgentPill status={h.agent} /><span class="faint num">{ago(h.at)}</span><span style={{ flex: 1 }} /><LinkButton onClick={() => void openAgent()}>Open Agent</LinkButton></div>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} />
     </div>
   );
 }
@@ -303,7 +295,14 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
   );
 }
 
-function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => void; err: string | null; onDone: () => void }) {
+function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView; host: Host; cfg: VoiceSettings; save: (p: Partial<VoiceSettings>) => void; err: string | null; focus?: "shortcut" | "provider" | null; onDone: () => void }) {
+  // Opened from the status card's Change link: bring that setting into view and put the keyboard on its control.
+  useEffect(() => {
+    if (!focus) return;
+    const row = document.querySelector<HTMLElement>(`[data-voice-row="${focus}"]`);
+    row?.scrollIntoView?.({ block: "center" });
+    row?.querySelector<HTMLElement>("button, select, input, [tabindex]")?.focus();
+  }, [focus]);
   const [providers, setProviders] = useState<SpeechProvider[]>([]);
   const [inputs, setInputs] = useState<InputDevice[]>([]);
   const [voices, setVoices] = useState<VoiceInfo[]>([]);
@@ -361,16 +360,20 @@ function SettingsView({ v, host, cfg, save, err, onDone }: { v: VoiceView; host:
       <p class="muted lead">Talk to Mini and hear confirmations.</p>
       {err && <Banner tone="warn" role="alert">{err}</Banner>}
       <div>
-        <SettingRow first title="Talk shortcut" sub="Hold to talk, let go to send. A quick press keeps listening. Works wherever Mini has the keyboard; on the desktop it works from other apps too."
-          control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
+        <div data-voice-row="shortcut">
+          <SettingRow first title="Talk shortcut" sub="Hold to talk, let go to send. A quick press keeps listening. Works wherever Mini has the keyboard; on the desktop it works from other apps too."
+            control={<ShortcutRecorder value={cfg.shortcut} onChange={(shortcut) => save({ shortcut })} />} />
+        </div>
         {!sc.supported && <Banner tone="warn" role="status">{sc.reason || "System-wide shortcuts do not work in this session."} The shortcut works while Mini is the active window.</Banner>}
         <SettingRow title="When a session starts" sub="Listen at once, or wait until you tap the orb." control={<Select label="When a session starts" width={150} value={cfg.wake} options={[{ value: "listen", label: "Listen at once" }, { value: "tap", label: "Wait for a tap" }]} onChange={(x) => save({ wake: x as VoiceSettings["wake"] })} />} />
         <SettingRow title="After Mini answers" sub="Close, or keep listening for a follow-up." control={<Select label="After Mini answers" width={150} value={cfg.afterReply} options={[{ value: "close", label: "Close" }, { value: "listen", label: "Keep listening" }]} onChange={(x) => save({ afterReply: x as VoiceSettings["afterReply"] })} />} />
         <SettingRow title="Send after I stop talking" sub="Send what you said after two seconds of silence." control={<Toggle on={cfg.autoSend} label="Send after I stop talking" onChange={(x) => save({ autoSend: x })} />} />
         <SettingRow title="Input device" sub="Microphone to record from." control={<Select label="Input device" width={190} value={cfg.inputDevice} options={deviceOptions} onChange={(x) => save({ inputDevice: x })} />} />
-        <SettingRow title="Recognition"
-          sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
-          control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+        <div data-voice-row="provider">
+          <SettingRow title="Recognition"
+            sub={providers.length === 0 ? <>No voice model yet. <LinkButton size="inline" onClick={openModels}>Set one up in Settings › Models</LinkButton></> : <>Currently using {v.state.engineLabel || "automatic"}. Audio goes only to the provider you pick.</>}
+            control={<Select label="Recognition" width={210} value={cfg.provider} options={providerOptions} onChange={(x) => save({ provider: x })} />} />
+        </div>
         {packs && packs.items.length > 0 && (
           <section class="packs" aria-label="Speech on this device">
             <h3 class="packs-h">Speech on this device</h3>

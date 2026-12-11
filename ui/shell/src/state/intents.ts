@@ -27,6 +27,60 @@ export function withDefault(defaults: unknown, intent: string, handlerId: string
   return out;
 }
 
+// ---------------------------------------------------------------- links from other apps (flow BRW-24)
+// `open.url` is remembered per kind of link, not per intent: a web link and a file link usually want different apps. The key in
+// `intents.defaults` is `open.url:<kind>`; a plain `open.url` choice from before still counts for every kind until it is changed.
+
+export type LinkKind = "web" | "mail" | "file";
+export const LINK_KINDS: readonly LinkKind[] = ["web", "mail", "file"];
+const KIND_NOUN: Record<LinkKind, string> = { web: "web links", mail: "mail links", file: "file links" };
+export const linkKindNoun = (k: LinkKind) => KIND_NOUN[k];
+
+/** The kind of a link by its scheme, or null for one Mini has no kind for. */
+export function linkKind(url: unknown): LinkKind | null {
+  const s = scheme(url);
+  return s === "http" || s === "https" ? "web" : s === "mailto" ? "mail" : s === "file" ? "file" : null;
+}
+
+/** The `intents.defaults` key a choice for this send is remembered under. */
+export function defaultKey(intent: string, data: Record<string, unknown>): string {
+  const k = intent === "open.url" ? linkKind(data.url) : null;
+  return k ? `open.url:${k}` : intent;
+}
+
+/** What "Always use this for …" names: the kind of link for `open.url`, the intent's noun otherwise. */
+export function choiceNoun(intent: string, data: Record<string, unknown>): string {
+  const k = intent === "open.url" ? linkKind(data.url) : null;
+  return k ? KIND_NOUN[k] : intentNoun(intent);
+}
+
+/** The remembered handler for this send: by its own key, else (links only) a choice made for every link before kinds existed. */
+export function rememberedChoice(defaults: unknown, intent: string, data: Record<string, unknown>, handlers: readonly IntentHandler[]): IntentHandler | undefined {
+  const key = defaultKey(intent, data);
+  return rememberedFor(defaults, key, handlers) ?? (key !== intent ? rememberedFor(defaults, intent, handlers) : undefined);
+}
+
+/** A link with exactly one app that can open it opens there at once, as before: the chooser is only for a real choice. */
+export const opensDirectly = (intent: string, handlers: readonly IntentHandler[]) => intent === "open.url" && handlers.length === 1;
+
+/** The app id of a handler id (`<appId>/<action>` or `<appId>/view:<view>`, the host's `handler_id`). */
+export const handlerApp = (handlerId: string) => handlerId.split("/")[0] ?? handlerId;
+
+export interface LinkChoice { key: string; kind: LinkKind | null; noun: string; handlerId: string; appId: string }
+/** The remembered link choices, for Settings: one row per kind in a fixed order, then a choice made for every link. */
+export function linkChoices(defaults: unknown): LinkChoice[] {
+  if (!defaults || typeof defaults !== "object" || Array.isArray(defaults)) return [];
+  const d = defaults as Record<string, unknown>;
+  const out: LinkChoice[] = [];
+  for (const kind of LINK_KINDS) {
+    const id = d[`open.url:${kind}`];
+    if (typeof id === "string" && id) out.push({ key: `open.url:${kind}`, kind, noun: KIND_NOUN[kind], handlerId: id, appId: handlerApp(id) });
+  }
+  const any = d["open.url"];
+  if (typeof any === "string" && any) out.push({ key: "open.url", kind: null, noun: "every other link", handlerId: any, appId: handlerApp(any) });
+  return out;
+}
+
 const LABELS: Record<string, { verb: string; noun: string }> = {
   "share.text": { verb: "Share text", noun: "text" },
   "share.url": { verb: "Share link", noun: "links" },

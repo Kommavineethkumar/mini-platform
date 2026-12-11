@@ -61,7 +61,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => (await pagePlace()).press(tabId, p.action))}>{p.label}</MenuItem>)}
     </>}
     <MenuSep />
-    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} onDone={claim} />
+    <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     <MenuSep />
     <MenuItem onClick={() => run(() => reopenTab(tabId, { engine: "system" }))}>Reopen in Built-in (WebKit)</MenuItem>
     <MenuItem shortcut="⌥⌘I" onClick={() => run(() => inspectTab(tabId))}>Developer Tools</MenuItem>

@@ -98,7 +98,8 @@ try {
     await newTab(frame);
     await go(frame, "example.net"); await settle(frame, 500);
     await frame.getByRole("button", { name: "Bookmark this page" }).click();
-    await frame.getByRole("button", { name: "Remove bookmark" }).waitFor();
+    await frame.getByRole("dialog", { name: "Add bookmark" }).getByRole("button", { name: "Save" }).click();
+    await frame.getByRole("button", { name: "Edit bookmark" }).waitFor();
     await menu(frame, "Bookmarks");
     await frame.getByRole("heading", { name: "Bookmarks" }).waitFor();
     await frame.getByRole("button", { name: "Remove bookmark example.net" }).waitFor();

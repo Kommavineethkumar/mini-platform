@@ -8,9 +8,6 @@
       "radius": 1,
       "shadow": 1
     },
-    "apps/agent/src/ui/ChangeSetCard.tsx": {
-      "fontSize": 3
-    },
     "apps/agent/src/ui/Chat.tsx": {
       "fontSize": 3,
       "zIndex": 1

@@ -25,7 +25,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlob
 it("keeps navigation selected and navigable", () => {
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
   // Eight groups; the three single sections stand alone and the others sit under a heading.
-  expect(rows).toHaveLength(22);
+  expect(rows).toHaveLength(23);
   expect(rows.find((row) => row.textContent === "Mini Relay")).toBeDefined();
   expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
@@ -73,12 +73,14 @@ it("moves through results with the arrow keys", async () => {
 it("groups the sections into eight, each section id still reachable", () => {
   expect(GROUPS.map((g) => g.label)).toEqual(["Appearance", "General", "Notifications", "Voice", "Agent", "Workspace", "Privacy and security", "System"]);
   const ids = GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort();
-  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "models", "notifications", "privacy", "relay", "running", "shortcuts", "vault", "voice", "workspaces"]);
+  expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
   for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
   expect(sectionOf("text-size")).toBe("appearance");
   expect(sectionOf("keyboard-shortcuts")).toBe("shortcuts");
   expect(sectionOf("hyper")).toBe("shortcuts");
+  expect(sectionOf("menu-bar")).toBe("menubar");
+  expect(sectionOf("tray")).toBe("menubar");
   expect(sectionOf("nonsense")).toBe("general");
 });
 

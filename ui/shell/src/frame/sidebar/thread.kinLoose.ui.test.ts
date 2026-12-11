@@ -14,6 +14,7 @@ import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, toasts, winW } from "../../state/store";
 import { sidebarCommand } from "./commands";
 import { looseNotNow } from "./kinLoose";
+import { closeTidy } from "./tidyApply";
 import { StacksList } from "./Stacks";
 import { ThreadList } from "./Thread";
 
@@ -54,7 +55,7 @@ beforeEach(() => {
   __resetRoomsForTests("");
   vi.mocked(sidebarCommand).mockReset();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
+afterEach(() => { closeTidy(); act(() => render(null, root)); root.remove(); resetLabsForTest(); __resetRoomsForTests(""); });
 const draw = () => act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
 const offers = () => [...root.querySelectorAll<HTMLElement>(".kin-loose > li")];
 const btn = (el: Element, sel: string) => must(el.querySelector<HTMLButtonElement>(sel), sel);
@@ -66,6 +67,7 @@ describe("Kin beside Tidy, lab off", () => {
     expect(root.querySelector(".sb-loose")).not.toBeNull();
     expect(root.querySelector(".kin-loose")).toBeNull();
     act(() => btn(root, ".sb-tidy").click());
+    act(() => btn(root, ".tidy-agent").click());
     const agent = must(layout.value.items.find((x) => x.appId === AG), "agent view");
     expect(String((agent.params as { prompt?: unknown } | undefined)?.prompt)).not.toContain("came from one another");
   });
@@ -140,6 +142,7 @@ describe("Kin beside Tidy, lab on", () => {
   it("gives Tidy's prompt the set by tab id", () => {
     draw();
     act(() => btn(root, ".sb-tidy").click());
+    act(() => btn(root, ".tidy-agent").click());
     const agent = must(layout.value.items.find((x) => x.appId === AG), "agent view");
     const prompt = String((agent.params as { prompt?: unknown } | undefined)?.prompt);
     expect(prompt).toContain("came from one another");

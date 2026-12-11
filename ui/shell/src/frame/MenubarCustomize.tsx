@@ -1,5 +1,6 @@
-// "Customize…" from the menu bar popover: what is placed there (widgets, quick actions) and which apps may show activities and
-// status items there. Opened in the main window, where the saved choices live (state/menubarPrefs.ts). Changes apply at once.
+// What the menu bar popover shows: what is placed there (widgets, quick actions) and which apps may show activities and status items
+// there. Its home is Settings › Menu bar in the main window (pages/settings/MenuBar.tsx, flow VOI-13), where the popover's "Customize…"
+// leads; the same controls also make up this dialog. The saved choices live in state/menubarPrefs.ts. Changes apply at once.
 import { Button, Checkbox, Dialog, Icon } from "@mini/kit";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "../state/glanceModel";
 import {
@@ -10,15 +11,15 @@ import { apps } from "../state/store";
 import "./topbarActions.css";
 import "./menubarCustomize.css";
 
-export function MenubarCustomize({ onClose }: { onClose: () => void }) {
+/** The three parts, shared by Settings › Menu bar and the dialog. Each part carries a `data-setting` id so search can land on it. */
+export function MenubarCustomizeBody() {
   const p = menubarPrefs.value;
   const rows = customizeRows(p, apps.value);
   const wFull = menubarWidgetsFull(p);
   const aFull = menubarActionsFull(p);
   return (
-    <Dialog title="Customize menu bar" sub="Choose what the menu bar shows while Mini runs. The notch island shows the same activities." width={480} onClose={onClose}
-      footer={<><Button kind="ghost" disabled={isMenubarDefault(p)} onClick={() => void resetMenubar()}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
-      <section class="mbc-sec" aria-label="Widgets">
+    <>
+      <section class="mbc-sec" aria-label="Widgets" data-setting="menubar-widgets">
         <h3 class="mbc-h">Widgets <span class="mbc-n num">{p.widgets.length} of {GLANCE_WIDGETS_MAX}</span></h3>
         {rows.widgets.length === 0 ? <p class="mbc-none">No installed app offers a menu bar widget yet.</p> : (
           <ul class="tb-cust">
@@ -34,7 +35,7 @@ export function MenubarCustomize({ onClose }: { onClose: () => void }) {
         )}
         {wFull && <p class="mbc-none">The menu bar holds at most {GLANCE_WIDGETS_MAX} widgets.</p>}
       </section>
-      <section class="mbc-sec" aria-label="Quick actions">
+      <section class="mbc-sec" aria-label="Quick actions" data-setting="menubar-actions">
         <h3 class="mbc-h">Quick actions <span class="mbc-n num">{p.actions.length} of {GLANCE_ACTIONS_MAX}</span></h3>
         {rows.actions.length === 0 ? <p class="mbc-none">No installed app declares actions yet.</p> : (
           <ul class="tb-cust">
@@ -51,7 +52,7 @@ export function MenubarCustomize({ onClose }: { onClose: () => void }) {
         )}
         {aFull && <p class="mbc-none">The menu bar holds at most {GLANCE_ACTIONS_MAX} quick actions.</p>}
       </section>
-      <section class="mbc-sec" aria-label="Apps">
+      <section class="mbc-sec" aria-label="Apps" data-setting="menubar-apps">
         <h3 class="mbc-h">Activities and status</h3>
         {rows.apps.length === 0 ? <p class="mbc-none">No installed app posts activities or status items.</p> : (
           <ul class="tb-cust">
@@ -65,6 +66,20 @@ export function MenubarCustomize({ onClose }: { onClose: () => void }) {
           </ul>
         )}
       </section>
+    </>
+  );
+}
+
+/** Reset to default: back to nothing placed and every app shown. Off while nothing differs from the default. */
+export function MenubarReset() {
+  return <Button kind="ghost" disabled={isMenubarDefault(menubarPrefs.value)} onClick={() => void resetMenubar()}>Reset to default</Button>;
+}
+
+export function MenubarCustomize({ onClose }: { onClose: () => void }) {
+  return (
+    <Dialog title="Customize menu bar" sub="Choose what the menu bar shows while Mini runs. The notch island shows the same activities." width={480} onClose={onClose}
+      footer={<><MenubarReset /><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
+      <MenubarCustomizeBody />
     </Dialog>
   );
 }
