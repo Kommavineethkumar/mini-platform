@@ -8,7 +8,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Grant } from "@mini/types";
 import { CapabilityMap, useMapRevoke, type MapNotify } from "../common/CapabilityMap";
-import { TOUCH_UNDO_MS, heldLines, lastUsedByAgent, revokeFromMap, undoMapRevoke, undoRefusal, type RevokeApi } from "../common/touchMap";
+import { TILE_UNDO_MS, TOUCH_UNDO_MS, heldLines, lastUsedByAgent, revokeFromMap, undoMapRevoke, undoRefusal, type RevokeApi } from "../common/touchMap";
 import { api } from "../../api/client";
 import { AppSettings } from "../library/AppSettings";
 import { labTouch, resetLabsForTest } from "../../state/labs";
@@ -166,13 +166,16 @@ describe("undo on the map", () => {
     expect(host.restoreTrust).not.toHaveBeenCalled();
   });
 
-  it("the inline Undo goes after the undo window", async () => {
+  it("the inline Undo outlasts the toast and goes after the tile's 10 minutes", async () => {
     vi.useFakeTimers();
     const { draw } = mountHarness([grant("g1", "host.pty", "request")]);
     await act(async () => { tile("host.pty").click(); await Promise.resolve(); await Promise.resolve(); });
     draw();
     expect(undoButton()).not.toBeNull();
     act(() => { vi.advanceTimersByTime(TOUCH_UNDO_MS + 10); });
+    draw();
+    expect(undoButton()).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(TILE_UNDO_MS); });
     draw();
     expect(undoButton()).toBeNull();
   });
