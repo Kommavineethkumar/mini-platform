@@ -181,7 +181,7 @@ export function looksLikeQuestion(text: string): boolean {
   if (!q || !/\s/.test(q)) return false;
   if (q.endsWith("?")) return true;
   const words = q.toLowerCase().split(/\s+/);
-  return words.length >= 3 && QUESTION_WORDS.has(words[0]!);
+  return words.length >= 3 && QUESTION_WORDS.has(words[0] ?? "");
 }
 
 /** The "Ask Mini: …" row (BRW-02): pressing it, or Enter while it leads the list, asks the Agent instead of searching. */

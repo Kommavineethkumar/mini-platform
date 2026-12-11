@@ -31,9 +31,9 @@ describe("the Ask Mini row", () => {
   it("leads the list for a question, above the pages that match its words, and keeps the web search", () => {
     const rows = suggest("why ferries run late", input);
     expect(rows[0]).toEqual(askRow("why ferries run late"));
-    expect(rows[0]!.title).toBe("Ask Mini: why ferries run late");
+    expect(rows[0]?.title).toBe("Ask Mini: why ferries run late");
     expect(rows.some((r) => r.kind === "history")).toBe(true);
-    expect(rows.at(-1)!.kind).toBe("search");
+    expect(rows.at(-1)?.kind).toBe("search");
   });
   it("is not offered for a plain search or an address", () => {
     expect(suggest("ferry timetable", input).some((r) => r.kind === "ask")).toBe(false);
@@ -67,6 +67,6 @@ describe("the Ask Mini row", () => {
     const rows = suggest(q, input);
     const out = suggestionRows(q, rows, undefined, enterPick(q, rows, 0, false, engine));
     expect(out[0]).toMatchObject({ kind: "ask", title: `Ask Mini: ${q}`, url: "", label: "Ask Mini", enter: true });
-    expect(out[0]!.complete).toBeUndefined();
+    expect(out[0]?.complete).toBeUndefined();
   });
 });
