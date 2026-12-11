@@ -768,15 +768,19 @@ export function App() {
     if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return; }
     const ws = workspace.current;
     const id = sel.id;
-    const inRoom = !!roomRef.current;
+    const originalRoom = roomRef.current;
+    const originalStore = store.current;
+    const inRoom = !!originalRoom;
+    const inScope = () => ws === workspace.current && ws === mini.context?.workspace
+      && roomRef.current === originalRoom && store.current === originalStore;
     deletingRef.current = { id, ws }; setDeleting(id);
-    navigation.current++;
+    const nav = ++navigation.current;
     setConfirmDelete(null);
     try {
-      if (!await flush()) return;
+      if (!await flush() || !inScope() || navigation.current !== nav || readOnlyRef.current) return;
       const gone = !inRoom ? notesRef.current?.find((n) => n.id === id) : undefined;
-      await store.current.remove(id, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      await originalStore.remove(id, ws);
+      if (!inScope()) return;
       listVersion.current++;
       setNotes((c) => (c ?? []).filter((n) => n.id !== id));
       if (!inRoom) {
@@ -791,7 +795,11 @@ export function App() {
       }
       // One surface (labs): the delete is this note's only; a sticky with the same words stays on its canvas and stops following.
       mini.ui.toast(stillOn(unlinkTrashed(ws ?? "", id) ?? [], inRoom ? "Note deleted" : "Note moved to Trash"), inRoom ? undefined : UNDO);
-    } catch (e) { setError(explain(e)); if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); } }
+    } catch (e) {
+      if (!inScope() || navigation.current !== nav) return;
+      setError(explain(e));
+      if (selRef.current.kind === "note" && selRef.current.id === id && pending.current !== null) { setSave("error"); setSaveErr(explain(e)); }
+    }
     finally { deletingRef.current = null; setDeleting(null); }
   };
 
