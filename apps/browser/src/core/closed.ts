@@ -82,3 +82,20 @@ export function readClosed(raw: unknown): ClosedTab[] {
   }
   return out.slice(0, CLOSED_CAP);
 }
+
+/**
+ * Kin (labs.kin, ROOMS-SPEC 3.8; hub trade-off "Old tabs have no history to pull"): what Shift+Cmd+T keeps of the closed
+ * tab's own identity. With Kin on, a record that kept its id comes back with that id and where it was opened from, so the
+ * tabs opened from it, the row it was opened from and the room that remembers it find it on its thread again, as Kin's
+ * "Reopen" does. With Kin off, for an older record with no id, or while a tab with that id is open, a new id and no opener,
+ * exactly as before (`id` null: make a new one). Ids only. Pure.
+ */
+export function reopenIdentity(e: ClosedTab, kinOn: boolean, isOpen: (id: string) => boolean): { id: string | null; parentId?: string; openedBy?: OpenedBy } {
+  if (!kinOn || !isTabId(e.tabId) || isOpen(e.tabId)) return { id: null };
+  const tabId = e.tabId;
+  return {
+    id: tabId,
+    ...(isTabId(e.parentId) && e.parentId !== tabId ? { parentId: e.parentId } : {}),
+    ...(e.openedBy && isOpenedBy(e.openedBy) ? { openedBy: { appId: e.openedBy.appId, id: e.openedBy.id } } : {}),
+  };
+}

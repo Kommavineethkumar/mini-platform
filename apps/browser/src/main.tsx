@@ -26,11 +26,14 @@ import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { watchPremended } from "./premended";
+import { watchKin } from "./kinWord";
 import { watchGravity } from "./gravity";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
+// Kin (kinWord.ts): whether Shift+Cmd+T brings a closed tab back on its thread, with its own id.
+watchKin(mini);
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
 watchPagePlaceUndo(mini);

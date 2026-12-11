@@ -1,6 +1,6 @@
 // Tab operations shared by the main view and the sidebar commands.
 import { signal } from "@preact/signals";
-import { closedEntry, isTabId, popClosed, pushClosed, readClosed, takeClosed, type ClosedTab } from "./core/closed";
+import { closedEntry, isTabId, popClosed, pushClosed, readClosed, reopenIdentity, takeClosed, type ClosedTab } from "./core/closed";
 import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import type { TabAction } from "./core/tabs";
 import { KV, type Tab } from "./core/types";
@@ -13,6 +13,7 @@ import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
 import { profileField } from "./core/identity";
 import { newTabIdentity } from "./profileState";
+import { kinOn } from "./kinWord";
 
 /**
  * Open a tab. `profile` is the project profile (`project-<key>`); without one a tab opens in the profile the person chose for
@@ -68,7 +69,11 @@ export async function closeTab(id: string) {
   await closePage(id);
 }
 
-/** Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none. */
+/**
+ * Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none.
+ * With Kin on (kinWord.ts) it comes back with its own id and where it was opened from, so it is on its thread again
+ * (`reopenIdentity`); off, with a new id, as before.
+ */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
   const entry = await closedSerial(async () => {
     const { entry: e, rest } = popClosed(await readStored());
@@ -85,8 +90,10 @@ export async function reopenClosedTab(): Promise<ClosedTab | null> {
     if (g) group = g.id;
     else { group = entry.group.id; acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
   }
-  const id = uid("t");
-  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}) });
+  const kin = reopenIdentity(entry, kinOn.peek(), (x) => tabs.value.tabs.some((t) => t.id === x));
+  const id = kin.id ?? uid("t");
+  acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(kin.parentId ? { parentId: kin.parentId } : {}), ...(kin.openedBy ? { openedBy: kin.openedBy } : {}) });
   await dispatch(...acts);
   if (entry.scroll) restoreScrollOnLoad(id, entry.scroll);
   return entry;
