@@ -1,7 +1,10 @@
 // What a reviewer reads before deciding a listing: the portal's scan of the package and the capabilities its manifest
 // asks for. Shared by Catalog's review sheet and the Approvals queue. The portal does not sign packages, so there is no
 // signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
+import { useEffect, useState } from "preact/hooks";
 import { Chip, Icon } from "@mini/kit";
+import * as api from "../portal";
+import { sizeWords, versionChanges, type ChangeKind, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
 import { useTouch } from "../touch";
 import { ListingTouch } from "./ListingTouch";
@@ -41,6 +44,44 @@ export function CapabilitiesCard({ listing }: { listing: Pick<Listing, "capabili
           {caps.map((c, i) => <Chip key={i} size="sm" class="mono" title={c.reason}>{c.id}{Array.isArray(c.hosts) && c.hosts.length ? `: ${c.hosts.join(", ")}` : ""}{c.mode ? ` (${c.mode})` : ""}</Chip>)}
         </div>
       )}
+    </div>
+  );
+}
+
+const CHANGE_WORD: Record<ChangeKind, string> = { added: "Added", removed: "Removed", changed: "Changed" };
+
+/**
+ * BLD-15: what changed since the version before, from the two manifests the portal keeps (permissions, actions, widgets, views)
+ * and the size. The portal keeps no files, so there is no line diff of the code.
+ */
+export function ChangesCard({ listing, load = api.packageVersions }: { listing: Pick<Listing, "packageId" | "version" | "capabilities" | "size">; load?: typeof api.packageVersions }) {
+  const [state, setState] = useState<VersionChanges | "loading" | "failed">("loading");
+  useEffect(() => {
+    let live = true;
+    setState("loading");
+    load(listing.packageId).then((vs) => { if (live) setState(versionChanges(listing, vs)); }, () => { if (live) setState("failed"); });
+    return () => { live = false; };
+  }, [listing.packageId, listing.version]);
+  return (
+    <div class="pt-facts-card" aria-label="Changes from the version before">
+      <div class="cap">{typeof state === "object" && state.from ? `Changes from ${state.from}` : "Changes"}</div>
+      {state === "loading" ? <div class="muted pt-facts-small" role="status">Reading the version before…</div>
+        : state === "failed" ? <div class="muted pt-facts-small">The versions of this app could not be read, so there is nothing to compare.</div>
+        : !state.from ? <div class="muted pt-facts-small">No earlier version of this app is visible to you here, so everything it asks for is new.</div>
+        : (
+          <>
+            {state.rows.length === 0 ? <div class="pt-facts-small">It declares the same permissions, actions, widgets and views.</div> : (
+              <table class="pt-changes">
+                <thead><tr><th scope="col">What</th><th scope="col">Change</th></tr></thead>
+                <tbody>{state.rows.map((r, i) => (
+                  <tr key={i} data-kind={r.kind}><td class="mono">{r.what}</td><td>{CHANGE_WORD[r.kind]}: {r.detail}</td></tr>
+                ))}</tbody>
+              </table>
+            )}
+            {state.sizeDelta !== null && <div class="muted pt-facts-small">Package {sizeWords(state.sizeDelta)} since {state.from}.</div>}
+            <div class="muted pt-facts-small">Read from the two manifests. The portal keeps no source files, so code changes are not listed.</div>
+          </>
+        )}
     </div>
   );
 }

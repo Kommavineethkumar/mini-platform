@@ -12,7 +12,7 @@ import type { JointRun } from "./jointRun";
 
 const state = vi.hoisted(() => ({
   listings: [] as unknown[], devices: [] as unknown[], agent: [] as unknown[], project: [] as unknown[],
-  posts: [] as { path: string; body: unknown }[], failListings: false,
+  posts: [] as { path: string; body: unknown }[], failListings: false, versions: [] as unknown[],
 }));
 
 vi.mock("./host", async (orig) => {
@@ -34,6 +34,7 @@ vi.mock("./host", async (orig) => {
             if (path.startsWith("/listings/")) state.listings = state.listings.filter((l: any) => !path.includes(`/${l.id}/`));
             return {};
           }
+          if (path.startsWith("/packages/") && path.endsWith("/versions")) return { versions: state.versions };
           if (path.startsWith("/listings/pending")) { if (state.failListings) throw { status: 500, message: "down" }; return { listings: state.listings }; }
           if (path.startsWith("/orgs/acme/agent-requests")) return { requests: state.agent };
           if (path === "/orgs/acme/devices") return { devices: state.devices };
@@ -66,13 +67,47 @@ beforeEach(() => {
   state.devices = [{ id: "d1", name: "Linux box", userId: "u_k", ownerName: "Kofi", os: "Linux", status: "pending", createdAt: 1 }, { id: "d2", name: "Old mac", userId: "u_k", status: "approved", createdAt: 1 }];
   state.agent = [{ id: "ar1", userId: "u_p", summary: "Send email", risk: "low", status: "pending", createdAt: Date.now(), expiresAt: Date.now() + 3_600_000 }];
   state.project = [];
-  state.posts.length = 0; state.failListings = false;
+  state.posts.length = 0; state.failListings = false; state.versions = [];
   document.body.append(root);
 });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
 describe("Approvals queue", () => {
+  it("BLD-15: shows what changed since the version before, read from the two manifests", async () => {
+    state.versions = [
+      { version: "0.0.9", sha256: "b", size: 1024, manifest: { capabilities: [{ id: "net.fetch", hosts: ["api.example.com"] }, { id: "notify" }] } },
+      { version: "0.1.0", sha256: "a", size: 2048, manifest: { capabilities: [{ id: "net.fetch", hosts: ["api.example.com", "cdn.example.com"] }, { id: "clipboard.write" }], actions: [{ id: "f.save.v1" }] } },
+    ];
+    mount();
+    await findText("Changes from 0.0.9");
+    const rows = [...root.querySelectorAll(".pt-changes tbody tr")].map((r) => r.textContent);
+    expect(rows).toEqual([
+      "net.fetchChanged: adds hosts cdn.example.com", "clipboard.writeAdded: New permission", "notifyRemoved: No longer asked for", "f.save.v1Added: New action",
+    ]);
+    expect(root.textContent).toContain("Package +1.0 KB since 0.0.9.");
+  });
+
+  it("BLD-15: says when there is no earlier version to compare with", async () => {
+    state.versions = [{ version: "0.1.0", sha256: "a", size: 2048, manifest: {} }];
+    mount();
+    await findText("No earlier version of this app is visible to you here");
+  });
+
+  it("BLD-16: tells an approver that the submission is their own, and still lets them decide", async () => {
+    state.listings = [{ ...listing("l1", "Focus timer"), requestedBy: { id: "me", name: "Me" } }, listing("l2", "Notes")];
+    mount();
+    await findText("You submitted this. You can approve it yourself");
+    press("Approve");
+    await vi.waitFor(() => expect(state.posts).toEqual([{ path: "/listings/l1/decide", body: { decision: "approve" } }]));
+  });
+
+  it("BLD-16: says nothing about self-approval on someone else's submission", async () => {
+    mount();
+    await findText("Focus timer 0.1.0");
+    expect(root.textContent).not.toContain("You submitted this");
+  });
+
   it("counts every kind and opens the first listing with its scan and permissions", async () => {
     mount();
     await findText("4 waiting.");

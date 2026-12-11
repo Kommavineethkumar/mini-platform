@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Pill, Stat, Table } from "@mini/kit";
+import { Button, Card, Dialog, Field, Icon, Pill, Stat, Table } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
+import { Async, CopyButton, EmptyState, Note, Page, confirmDialog, downloadText, LoadingRows, toast, useResource, PageHead } from "../kitx";
+import { importCommand, importSummary, keyLooksRight, verifySteps, type BundleStatus } from "../catalogbundle";
 import { useSession, type Session } from "../session";
 import { toPortalError } from "../host";
 import { fmtDate, fmtTime } from "../util";
@@ -379,15 +380,73 @@ export function VersionBlock() {
   </div>;
 }
 
+const STEP_MARK = { passed: ["check", "Passed"], failed: ["x", "Failed"], not_reached: ["minus", "Not reached"] } as const;
+
+/**
+ * BLD-21: the private catalog as the operator sees it: what the last signed bundle import did, check by check, and how to import
+ * the next one. Importing runs on the server with `mini portal import-bundle` (the portal has no upload route for a bundle), so
+ * the dialog fills in that command rather than taking the file.
+ */
+export function PrivateCatalog({ status, email }: { status: BundleStatus; email: string }) {
+  const [open, setOpen] = useState(false);
+  const last = status.lastImport;
+  const summary = importSummary(last);
+  const imported = Object.keys(status.origins ?? {}).length;
+  return <section aria-label="Private catalog" class="pt-bundle">
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-2)" }}>
+      <div style={{ fontWeight: 650, fontSize: 13.5 }}>Private catalog</div>
+      <Button onClick={() => setOpen(true)}>Import signed bundle…</Button>
+    </div>
+    <p class="muted" style={{ margin: 0 }}>
+      {imported > 0 ? `${imported} app version${imported === 1 ? "" : "s"} here came from a signed bundle` : "No app here came from a signed bundle yet"}
+      {status.highestBundleVersion != null ? ` · newest bundle imported: version ${status.highestBundleVersion}` : ""}.
+      {" "}Imported apps work without a network once they are offered to an organisation.
+    </p>
+    {last && summary && <div class="pt-bundle-last">
+      <div><Pill kind={summary.ok ? "ok" : "danger"}>{summary.ok ? "Imported" : "Refused"}</Pill> <span class="muted">{fmtTime(last.checkedAt)}</span></div>
+      <p style={{ margin: 0 }}>{summary.text}</p>
+      <ol class="pt-bundle-steps" aria-label="Checks on the last bundle">
+        {verifySteps(last.outcome).map((st) => {
+          const [icon, word] = STEP_MARK[st.state];
+          return <li key={st.label} data-state={st.state}><Icon name={icon} size={13} /><span>{st.label}</span><span class="sr-only">{word}</span></li>;
+        })}
+      </ol>
+      {summary.ok && last.packages.length > 0 && <p class="muted mono" style={{ margin: 0, overflowWrap: "anywhere" }}>{last.packages.map((p) => `${p.appId} ${p.version}`).join(" · ")}</p>}
+    </div>}
+    {open && <ImportBundleDialog email={email} onClose={() => setOpen(false)} />}
+  </section>;
+}
+
+function ImportBundleDialog({ email, onClose }: { email: string; onClose: () => void }) {
+  const [dir, setDir] = useState("");
+  const [key, setKey] = useState("");
+  const [who, setWho] = useState(email);
+  const cmd = importCommand({ dir, key, email: who });
+  const badKey = key.trim() !== "" && !keyLooksRight(key);
+  return <Dialog title="Import a signed bundle" sub="It runs on the server, where the portal keeps its data." width={600} onClose={onClose}
+    footer={<><Button onClick={onClose}>Done</Button><CopyButton text={cmd} label="Copy command" /></>}>
+    <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
+      <p style={{ margin: 0 }}>Carry the bundle folder (bundle.json, bundle.json.sig and packages/) to the server, stop the portal, then run this command there. Mini checks the signature, every package's sha256 and the versions before it imports anything, and imports the whole bundle or nothing.</p>
+      <Field label="Bundle folder on the server" value={dir} onInput={setDir} placeholder="/srv/bundles/halcyon-2026-12" mono />
+      <Field label="Trusted key" value={key} onInput={setKey} placeholder="64 hex characters: the Ed25519 public key that signs your bundles" mono error={badKey ? "A trusted key is 64 hex characters." : undefined} />
+      <Field label="Operator email" value={who} onInput={setWho} mono />
+      <pre class="mono pt-bundle-cmd" aria-label="Command to run on the server">{cmd}</pre>
+      <p class="muted" style={{ margin: 0 }}>When it finishes, start the portal again: this section shows each check and the apps it imported. A bundle is imported once; send a newer bundle version to change the catalog.</p>
+    </div>
+  </Dialog>;
+}
+
 function OperatorServer({ session: s }: { session: Session }) {
   const stats = useResource(() => api.adminStats(), []);
   const orgs = useResource(() => api.adminOrgs(), []);
+  const bundle = useResource(() => api.catalogBundle(), []);
   return (
     <Page>
       <PageHead title="Server" sub={`${s.portalHost || "This portal"} · every organisation it holds stays isolated`} />
       <DiagnosticExport account={s.account} />
       <Health account={s.account} />
       <VersionBlock />
+      {bundle.data && <PrivateCatalog status={bundle.data} email={s.me.user.email} />}
       <Async res={stats} rows={2}>
         {(d) => {
           const tiles = Object.entries(d).filter(([, v]) => typeof v === "number" || typeof v === "string");
