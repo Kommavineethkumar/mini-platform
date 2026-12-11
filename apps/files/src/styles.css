@@ -124,7 +124,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   margin: var(--sp-2) var(--sp-2) var(--sp-15);
   padding: 0 9px;
   cursor: text;
-  border-radius: 7px;
+  border-radius: var(--c-field-r, 7px);
   background: var(--field);
   box-shadow: 0 0 0 1px var(--hair2);
   color: var(--faint);
@@ -309,7 +309,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   gap: var(--sp-2);
   padding: var(--sp-2) var(--sp-25);
   border-radius: var(--r-md);
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   box-shadow: 0 0 0 1px var(--hair);
 }
 .checkpoint-card.inspected { box-shadow: 0 0 0 1.5px var(--ink); }
@@ -325,7 +325,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .narrow .file-column { flex: 1; border-right: 0; }
 .narrow .preview-column { flex: 1; }
 .copy-buffer { position: fixed; opacity: 0; pointer-events: none; }
-.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.files .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .files .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 @media (min-width: 900px) { .file-column { flex-basis: 320px; } }

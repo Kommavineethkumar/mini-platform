@@ -125,13 +125,13 @@ body { overflow: hidden; }
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 5px;
+  border-radius: var(--c-badge-r, 5px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font: 500 11px/1 var(--mono);
   color: var(--muted);
-  background: var(--fill2);
+  background: var(--c-badge-c, var(--fill2));
 }
 .term .side .list { flex: 1; overflow: auto; padding: var(--sp-15); }
 .term .srow {
@@ -196,10 +196,10 @@ body { overflow: hidden; }
 .term .findbar .findq { width: 180px; min-width: 40px; flex: 1 1 96px; height: 26px; border-radius: var(--r-sm); font-size: 12.5px; }
 .term .findbar .findn { min-width: 56px; text-align: right; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .term .findbar .findn[data-empty="true"] { color: var(--danger-ink, var(--muted)); }
-.term .findbar .fbtn { height: 24px; min-width: 24px; padding: 0 5px; border-radius: 5px; border: 0; background: transparent; color: var(--muted); font: 600 11.5px var(--mono); cursor: pointer; }
+.term .findbar .fbtn { height: 24px; min-width: 24px; padding: 0 5px; border-radius: var(--c-btn-r, 5px); border: 0; background: transparent; color: var(--muted); font: 600 11.5px var(--mono); cursor: pointer; }
 .term .findbar .fbtn:hover { background: var(--hover); }
 .term .findbar .fbtn[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
-.term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: 5px; }
+.term .findbar .ib { width: 24px; height: 24px; min-width: 24px; min-height: 24px; border-radius: var(--c-btn-r, 5px); }
 
 /* Command history */
 .term .histpick { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 4; width: min(520px, calc(100% - 16px)); max-height: calc(100% - 16px); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-xl); background: var(--sheet); border: 1px solid var(--hair); box-shadow: var(--pop-shadow); }
@@ -207,7 +207,7 @@ body { overflow: hidden; }
 .term .histpick .histn { font-size: 11.5px; color: var(--muted); padding: 0 var(--sp-1); flex: none; }
 .term .histpick .histlist { overflow: auto; min-height: 0; }
 .term .histpick .hrow { display: flex; align-items: center; gap: var(--sp-2); padding: 3px var(--sp-1) 3px var(--sp-2); border-radius: var(--r-md); cursor: default; }
-.term .histpick .hrow[aria-selected="true"] { background: var(--sel); }
+.term .histpick .hrow[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .term .histpick .hrow[aria-disabled="true"] { color: var(--muted); }
 .term .histpick .hrow .cmd { flex: 1; min-width: 0; font: 12px/1.5 var(--mono); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: transparent; padding: 0; }
 .term .histpick .hrow .cmd b { font-weight: var(--fw-bold); color: var(--agent-ink); }
@@ -226,7 +226,7 @@ body { overflow: hidden; }
 /* ---- tabs (always shown), split panes, broadcast, shell-integration marks */
 .term .tabs .tab { cursor: default; user-select: none; padding: 0 var(--sp-1) 0 9px; max-width: 220px; }
 .term .tabs .tab .tlabel { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.term .tabs .tab .tcount { font: 500 10.5px/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); }
+.term .tabs .tab .tcount { font: 500 10.5px/1 var(--mono); color: var(--faint); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--c-badge-c, var(--fill2)); }
 .term .tabs .tab .tclose { display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm); height: var(--hit-sm); border: 0; border-radius: var(--r-xs); background: transparent; color: var(--faint); cursor: pointer; opacity: 0; padding: 0; }
 .term .tabs .tab:hover .tclose, .term .tabs .tab[aria-selected="true"] .tclose { opacity: 1; }
 .term .tabs .tab .tclose:hover { background: var(--hover); color: var(--ink); }
@@ -239,7 +239,7 @@ body { overflow: hidden; }
 @keyframes term-pulse { 50% { opacity: .35; } }
 /* A coding agent in the tab: its two-letter mark, and a status mark that never relies on colour alone (each has its own
    shape and an accessible name). Waiting is the strongest; a finished turn is a quiet check. */
-.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); }
+.term .tab .tagent { flex: none; font: 600 9.5px/1 var(--mono); letter-spacing: .02em; color: var(--muted); padding: var(--sp-05) var(--sp-1); border-radius: var(--r-xs); background: var(--c-chip-c, var(--fill2)); }
 .term .tab[aria-selected="true"] .tagent { color: var(--ink2); }
 .term .tab .tstat { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 12px; height: 12px; color: var(--muted); }
 .term .tab .tstat.working::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--accent, #3b82f6); animation: term-pulse 1.2s ease-in-out infinite; }

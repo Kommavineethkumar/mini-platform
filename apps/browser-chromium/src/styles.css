@@ -19,7 +19,7 @@ body { margin: 0; }
   gap: var(--sp-4);
   padding: var(--sp-5);
   border-radius: var(--r-xl);
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   box-shadow: 0 0 0 1px var(--hair);
 }
 .eng-wait { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-body); }
@@ -83,7 +83,7 @@ body { margin: 0; }
   height: 28px;
   padding: 0 11px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   background: var(--fill2);
   color: var(--ink);
   font-family: var(--font);
