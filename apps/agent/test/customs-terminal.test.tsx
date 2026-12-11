@@ -32,7 +32,6 @@ const PATH = "briefs/atlas-pricing.md";
 const sent = (p: FakePlatform, from = 0) => JSON.stringify(p.requests.slice(from).map((r) => [r.system, r.messages]));
 const here = (room: { id: string; name?: string }, workspace?: string) => ({ room, ...(workspace ? { workspace } : {}) });
 
-const sessions = new Map([["pty_a", { id: "pty_a", title: "atlas shell", cwd: "/clients/atlas" }]]);
 const sessionRooms = new Map([["pty_a", { session: "pty_a", room: ATLAS.id, roomName: ATLAS.name, at: 1 }]]);
 const fileRooms = roomsByFile([{ path: PATH, room: ATLAS.id, roomName: ATLAS.name, at: 1 }]);
 

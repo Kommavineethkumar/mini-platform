@@ -120,7 +120,7 @@ const baseName = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 function globRegex(word: string): RegExp | undefined {
   let src = "";
   for (let i = 0; i < word.length; i++) {
-    const ch = word[i]!;
+    const ch = word.charAt(i);
     if (ch === "*") {
       if (word[i + 1] === "*") {
         src += ".*";
