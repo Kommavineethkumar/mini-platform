@@ -11,13 +11,21 @@ export interface Ring { v: 1; rows: RingRow[] }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 // A validator requires everything the engine dereferences: `hits` (each element's `id`), `errTools` when present, `runIds`.
-// Extra fields (an older version's `circuitOpened`, say) are tolerated.
+// Extra fields (an older version's `circuitOpened`, say) are tolerated; every number must be finite, so none can poison a sort or a count.
 const isRow = (v: unknown): v is RingRow =>
   isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number" &&
   Array.isArray(v.hits) && v.hits.every((h) => isObject(h) && typeof h.id === "string") &&
   (v.errTools === undefined || Array.isArray(v.errTools));
+const STATES: readonly string[] = ["open", "resolved", "snoozed", "muted", "ignored"];
+const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isIssue = (v: unknown): v is Issue =>
-  isObject(v) && typeof v.fp === "string" && typeof v.state === "string" && Array.isArray(v.runIds);
+  isObject(v) && typeof v.fp === "string" && typeof v.subject === "string" && typeof v.signal === "string" &&
+  typeof v.state === "string" && STATES.includes(v.state) &&
+  finite(v.openedAt) && finite(v.lastSeenAt) && finite(v.count) && finite(v.cleanSince) &&
+  Array.isArray(v.runIds) && v.runIds.every((id) => typeof id === "string") &&
+  (v.key === undefined || typeof v.key === "string") &&
+  (v.snoozedUntil === undefined || finite(v.snoozedUntil)) && (v.resolvedAt === undefined || finite(v.resolvedAt)) &&
+  (v.reopenedAt === undefined || finite(v.reopenedAt));
 
 // A stored element of the wrong shape is dropped, and a malformed value counts as empty, so one bad value cannot make every
 // later stamp (or a deletion) fail.

@@ -10,7 +10,7 @@ export interface Issue {
   fp: string;
   subject: string; signal: SignalId; key?: string;
   state: IssueState; openedAt: number; lastSeenAt: number; count: number;
-  cameBack?: true; resolvedReason?: "clean" | "aged_out";
+  cameBack?: true; resolvedReason?: "clean" | "aged_out" | "person";
   /** When it became resolved; absent while open and for muted, ignored and snoozed Issues. */
   resolvedAt?: number;
   /** The last (at most 5) run ids that hit it, newest last. */
@@ -18,6 +18,8 @@ export interface Issue {
   /** Consecutive clean runs in scope since the last hit. */
   cleanSince: number;
   snoozedUntil?: number;
+  /** When the person last brought it back: `ageBook` counts it as the Issue's last sign of life. */
+  reopenedAt?: number;
 }
 
 export interface IssueBook { v: 1; issues: Issue[] }
@@ -27,6 +29,45 @@ const DAY_MS = 86_400_000;
 const OPENS_AT_ONCE: readonly SignalId[] = ["broken_tool_across_runs", "circuit_opened"];
 
 export const emptyBook = (): IssueBook => ({ v: 1, issues: [] });
+
+function without(i: Issue, ...keys: Array<"snoozedUntil" | "resolvedAt" | "resolvedReason">): Issue {
+  const copy: Issue = { ...i };
+  for (const k of keys) delete copy[k];
+  return copy;
+}
+
+/** Open, or snoozed with the snooze run out: the one meaning of "open" for what the person can do, the clean-run auto-resolve and the Issues view. */
+export const isOpenAt = (i: Issue, now: number): boolean => i.state === "open" || (i.state === "snoozed" && (i.snoozedUntil ?? 0) <= now);
+
+/** What the person can do to an Issue. Snooze waits `THRESHOLDS.snoozeDays`. */
+export type IssueChange = { kind: "resolve" } | { kind: "snooze" } | { kind: "mute" } | { kind: "ignore" } | { kind: "reopen" };
+
+function changed(i: Issue, change: IssueChange, now: number): Issue | undefined {
+  const base = without(i, "snoozedUntil", "resolvedAt", "resolvedReason");
+  switch (change.kind) {
+    case "resolve":
+      return i.state === "open" || i.state === "snoozed" ? { ...base, state: "resolved", resolvedAt: now, resolvedReason: "person" } : undefined;
+    case "snooze":
+      return isOpenAt(i, now) ? { ...base, state: "snoozed", snoozedUntil: now + THRESHOLDS.snoozeDays * DAY_MS } : undefined;
+    case "mute":
+      return i.state === "muted" || i.state === "ignored" ? undefined : { ...base, state: "muted" };
+    case "ignore":
+      return i.state === "ignored" ? undefined : { ...base, state: "ignored" };
+    case "reopen":
+      return i.state === "open" ? undefined : { ...base, state: "open", cleanSince: 0, reopenedAt: now };
+  }
+}
+
+/** One Issue after what the person did to it. A change that does not fit the Issue's state, or an unknown `fp`, returns `book` itself. */
+export function changeIssue(book: IssueBook, fp: string, change: IssueChange, now: number): IssueBook {
+  const at = book.issues.findIndex((i) => i.fp === fp);
+  const issue = book.issues[at];
+  const next = issue ? changed(issue, change, now) : undefined;
+  if (!next) return book;
+  const issues = book.issues.slice();
+  issues[at] = next;
+  return { v: 1, issues };
+}
 
 export function fingerprint(subject: string, signal: SignalId, key?: string): string {
   return `${subject}|${signal}|${key ?? ""}`;
@@ -61,8 +102,14 @@ function recordHit(issue: Issue, stamp: RunStamp): Issue {
   return { ...issue, count: issue.count + 1, lastSeenAt: Math.max(issue.lastSeenAt, stamp.startedAt), cleanSince: 0, runIds: [...issue.runIds, stamp.runId].slice(-RUN_IDS_KEPT) };
 }
 
-/** Folds one finished run into the book. `scope` is the subject's ring rows, oldest first; this run's own row is added when absent. */
-export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[], now: number): IssueBook {
+/**
+ * Folds one finished run into the book. `scope` is the subject's ring rows, oldest first; this run's own row is added when absent.
+ * `previous`: this run's ring row before it was replaced, when it had one. The ring is written before the book, so a ring row
+ * that carries a hit does not prove the book counted it; the Issue's own `lastSeenAt` (the latest start of any hit it counted)
+ * is the book's evidence. Residual: when a later run was counted first, a restamp of an earlier run whose book write failed is
+ * skipped, an undercount by one and never a double count.
+ */
+export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[], now: number, previous?: RingRow): IssueBook {
   const scope = scopeIn.some((r) => r.runId === stamp.runId) ? scopeIn : [...scopeIn, ringRowOf(stamp)];
   const issues = book.issues.map((i) => ({ ...i }));
   const window = scope.slice(-THRESHOLDS.issueWindow);
@@ -89,6 +136,7 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
       continue;
     }
     if (existing.runIds.includes(stamp.runId)) continue; // this run is already counted
+    if (previous?.hits.some((h) => sameHit(h, hit.id, hit.key)) && existing.lastSeenAt >= stamp.startedAt) continue; // an earlier stamp of this run already counted this hit
     const next = recordHit(existing, stamp);
     if (existing.state === "resolved" && shouldOpen) {
       next.state = "open";
@@ -104,11 +152,11 @@ export function applyStamp(book: IssueBook, stamp: RunStamp, scopeIn: RingRow[],
 
   if (stamp.signals.some((h) => h.id === "finished_clean")) {
     issues.forEach((issue, i) => {
-      if (issue.state !== "open" || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
+      if (!isOpenAt(issue, now) || issue.subject !== stamp.subject || hitFps.has(issue.fp)) return;
       // Recomputed from the scope, not incremented, so applying the same stamp twice is harmless.
       const cleanSince = cleanRunsSince(scope, issue);
       issues[i] = cleanSince >= THRESHOLDS.autoResolveClean
-        ? { ...issue, cleanSince, state: "resolved", resolvedReason: "clean", resolvedAt: now }
+        ? { ...without(issue, "snoozedUntil"), cleanSince, state: "resolved", resolvedReason: "clean", resolvedAt: now }
         : { ...issue, cleanSince };
     });
   }
@@ -121,7 +169,7 @@ export function ageBook(book: IssueBook, now: number): IssueBook {
   const issues: Issue[] = [];
   for (const issue of book.issues) {
     if (issue.state === "open") {
-      issues.push(issue.lastSeenAt >= cutoff ? issue : { ...issue, state: "resolved", resolvedReason: "aged_out", resolvedAt: now });
+      issues.push(Math.max(issue.lastSeenAt, issue.reopenedAt ?? 0) >= cutoff ? issue : { ...without(issue, "snoozedUntil"), state: "resolved", resolvedReason: "aged_out", resolvedAt: now });
     } else if (Math.max(issue.lastSeenAt, issue.resolvedAt ?? 0) >= cutoff) issues.push(issue);
   }
   return { v: 1, issues };

@@ -47,6 +47,8 @@ export const THRESHOLDS = {
   // The next three are this plan's choices; tuned on the Phase 5 printout.
   loopRepeats: 3, errorRateMinTools: 5, errorRate: 0.5,
   issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
+  // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
+  snoozeDays: 7,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */

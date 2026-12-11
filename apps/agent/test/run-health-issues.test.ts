@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RuleHit, RunStamp } from "../src/core/run-health";
-import { ageBook, applyStamp, emptyBook, fingerprint } from "../src/core/run-health-issues";
+import { ageBook, applyStamp, changeIssue, emptyBook, fingerprint } from "../src/core/run-health-issues";
 import type { Issue, IssueBook } from "../src/core/run-health-issues";
+import { bookOf } from "../src/core/run-health-records";
 import { ringRowOf } from "../src/core/run-health-rules";
 
 const DAY = 86_400_000;
@@ -285,5 +286,120 @@ describe("cap", () => {
     const out = applyStamp({ v: 1, issues: existing }, s, [ringRowOf(s)], T0 + DAY);
     expect(out.issues).toHaveLength(200);
     expect(out.issues.some((i) => i.fp === "f0")).toBe(false);
+  });
+});
+
+const bookOfOne = (over: Partial<Issue> = {}): IssueBook => ({ v: 1, issues: [issue(over)] });
+const FP = "bot:b1|repeated_tool_error|web.fetch";
+
+describe("changeIssue", () => {
+  it("resolve closes an open or snoozed Issue as the person's doing", () => {
+    const book = bookOfOne();
+    const out = changeIssue(book, FP, { kind: "resolve" }, T0 + DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "person", resolvedAt: T0 + DAY });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+    expect(at(book.issues, 0).state).toBe("open"); // the input book is not changed
+    const snoozed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY });
+    expect(at(changeIssue(snoozed, FP, { kind: "resolve" }, T0).issues, 0).snoozedUntil).toBeUndefined();
+  });
+  it("snooze waits THRESHOLDS.snoozeDays, from open or from a snooze that has run out, and from nothing else", () => {
+    const out = changeIssue(bookOfOne(), FP, { kind: "snooze" }, T0 + DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: T0 + DAY + 7 * DAY });
+    const muted = bookOfOne({ state: "muted" });
+    expect(changeIssue(muted, FP, { kind: "snooze" }, T0)).toBe(muted);
+    // a snooze that has run out is shown as Open, so Snooze must work on it again
+    const elapsed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + DAY });
+    expect(at(changeIssue(elapsed, FP, { kind: "snooze" }, T0 + 2 * DAY).issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: T0 + 2 * DAY + 7 * DAY });
+    const running = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY });
+    expect(changeIssue(running, FP, { kind: "snooze" }, T0 + DAY)).toBe(running); // still snoozed: nothing to do
+  });
+  it("mute and ignore keep the record and drop snooze and resolve stamps", () => {
+    const resolved = bookOfOne({ state: "resolved", resolvedAt: T0, resolvedReason: "clean" });
+    const muted = changeIssue(resolved, FP, { kind: "mute" }, T0 + DAY);
+    expect(at(muted.issues, 0)).toMatchObject({ state: "muted", count: 2 });
+    expect(at(muted.issues, 0).resolvedAt).toBeUndefined();
+    expect(changeIssue(muted, FP, { kind: "mute" }, T0)).toBe(muted); // already muted: the same book
+    const ignored = changeIssue(muted, FP, { kind: "ignore" }, T0);
+    expect(at(ignored.issues, 0).state).toBe("ignored");
+  });
+  it("reopen brings back any closed Issue, clean and not snoozed", () => {
+    const snoozed = bookOfOne({ state: "snoozed", snoozedUntil: T0 + 9 * DAY, cleanSince: 3 });
+    const out = changeIssue(snoozed, FP, { kind: "reopen" }, T0);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cleanSince: 0 });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+    const open = bookOfOne();
+    expect(changeIssue(open, FP, { kind: "reopen" }, T0)).toBe(open);
+  });
+  it("a brought-back Issue is not aged out the next day", () => {
+    // last hit 28 days ago, resolved 5 days ago, brought back now: ageBook must leave it open
+    const old = bookOfOne({ state: "resolved", resolvedAt: T0 + 23 * DAY, resolvedReason: "person", lastSeenAt: T0 });
+    const back = changeIssue(old, FP, { kind: "reopen" }, T0 + 28 * DAY);
+    expect(at(back.issues, 0)).toMatchObject({ state: "open", reopenedAt: T0 + 28 * DAY });
+    expect(at(ageBook(back, T0 + 31 * DAY).issues, 0).state).toBe("open");
+    expect(at(ageBook(back, T0 + 59 * DAY).issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "aged_out" }); // and it still ages out after a quiet month
+  });
+  it("an unknown fingerprint changes nothing", () => {
+    const book = bookOfOne();
+    expect(changeIssue(book, "bot:b1|run_failed|", { kind: "resolve" }, T0)).toBe(book);
+  });
+  it("an Issue the person resolved comes back marked when it recurs", () => {
+    const resolved = bookOfOne({ state: "resolved", resolvedAt: T0, resolvedReason: "person" });
+    const out = applyAll([stampOf(3, [fetchErr]), stampOf(4, [fetchErr])], resolved);
+    expect(at(out.issues, 0)).toMatchObject({ state: "open", cameBack: true });
+    expect(at(out.issues, 0).resolvedAt).toBeUndefined();
+    expect(at(out.issues, 0).resolvedReason).toBeUndefined();
+  });
+});
+
+describe("snooze clean-up", () => {
+  it("an auto-resolve drops a snoozedUntil left on the Issue", () => {
+    const book = bookOfOne({ snoozedUntil: T0 + 10 * DAY });
+    const out = applyAll([3, 4, 5, 6, 7].map((n) => stampOf(n, [clean])), book);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+  });
+  it("an Issue whose snooze has run out auto-resolves after clean runs like an open one, and a running snooze stays", () => {
+    const clean5 = [3, 4, 5, 6, 7].map((n) => stampOf(n, [clean]));
+    const lapsed = applyAll(clean5, bookOfOne({ state: "snoozed", snoozedUntil: 0 }));
+    expect(at(lapsed.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "clean" });
+    expect(at(lapsed.issues, 0).snoozedUntil).toBeUndefined();
+    const running = applyAll(clean5, bookOfOne({ state: "snoozed", snoozedUntil: 9e15 }));
+    expect(at(running.issues, 0)).toMatchObject({ state: "snoozed", snoozedUntil: 9e15 });
+  });
+  it("ageBook drops it too when an open Issue ages out", () => {
+    const out = ageBook(bookOfOne({ snoozedUntil: T0 + 99 * DAY }), T0 + 31 * DAY);
+    expect(at(out.issues, 0)).toMatchObject({ state: "resolved", resolvedReason: "aged_out" });
+    expect(at(out.issues, 0).snoozedUntil).toBeUndefined();
+  });
+});
+
+describe("applyStamp: a restamp is not counted again", () => {
+  it("a run that fell out of the Issue's last five ids is not added twice when it is stamped again", () => {
+    const first = stampOf(1, [fetchErr]);
+    const book = bookOfOne({ count: 7, runIds: ["r3", "r4", "r5", "r6", "r7"], lastSeenAt: first.startedAt + 1 }); // the Issue has seen a run as late as this one
+    const scope = [ringRowOf(first)];
+    expect(at(applyStamp(book, first, scope, T0 + DAY).issues, 0).count).toBe(8); // before: counted again
+    expect(at(applyStamp(book, first, scope, T0 + DAY, ringRowOf(first)).issues, 0).count).toBe(7);
+  });
+  it("a hit the ring has but the book never counted is counted when the run is stamped again", () => {
+    // the ring write landed and the book write failed: the Issue has not seen this run (its lastSeenAt is older)
+    const first = stampOf(1, [fetchErr]);
+    const book = bookOfOne({ count: 7, runIds: ["r3", "r4", "r5", "r6", "r7"], lastSeenAt: first.startedAt - 1 });
+    expect(at(applyStamp(book, first, [ringRowOf(first)], T0 + DAY, ringRowOf(first)).issues, 0).count).toBe(8);
+  });
+});
+
+describe("bookOf", () => {
+  it("drops an Issue whose numbers, state or ids are the wrong type", () => {
+    const good = issue();
+    const wrong = [
+      { ...issue({ fp: "a" }), count: "9" }, { ...issue({ fp: "b" }), lastSeenAt: Number.NaN },
+      { ...issue({ fp: "c" }), state: "bogus" }, { ...issue({ fp: "d" }), runIds: [1] }, { ...issue({ fp: "e" }), cleanSince: Infinity },
+    ];
+    expect(bookOf({ v: 1, issues: [good, ...wrong] }).issues.map((i) => i.fp)).toEqual([good.fp]);
+  });
+  it("keeps the optional fields when they are the right type", () => {
+    const withAll = issue({ snoozedUntil: T0, resolvedAt: T0, cameBack: true, resolvedReason: "person", state: "snoozed", reopenedAt: T0 });
+    expect(bookOf({ v: 1, issues: [withAll] }).issues).toEqual([withAll]);
   });
 });
