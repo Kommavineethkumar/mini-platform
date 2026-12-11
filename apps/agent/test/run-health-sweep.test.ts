@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { THRESHOLDS } from "../src/core/run-health";
 import { HEALTH_SWEEP_EVENT, HEALTH_SWEEP_SCHEDULE_ID, healthSweepSchedule, syncHealthSweep } from "../src/core/run-health-sweep";
-import { ISSUES_KEY, RING_KEY, runStampKey } from "../src/core/run-health-store";
+import { FLOOR_KEY, ISSUES_KEY, RING_KEY, runStampKey } from "../src/core/run-health-store";
 import { AgentStore } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 import { createWorkerPlatform } from "../src/platform/worker";
@@ -137,7 +137,7 @@ describe("the health.sweep firing", () => {
     }
   });
 
-  it("with the switch off writes nothing, removes its own entry and says why", async () => {
+  it("with the switch off writes no stamp, ring row or Issue, removes its own entry and says why", async () => {
     pin();
     const f = fakeCtx({ settings: { runHealth: false }, held: [listed()] });
     await seed(f, 2);
@@ -146,6 +146,21 @@ describe("the health.sweep firing", () => {
     expect(f.kv.has(RING_KEY)).toBe(false);
     expect(f.kv.has(ISSUES_KEY)).toBe(false);
     expect(f.schedule.filter((c) => c.op === "remove")).toEqual([{ op: "remove", args: { id: HEALTH_SWEEP_SCHEDULE_ID } }]);
+  });
+
+  it("with the switch off raises the floor to the clock, so the off period is never stamped after the switch is turned on", async () => {
+    pin();
+    const f = fakeCtx({ settings: { runHealth: false } });
+    await seed(f, 2);
+    await fire(f);
+    expect(f.kv.get(FLOOR_KEY)).toBe(NOW);
+    (f.ctx.settings as Record<string, unknown>).runHealth = true;
+    expect(await fire(f)).toMatchObject({ stamped: 0 });
+    expect(stampKeys(f)).toHaveLength(0);
+    const store = new AgentStore(createWorkerPlatform(f.ctx as never).store);
+    await store.saveRun(run("later", NOW + 10));
+    expect(await fire(f)).toMatchObject({ stamped: 1 });
+    expect(stampKeys(f)).toEqual([runStampKey("later")]);
   });
 
   it("is a firing at a bot, not the sweep, when the event names a bot", async () => {
@@ -180,5 +195,21 @@ describe("the schedules op and the switch", () => {
     const off = fakeCtx({ actor: { kind: "user" }, settings: { runHealth: false } });
     expect(await work(off)).toMatchObject({ healthSweep: "kept" });
     expect(off.schedule.some((c) => c.op === "set" && c.args.id === HEALTH_SWEEP_SCHEDULE_ID)).toBe(false);
+  });
+
+  it("raises the floor when it removes the entry for an off switch, and writes none while the switch is on", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+    try {
+      const off = fakeCtx({ actor: { kind: "user" }, settings: { runHealth: false }, held: [listed()] });
+      await work(off);
+      expect(off.kv.get(FLOOR_KEY)).toBe(NOW);
+      expect(off.schedule.filter((c) => c.op === "remove")).toEqual([{ op: "remove", args: { id: HEALTH_SWEEP_SCHEDULE_ID } }]);
+      const on = fakeCtx({ actor: { kind: "user" } });
+      await work(on);
+      expect(on.kv.has(FLOOR_KEY)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

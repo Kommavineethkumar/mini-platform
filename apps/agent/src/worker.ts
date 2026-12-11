@@ -86,7 +86,7 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
-import { backfillStamps } from "./core/run-health-store";
+import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
@@ -1425,6 +1425,8 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
   if (!(actor?.kind === "app" && actor.appId === AGENT_APP_ID)) throw Object.assign(new Error("Only the Agent runs its own health sweep."), { code: "forbidden" });
   if (!readSettings(ctx.settings).runHealth) {
+    // "Off" means not recorded: what ended while the switch was off is never stamped when it is turned back on.
+    await raiseFloor(createWorkerPlatform(ctx).store, Date.now());
     await syncHealthSweep((op, args) => ctx.cap("schedule", op, args), false).catch(() => undefined);
     return { fired: false, conversationId: "", reason: "run_health_off" };
   }
@@ -1460,7 +1462,9 @@ async function syncSchedules(ctx: WorkerCtx, store: AgentStore, tzOffsetMinutes?
     return "failed" as const;
   });
   // Run health's sweep: one entry of the Agent's own, while the switch is on (core/run-health-sweep.ts)
-  const health = await syncHealthSweep(cap, readSettings(ctx.settings).runHealth).catch((e) => {
+  const healthOn = readSettings(ctx.settings).runHealth;
+  if (!healthOn) await raiseFloor(kv, Date.now()); // the floor is raised when the switch is seen off (never throws)
+  const health = await syncHealthSweep(cap, healthOn).catch((e) => {
     ctx.log("run health sweep not registered with the host", errMessage(e));
     return "failed" as const;
   });
