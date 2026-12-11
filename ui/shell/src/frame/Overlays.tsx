@@ -24,6 +24,7 @@ import { TideLine } from "./TideLine";
 import { EXPIRY_SOON_MS, EXPIRY_WATCH_MS, clearSnoozes, expiryOf, expiryText, snoozeLabel, snoozeRequest, snoozeState, snoozedRequests, waitText } from "../state/requestSnooze";
 import { TideCells, clearShown, guardArmed, guardEnds, noteShown, toastLine } from "./tideCells";
 import { noticeSourceMark, sourceSub } from "./tideSource";
+import { goToFor, goToPress } from "./tideGoTo";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
@@ -173,10 +174,15 @@ export function Toasts() {
     // Tide: an app's notice says which app it came from, in words and the app's hue (frame/tideSource.tsx). Mini's own
     // carry none, and a notice cut down for someone else's eyes already names the app.
     const sub = tide && !seen.reduced ? sourceSub(t, noticeSourceMark(t, (id) => names.get(id)?.manifest.name)) : undefined;
+    // Tide: a notice from an app whose pane is open here but not focused offers Go to that pane (frame/tideGoTo.ts). Only
+    // the press moves focus; the toast stays with its own action.
+    const go = tide ? goToFor(t) : null;
+    const own = t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : [];
+    const goTo = go && go.label !== t.action ? [{ label: go.label, kind: "ghost" as const, run: () => { goToPress(t); } }] : [];
     return {
       id: t.id, text: seen.text, icon: t.icon, kind: t.icon === "warn" ? "warn" : t.icon === "agent" ? "agent" : "neutral",
       ...(sub ? { sub } : {}),
-      actions: t.action ? [{ label: t.action, run: () => { t.onAction?.(); dismissToast(t.id); } }] : undefined,
+      actions: own.length || goTo.length ? [...goTo, ...own] : undefined,
       // Requests are never timed: they stay until answered or dismissed.
       ...(tide && t.ttl ? { duration: t.ttl } : {}),
     };
