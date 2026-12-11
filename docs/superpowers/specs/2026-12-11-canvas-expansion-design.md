@@ -749,6 +749,62 @@ staged rollout (call 20).
    times; until it is answered the builder stops at every gate (A4 call 13).
 
 
+## B9. Foundation as built
+
+Written at close-out (plan Task 19). Where this section and B3 to B5 disagree, this section is what the code does.
+
+### Module map
+
+All paths are under `apps/canvas/src/`. `App.tsx` went from 1,458 lines to 588; no new file is over 361.
+
+| File | Lines | Its one responsibility |
+| --- | --- | --- |
+| `kinds.ts` | 56 | The kind registry: one `KindDef` per box kind (name, fill, default size, tool entry) in `KINDS`; `BoxKind` is derived from it, and `kindName`, `defaultFillOf` and `isKnownKind` read it. |
+| `palette.ts` | 17 | `readPalette(el)`: the one `getComputedStyle` read of the theme's colours. |
+| `engine.ts` | 30 | Type-only names for the engine boundary (B5). No runtime code. |
+| `fit.ts` | 37 | `worldBounds`, `boundsOfAll` and `fitViewport`: the zoom-to-fit arithmetic. |
+| `keymap.ts` | 130 | One key table for the board view: `useBoardKeys` (window keydown/keyup), `useTidyKeys`, `useSnapKeys`. |
+| `useViewport.ts` | 82 | Pan, zoom, wheel, fit state and the persisted viewport per board. |
+| `useBoardRoom.ts` | 128 | Opening and closing the room, the first-Canvas conversion, the capacity check (`roomFor`), and writing a diff as room ops. |
+| `useEditHistory.ts` | 64 | `commit` (one undo step, one room write) and `travel` (undo/redo), with the 200-step cap. |
+| `useDrawLoop.ts` | 166 | At most one paint per animation frame: `invalidate`, the live picture (`moved`, peers), comment-pin placement, resize and theme observers. |
+| `usePointerInput.ts` | 234 | Pointer and double-click handlers, the tool state machine's effects, and the throttled cursor/live-drag presence. |
+| `useSurface.ts` | 177 | The Labs surface link: a sticky that is the same object as a note in Notes. |
+| `usePins.ts` | 217 | Pinned boards as places in Mini's sidebar, and the sidebar's actions. |
+| `BoardView.tsx` | 361 | The board's JSX. Holds no state and talks to no room. |
+
+`App.tsx` now composes these hooks, in an order that matters in two places: `useViewport` receives `invalidate` through a late-bound ref because `useDrawLoop` is called after it, and `useSurface` is called before `usePins` because the pin effects read what it returns.
+
+### Adding a kind: three steps
+
+1. Add the kind's `KindDef` to `KINDS` in `kinds.ts`.
+2. Add its outline to `OUTLINES` in `render.ts`.
+3. Add its writer to `SHAPE_WRITERS` in `exportSvg.ts`.
+
+All three tables are typed by `BoxKind`, so a missing step is a compile error rather than a shape that silently does not draw or export.
+
+### Tolerance rule
+
+A build keeps an element whose kind it does not know. It draws it as a labelled outline if the element has a usable box (finite `x`, `y`, `w`, `h`, no negative size, and a finite `rot` if it has one), and hides it otherwise. It never edits it, with three exceptions: a move, a re-parent and a delete. A non-empty string `kind` it does not recognise is accepted by `validShape`; a missing, empty or non-string `kind` is still refused. This is the one behaviour change in Foundation (Task 7b). The validator as it stood before the change is frozen in `test/olderBuild.tolerant.ts`, so tests can stand in for a teammate on the older build.
+
+The room-level schema marker is not written by Foundation. It is written by the first project that adds a kind: marker first, then the dependants.
+
+### Known debts
+
+- `BoardView` takes about 115 loose props. Their names survive minification on both sides of the split and cost about 1.5 KB gzipped. Passing the hook APIs whole would recover that and is the better shape; it was not done because Task 18 was specified as a move with unchanged markup.
+- The release binary must be built with `CARGO_TARGET_DIR=<worktree>/target`. The target directory shared with the main checkout holds another branch's generated `shell_files.rs`, which this branch's `mini-host` cannot compile.
+- The release binary is 30,786,512 bytes, 16,512 over the Phase 0 figure of 30,770,000. The size gate failed at Task 18 and was passed over; the `BoardView` props above are the cause.
+
+### Final measurements
+
+Taken on the last Foundation commit; raw outputs are in `~/mini-perf/canvas-foundation/p19`, Phase 0 in `p0`.
+
+- Canvas suite: 102 files, 1,559 passed, 8 skipped (Phase 0: 84 files, 1,334 passed, 8 skipped). Typecheck clean.
+- `canvas.e2e.mjs` and `canvas-features.e2e.mjs` pass.
+- Perf at 500, 2,000 and 5,000 shapes: no dropped frames, frame p50 16.7 ms. At 5,000, fit paint is 6.8 ms median (p95 7.7, p99 7.8) against 10.1 (10.7, 11.0) at Phase 0; drag and pan paint stay under 1 ms.
+- Lint ratchet fails as it did at Phase 0: `noUnusedImports` 49 (baseline 47), `noNonNullAssertion` 10,618 (10,610), `useTemplate` 603 (602). None of the three rose during Foundation.
+
+
 # Part C. Later projects (outlines, not designs)
 
 ## C2. Scale beyond the cap
