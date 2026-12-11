@@ -5,7 +5,7 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
-import { ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import type { IssueBook } from "./run-health-issues";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
@@ -2042,7 +2042,7 @@ export class AgentStore {
 
   /**
    * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
-   * rows, the Issues of the chat when it is a bot (`subject`), and the runs' ids in other Issues (the `chats` ones). With no
+   * rows, the Issues and alert state of the chat when it is a bot (`subject`), and the runs' ids in other Issues (the `chats` ones). With no
    * `subject` (a filed chat of a bot that lives on) the bot's own Issues stay, and only the deleted runs' ids leave them.
    * Last, and never fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps
    * its ring and book (a row ages out; the stamps, the records that count, go anyway).
@@ -2050,6 +2050,9 @@ export class AgentStore {
   private async removeRunHealth(runs: Set<string>, subject?: string): Promise<void> {
     for (const rid of runs) {
       try { await this.kv.delete?.(runStampKey(rid)); } catch { /* the 30-day sweep takes it */ }
+    }
+    if (subject?.startsWith("bot:")) {
+      try { await this.kv.delete?.(alertBotKey(subject.slice(4))); } catch { /* a bot's alert state is a few numbers: left behind, never read again */ }
     }
     try {
       await updateKvAtomic<Ring>(this.kv, RING_KEY, (cur) => {

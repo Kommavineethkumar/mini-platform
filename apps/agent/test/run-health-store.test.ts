@@ -520,6 +520,36 @@ describe("deleting a chat removes its run-health records", () => {
     expect((await readIssues(kv)).issues[0]?.runIds).toEqual(["q1", "q2"]);
   });
 
+  it("deleting a bot removes its alert state and leaves another bot's and the device's", async () => {
+    const { kv, store } = await setup();
+    await store.saveConversation(bot("b2"));
+    await kv.set(alertBotKey("b1"), { v: 1 });
+    await kv.set(alertBotKey("b2"), { v: 1 });
+    await kv.set(ALERT_DEVICE_KEY, 5);
+    await store.deleteConversation("b1");
+    expect(kv.data.has(alertBotKey("b1"))).toBe(false);
+    expect(kv.data.has(alertBotKey("b2"))).toBe(true);
+    expect(kv.data.has(ALERT_DEVICE_KEY)).toBe(true);
+  });
+
+  it("a refused alert-state delete does not fail the bot's deletion", async () => {
+    class RefusingKv extends MemoryKv {
+      override async delete(key: string): Promise<void> {
+        if (key.startsWith("rh:alert:")) throw new Error("storage refuses");
+        return super.delete(key);
+      }
+    }
+    const kv = new RefusingKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(runStampKey("r1"), { runId: "r1" });
+    await kv.set(alertBotKey("b1"), { v: 1 });
+    await store.deleteConversation("b1");
+    expect(await store.isDeleted("b1")).toBe(true);
+    expect(stampKeys(kv)).toEqual([]);
+  });
+
   it("a chats Issue loses the deleted runs' ids and keeps the rest", async () => {
     const { kv, store } = await stampedTwoChats();
     await kv.set(ISSUES_KEY, { v: 1, issues: [issueOf("chats", ["x1", "y9"]), issueOf("bot:b1", ["r1", "r2"])] });
