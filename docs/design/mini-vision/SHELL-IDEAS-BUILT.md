@@ -4548,3 +4548,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the vision's swipe to open the sheet and its colour or emoji for a new stack are not built (the Browser picks the
   group's colour); renaming a stack in place still has no sidebar command. Picking works in the rows drawn by the shared
   `EntryRow`; rows a layout draws its own way (a pile's header, Thread's own rows) do not pick. Not looked at in a running Mini window. BUILD.md's three rows still say Partial.
+
+## Flows ENG-03 and ENG-06: what a switch moved and skipped, and "Always open this site in …" on the engine question (`browse.html#flow=ENG-03`, `#flow=ENG-06`; on by default, no Labs entry)
+
+- What was there on main (BUILD.md's "Partial" was right for both): ENG-03's host half is complete. `POST /api/v1/engines/switch`
+  starts the new engine first and answers `cookies: {moved, skipped}` (skipped counts cookies the new engine refused, and a whole
+  profile's list when it could not be added), `notMoved` (the kinds of site storage that never move) and `warnings`
+  (crates/mini-host/src/engines/mod.rs `switch`). The shell read only `moved`, and only when it was above 0
+  (`switchToast`). ENG-06: the Browser's question before a site rule opens a tab in another engine (pages.ts `needsAsk`, only
+  when a rule exists and "Ask before opening a tab in another engine" is on) offered "Open in Chromium" for this tab and "Open
+  here"; nothing let the person say "always, stop asking" for a site.
+- Built, ENG-03: after a switch Settings › Browser engine shows one line under the default engine (`role="status"`), from the
+  host's own counts and shown also when nothing moved: "Switched to Chromium. Moved 412 cookies; 9 skipped. Not moved: local
+  storage, IndexedDB, service workers and cache." / "No cookies moved; 12 skipped." The toast now says "Default engine is now
+  Chromium. Open tabs keep their engine." (the mock's last step). Use Built-in says "Cookies were not carried over." (it asks
+  for none). Nothing is worked out in the shell: a count the host does not send is said to be missing ("Mini did not say how
+  many were skipped"). First run's switch-when-downloaded toast uses the same line.
+- Built, ENG-06: the question now has three answers: "Open in Chromium once" (this tab, as before), "Always open this site in
+  Chromium" and "Stay here" (was "Open here"). Always saves the site rule with the same `saveRule` the site menu uses (under the
+  host whose rule applied, so a parent-domain rule is not duplicated), so it shows in Settings › Engine per site (ENG-07) and in
+  the site menu's "Stop opening … in …", and records the answer in the Browser's own storage.kv (`browser.siteEnginesAlways`,
+  host -> engine, per workspace). That site then opens there without asking, in every tab. The answer counts only while the same
+  rule still names the same engine: removing the rule (site menu or Settings) or pointing it at another engine drops it, and the
+  question comes back. A toast says how to undo it. Not offered in a private tab (nothing about a private tab is kept); a failed
+  save opens the tab there once and says the question will come back.
+- On by default: both use only what the host already does (no Rust change); the counts are read from the local host's answer
+  and the answer is kept in the Browser's local storage, so nothing new leaves the device; the agent gets nothing (no action or
+  capability was added; the question is person-only Browser UI). ENG-07's list and ENG-08 behave as before.
+- Code: ui/shell/src/pages/settings/engineLogic.ts (`switchResultLine`, replacing `switchToast`), engine.tsx (the result line,
+  the toggle's help), engineLive.ts (the watcher's toast); apps/browser/src/engines/model.ts (`ruleHostOf`, `alwaysFor`,
+  `staleAlways`), engines/registry.ts (`alwaysRules`, `loadAlways`, `alwaysOpen`, `alwaysSite`; `saveRule` and `loadRules` drop
+  answers whose rule changed; the `storage.changed` listener re-reads the answers), core/types.ts (`KV.siteEnginesAlways`),
+  pages.ts (`askFor`, `alwaysEngine`), ui/PageNotes.tsx (`EngineAskNote`, `PageNote`'s third button), ui/Main.tsx, main.tsx.
+- Tests: ui/shell/src/pages/tests/engines.test.ts (the line's wording: moved and skipped, nothing moved, none asked for, a
+  missing count, unknown storage kinds; the watcher), engines.ui.test.ts (the line after a switch, and when nothing moved);
+  apps/browser/src/engines/model.test.ts (rule host, when the answer counts, stale answers), engines/registry.test.ts (Always
+  saves both, a changed or removed rule drops the answer, a refused save claims nothing, re-read on another view's write),
+  pages.engines.test.ts (Always opens now and no question in another tab, the question back once the answer goes, a private
+  tab keeps nothing), ui/PageNotes.engineAsk.test.tsx (the three buttons, none in a private tab).
+- Left: the mock's "Cookies moved" step is a line, not a separate card with "Save setting" (the host saves the setting in the
+  same call); the host gives no per-site count ("for 38 sites") or reason for a skip ("expired or from private tabs"), so neither
+  is shown. The vision's "This site works best in Chromium" question for a site with no rule (compatibility hints) is not built:
+  nothing in the repo knows which sites need which engine. No "Undo for 30 days" (remove the rule instead). Settings' ENG-07
+  list does not say which rules skip the question. Not looked at in a running Mini window. BUILD.md's two rows still say Partial.

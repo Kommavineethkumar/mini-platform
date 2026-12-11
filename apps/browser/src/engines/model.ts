@@ -216,6 +216,33 @@ export function needsAsk(t: Target, host: string, ask: boolean, declined: Readon
   return { engine: t.id, host };
 }
 
+/** The host whose rule applies to this address (the exact host, else the closest parent domain with a rule), as `ruleFor` finds it. */
+export function ruleHostOf(rules: SiteRules, url: string): string | undefined {
+  let host = siteOf(url);
+  while (host) {
+    if (rules[host]) return host;
+    const dot = host.indexOf(".");
+    if (dot < 0 || host.indexOf(".", dot + 1) < 0) return undefined;
+    host = host.slice(dot + 1);
+  }
+  return undefined;
+}
+
+/**
+ * Whether the person answered "Always open this site in …" on the question for the rule that sends this address to `engine`
+ * (ENG-06). `always` is host -> the engine they agreed to; it counts only while that same rule still names that same engine, so
+ * removing the rule (site menu or Settings) or pointing it at another engine brings the question back.
+ */
+export function alwaysFor(rules: SiteRules, always: SiteRules, url: string, engine: string | undefined): boolean {
+  const host = ruleHostOf(rules, url);
+  return !!engine && !!host && rules[host] === engine && always[host] === engine;
+}
+
+/** Answers on `always` whose rule is gone or now names another engine. */
+export function staleAlways(rules: SiteRules, always: SiteRules): string[] {
+  return Object.keys(always).filter((h) => rules[h] !== always[h]);
+}
+
 // ---------------------------------------------------------------- an engine that would not start
 
 /**
