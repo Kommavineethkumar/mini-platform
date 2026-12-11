@@ -318,7 +318,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<InviteAttempt[] | null>(null);
-  const [saved, setSaved] = useState<InviteBatch | null>(null);
+  const [saved, paintSaved] = useState<InviteBatch | null>(null);
+  const visibleSaved = useRef<InviteBatch | null>(null);
+  const setSaved = (next: InviteBatch | null) => {
+    visibleSaved.current = next;
+    paintSaved(next);
+  };
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [contextMoved, setContextMoved] = useState(false);
   const originalScope = useRef(scope);
@@ -352,7 +357,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
   const close = () => {
     if (running.current || disposed.current) return;
-    if (checkOnly) { setSaved(null); setChecks({}); setSendError(null); }
+    if (checkOnly) {
+      if (!saved || visibleSaved.current !== saved) return;
+      setSaved(null); setChecks({}); setSendError(null);
+    }
     else {
       disposed.current = true;
       onClose();
@@ -508,7 +516,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
   const readSaved = async (operation: string) => {
     const shown = saved;
-    if (!shown || !begin()) return;
+    if (!shown || visibleSaved.current !== shown || !begin()) return;
     let notice = "";
     try {
       if (!await checkActor()) throw new Error("The Portal account or permission changed.");
@@ -560,7 +568,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     finally { if (isCurrent() && notice) setChecks(prev => ({ ...prev, [operation]: notice })); end(); }
   };
   const forget = async (record: InviteBatch | undefined, closeAfter: boolean) => {
-    if (!record || !begin()) return;
+    if (!record || (!closeAfter && visibleSaved.current !== record) || !begin()) return;
     try {
       if (!await checkActor()) throw new Error("The Portal account or permission changed.");
       const removed = await journal().discard(record);
