@@ -26,17 +26,18 @@
 // and forgetting, like `lookingAgain`.
 import { computed, effect, signal } from "@preact/signals";
 import {
-  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf,
+  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf, snapshotKey,
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
+import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
 import { gapStops, type GapStop } from "./core/lookAgainGaps";
 import { extractFromHtml } from "./core/reader";
 import type { ReturnState } from "./core/lookAgainPlace";
-import type { Tab } from "./core/types";
+import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
 import { ready, settings, tabs } from "./state";
 
@@ -113,6 +114,17 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       if (pr && pr.url === u && (pr.profile ?? "") === (profile ?? "")) placeReturn.value = null;
       tell((l) => l.forgot?.((url2, p2) => url2 === u && (p2 ?? "") === (profile ?? "")));
     },
+    async forgetRows(drop) {
+      const gone = await s.forgetRows(drop);
+      const ks = new Set(gone);
+      if (ks.size) dropForgotten((u, p) => ks.has(snapshotKey(u, p)));
+      return gone;
+    },
+    async forgetProfile(profile) {
+      const n = await s.forgetProfile(profile);
+      dropForgotten((_u, p) => (p ?? "") === profile);
+      return n;
+    },
     async forgetAll() {
       await s.forgetAll();
       changeNotes.value = {};
@@ -124,8 +136,68 @@ function withNotes(s: SnapshotStore): SnapshotStore {
     },
   };
 }
+/** Kept pages went (`match` says which): their change chips, Look again offers, marks and return notes go with them. */
+function dropForgotten(match: (url: string, profile: string | undefined) => boolean) {
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (match(n.url, n.profile)) dropNote(id, true);
+  dropKept((k) => match(k.url, k.profile));
+  const pr = placeReturn.peek();
+  if (pr && match(pr.url, pr.profile)) placeReturn.value = null;
+  tell((l) => l.forgot?.(match));
+}
+
+// ---------------------------------------------------------------- kept text goes with its history (core/lookAgainHistoryTie.ts)
+
+let tieTimer: ReturnType<typeof setTimeout> | null = null;
+let tieRunning: Promise<number> | null = null;
+let tieLast = -Infinity;
+/** The Browser coming to the front runs the check at most this often. */
+export const TIE_EVERY_MS = 20_000;
+
+/**
+ * Forget the kept pages whose visits are gone from the Browser's history list (deleted in Settings, aged out by the host's history
+ * retention, a project profile cleared). Reads the list as stored, not as this view last saw it, since the deletion may have been
+ * made elsewhere. A page read in the last minute is asked about again a minute later. Answers how many pages went.
+ */
+export function tieToHistory(now: () => number = Date.now): Promise<number> {
+  if (tieRunning) return tieRunning;
+  tieLast = now();
+  const run = (async () => {
+    const book = visitBook(await kvNow().get<unknown>(KV.history));
+    if (!book) return 0;
+    const t = now();
+    let wait = false;
+    const gone = await snapshots().forgetRows((row) => {
+      const v = tieVerdict(row, book, t);
+      if (v === "wait") wait = true;
+      return v === "forget";
+    });
+    if (wait && !tieTimer) tieTimer = setTimeout(() => { tieTimer = null; void tieToHistory(now).catch(() => {}); }, HISTORY_TIE_GRACE_MS);
+    return gone.length;
+  })();
+  tieRunning = run;
+  const done = () => { if (tieRunning === run) tieRunning = null; };
+  run.then(done, done);
+  return run;
+}
+
+/** The Browser came to the front (shown again, or focused): check against History, at most every TIE_EVERY_MS. */
+function tieOnReturn() {
+  if (!ready.peek() || !lookAgainOn.peek()) return;
+  if (Date.now() - tieLast < TIE_EVERY_MS) return;
+  void tieToHistory().catch(() => {});
+}
+
+/** Tests: start the history check afresh. */
+export function resetTieForTests(): void {
+  if (tieTimer) clearTimeout(tieTimer);
+  tieTimer = null;
+  tieRunning = null;
+  tieLast = -Infinity;
+}
+
 /** Tests: start again with another kv (and, optionally, a clock). */
 export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
+  resetTieForTests();
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
   changeNotes.value = {};
@@ -571,7 +643,13 @@ export function startLookAgain(): () => void {
     const on = lookAgainOn.value;
     const was = last;
     last = on;
-    if (on) { void loadNeverList(); void snapshots().expireStored().catch(() => {}); return; }
+    if (on) {
+      void loadNeverList();
+      // At start-up and when the switch goes on: what is past 30 days goes, then what History no longer has a visit for.
+      void snapshots().expireStored().catch(() => 0).then(() => tieToHistory()).catch(() => {});
+      return;
+    }
+    if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
     changeNotes.value = {};
@@ -583,5 +661,14 @@ export function startLookAgain(): () => void {
     tell((l) => l.forgot?.(() => true));
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
-  return () => { stopMarks(); stop(); };
+  // History may have been deleted elsewhere while the Browser was behind (Settings › Privacy): check when it comes back.
+  const offVisible = mini.on?.("visibility", (v: unknown) => { if (v === true || (v as { visible?: unknown } | null)?.visible === true) tieOnReturn(); });
+  const onFocus = () => tieOnReturn();
+  if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
+  return () => {
+    stopMarks(); stop();
+    if (typeof offVisible === "function") offVisible();
+    if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
+    if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
+  };
 }
