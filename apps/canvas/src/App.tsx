@@ -835,7 +835,6 @@ export function App() {
   // its own edits back. With the lab off the shell sends nothing (or `{ on: false }`) and none of this shows.
   const surfaceApi = (): typeof mini.surface | undefined => { try { return (mini as { surface?: typeof mini.surface }).surface; } catch { return undefined; } };
   const [surf, setSurf] = useState<SurfaceState>({ on: false, objects: [] });
-  const surfRef = useRef(surf); surfRef.current = surf;
   /** Per object, the text last agreed on; per sticky, text being written into it now; stickies seen on this board (to tell a delete). */
   const surfSync = useRef({ base: new Map<string, string>(), applying: new Map<string, string>(), present: new Set<string>(), board: "", undoable: new Map<string, string>() });
   /** A sticky a view param asked to show before the board had it. */
