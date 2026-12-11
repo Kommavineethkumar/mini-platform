@@ -1857,6 +1857,7 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       toast(text, {
         action: label,
+        ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
         ...(undo?.action ? { undo: true } : {}),
