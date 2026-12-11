@@ -42,12 +42,13 @@ export function litRange(text: string, pos: number, end = pos): { from: number; 
   for (const l of lines) { starts.push(at); at += l.length + 1; }
   const a = Math.max(0, Math.min(lines.length - 1, lineOf(text, Math.max(0, Math.min(text.length, pos)))));
   const b = Math.max(a, Math.min(lines.length - 1, lineOf(text, Math.max(0, Math.min(text.length, end)))));
-  const stop = (i: number) => blank(lines[i]!) || HEADING_LINE.test(lines[i]!);
+  const line = (i: number) => lines[i] ?? "";
+  const stop = (i: number) => blank(line(i)) || HEADING_LINE.test(line(i));
   let first = a;
-  if (!HEADING_LINE.test(lines[a]!)) while (first > 0 && !stop(first - 1)) first--;
+  if (!HEADING_LINE.test(line(a))) while (first > 0 && !stop(first - 1)) first--;
   let last = b;
-  if (!HEADING_LINE.test(lines[b]!)) while (last < lines.length - 1 && !stop(last + 1)) last++;
-  return { from: starts[first]!, to: starts[last]! + lines[last]!.length };
+  if (!HEADING_LINE.test(line(b))) while (last < lines.length - 1 && !stop(last + 1)) last++;
+  return { from: starts[first] ?? 0, to: (starts[last] ?? 0) + line(last).length };
 }
 
 /** The Preview block that holds note line `line`: the last block (innermost, in document order) starting at or above it. */
@@ -113,7 +114,7 @@ export function lightPlace(text: string, pos: number, end: number, ta: HTMLTextA
     box.style.top = `${rect.top}px`;
     box.style.width = `${rect.width}px`;
     box.style.height = `${rect.height}px`;
-    (ta!.ownerDocument.body ?? document.body).appendChild(box);
+    (ta?.ownerDocument.body ?? document.body).appendChild(box);
   }
   block?.setAttribute(PLACE_LIT_ATTR, "on");
   const timers: ReturnType<typeof setTimeout>[] = [];

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { endPopupFroms, MAX_POPUP_FROMS, notePopupIn, popupFromLine, popupNote } from "./askPopup";
 
 const used = (name: string) => ({ kind: "element" as const, name });
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 
 describe("the pop-up note", () => {
   it("names the control the person used, on the tab in front", () => {
@@ -32,14 +33,14 @@ describe("where a pop-up tab came from", () => {
   it("keeps the control as a label, with who used it", () => {
     const a = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: used("Directions"), agent: false, private: false }, 5);
     expect(a).toEqual([{ tabId: "t2", opener: "news.example", at: 5, from: { kind: "control", name: "Directions" } }]);
-    expect(popupFromLine(a[0]!)).toBe("Opened by news.example when you used “Directions”");
+    expect(popupFromLine(must(a[0]))).toBe("Opened by news.example when you used “Directions”");
     const b = notePopupIn([], { tabId: "t3", opener: "shop.example", anchor: used("Checkout"), agent: true, private: false }, 6);
-    expect(popupFromLine(b[0]!)).toBe("Opened by shop.example when the agent used “Checkout”");
+    expect(popupFromLine(must(b[0]))).toBe("Opened by shop.example when the agent used “Checkout”");
   });
   it("says so when nothing was found", () => {
     const a = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: null, agent: false, private: false }, 5);
-    expect(a[0]!.from).toBeUndefined();
-    expect(popupFromLine(a[0]!)).toBe("Opened by news.example. Mini couldn't tell which part of the page did.");
+    expect(must(a[0]).from).toBeUndefined();
+    expect(popupFromLine(must(a[0]))).toBe("Opened by news.example. Mini couldn't tell which part of the page did.");
   });
   it("keeps nothing for a private tab or a page with no host", () => {
     const none: never[] = [];
@@ -52,7 +53,7 @@ describe("where a pop-up tab came from", () => {
     expect(a.map((x) => x.opener)).toEqual(["b.example"]);
     for (let i = 0; i < MAX_POPUP_FROMS + 5; i++) a = notePopupIn(a, { tabId: `n${i}`, opener: "c.example", anchor: null, agent: false, private: false }, i);
     expect(a).toHaveLength(MAX_POPUP_FROMS);
-    expect(a[a.length - 1]!.tabId).toBe(`n${MAX_POPUP_FROMS + 4}`);
+    expect(a.at(-1)?.tabId).toBe(`n${MAX_POPUP_FROMS + 4}`);
   });
   it("goes when its tab closes, and stays the same array otherwise", () => {
     const a = notePopupIn([], { tabId: "t2", opener: "news.example", anchor: null, agent: false, private: false }, 1);

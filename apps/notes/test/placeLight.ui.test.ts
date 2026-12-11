@@ -32,7 +32,8 @@ describe("going back to a note's place lights its paragraph", () => {
     expect(lightPlace(TEXT, pos, pos, ta, preview, caretTop)).toBe(true);
     expect(lit()?.textContent).toBe("First line. Second line.");
     expect(lit()?.getAttribute("data-place-lit")).toBe("on");
-    const b = box()!;
+    const b = box();
+    if (!b) throw new Error("missing lit box");
     expect(b.getAttribute("aria-hidden")).toBe("true");
     // Lines 3 and 4 (20px each), from the text box's top at 100, two pixels out on each side.
     expect([b.style.top, b.style.height]).toEqual(["158px", "44px"]);

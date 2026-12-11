@@ -657,20 +657,22 @@ describe("pop-ups, downloads, prompts", () => {
     live.toasts.value = [];
     S.settings.value = { ...S.settings.value, labsAskWhere: true };
     const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Directions", vw: 800, vh: 600 }));
-    (wv as any).anchor = anchor;
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
     try {
       await open("a", "https://a.example/");
       await vi.waitFor(() => expect(handler).toBeTruthy());
       emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://maps.example/route" });
       await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://maps.example/route")).toBe(true));
-      const pop = S.tabs.value.tabs.find((t) => t.url === "https://maps.example/route")!;
+      const pop = S.tabs.value.tabs.find((t) => t.url === "https://maps.example/route");
+      if (!pop) throw new Error("missing pop-up tab");
       expect(S.tabs.value.activeId).toBe(pop.id);
       await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Opened maps.example in a new tab, from “Directions” on a.example."));
       expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
-      expect(live.toasts.value.at(-1)!.action?.label).toBe("Back");
+      expect(live.toasts.value.at(-1)?.action?.label).toBe("Back");
       expect(W.popupFromOf(pop.id)).toMatchObject({ opener: "a.example", from: { kind: "control", name: "Directions" } });
     } finally {
-      delete (wv as any).anchor;
+      delete withAnchor.anchor;
       S.settings.value = { ...S.settings.value, labsAskWhere: false };
     }
   });

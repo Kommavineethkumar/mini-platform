@@ -51,7 +51,7 @@ export function popupNote(n: PopupNote): string {
 /** Site information's line on the pop-up tab: "Opened by news.example when you used “Directions”". */
 export function popupFromLine(p: Pick<PopupFrom, "opener" | "from">): string {
   const by = p.opener || "another page";
-  if (!p.from || p.from.kind !== "control") return `Opened by ${by}. Mini couldn't tell which part of the page did.`;
+  if (p.from?.kind !== "control") return `Opened by ${by}. Mini couldn't tell which part of the page did.`;
   const who = p.from.agent ? "the agent" : "you";
   return `Opened by ${by} when ${who} used ${quoted(p.from.name)}`;
 }

@@ -62,9 +62,10 @@ describe("settled lines as Island app entries", () => {
       key: settledKey("req_1"), appId: SETTLED_APP, appName: "Mini", kind: "generic", priority: "low", icon: "check", tint: "ok",
       title: "You allowed a request from Release bot on your phone: git push to harbour/api.", endedAt: T0, stale: false,
     });
-    expect(a!.actions).toBeUndefined();
-    expect(settledIdOf(a!.key)).toBe("req_1");
-    expect(a!.key.endsWith("/@island")).toBe(false);
+    if (!a) throw new Error("missing settled entry");
+    expect(a.actions).toBeUndefined();
+    expect(settledIdOf(a.key)).toBe("req_1");
+    expect(a.key.endsWith("/@island")).toBe(false);
   });
 
   it("tint by how it ended, newest first, and say only where while someone else may be looking", () => {
@@ -101,8 +102,8 @@ describe("settled lines as Island app entries", () => {
     const stop = watchSettledExpiry();
     noteSettled(line({ id: "a", at: T0 - 14 * MIN }));
     noteSettled(line({ id: "b", at: T0 }));
-    const seen: string[][] = [];
-    const stopRead = effect(() => { seen.push(islandSettled().map((a) => settledIdOf(a.key)!)); });
+    const seen: (string | null)[][] = [];
+    const stopRead = effect(() => { seen.push(islandSettled().map((a) => settledIdOf(a.key))); });
     expect(seen.at(-1)).toEqual(["b", "a"]);
     vi.advanceTimersByTime(MIN + 100);
     expect(seen.at(-1)).toEqual(["b"]);

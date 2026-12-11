@@ -27,6 +27,7 @@ const W = await import("../askWhere");
 
 const opener = { id: "t1", url: "https://www.news.example/story", private: false, agent: false };
 const name = (p: string) => p;
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const pressed = (n: string) => ({ kind: "element", box: { x: 10, y: 10, w: 80, h: 24 }, name: n, vw: 800, vh: 600 });
 const event = (over: Partial<Parameters<typeof notePopup>[0]> = {}) => ({
   opener, tabId: "t2", url: "https://maps.example/route", front: true, plain: "maps.example opened in a new tab", action: { label: "Back", run: () => {} }, at: Date.now(), ...over,
@@ -58,28 +59,28 @@ describe("the note a pop-up leaves", () => {
     const toast = vi.fn();
     await notePopup(event({ front: false }), { run, engine: async () => ({ kind: "none", armed: true }), toast });
     expect(run).not.toHaveBeenCalled();
-    expect(toast.mock.calls[0]![0]).toBe("news.example opened maps.example in the background. Mini couldn't tell which part of the page did.");
-    expect(W.popupFroms.value[0]!.from).toBeUndefined();
+    expect(toast.mock.calls[0]?.[0]).toBe("news.example opened maps.example in the background. Mini couldn't tell which part of the page did.");
+    expect(must(W.popupFroms.value[0], "kept entry").from).toBeUndefined();
   });
 
   it("falls back to the page-script guess where the engine has no op", async () => {
     const run = vi.fn(async (_t: string, script: string) => { expect(script).toContain("DRAW=false"); return pressed("Book now"); });
     const toast = vi.fn();
     await notePopup(event({ url: "https://news.example/book" }), { run, engine: async () => { throw new Error("unknown op"); }, toast });
-    expect(toast.mock.calls[0]![0]).toBe("Opened another news.example page in a new tab, from “Book now” on news.example.");
+    expect(toast.mock.calls[0]?.[0]).toBe("Opened another news.example page in a new tab, from “Book now” on news.example.");
   });
 
   it("does not wait long for a slow page", async () => {
     const toast = vi.fn();
     await notePopup(event(), { run: () => new Promise(() => {}), engine: () => new Promise(() => {}), toast }, 20);
-    expect(toast.mock.calls[0]![0]).toContain("Mini couldn't tell which part of the page did.");
+    expect(toast.mock.calls[0]?.[0]).toContain("Mini couldn't tell which part of the page did.");
   });
 
   it("names the agent on its own tab", async () => {
     const toast = vi.fn();
     await notePopup(event({ opener: { ...opener, agent: true }, front: false }), { run: async () => null, engine: async () => pressed("Checkout"), toast });
-    expect(toast.mock.calls[0]![0]).toBe("news.example opened maps.example in the background when the agent used “Checkout”.");
-    expect(W.popupFroms.value[0]!.from).toEqual({ kind: "control", name: "Checkout", agent: true });
+    expect(toast.mock.calls[0]?.[0]).toBe("news.example opened maps.example in the background when the agent used “Checkout”.");
+    expect(W.popupFroms.value[0]?.from).toEqual({ kind: "control", name: "Checkout", agent: true });
   });
 
   it("keeps nothing for a private tab or one that already closed", async () => {
