@@ -93,6 +93,46 @@ Each section follows this shape:
   In the phase 0 spike list, "The Browser action set and the size of the `pages.ts` seam" is answered: 26 of 31
   actions, and no seam.
 
+## 3. Can a Browser page be shown inside the Agent's view?
+
+- Method: the same desktop and profile as section 2. The plan's throwaway prototype (`__embedSpike` and
+  `WatchSpike`) was not written. The host's native-page calls (`POST /api/v1/cap/host.webview/*`) were driven
+  directly instead, with frame tokens asked for through `POST /api/v1/apps/{id}/token` using the shell token.
+  That exercises the same host layer and adds no code. The screen was captured after each step.
+- Result (run):
+
+  | Step | Result |
+  |---|---|
+  | Browser, with its own token, sets bounds on its page and shows it while Agent's Run view is in front | 200. The page is drawn in that rectangle, over Agent's view |
+  | Agent asks for the list of native pages | 403 `capability_not_declared`: "Agent did not declare host.webview in its manifest." |
+  | A Browser token for one view instance moves a page owned by another | 403 `forbidden`: "That page belongs to another view instance." |
+  | `adopt`, with a Browser token tied to Agent's view instance | 200, `adopted: true`. After it only that token can move the page |
+  | The view under the page is changed from Run to Tasks | The page stays where it was and covers the new view. Nothing hides it |
+  | Agent's view is popped out to its own window | The page stays in the main window |
+  | `adopt`, with a Browser token naming Agent's popped-out window | 403 `forbidden`: "That window belongs to another app." |
+  | `adopt` with a Browser token naming a second pop-out window id | 200, `adopted: false`. The page did not move. The code's reason for this case is `cross_window` (`crates/mini-desktop/src/registry.rs:237`) |
+  | `create`, with a Browser token naming Agent's popped-out window | 403 `forbidden`: "That window belongs to another app." |
+  | `capture` of the page | 500: "The capture is not a PNG." in this debug build |
+
+- What this shows. The native layer can already draw a provider's page in any rectangle of the main window,
+  whichever view is in front. A page is tied to an app and a view instance, and only the shell can issue a
+  token for that pair. Three things do not exist: a way for a consumer to ask for a provider's page, any tie
+  between the page and the consumer's rectangle once it is placed, and a move to another window.
+- Not checked: resizing the window and scrolling the consumer's view under the page, and a consumer menu opened
+  over the page. The view change above already shows the page does not follow its surroundings.
+- Decision: go with change — embedding is feasible on the native-page layer that exists, and the missing part is
+  a broker in the host, not in the shell alone. The broker has to: (1) accept a consumer's request for a
+  provider's page in a rectangle; (2) create or adopt the page for the provider under the consumer's view
+  instance; (3) keep the page's bounds and visibility in step with the consumer's frame, hiding it when the view
+  changes or something is drawn over it; (4) refuse a popped-out consumer, or create the page again in that
+  window, since a page cannot cross windows.
+- Changes to the spec: section 6 "Capability and UI sharing", "Showing UI parts", add: "Run in phase 0 (findings,
+  section 3): the host already draws a provider's native page in a rectangle of another app's view, but only for
+  the provider, and the page neither follows the consumer's view nor moves to a popped-out window. The broker is
+  therefore host-side: it places the page for the provider under the consumer's view instance, keeps its bounds
+  and visibility in step with the consumer's frame, and refuses a popped-out consumer in the first version." In
+  the phase 0 spike list, the embed bullet is answered: it can be placed, and it does not survive a pop-out.
+
 ## 5. What breaks when Browser, Agent or Canvas is the only app installed?
 
 Status: script half done. The on-screen half (plan step 4: open each app in a desktop build on the alone profile
