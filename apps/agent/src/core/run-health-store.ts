@@ -90,7 +90,7 @@ export async function stampRun(
 
     // A backfilled run from before the last "Clear run health data": a Clear may have landed while the three writes above were in flight.
     if (opts.backfilled && run.startedAt < (await readFloor(kv))) {
-      await takeBack(kv, run, facts.subject);
+      await takeBack(kv, run, undefined);
       return "skipped_cleared";
     }
     // The chat may have been deleted while this ran (its deletion's clean-up may have run before these writes landed): its
@@ -105,11 +105,15 @@ export async function stampRun(
   }
 }
 
-/** Removes what `stampRun` wrote for `run`: its stamp, its ring row, its run id in the book. Best effort: a row left behind ages out; the stamp, the record that counts, goes first. */
-async function takeBack(kv: KvStore, run: Run, subject: string): Promise<void> {
+/**
+ * Removes what `stampRun` wrote for `run`: its stamp, its ring row, its run id in the book. Best effort: a row left behind ages
+ * out; the stamp, the record that counts, goes first. With a `subject` (a deleted chat) every Issue of that bot goes too; without
+ * one (a Clear) only this run's own mark goes, so an Issue a later run of the same bot opened is left alone.
+ */
+async function takeBack(kv: KvStore, run: Run, subject: string | undefined): Promise<void> {
   await drop(kv, runStampKey(run.id)).catch(() => undefined);
   const ids = new Set([run.id]);
-  const bot = subject.startsWith("bot:") ? subject : undefined;
+  const bot = subject?.startsWith("bot:") ? subject : undefined;
   try {
     await updateKvAtomic<Ring>(kv, RING_KEY, (cur) => {
       const ring = ringOf(cur);
@@ -117,7 +121,11 @@ async function takeBack(kv: KvStore, run: Run, subject: string): Promise<void> {
     });
     await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
       const book = bookOf(cur);
-      return book.issues.some((i) => i.subject === bot || i.runIds.includes(run.id)) ? bookWithoutRuns(book, ids, bot) : undefined;
+      if (!book.issues.some((i) => i.subject === bot || i.runIds.includes(run.id))) return undefined;
+      const trimmed = bookWithoutRuns(book, ids, bot);
+      // An Issue that only this run had hit goes with it; one other runs also hit keeps their ids.
+      const mine = new Set(book.issues.filter((i) => i.runIds.includes(run.id) && i.runIds.every((id) => id === run.id)).map((i) => i.fp));
+      return { ...trimmed, issues: trimmed.issues.filter((i) => !mine.has(i.fp)) };
     });
   } catch {
     // A row or run id left behind ages out (`ageDays`); the stamp, the record that counts, is already gone.

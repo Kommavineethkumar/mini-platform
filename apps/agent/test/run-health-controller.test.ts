@@ -2,6 +2,7 @@
 // Run health in the view (stage 2): the Noticed read, the Issue list, the person's choices, Clear, and the backfill sweep.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { THRESHOLDS } from "../src/core/run-health";
+import { FLOOR_KEY } from "../src/core/run-health-records";
 import type { Issue } from "../src/core/run-health-issues";
 import { ISSUES_KEY, RING_KEY, runStampKey, stampRun } from "../src/core/run-health-store";
 import { AgentStore, MemoryKv } from "../src/core/store";
@@ -509,5 +510,138 @@ describe("the real controller is wired", () => {
     s.emit("settings", { runHealth: false });
     expect(start).toHaveBeenCalledTimes(loadStarts + 1);
     expect(calls.filter((x) => (x as { op?: string }).op === "schedules")).toHaveLength(2);
+  });
+});
+
+// Stage 3, task 2: the sweep backs off from a run it cannot stamp, and a Clear is never undone by a pass or a read in flight.
+describe("the sweep and Clear (stage 3)", () => {
+  /** A promise the test settles by hand. */
+  const gate = <T>() => {
+    let release!: (v: T) => void;
+    const promise = new Promise<T>((r) => { release = r; });
+    return { promise, release };
+  };
+  const seen = (spy: { mock: { calls: unknown[][] } }, n = 1) => vi.waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(n));
+
+  it("backs off from runs it cannot stamp: no second pass after sweepMoreMs, one after sweepEveryMs, no new attempt", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const x = harness();
+    for (let i = 1; i <= 3; i++) await saved(x, `r${i}`, { startedAt: 1000 + i, endedAt: 1500 + i });
+    vi.spyOn(x.store, "getConversation").mockRejectedValue(new Error("bad"));
+    const read = vi.spyOn(x.store, "getRun");
+    const listed = vi.spyOn(x.store, "listRuns");
+    x.h.start();
+    await vi.advanceTimersByTimeAsync(THRESHOLDS.sweepDelayMs);
+    expect(listed).toHaveBeenCalledTimes(1);
+    const attempts = read.mock.calls.length;
+    expect(attempts).toBe(3);
+    await vi.advanceTimersByTimeAsync(THRESHOLDS.sweepMoreMs);
+    expect(listed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(THRESHOLDS.sweepEveryMs - THRESHOLDS.sweepMoreMs);
+    expect(listed).toHaveBeenCalledTimes(2);
+    expect(read.mock.calls.length).toBe(attempts);
+    x.h.stop();
+  });
+
+  it("Clear waits for a pass already running, and what that pass stamped does not survive it", async () => {
+    const x = harness();
+    await stamped(x, "r0", threeErrors);
+    expect(stampKeys(x)).toEqual([runStampKey("r0")]);
+    expect(x.kv.data.has(RING_KEY)).toBe(true);
+    await saved(x, "r1", { startedAt: 3000, endedAt: 4000 });
+    const real = x.store.getRun.bind(x.store);
+    const held = gate<void>();
+    const read = vi.spyOn(x.store, "getRun").mockImplementation(async (id) => { if (id === "r1") await held.promise; return real(id); });
+    const pass = x.h.sweep();
+    await seen(read);
+    const cleared = x.h.clearData();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(x.kv.data.has(FLOOR_KEY)).toBe(false);
+    held.release();
+    await pass;
+    expect(await cleared).toBe(true);
+    expect(stampKeys(x)).toEqual([]);
+    expect(x.kv.data.has(RING_KEY)).toBe(false);
+    expect(x.kv.data.has(ISSUES_KEY)).toBe(false);
+    expect(x.kv.data.has(FLOOR_KEY)).toBe(true);
+  });
+
+  it("a pass requested during Clear does nothing", async () => {
+    const x = harness();
+    await saved(x, "r1");
+    const real = x.store.listRuns.bind(x.store);
+    const held = gate<void>();
+    const listed = vi.spyOn(x.store, "listRuns").mockImplementation(async () => { await held.promise; return real(); });
+    const cleared = x.h.clearData();
+    await seen(listed);
+    expect(await x.h.sweep()).toBe(0);
+    expect(listed).toHaveBeenCalledTimes(1);
+    expect(stampKeys(x)).toEqual([]);
+    held.release();
+    await cleared;
+  });
+
+  it("two overlapping Clears: the first finishing does not re-open the sweep", async () => {
+    const x = harness();
+    await saved(x, "r1");
+    const real = x.store.listRuns.bind(x.store);
+    const holds = [gate<void>(), gate<void>()];
+    let n = 0;
+    const listed = vi.spyOn(x.store, "listRuns").mockImplementation(async () => { const g = holds[n++]; await g?.promise; return real(); });
+    const first = x.h.clearData();
+    const second = x.h.clearData();
+    await seen(listed, 2);
+    holds[0]?.release();
+    await first;
+    expect(await x.h.sweep()).toBe(0);
+    expect(listed).toHaveBeenCalledTimes(2);
+    expect(stampKeys(x)).toEqual([]);
+    holds[1]?.release();
+    await second;
+    vi.mocked(x.store.listRuns).mockImplementation(real);
+    await saved(x, "r2", { startedAt: 12_000, endedAt: 13_000 });
+    expect(await x.h.sweep()).toBe(1);
+  });
+
+  it("a stamp read that began before a Clear is not cached after it", async () => {
+    const x = harness();
+    const r = await stamped(x, "r1", threeErrors);
+    const real = x.kv.get.bind(x.kv);
+    const held = gate<void>();
+    let first = true;
+    const reads = vi.spyOn(x.kv, "get").mockImplementation((async (k: string) => {
+      if (k === runStampKey("r1") && first) { first = false; const v = await real(k); await held.promise; return v; }
+      return real(k);
+    }) as never);
+    const early = x.h.runNotice(r);
+    await seen(reads);
+    expect(await x.h.clearData()).toBe(true);
+    held.release();
+    await early;
+    const before = stampReads(reads, "r1");
+    expect(await x.h.runNotice(r)).toEqual({ state: "pending" });
+    expect(stampReads(reads, "r1")).toBe(before + 1);
+  });
+
+  it("an Issue-book read that began before a Clear is not cached after it", async () => {
+    const x = harness();
+    const r = await stamped(x, "r1", threeErrors);
+    // A muted Issue for the run's own hit silences its notice, for as long as that book is the one believed.
+    await x.kv.set(ISSUES_KEY, { v: 1, issues: [issueRec({ state: "muted", runIds: ["r1"] })] });
+    const real = x.kv.get.bind(x.kv);
+    const held = gate<void>();
+    let first = true;
+    const reads = vi.spyOn(x.kv, "get").mockImplementation((async (k: string) => {
+      if (k === ISSUES_KEY && first) { first = false; const v = await real(k); await held.promise; return v; }
+      return real(k);
+    }) as never);
+    const early = x.h.runNotice(r);
+    await vi.waitFor(() => expect(first).toBe(false));
+    expect(await x.h.clearData()).toBe(true);
+    await stampRun(x.store, x.kv, r, { now: () => 10_000 });
+    held.release();
+    expect((await early).state).toBe("none");
+    expect((await x.h.runNotice(r)).state).toBe("notice");
+    expect(reads).toHaveBeenCalled();
   });
 });

@@ -928,6 +928,66 @@ describe("a Clear that lands while a run is being stamped", () => {
     expect(kv.data.has(runStampKey("r1"))).toBe(false);
     expect((await readRing(kv)).rows).toEqual([]);
   });
+  it("backfillStamps reads the floor again per run: a Clear between two runs of one pass stops the rest, before any write", async () => {
+    const { kv, store } = await setup();
+    for (let i = 1; i <= 3; i++) await store.saveRun(run(`r${i}`, "b1", { startedAt: 1000 + i, endedAt: 1050 + i }));
+    const real = store.getRun.bind(store);
+    const reads = vi.spyOn(store, "getRun").mockImplementation(async (id) => {
+      const found = await real(id);
+      if (id === "r2") await kv.set(FLOOR_KEY, 5000);
+      return found;
+    });
+    const conv = vi.spyOn(store, "getConversation");
+    const out = await backfillStamps(store, kv, { now: () => 10_000 });
+    expect(reads).toHaveBeenCalledTimes(3);
+    expect(out).toEqual({ stamped: 1, skipped: 2 });
+    expect(kv.data.has(runStampKey("r1"))).toBe(true);
+    expect(kv.data.has(runStampKey("r2"))).toBe(false);
+    expect(kv.data.has(runStampKey("r3"))).toBe(false);
+    // r1 is the only run that reached `stampRun`; nothing was written, then taken back, for r2 or r3.
+    expect(conv).toHaveBeenCalledTimes(1);
+  });
+  it("a cleared run's records are taken back without touching an Issue a later run of the same bot opened", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    const later = openIssue({ subject: "bot:b1", runIds: ["post-clear"], fp: "bot:b1|run_failed|unknown" });
+    const real = store.isDeleted.bind(store);
+    vi.spyOn(store, "isDeleted").mockImplementation(async (id) => {
+      await kv.set(FLOOR_KEY, 5000);
+      await kv.set(ISSUES_KEY, { v: 1, issues: [...((await readIssues(kv)).issues), later] });
+      return real(id);
+    });
+    expect(await stampRun(store, kv, r, { backfilled: true })).toBe("skipped_cleared");
+    expect((await readIssues(kv)).issues).toEqual([later]);
+  });
+  it("a cleared run's own Issue goes with it, and a run id it shared with a later run is only unlinked", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    const mine = openIssue({ fp: "bot:b1|run_failed|a", runIds: ["r1"] });
+    const shared = openIssue({ fp: "bot:b1|run_failed|b", runIds: ["r1", "post-clear"] });
+    const real = store.isDeleted.bind(store);
+    vi.spyOn(store, "isDeleted").mockImplementation(async (id) => {
+      await kv.set(FLOOR_KEY, 5000);
+      await kv.set(ISSUES_KEY, { v: 1, issues: [mine, shared] });
+      return real(id);
+    });
+    expect(await stampRun(store, kv, r, { backfilled: true })).toBe("skipped_cleared");
+    expect((await readIssues(kv)).issues).toEqual([{ ...shared, runIds: ["post-clear"] }]);
+  });
+  it("a deleted chat still takes back every Issue of its bot", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    const other = openIssue({ subject: "bot:b1", runIds: ["r9"], fp: "bot:b1|run_failed|unknown" });
+    await kv.set(ISSUES_KEY, { v: 1, issues: [other] });
+    const real = store.isDeleted.bind(store);
+    let calls = 0;
+    vi.spyOn(store, "isDeleted").mockImplementation(async (id) => (++calls === 2 ? true : real(id)));
+    expect(await stampRun(store, kv, r)).toBe("skipped_deleted");
+    expect((await readIssues(kv)).issues).toEqual([]);
+  });
   it("clearRunHealth does not count a tombstoned stamp as removed", async () => {
     const { kv, store } = await setup();
     await store.saveRun(run("r1", "b1"));
