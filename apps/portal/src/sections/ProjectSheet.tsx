@@ -1,5 +1,6 @@
 // One project in a sheet: overview (progress, open tasks, members), check-ins and milestones, plus the header editor
 // for project managers, workspace admins and org admins (PORTAL_API § Project management, migration 9).
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, DateField, Dialog, Field, IconButton, KV, Pill, Section, SegBar, Select, Sheet, Tabs, TextArea, Who, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -86,10 +87,10 @@ function Overview({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | u
         ...(countsKnown ? [
           ["Open", <span class="num">{row.open}</span>],
           ["Overdue", <span class="num" style={{ color: row.overdue ? "var(--danger-ink)" : undefined }}>{row.overdue}</span>],
-        ] as [string, any][] : []),
+        ] as [string, ComponentChildren][] : []),
         ...(tasks !== undefined ? [
-          ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, any]] : []),
-          ["Assigned to you", <span class="num">{row.mineOpen}</span>] as [string, any],
+          ...(row.countsFrom === "tasks" ? [["Due this week", <span class="num">{row.dueSoon}</span>] as [string, ComponentChildren]] : []),
+          ["Assigned to you", <span class="num">{row.mineOpen}</span>] as [string, ComponentChildren],
         ] : []),
         ...(row.blocked ? [["Blocked", <span class="num">{row.blocked}</span>] as [string, any]] : []),
         ...(row.targetDate ? [["Target date", <span class="num" style={{ color: row.targetDate < today && row.open ? "var(--danger-ink)" : undefined }}>{day(row.targetDate)}</span>] as [string, any]] : []),
