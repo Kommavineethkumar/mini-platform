@@ -44,7 +44,7 @@ export function toastOpenRun(c: Pick<Controller, "mini">, text: string, runId: s
   try {
     const notify = c.mini.notify;
     if (typeof notify?.toast === "function") {
-      void Promise.resolve(notify.toast({ text, action: "Open", view: { viewId: "run", slot: "pane", params: { runId } } })).catch(() => {});
+      void Promise.resolve(notify.toast({ text, action: "Open", view: { viewId: "run", slot: "pane", params: { runId } }, deliver: true, ...(error ? { tone: "error" as const } : {}) })).catch(() => {});
       return;
     }
   } catch {

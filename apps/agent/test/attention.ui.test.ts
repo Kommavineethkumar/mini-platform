@@ -75,7 +75,7 @@ describe("a run that settles while the view is out of sight", () => {
     s.emit("visibility", false);
     s.send(run({}));
     s.send(run({ status: "error", endedAt: 5 }));
-    expect(s.opened).toEqual([{ text: "Book a table failed. Open it to see why.", action: "Open", view: { viewId: "run", slot: "pane", params: { runId: "r1" } } }]);
+    expect(s.opened).toEqual([{ text: "Book a table failed. Open it to see why.", action: "Open", view: { viewId: "run", slot: "pane", params: { runId: "r1" } }, deliver: true, tone: "error" }]);
     s.send(run({ id: "r2" }));
     s.send(run({ id: "r2", status: "stopped", endedAt: 9 }));
     expect(s.opened).toHaveLength(2);
@@ -93,6 +93,17 @@ describe("a run that settles while the view is out of sight", () => {
     s.send(run({ id: "r2" }));
     s.send(run({ id: "r2", status: "done", endedAt: DONE_TOAST_MIN_MS }));
     expect(s.opened.map((o) => (o as { text: string }).text)).toEqual(["Book a table is done."]);
+  });
+
+  it("asks for a native notification on every settled toast, and the error tone only on a failure", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.send(run({ id: "r1" }));
+    s.send(run({ id: "r1", status: "done", endedAt: DONE_TOAST_MIN_MS }));
+    s.send(run({ id: "r2" }));
+    s.send(run({ id: "r2", status: "waiting" }));
+    expect(s.opened).toMatchObject([{ deliver: true }, { deliver: true }]);
+    expect(s.opened.some((o) => "tone" in (o as object))).toBe(false);
   });
 
   it("stays quiet for a sub-agent's run", async () => {
