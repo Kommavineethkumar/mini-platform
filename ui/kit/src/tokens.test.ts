@@ -58,7 +58,10 @@ function token(theme: Theme, name: string, seen = 0): string {
   const v = themes[theme].get(name);
   if (v === undefined) throw new Error(`--${name} is not set in the ${theme} theme`);
   const ref = /^var\((--[\w-]+)\)$/.exec(v);
-  return ref && seen < 8 ? token(theme, present(ref[1]), seen + 1) : v;
+  if (ref && seen < 8) return token(theme, present(ref[1]), seen + 1);
+  // The materials are `rgb(var(--mat-rgb) / alpha)`: the channels are the theme's own, so a pack can tint all three at once.
+  const mixed = /^rgb\(var\((--[\w-]+)\) \/ ([\d.]+)\)$/.exec(v);
+  return mixed ? `rgba(${present(themes[theme].get(present(mixed[1]))).split(" ").join(",")},${present(mixed[2])})` : v;
 }
 function solid(theme: Theme, name: string): Rgb {
   const p = parseColor(token(theme, name));
@@ -198,6 +201,13 @@ describe("materials (NU9)", () => {
 
   // No blur is assumed: the blur may not be painted (native page views, headless WebKit), so the worst case behind a
   // glyph is a sharp black glyph on white or the reverse.
+  it("mixes all three tints from one --mat-rgb per theme, so a pack tints them with a single token and the fallbacks still win", () => {
+    for (const theme of ["light", "dark"] as const) {
+      expect(themes[theme].get("--mat-rgb"), theme).toMatch(/^\d{1,3} \d{1,3} \d{1,3}$/);
+      for (const level of LEVELS) expect(themes[theme].get(level), `${theme} ${level}`).toMatch(/^rgb\(var\(--mat-rgb\) \/ \.\d+\)$/);
+    }
+  });
+
   it("keeps text readable over any page with no blur: 4.5:1 for ink and muted text on every level", () => {
     const fails: string[] = [];
     for (const theme of ["light", "dark"] as const) {

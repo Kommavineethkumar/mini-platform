@@ -46,9 +46,11 @@
      with NO blur at all: CSS cannot tell whether a blur was actually painted (native page views on macOS sit outside it,
      headless WebKit reports support and draws none), so the tint alone keeps text 4.5:1 over black or white and keeps
      the page behind from reading through (tokens.test.ts). These are the levels the macOS app already used when lifted.
-     All of them turn opaque when transparency is reduced (the end of this file).
+     All of them turn opaque when transparency is reduced (the end of this file). The three are mixed from --mat-rgb (space-
+     separated channels), so a theme pack tints them by setting that one token; the reduced-transparency and Increase-contrast
+     fallbacks set the three tints themselves and so still win, whatever the pack says.
      Use: background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow). */
-  --mat-thin:rgba(250,250,252,.94); --mat-regular:rgba(250,250,252,.96); --mat-chrome:rgba(250,250,252,.97);
+  --mat-rgb:250 250 252; --mat-thin:rgb(var(--mat-rgb) / .94); --mat-regular:rgb(var(--mat-rgb) / .96); --mat-chrome:rgb(var(--mat-rgb) / .97);
   --mat-thin-filter:blur(14px) saturate(1.5); --mat-regular-filter:blur(16px) saturate(1.6); --mat-chrome-filter:blur(12px) saturate(1.3);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.4);
   --float-bg:var(--mat-thin);
@@ -106,7 +108,7 @@
   --pop-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.55),inset 0 1px 0 var(--highlight),0 22px 56px -16px rgba(0,0,0,.8);
   --win-shadow:0 0 0 1px rgba(255,255,255,.11),0 0 0 1.5px rgba(0,0,0,.6),inset 0 1px 0 var(--highlight),0 30px 70px -18px rgba(0,0,0,.85);
   --canvas-shadow:0 0 0 1px rgba(255,255,255,.09),inset 0 1px 0 rgba(255,255,255,.04);
-  --mat-thin:rgba(20,20,23,.94); --mat-regular:rgba(20,20,23,.96); --mat-chrome:rgba(20,20,23,.97);
+  --mat-rgb:20 20 23; --mat-thin:rgb(var(--mat-rgb) / .94); --mat-regular:rgb(var(--mat-rgb) / .96); --mat-chrome:rgb(var(--mat-rgb) / .97);
   --mat-rim:inset 0 1px 0 var(--highlight),inset 0 0 0 .5px rgba(255,255,255,.05);
   --float-bg:var(--mat-thin);
   --accent:var(--sys-accent); --on-accent:#ffffff; --link:#7aa7ff; --ink-fill:#f5f5f7; --on-ink:#111216;

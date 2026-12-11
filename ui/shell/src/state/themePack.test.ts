@@ -286,6 +286,34 @@ describe("the stylesheet", () => {
     expect(packTokens(p, "dark", { liquid: false, contrastMore: false })).toMatchObject({ sheet: p.dark.raised, hover: alphaOf(p.dark.ink, 0.045) });
   });
 
+  it("tints the translucent materials from the pack's popover surface by setting one token, never the tints themselves", () => {
+    const light = rule(':root:not(.dark)[data-theme-pack="night"]'), dark = rule(':root.dark[data-theme-pack="night"]');
+    const p = pack(changed(() => {}));
+    const channels = (hex: string) => parseColor(hex)?.rgb.map((n) => Math.round(n * 255)).join(" ");
+    expect(light).toContain(`--mat-rgb:${channels(p.light.raised)}`);
+    expect(dark).toContain(`--mat-rgb:${channels(p.dark.raised2)}`);
+    // A rule on the tints would out-rank the kit's reduced-transparency and Increase-contrast fallbacks (written as
+    // attributes, media queries and @supports blocks), so no rule of any pack may set them.
+    expect(css).not.toMatch(/--mat-(thin|regular|chrome)\s*:/);
+    expect(packTokens(p, "dark", { liquid: false, contrastMore: false })).toMatchObject({ "mat-rgb": channels(p.dark.raised2) });
+    const glass = pack(changed((f) => { f.theme.material = "any"; }));
+    expect(packTokens(glass, "dark", { liquid: true, contrastMore: false })).not.toHaveProperty("mat-rgb");
+  });
+
+  it("keeps ink readable on every shipped pack's material tint, with no blur, over a black or a white page", () => {
+    const fails: string[] = [];
+    for (const p of BUILTIN_PACKS) for (const mode of ["light", "dark"] as const) {
+      const base = packTokens(p, mode, { liquid: false, contrastMore: false });
+      const rgb = must(base["mat-rgb"]).split(" ").map((n) => Number(n) / 255) as [number, number, number];
+      const ink = must(parseColor(p[mode].ink)).rgb;
+      for (const alpha of [0.94, 0.96, 0.97]) for (const page of [[0, 0, 0], [1, 1, 1]] as const) {
+        const r = contrastRatio(ink, blendOver(rgb, alpha, page));
+        if (r < 4.5) fails.push(`${p.id} ${mode} at ${alpha} over ${page[0]}: ${r.toFixed(2)}:1`);
+      }
+    }
+    expect(fails).toEqual([]);
+  });
+
   it("sets a pack's own --hair on :root itself, the element the kit derives --hair-0 on, so the faint line follows it", () => {
     const p = pack(changed(() => {}));
     expect(p.dark.hair).toBeTruthy();

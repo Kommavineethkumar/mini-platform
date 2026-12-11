@@ -401,11 +401,19 @@ const overlays = (p: PackPalette, mode: PackMode): Record<string, string> => inI
 const hairlines = (p: PackPalette, mode: PackMode): Record<string, string> => inInk(p, HAIR_ALPHA[mode]);
 /**
  * The solid surfaces a popover, a pill and a sheet sit on. The kit's own are fixed whites and greys, so under a pack they
- * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too.
+ * were a different colour from the pack's raised surface; the opaque fallbacks of the translucent materials read them too,
+ * and the materials' own tint is mixed from the same surface (`matBase`).
  * In dark a popover and a pill sit one step above the raised surface so they still lift.
  */
 const floating = (p: PackPalette, mode: PackMode): Record<string, string> =>
-  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised });
+  ({ pop: mode === "dark" ? p.raised2 : p.raised, pill: mode === "dark" ? p.raised2 : p.raised, sheet: p.raised, ...matBase(p, mode) });
+/**
+ * The colour the three translucent materials (--mat-thin, --mat-regular, --mat-chrome) are mixed from: the popover's solid
+ * surface, as space-separated 0-255 channels. Only this token is set, never the tints: the kit's reduced-transparency and
+ * Increase-contrast fallbacks set the tints themselves and must keep out-ranking a pack, which a pack rule on the tints would not.
+ */
+const matBase = (p: PackPalette, mode: PackMode): Record<string, string> =>
+  ({ "mat-rgb": rgbOf(mode === "dark" ? p.raised2 : p.raised).map((n) => Math.round(n * 255)).join(" ") });
 /** How light or dark the accent is drawn when it is text on this pack's surfaces (kit `--accent-text`; state/accentText.ts). */
 const accentBound = (p: PackPalette, mode: PackMode): Record<string, string> =>
   ({ [mode === "light" ? "accent-text-max" : "accent-text-min"]: String(accentTextBound(mode, Object.values(surfaces(p)), p.accent)) });
