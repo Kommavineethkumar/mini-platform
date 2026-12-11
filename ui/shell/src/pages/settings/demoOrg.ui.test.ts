@@ -2,7 +2,7 @@
 // Try the demo org (FLOWS.md SET-42, settings.html#flow=SET-42): Settings › Accounts shows the command that starts the Acme demo
 // portal and opens the usual sign-in with the demo address and admin filled in. Mini never starts the demo or fills a password.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 import { ConnectDialog, DemoOrg } from "./Accounts";
 import { DEMO_ADMIN_EMAIL, DEMO_COMMAND, DEMO_PORTAL_URL, connectedToDemo, demoConnectInitial, normalisePortalUrl } from "./accountsLogic";
@@ -11,7 +11,7 @@ import { ROW_IDS, SECTION_KEYWORDS } from "./search";
 let root: HTMLDivElement | undefined;
 afterEach(() => { if (root) render(null, root); root?.remove(); root = undefined; document.body.innerHTML = ""; vi.restoreAllMocks(); });
 
-async function mount(node: ReturnType<typeof h>) {
+async function mount(node: ComponentChild) {
   root = document.createElement("div");
   document.body.appendChild(root);
   const r = root;
