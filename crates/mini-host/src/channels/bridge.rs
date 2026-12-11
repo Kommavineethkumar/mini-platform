@@ -2291,6 +2291,23 @@ mod tests {
         assert_eq!(prompts(&rig), vec!["hello"]);
     }
 
+    /// The sizes the refusal names are read as decimal units (4 MB is 4,000,000 bytes) and the caps are the
+    /// binary ones, a little larger: a file of exactly a size the copy says is allowed is never refused.
+    #[test]
+    fn a_file_of_exactly_the_size_the_refusal_names_is_taken() {
+        for stated in ["up to 4 MB", "up to 256 KB", "6 MB in one message"] {
+            assert!(FILE_TOO_LARGE.contains(stated), "the copy no longer says {stated:?}: check its new sizes here");
+        }
+        let photo = |size: u64| Attachment { kind: AttachmentKind::Image, size: Some(size), id: "p".into(), ..Default::default() };
+        let text = |size: u64| document("d", "log.txt", "text/plain", Some(size));
+        assert_eq!(files_refused(&[photo(4_000_000)]), None);
+        assert_eq!(files_refused(&[text(256_000)]), None);
+        assert_eq!(files_refused(&[photo(4_000_000), photo(2_000_000)]), None, "6 MB in one message");
+        assert_eq!(files_refused(&[photo(4_000_000), photo(1_744_000), text(256_000)]), None, "6 MB in one message");
+        // Each stated size is under its cap, so the copy never promises more than is taken.
+        assert!(4_000_000 <= MAX_IMAGE_BYTES && 256_000 <= MAX_TEXT_BYTES && 6_000_000 <= MAX_FILES_IN_BYTES);
+    }
+
     /// A platform whose files cannot be fetched, a file that turns out larger than it said, and bytes that are
     /// not the image they were called: each is said once, and the caption is not run without its file.
     #[tokio::test]
