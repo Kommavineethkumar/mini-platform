@@ -31,7 +31,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   color: var(--ink);
   font: inherit;
-  transition: background var(--dur-fast, 120ms) var(--ease, ease), box-shadow var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms), box-shadow var(--t-swap, 0ms);
 }
 .rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -168,7 +168,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   font-weight: var(--fw-medium);
   color: var(--ink);
   cursor: pointer;
-  transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 .rc-day:hover { background: var(--hover); }
 .rc-day[aria-pressed="true"] { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
@@ -209,7 +209,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   background: var(--raised);
   box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
-  transition: background var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms);
 }
 .rc-side .item:hover { background: var(--hover); }
 .rc-side .item .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border: 0; background: transparent; text-align: left; padding: 0; color: var(--ink); font: inherit; }

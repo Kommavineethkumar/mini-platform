@@ -35,7 +35,7 @@ h2 { margin-top: 0; }
   background: transparent;
   box-shadow: none;
   color: var(--muted);
-  transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 .sections button:hover:not(:disabled) { background: var(--hover); color: var(--ink); box-shadow: none; }
 .sections button[aria-current] {
@@ -56,7 +56,7 @@ button {
   color: var(--ink);
   cursor: pointer;
   white-space: nowrap;
-  transition: background var(--dur-fast, 120ms) var(--ease, ease), color var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms), color var(--t-swap, 0ms);
 }
 button:hover:not(:disabled) { background: var(--hover); box-shadow: var(--c-btn-hov-sh, inset 0 0 0 1px var(--hair2)); }
 /* Primary is the kit's accent button, the same blue as every other app's main action. */
@@ -103,7 +103,7 @@ input:not(.inp, [type=checkbox], [type=file]), select:not(.inp), textarea:not(.i
   height: var(--field-h);
   background: var(--field);
   color: var(--ink);
-  transition: border-color var(--dur-fast, 120ms) var(--ease, ease);
+  transition: border-color var(--t-swap, 0ms);
 }
 input:not(.inp):hover, select:not(.inp):hover, textarea:not(.inp):hover { border-color: var(--hair2); }
 textarea:not(.inp) { height: auto; padding: var(--sp-2) var(--sp-25); min-height: 72px; resize: vertical; }
@@ -135,7 +135,7 @@ article {
   padding: var(--sp-3) var(--sp-2);
   border-top: 1px solid var(--hair);
   overflow-wrap: anywhere;
-  transition: background var(--dur-fast, 120ms) var(--ease, ease);
+  transition: background var(--t-swap, 0ms);
 }
 article:hover { background: var(--c-row-hov-c, var(--hover)); }
 article strong { font-size: 13.5px; font-weight: var(--fw-semibold); color: var(--ink); }

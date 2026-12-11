@@ -12,6 +12,8 @@ const COLOUR = new Set(["color", "background", "background-color", "border-color
 const FILES = readdirSync(here, { withFileTypes: true })
   .filter((d) => d.isDirectory())
   .flatMap((d) => readdirSync(join(here, d.name)).filter((f) => f.endsWith(".css")).map((f) => join(d.name, f)));
+// Apps whose hover colour changes were retired from a timed fade too (paths from the repo root's apps/ folder).
+const APP_FILES = ["capital/src/styles.css", "island/src/styles.css", "recipes/src/ui/styles.css"].map((f) => join(here, "../../../../../apps", f));
 
 /** Each `property timing` item of every transition declaration, split on top-level commas. */
 function transitionItems(css: string): string[] {
@@ -37,8 +39,8 @@ describe("frame colour transitions", () => {
     expect(FILES.length).toBeGreaterThanOrEqual(9);
   });
 
-  it.each(FILES)("%s has no timed quick colour fade", (file) => {
-    const slow = transitionItems(readFileSync(join(here, file), "utf8")).filter((item) => {
+  it.each([...FILES.map((f) => join(here, f)), ...APP_FILES])("%s has no timed quick colour fade", (file) => {
+    const slow = transitionItems(readFileSync(file, "utf8")).filter((item) => {
       const [prop, ...rest] = item.split(/\s+/);
       const quick = /(?<![\w.#-])(\d*\.\d+|\d+)(m?s)\b/.exec(rest.join(" "));
       const seconds = quick ? Number(quick[1]) / (quick[2] === "ms" ? 1000 : 1) : 0;
