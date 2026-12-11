@@ -10,8 +10,9 @@ import { politeText } from "../../state/announce";
 import { labKin, resetLabsForTest } from "../../state/labs";
 import { __resetRoomsForTests, kinShown, rooms } from "../../state/roomsStore";
 import { folded, setSidebarLayout, sidebarEntries } from "../../state/sidebar";
-import type { SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, toasts, winW } from "../../state/store";
+import { keyOf, type SbEntry } from "../../state/sidebarModel";
+import { apps, focusedId, layout, paletteOpen, toasts, winW } from "../../state/store";
+import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS, kinStackTarget, kinTarget } from "../roomsCommands";
 import { sidebarCommand } from "./commands";
 import { KIN_STACK_ACTION, KIN_UNSTACK_ACTION, makeKinStack } from "./kinStack";
 import { RoomsList } from "./Rooms";
@@ -109,5 +110,80 @@ describe("Make a stack, from a pulled thread", () => {
     labKin.value = false;
     expect(await makeKinStack(must(ROWS[1], "row"), [])).toBe(false);
     expect(kinShown.value).toBeNull();
+  });
+});
+
+describe("Stack from the palette", () => {
+  // The tab in front is "Durable queues" (t2): its thread reaches back to t1 and on to t3, as the pulled thread's button does.
+  const FRONT_T2: SbEntry[] = ROWS.map((r) => (r.id === "t1" ? { ...r, state: {} } : r.id === "t2" ? { ...r, state: { active: true }, lastActiveAt: 6 } : r));
+  const cmd = () => must(ROOMS_PALETTE_COMMANDS.find((c) => c.name === "rooms.kinStack"), "rooms.kinStack");
+  const run = () => act(() => must(ROOMS_COMMANDS["rooms.kinStack"], "rooms.kinStack handler")());
+  beforeEach(() => { sidebarEntries.value = FRONT_T2; });
+
+  it("is offered for the tab in front with the button's count, with no thread pulled, and kinTarget is unchanged", () => {
+    expect(kinShown.value).toBeNull();
+    expect(cmd().available()).toBe(true);
+    expect(cmd().title).toBe("Stack 3 tabs from this thread");
+    expect(cmd().icon).toBe("layers");
+    expect(kinTarget()).toBe(keyOf({ appId: B, id: "t2" }));
+    expect(must(kinStackTarget(), "plan").tabs.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+  });
+
+  it("closes the palette and sends what the button sends, ids only, with the same words, toast and Undo, and makes no room", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true, groupId: "g_p", ids: ["t1", "t2", "t3"] });
+    paletteOpen.value = true;
+    run();
+    expect(paletteOpen.value).toBe(false);
+    await flush();
+    const [e, c, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "stack call");
+    expect([e.id, c, extra]).toEqual(["t1", "action", { action: KIN_STACK_ACTION, with: ["t2", "t3"] }]);
+    expect(JSON.stringify(extra)).not.toMatch(/Ring|Durable|Backpressure|http/);
+    expect(rooms.value).toEqual([]);
+    expect(kinShown.value).toBeNull();
+    expect(politeText.value).toBe("Stacked 3 tabs from this thread. 1 related stays where it is.");
+    expect(lastToast()).toMatchObject({ action: "Undo", icon: "layers", ttl: 10_000 });
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ ok: true });
+    act(() => must(lastToast().onAction, "undo action")());
+    await flush();
+    const [, uc, uextra] = must(vi.mocked(sidebarCommand).mock.calls[1], "undo call");
+    expect([uc, uextra]).toEqual(["action", { action: `${KIN_UNSTACK_ACTION}g_p`, expect: ["t1", "t2", "t3"] }]);
+  });
+
+  it("says no stack was made, with no Undo, when the Browser answers nothing", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
+    run();
+    await flush();
+    expect(politeText.value).toBe("No stack was made.");
+    expect(toasts.value.some((t) => t.action === "Undo")).toBe(false);
+  });
+
+  it("is not offered, and sends nothing, with the lab off, a private tab in front, no kin, too few tabs or another layout", () => {
+    const off = () => {
+      expect(kinStackTarget()).toBeNull();
+      expect(cmd().available()).toBe(false);
+      expect(cmd().title).toBe("Stack tabs from this thread");
+      run();
+      expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+    };
+    labKin.value = false;
+    off();
+    labKin.value = true;
+
+    sidebarEntries.value = FRONT_T2.map((r) => (r.id === "t2" ? { ...r, private: true } : r));
+    off();
+
+    sidebarEntries.value = ROWS.map((r) => (r.id === "t9" ? { ...r, state: { active: true }, lastActiveAt: 9 } : r.id === "t1" ? { ...r, state: {} } : r));
+    expect(kinTarget()).toBeNull();
+    off();
+
+    const g = { id: "g1", title: "Mine" };
+    sidebarEntries.value = FRONT_T2.map((r) => (r.id === "t1" || r.id === "t3" ? { ...r, group: g } : r));
+    expect(kinTarget()).not.toBeNull();
+    off();
+
+    sidebarEntries.value = FRONT_T2;
+    setSidebarLayout("browser", "window");
+    off();
   });
 });
