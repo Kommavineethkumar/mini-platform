@@ -8,7 +8,8 @@ import { emptyTabs, tabsReducer as r, type TabAction } from "./tabs";
 import type { TabsState } from "./types";
 
 const apply = (s: TabsState, ...a: TabAction[]) => a.reduce(r, s);
-const tab = (s: TabsState, id: string) => s.tabs.find((t) => t.id === id)!;
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+const tab = (s: TabsState, id: string) => must(s.tabs.find((t) => t.id === id), `tab ${id}`);
 const open = (id: string, url: string, title: string, extra: Record<string, unknown> = {}): TabAction => ({ type: "open", id, url, title, now: 1000, ...extra } as TabAction);
 const SPOT: Spot = { x: 0, y: 1840, sel: "Every line must end with a newline", pre: "format", near: "Bulk request format", nearTop: 4, h: 6000, at: 4000 };
 const NEW: Spot = { x: 0, y: 3200, sel: "Retry only the failed items", near: "Handling partial failures", nearTop: 2, h: 6000, at: 9000 };
@@ -60,10 +61,10 @@ describe("Undo after Pin this place", () => {
   it("unpins it and puts it back where it was, in its group, keeping no place", () => {
     const before = desk();
     const after = pin(before);
-    const u = pagePlaceUndoOf("pin", "a", before, after, 10_000)!;
+    const u = must(pagePlaceUndoOf("pin", "a", before, after, 10_000));
     expect(u).toMatchObject({ kind: "pin", group: "g1", beforeId: "y" });
     expect(pagePlaceWords(u, after, before)).toBe("Pinned this place on Bulk API. Mini will bring you back to this passage.");
-    const back = apply(after, ...pagePlaceUndoPlan(u, after, 12_000)!);
+    const back = apply(after, ...must(pagePlaceUndoPlan(u, after, 12_000)));
     expect(back.tabs.map((t) => t.id)).toEqual(before.tabs.map((t) => t.id));
     expect(tab(back, "a")).toMatchObject({ pinned: false, group: "g1" });
     expect(tab(back, "a").home).toBeUndefined();
@@ -72,18 +73,18 @@ describe("Undo after Pin this place", () => {
   it("a page whose spot could not be read says so", () => {
     const before = desk();
     const after = pin(before, null);
-    expect(pagePlaceWords(pagePlaceUndoOf("pin", "a", before, after, 10_000)!, after, before)).toBe("Pinned Bulk API. Its spot couldn't be read, so it opens at the top.");
+    expect(pagePlaceWords(must(pagePlaceUndoOf("pin", "a", before, after, 10_000)), after, before)).toBe("Pinned Bulk API. Its spot couldn't be read, so it opens at the top.");
   });
   it("the last tab goes back to the end", () => {
     const before = apply(emptyTabs(), open("x", "https://news.example/", "News"), open("a", "https://docs.example/bulk", "Bulk API"));
     const after = pin(before);
-    const back = apply(after, ...pagePlaceUndoPlan(pagePlaceUndoOf("pin", "a", before, after, 10_000)!, after, 11_000)!);
+    const back = apply(after, ...must(pagePlaceUndoPlan(must(pagePlaceUndoOf("pin", "a", before, after, 10_000)), after, 11_000)));
     expect(back.tabs.map((t) => t.id)).toEqual(["x", "a"]);
   });
   it("does nothing when too late, or when the tab was unpinned or pinned on another page since", () => {
     const before = desk();
     const after = pin(before);
-    const u = pagePlaceUndoOf("pin", "a", before, after, 10_000)!;
+    const u = must(pagePlaceUndoOf("pin", "a", before, after, 10_000));
     expect(pagePlaceUndoPlan(u, after, 10_000 + PAGE_PLACE_UNDO_MS + 1)).toBeNull();
     expect(pagePlaceUndoPlan(u, apply(after, { type: "pin", id: "a", pinned: false }), 11_000)).toBeNull();
     const elsewhere = apply(after, { type: "update", id: "a", patch: { url: "https://docs.example/other", title: "Other" } }, { type: "rehome", id: "a" });
@@ -97,22 +98,22 @@ describe("Undo after a new spot", () => {
   it("puts back the spot it replaced, only while the new one is kept", () => {
     const before = pin(desk());
     const after = apply(before, { type: "placeSpot", id: "a", spot: NEW });
-    const u = pagePlaceUndoOf("spot", "a", before, after, 10_000)!;
+    const u = must(pagePlaceUndoOf("spot", "a", before, after, 10_000));
     expect(pagePlaceWords(u, after, before)).toBe("Moved your spot on Bulk API. Mini will bring you back to this passage.");
-    expect(tab(apply(after, ...pagePlaceUndoPlan(u, after, 11_000)!), "a").home?.spot).toEqual(SPOT);
+    expect(tab(apply(after, ...must(pagePlaceUndoPlan(u, after, 11_000))), "a").home?.spot).toEqual(SPOT);
     const again = apply(after, { type: "placeSpot", id: "a", spot: { ...NEW, at: 9500 } });
     expect(pagePlaceUndoPlan(u, again, 11_000)).toBeNull();
   });
   it("a spot the page had lost comes back as lost; a first spot is forgotten", () => {
     const lost = apply(pin(desk()), { type: "placeMoved", id: "a", moved: true });
     const after = apply(lost, { type: "placeSpot", id: "a", spot: NEW });
-    const back = apply(after, ...pagePlaceUndoPlan(pagePlaceUndoOf("spot", "a", lost, after, 10_000)!, after, 11_000)!);
+    const back = apply(after, ...must(pagePlaceUndoPlan(must(pagePlaceUndoOf("spot", "a", lost, after, 10_000)), after, 11_000)));
     expect(tab(back, "a").home).toMatchObject({ spot: SPOT, moved: true });
     const none = pin(desk(), null);
     const first = apply(none, { type: "placeSpot", id: "a", spot: NEW });
-    const u = pagePlaceUndoOf("spot", "a", none, first, 10_000)!;
+    const u = must(pagePlaceUndoOf("spot", "a", none, first, 10_000));
     expect(pagePlaceWords(u, first, none)).toBe("Mini will bring you back to this passage on Bulk API.");
-    expect(tab(apply(first, ...pagePlaceUndoPlan(u, first, 11_000)!), "a").home?.spot).toBeUndefined();
+    expect(tab(apply(first, ...must(pagePlaceUndoPlan(u, first, 11_000))), "a").home?.spot).toBeUndefined();
   });
   it("nothing to undo when no new spot was kept", () => {
     const s = pin(desk());
@@ -124,9 +125,9 @@ describe("Undo after Pin this page instead", () => {
   it("brings back the place it gave up, with its spot", () => {
     const away = apply(pin(desk()), { type: "update", id: "a", patch: { url: "https://docs.example/refresh", title: "Refresh API" } });
     const after = apply(away, { type: "rehome", id: "a", now: 10_000 });
-    const u = pagePlaceUndoOf("rehome", "a", away, after, 10_000)!;
+    const u = must(pagePlaceUndoOf("rehome", "a", away, after, 10_000));
     expect(pagePlaceWords(u, after, away)).toBe("Pinned this page instead of Bulk API.");
-    const back = apply(after, ...pagePlaceUndoPlan(u, after, 11_000)!);
+    const back = apply(after, ...must(pagePlaceUndoPlan(u, after, 11_000)));
     expect(tab(back, "a").home).toMatchObject({ url: "https://docs.example/bulk", spot: SPOT });
     expect(pagePlaceUndoneWords(u, true)).toBe("Brought back the place you had.");
   });

@@ -25,12 +25,13 @@ const review: InstallReview = {
 };
 
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
 const cell = (name: string) => document.body.querySelector<HTMLElement>(`[data-testid="review-cells"] [data-cell="${name}"]`)?.textContent ?? "";
 
 async function openReview() {
   vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });
   act(() => render(h(InstallFlow, { target: { source: { catalog: "dev.test.term" }, name: "Terminal Buddy" }, tree: undefined, onDone: () => {}, onClose: () => {}, toast: () => {} }), root));
-  const cont = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue")!;
+  const cont = must([...document.body.querySelectorAll("button")].find((b) => b.textContent === "Continue"), "Continue button");
   await act(async () => { cont.click(); });
   await flush();
 }
@@ -43,7 +44,7 @@ it("shows no cells with the lab off", async () => {
 it("ends an install review with What, Where, Cost and Undo, in that order", async () => {
   labTouch.value = true;
   await openReview();
-  const dl = document.body.querySelector<HTMLElement>('[data-testid="review-cells"]')!;
+  const dl = must(document.body.querySelector<HTMLElement>('[data-testid="review-cells"]'), "review cells");
   expect(dl.tagName).toBe("DL");
   expect([...dl.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["What", "Where", "Cost", "Undo"]);
   expect(cell("what")).toContain("Add Terminal Buddy");
@@ -58,10 +59,10 @@ it("follows the tiles as the person switches one off, and still grants only on I
   labTouch.value = true;
   const confirm = vi.spyOn(api, "confirmInstall");
   await openReview();
-  act(() => document.body.querySelector<HTMLButtonElement>('[data-cap="host.pty"]')!.click());
+  act(() => must(document.body.querySelector<HTMLButtonElement>('[data-cap="host.pty"]'), "host.pty tile").click());
   expect(cell("what")).toContain("2 areas");
   expect(cell("what")).not.toContain("sensitive");
-  act(() => document.body.querySelector<HTMLButtonElement>('[data-cap="net.fetch"]')!.click());
+  act(() => must(document.body.querySelector<HTMLButtonElement>('[data-cap="net.fetch"]'), "net.fetch tile").click());
   // Only its own storage is left: uninstalling takes all of it back.
   expect(cell("what")).toContain("1 area");
   expect(cell("undo")).toContain("reinstalling brings it back");

@@ -8,6 +8,8 @@ import { emptyTabs, tabsReducer, type TabAction } from "./core/tabs";
 import type { TabsState } from "./core/types";
 import { createPagePlace, PAGE_PLACE_UNDO, watchPagePlaceUndo } from "./pagePlaceRun";
 
+const must = <T,>(v: T | null | undefined, what = "value"): T => { if (v == null) throw new Error(`missing ${what}`); return v; };
+
 const SPOT: Spot = { x: 0, y: 900, sel: "Every line must end with a newline", at: 0 };
 
 function setup(opts: { on?: boolean; read?: boolean } = {}) {
@@ -27,7 +29,7 @@ function setup(opts: { on?: boolean; read?: boolean } = {}) {
     return true;
   });
   const act = vi.fn(async (id: string, action: string) => {
-    const t = s.tabs.find((x) => x.id === id)!;
+    const t = must(s.tabs.find((x) => x.id === id), `tab ${id}`);
     const plan = planAction(s, t, action, { now, uid: (p) => `${p}_1` });
     await dispatch(...plan.actions);
     for (const e of plan.effects) if (e.kind === "spot") await keepSpot(id);
@@ -38,7 +40,7 @@ function setup(opts: { on?: boolean; read?: boolean } = {}) {
     toast: (text, action) => { toasts.push([text, action]); }, toastError: (t) => { errors.push(t); },
     now: () => now, on: () => on,
   });
-  return { pp, toasts, errors, act, keepSpot, publish, state: () => s, tab: (id = "a") => s.tabs.find((t) => t.id === id)!, tick: (ms: number) => { now += ms; }, off: () => { on = false; }, set: (n: TabsState) => { s = n; } };
+  return { pp, toasts, errors, act, keepSpot, publish, state: () => s, tab: (id = "a") => must(s.tabs.find((t) => t.id === id), `tab ${id}`), tick: (ms: number) => { now += ms; }, off: () => { on = false; }, set: (n: TabsState) => { s = n; } };
 }
 
 describe("pressing Pin this place on the page", () => {
@@ -87,13 +89,13 @@ describe("moving the spot from the page", () => {
   it("keeps the new spot quietly, says so with Undo, and Undo puts the old one back", async () => {
     const t = setup();
     await t.pp.press("a", "pin");
-    const first = t.tab().home!.spot!;
+    const first = must(t.tab().home?.spot, "spot");
     t.tick(5000);
     await t.pp.press("a", "spot");
-    expect(t.tab().home!.spot!.at).toBe(15_000);
+    expect(must(t.tab().home?.spot, "spot").at).toBe(15_000);
     expect(t.toasts.at(-1)).toEqual(["Moved your spot on Bulk API. Mini will bring you back to this passage.", PAGE_PLACE_UNDO]);
     expect(await t.pp.undo()).toBe(true);
-    expect(t.tab().home!.spot).toEqual(first);
+    expect(must(t.tab().home, "home").spot).toEqual(first);
     expect(t.toasts.at(-1)).toEqual(["Put your earlier spot back.", undefined]);
   });
 
@@ -103,7 +105,7 @@ describe("moving the spot from the page", () => {
     t.set(t.state()); // pinned, with no spot
     await t.pp.press("a", "spot");
     expect(t.errors).toEqual(["Couldn't read this page's spot. Try again once it has loaded."]);
-    expect(t.tab().home!.spot).toBeUndefined();
+    expect(must(t.tab().home, "home").spot).toBeUndefined();
   });
 });
 
@@ -112,8 +114,8 @@ describe("the toast's Undo comes back as the shell's toast.action", () => {
     const fns: ((c: { name: string; args?: unknown }) => void)[] = [];
     const off = watchPagePlaceUndo({ on: (_ev, fn) => { fns.push(fn); return () => {}; } });
     expect(typeof off).toBe("function");
-    expect(() => fns[0]!({ name: "toast.action", args: { action: "Open" } })).not.toThrow();
-    expect(() => fns[0]!({ name: "labs.gravity", args: { on: true } })).not.toThrow();
+    expect(() => must(fns[0], "listener")({ name: "toast.action", args: { action: "Open" } })).not.toThrow();
+    expect(() => must(fns[0], "listener")({ name: "labs.gravity", args: { on: true } })).not.toThrow();
   });
 });
 
@@ -122,11 +124,11 @@ describe("the shell's word on Gravity", () => {
     const { gravityOn, watchGravity, GRAVITY_COMMAND } = await import("./gravity");
     let fn: ((c: { name: string; args?: unknown }) => void) | undefined;
     watchGravity({ on: (_ev, f) => { fn = f; return () => {}; } });
-    fn!({ name: GRAVITY_COMMAND, args: { on: true } });
+    must(fn, "gravity listener")({ name: GRAVITY_COMMAND, args: { on: true } });
     expect(gravityOn.value).toBe(true);
-    fn!({ name: "labs.premended", args: { on: false } });
+    must(fn, "gravity listener")({ name: "labs.premended", args: { on: false } });
     expect(gravityOn.value).toBe(true);
-    fn!({ name: GRAVITY_COMMAND, args: { on: "yes" } });
+    must(fn, "gravity listener")({ name: GRAVITY_COMMAND, args: { on: "yes" } });
     expect(gravityOn.value).toBe(false);
   });
 });

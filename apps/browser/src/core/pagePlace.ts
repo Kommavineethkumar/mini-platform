@@ -85,7 +85,7 @@ export function pagePlaceUndoOf(action: PagePlaceAction, id: string, before: Tab
 export function pagePlaceUndoPlan(u: PagePlaceUndo, s: TabsState, now: number): TabAction[] | null {
   if (now - u.at < 0 || now - u.at > PAGE_PLACE_UNDO_MS) return null;
   const t = find(s, u.id);
-  if (!t || !t.pinned || t.private || t.agent || !t.home) return null;
+  if (!t?.pinned || t.private || t.agent || !t.home) return null;
   if (u.kind === "pin") {
     if (!samePlace(t.home.url, u.url)) return null;
     const out: TabAction[] = [{ type: "pin", id: u.id, pinned: false }];

@@ -289,7 +289,7 @@ describe("X-ray in site information", () => {
     expect(part()?.textContent, "a site already cut here is left out").toContain("Mini knows 2 of these sites as ads or session recording.");
     expect(cutState.calls, "nothing is cut before the press").toEqual([]);
     await act(async () => { btn("Which")?.click(); });
-    expect([...part()!.querySelectorAll("li")].map((li) => li.textContent)).toEqual(["doubleclick.net · Google, ads", "hotjar.com · Hotjar, session recording"]);
+    expect([...(part() as HTMLElement).querySelectorAll("li")].map((li) => li.textContent)).toEqual(["doubleclick.net · Google, ads", "hotjar.com · Hotjar, session recording"]);
     expect(btn("Cut these 2")?.title).toBe("Pages of news.test load nothing more from doubleclick.net and hotjar.com.");
     await act(async () => { btn("Cut these 2")?.click(); });
     expect(cutState.calls).toEqual([["wv_1", "doubleclick.net", true], ["wv_1", "hotjar.com", true]]);

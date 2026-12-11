@@ -6,8 +6,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { signal } from "@preact/signals";
 
-const pages = signal<any>({ a: { canBack: true, canForward: false } });
-const tabs = signal<any>({ activeId: "a", tabs: [] });
+const pages = signal<unknown>({ a: { canBack: true, canForward: false } });
+const tabs = signal<unknown>({ activeId: "a", tabs: [] });
 const press = vi.fn(async () => {});
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("../state", () => ({ tabs }));
@@ -36,7 +36,7 @@ afterEach(() => { render(null, root); root.remove(); gravityOn.value = false; })
 
 it("offers Pin this place with the selected words, and a press runs that step for that tab", async () => {
   await show(menu("Every line must end with a newline"));
-  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words")!;
+  const pin = [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Pin this place, with the selected words") as HTMLButtonElement;
   expect(pin).toBeTruthy();
   await act(async () => { pin.click(); });
   await vi.waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith("a", "pin"));

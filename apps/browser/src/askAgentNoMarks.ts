@@ -63,7 +63,7 @@ function watch() {
  */
 export async function markAgentNo(tab: NoTab, origin: string, permission: string, anchor: AskAnchor | null, requestId: string, run: Run): Promise<boolean> {
   if (!askWhereOn.peek() || !tab.agent || tab.private) return false;
-  if (!anchor || anchor.kind !== "element") return false;
+  if (anchor?.kind !== "element") return false;
   const page = pageOrigin(tab.url);
   if (!page || page !== origin) return false;
   const perms = permissionsOfKey(permission);
