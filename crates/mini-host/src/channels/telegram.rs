@@ -23,6 +23,8 @@ const MAX_DESCRIPTION_CHARS: usize = 200;
 /// The longest caption Telegram takes with a file.
 const MAX_CAPTION_CHARS: usize = 1024;
 const MAX_FILE_PATH: usize = 512;
+/// The largest file the Bot API takes from a bot. A larger one is not sent.
+const MAX_FILE_OUT_BYTES: u64 = 50 * 1024 * 1024;
 
 pub struct Telegram {
     /// `None` only if the HTTP client could not be built; every call then fails as `Transient`.
@@ -205,9 +207,13 @@ impl ChannelAdapter for Telegram {
         true
     }
 
-    /// `sendDocument`, so the file arrives as the file it is, whatever its type.
+    /// `sendDocument`, so the file arrives as the file it is, whatever its type. A file over
+    /// [`MAX_FILE_OUT_BYTES`] is refused here, before anything is sent.
     fn send_file<'a>(&'a self, token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
         Box::pin(async move {
+            if file.bytes.len() as u64 > MAX_FILE_OUT_BYTES {
+                return Err(too_large(MAX_FILE_OUT_BYTES));
+            }
             let (boundary, body) = document_form(chat_id, &file);
             let kind = format!("multipart/form-data; boundary={boundary}");
             self.request(token, "sendDocument", |post| post.header(reqwest::header::CONTENT_TYPE, kind).body(body)).await.map(drop)
@@ -977,6 +983,20 @@ mod tests {
              # notes\r\nline two\r\n--{boundary}--\r\n"
         );
         assert_eq!(body, expected);
+    }
+
+    #[tokio::test]
+    async fn a_file_too_large_for_telegram_is_refused_before_anything_is_sent() {
+        let fake = Fake::default();
+        let telegram = fake.serve().await;
+        let file = |bytes| FileOut { name: "big.bin", mime: "application/octet-stream", bytes, caption: None };
+        let bytes = vec![0u8; MAX_FILE_OUT_BYTES as usize + 1];
+        let error = telegram.send_file(TOKEN, "500", file(&bytes)).await.unwrap_err();
+        assert_eq!(error, ChannelError::Transient(format!("the Telegram file is larger than {MAX_FILE_OUT_BYTES} bytes")));
+        assert!(fake.calls.lock().unwrap().is_empty());
+        // One byte fewer is sent: it is the stand-in, which takes far less, that refuses it or hangs up.
+        let error = telegram.send_file(TOKEN, "500", file(&bytes[1..])).await.unwrap_err();
+        assert!(matches!(&error, ChannelError::Transient(why) if why.starts_with("Telegram sendDocument ")), "{error:?}");
     }
 
     /// The name and type came from a run: neither can add a header or a part of its own.
