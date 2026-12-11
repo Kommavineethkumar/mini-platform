@@ -70,7 +70,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
   const [prepareReceipt, setPrepareReceipt] = useState<PreparedPacketReservation>();
   const [confirmDiscardPreparation, setConfirmDiscardPreparation] = useState(false);
   const [notFound, setNotFound] = useState(false);
-  const [confirmForget, setConfirmForget] = useState(false);
+  const [confirmForget, paintConfirmForget] = useState<symbol>();
+  const activeForget = useRef<symbol>();
+  const setConfirmForget = (open: boolean) => {
+    activeForget.current = open ? Symbol() : undefined;
+    paintConfirmForget(activeForget.current);
+  };
   const submitting = useRef(false);
   const draftRevision = useRef(0);
   const editPacket = (apply: () => void) => {
@@ -570,7 +575,12 @@ function PacketForm({ excerptOf, onClose, revisionLink, scope, contextProject, c
       {error && <div role="alert" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{error}</div>}
       {notFound && <div style={{ marginTop: "var(--sp-2)" }}>
         {confirmForget && <div role="status">Forgetting removes only Mini’s local check. It does not cancel the earlier send or prove that nothing was saved.</div>}
-        <Button disabled={busy} onClick={() => confirmForget ? void finishCheck() : setConfirmForget(true)}>{confirmForget ? "Forget local check" : "Forget this check…"}</Button>
+        <Button disabled={busy} onClick={() => {
+          if (confirmForget !== activeForget.current || !isCurrent() || submitting.current) return;
+          if (!confirmForget) { setConfirmForget(true); return; }
+          setConfirmForget(false);
+          void finishCheck();
+        }}>{confirmForget ? "Forget local check" : "Forget this check…"}</Button>
         {confirmForget && <Button disabled={busy} onClick={() => setConfirmForget(false)}>Keep check</Button>}
       </div>}
     </Dialog>

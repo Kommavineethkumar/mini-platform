@@ -484,6 +484,12 @@ it("requires an explicit second confirmation to forget a missing receipt, withou
   await click("Forget this check…");
   expect(document.body.textContent).toContain("does not cancel the earlier send");
   expect(stored.size).toBe(1);
+  const findConfirm = () => [...document.querySelectorAll("button")].find(button => button.textContent === "Forget local check");
+  const oldConfirm = need(findConfirm(), "forget confirmation");
+  const keep = need([...document.querySelectorAll("button")].find(button => button.textContent === "Keep check"), "keep check");
+  await act(async () => { keep.click(); oldConfirm.click(); });
+  expect(stored.size).toBe(1);
+  await click("Forget this check…");
   await click("Forget local check");
   await vi.waitFor(() => expect(stored.size).toBe(0));
   expect(posts()).toHaveLength(1);
