@@ -43,3 +43,14 @@ describe("styles.css", () => {
     expect(css).toMatch(/\.bd-side \{ width: var\(--nav-w\)/);
   });
 });
+
+describe("studio.css look hooks", () => {
+  const studio = readFileSync(new URL("../src/studio.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  it("block palette buttons read the button radius and layer rows read the row radius, both falling back to 7px", () => {
+    expect(studio).toMatch(/\.block-grid button \{\s*border-radius: var\(--c-btn-r, 7px\);\s*\}/);
+    expect(studio).toMatch(/\.studio-layer,\s*\.layer-tree button \{\s*border-radius: var\(--c-row-r, 7px\);\s*\}/);
+  });
+  it("the pressed layer row reads the selected row fill, falling back to the plain selection", () => {
+    expect(studio).toMatch(/\.layer-tree button\[aria-pressed="true"\] \{\s*background: var\(--c-row-sel-c, var\(--sel\)\);/);
+  });
+});

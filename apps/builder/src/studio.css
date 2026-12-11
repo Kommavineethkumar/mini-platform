@@ -100,10 +100,16 @@
   color: inherit;
   background: transparent;
   border: 1px solid var(--hair2);
-  border-radius: var(--c-btn-r, 7px);
   padding: var(--sp-2);
   font-size: var(--fs-meta);
   cursor: pointer;
+}
+.block-grid button {
+  border-radius: var(--c-btn-r, 7px);
+}
+.studio-layer,
+.layer-tree button {
+  border-radius: var(--c-row-r, 7px);
 }
 .studio-layer { display: flex; align-items: center; gap: var(--sp-15); }
 .studio-layer > svg { color: var(--muted); }
@@ -118,7 +124,7 @@
   list-style: none;
 }
 .layer-tree button[aria-pressed="true"] {
-  background: var(--sel);
+  background: var(--c-row-sel-c, var(--sel));
 }
 .studio-center {
   min-width: 0;
