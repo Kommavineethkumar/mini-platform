@@ -38,6 +38,34 @@ export function isTrueFirstRun(a: { savedPanes: number; seen: boolean; hasRecent
   return a.savedPanes === 0 && !a.seen && !a.hasRecents;
 }
 
+/** `?firstrun=1` on the shell's address shows the first-run choice again for a demo or a screenshot, whatever this profile has seen. Saved panes still win. */
+export function firstRunForced(search: string): boolean {
+  return new URLSearchParams(search).get("firstrun") === "1";
+}
+
+export interface EmptyRecent { appId: string; viewId: string; params?: unknown; name: string }
+
+/**
+ * What an empty pane offers to bring back: recently closed views that can still be named (`nameOf` says null for an app
+ * that is gone) and are not already open, newest first.
+ */
+export function emptyPaneRecents(
+  recents: readonly { appId: string; viewId: string; params?: unknown }[],
+  open: readonly { appId: string; viewId: string }[],
+  nameOf: (appId: string, viewId: string) => string | null,
+  limit = 3,
+): EmptyRecent[] {
+  const out: EmptyRecent[] = [];
+  for (const r of recents) {
+    if (open.some((o) => o.appId === r.appId && o.viewId === r.viewId)) continue;
+    const name = nameOf(r.appId, r.viewId);
+    if (!name) continue;
+    out.push({ ...r, name });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 export interface FirstRunChoice { appId: string; name: string }
 const FIRST_RUN_ORDER = ["browser", "editor", "agent"] as const;
 
