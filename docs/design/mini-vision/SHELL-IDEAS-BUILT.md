@@ -4478,3 +4478,35 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   own (host) rules are not readable here. Health shows no model latency or reachability (that would need a probe). The
   vision's "Changed files" tab name stays "Changes", and Files and Timeline stay. BUILD.md's two rows still say Partial.
   Not looked at in a running Mini window.
+
+## Flows AGT-07 and AGT-20: the task graph as node boxes, the change set as a table (`agent.html#flow=AGT-07`, `#flow=AGT-20`; on by default, no Labs entry)
+
+- What was there on main: the Plan tab's task graph card had per-node status, Approve / Reject, Retry, Run, Stop, Park for
+  handoff and the "at a glance" counts, drawn as one vertical list. The change set card had the Not atomic pill, the
+  cut-off and held-elsewhere banners, per-file outcome pills and Show in Editor / Approve and write / Reject / Revert what
+  was written, with the write set as list rows ("edit +n −n").
+- Built, AGT-07: the graph is drawn as boxes in dependency layers, left to right, with a connector between layers
+  (`layoutGraph`: a node sits one layer after the furthest node it depends on; a layer is ordered by the rows of what it
+  depends on; missing dependencies and loops are tolerated). Each box shows its title, status (its edge takes the status
+  tone), kind, a "Waits on “…”" line naming the unfinished steps it depends on, the existing plain-words reason where it
+  adds something (blocked, waiting on your decision, failed), its result and its own actions. The graph is one tab stop:
+  arrow keys move along the arrows between layers and up and down a layer, Home / End to the first and last box, Tab
+  into a box's buttons. A Graph / List switch in the header shows the earlier list (same actions) for narrow panes and
+  screen readers. A review node's Reject is now "Don’t allow" (the vision's word, same action).
+- Built, AGT-20: the write set is a File / Change / Outcome table (kit `Table`, labelled "Write set") under a one-line
+  summary ("Edit 3 files", "Create 1 file and edit 2 files"); Change is "Edit +4 −4" or "Create +12"; Outcome is "Not
+  written yet" until a record, then the outcome pill and its reason. The Not atomic pill, the explanation, both banners
+  and today's actions stay; Reject is now "Don’t allow". "Approve and write" and "Revert what was written" keep their
+  words: the vision's "Allow for this task" and "Revert all" would promise something else.
+- On by default: presentational only. It works fully in the web UI, needs nothing from the Rust host, sends nothing new
+  off the device and gives the agent nothing new; every action calls the same controller method as before.
+- Code: apps/agent/src/ui/taskGraphLayout.ts (`layoutGraph`, `stepLayout`), ui/TaskGraphCard.tsx (`NodeGraph`,
+  `NodeBody`), core/task-graph.ts (`waitsOn`), ui/changeSetRows.ts (`changeSetSummary`, `changeCell`),
+  ui/ChangeSetCard.tsx, ui/agent.css (`.tg-*`); tools/e2e/change-set.e2e.mjs follows the table and the new label.
+- Tests: apps/agent/test/task-graph-boxes.test.tsx (layout, keys, waitsOn, boxes, actions, list switch),
+  test/change-set-ui.test.tsx (table, summary, labels), test/task-graph-app.test.tsx (existing card tests).
+- Left: the change set never moves files (a proposal only creates or edits), so there is no "Move 12 files" summary;
+  the vision's "Retry the last" and "Keep" and the "Dry run · proposes N writes" intro card are not built (new actions,
+  out of scope). Connectors run between layers; a dependency that skips a layer is named in its box's Waits line, not
+  drawn as its own arrow. The view choice is not remembered between openings. Not looked at in a running Mini window.
+  BUILD.md's two rows still say Partial.

@@ -669,6 +669,16 @@ export function describeNode(graph: TaskGraph, n: GraphNode): string {
   }
 }
 
+/** The steps a waiting node still waits on (its dependencies that are not done or approved); empty for any other node. */
+export function waitsOn(graph: TaskGraph, n: GraphNode): GraphNode[] {
+  if (n.status !== "pending") return [];
+  const byId = new Map(graph.nodes.map((x) => [x.id, x]));
+  return n.dependsOn.flatMap((d) => {
+    const dep = byId.get(d);
+    return dep && !SETTLED.includes(dep.status) ? [dep] : [];
+  });
+}
+
 export interface GraphSummary {
   running: GraphNode[];
   blocked: GraphNode[];

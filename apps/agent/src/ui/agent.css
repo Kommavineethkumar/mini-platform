@@ -1582,3 +1582,21 @@ button.todo-strip:hover { background: var(--hover); }
 .bs-version-facts dt { font-size: var(--fs-meta); color: var(--muted); }
 .bs-version-open .bs-version-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bs-version-acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+
+/* AGT-07: the task graph as node boxes in dependency layers (TaskGraphCard, `layoutGraph`). Layers run left to right
+   with a connector between them; a graph wider than the pane scrolls sideways inside its own box. A box's edge takes
+   its status tone; the focused box (one roving tab stop, arrow keys between boxes) shows the focus ring. */
+.tg-graph { list-style: none; margin: 0; display: flex; align-items: stretch; gap: var(--sp-15); overflow-x: auto; padding: var(--sp-05); min-width: 0; }
+.tg-layer { display: flex; align-items: center; gap: var(--sp-15); flex: 1 0 11rem; max-width: 19rem; min-width: 0; }
+.tg-col { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); flex: 1; min-width: 0; }
+.tg-link { flex: none; display: flex; align-items: center; color: var(--muted); }
+.tg-link-line { display: block; width: var(--sp-2); border-top: 1px solid var(--hair3); }
+.tg-node { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-lg); background: var(--raised); min-width: 0; }
+.tg-node[data-tone="ok"] { border-color: var(--ok); }
+.tg-node[data-tone="danger"] { border-color: var(--danger); }
+.tg-node[data-tone="warn"] { border-color: var(--warn); }
+.tg-node[data-tone="agent"], .tg-node[data-tone="progress"] { border-color: var(--agent); }
+.tg-node:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tg-node-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tg-node-pills { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+.tg-node-waits { font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
