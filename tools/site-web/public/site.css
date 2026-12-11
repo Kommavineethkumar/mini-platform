@@ -505,7 +505,6 @@ h1 .dot { color: var(--dot); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .btn, .mega summary::after, .mega-panel, .pulse, .w-toast, .feat, .app-card, .app-card::before { animation: none; transition: none; }
-  .hero-clip video { display: none; }
 }
 @media (forced-colors: active) {
   .btn, .app-card, .panel, .tile, .plat { border: 1px solid CanvasText; }

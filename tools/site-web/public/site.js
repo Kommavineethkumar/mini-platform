@@ -43,4 +43,24 @@
   };
   window.addEventListener("hashchange", openTarget);
   openTarget();
+  // Demo clips play only while they are on screen, and never for people who ask for less motion.
+  // Without script or without IntersectionObserver a clip stays a poster with its own controls.
+  const clips = [...document.querySelectorAll("video[data-clip]")];
+  if (clips.length && "IntersectionObserver" in window) {
+    const stillOnly = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const watcher = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (isIntersecting) target.play().catch(() => { target.controls = true; });
+        else target.pause();
+      }
+    }, { threshold: 0.25 });
+    const apply = () => {
+      for (const clip of clips) {
+        clip.controls = stillOnly.matches;
+        if (stillOnly.matches) { watcher.unobserve(clip); clip.pause(); } else watcher.observe(clip);
+      }
+    };
+    stillOnly.addEventListener("change", apply);
+    apply();
+  }
 })();

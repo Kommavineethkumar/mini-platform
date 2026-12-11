@@ -1,14 +1,14 @@
 // The homepage hero, checked without a browser:
 //   - Download and GitHub sit side by side as buttons (matched by where they link, not by class order)
-//   - any <video> in the hero is muted, plays inline, autoplays, loops, is sized, and has a poster
-//   - once a video is present, the stylesheet has a reduced-motion rule for it
+//   - any <video> in the hero is a loader-driven clip (data-clip): muted, inline, looping, sized, labelled, with a poster,
+//     its own controls (the no-script and reduced-motion fallback) and preload="none"; site.js plays it only while visible
 const DOWNLOADS = "https://mini-platform-downloads.web.app/";
 
 const hasAttr = (tag, name) => new RegExp(`\\s${name}(?=[\\s=>/])`).test(tag);
 const attr = (tag, name) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 
-/** Returns the problems with the hero's buttons and video. `css` is the site stylesheet. */
-export function checkHero(html, css) {
+/** Returns the problems with the hero's buttons and video. */
+export function checkHero(html) {
   const problems = [];
   const hero = /<section class="hero"[\s\S]*?<\/section>/.exec(html)?.[0];
   if (!hero) return ["the page has no hero section"];
@@ -18,12 +18,9 @@ export function checkHero(html, css) {
   if (!links.some((tag) => button(tag) && /^https:\/\/github\.com\//.test(attr(tag, "href") ?? ""))) problems.push("the hero has no GitHub button next to Download");
   const videos = [...hero.matchAll(/<video\b[^>]*>/g)].map((m) => m[0]);
   for (const tag of videos) {
-    for (const need of ["muted", "playsinline", "autoplay", "loop", "poster", "width", "height"]) if (!hasAttr(tag, need)) problems.push(`the hero video is missing ${need}`);
-    if (attr(tag, "preload") !== "metadata") problems.push('the hero video is missing preload="metadata"');
-  }
-  if (videos.length) {
-    const at = css.indexOf("prefers-reduced-motion: reduce");
-    if (at === -1 || !/video/.test(css.slice(at))) problems.push("the hero has a video but the stylesheet has no prefers-reduced-motion rule for it");
+    for (const need of ["data-clip", "muted", "playsinline", "loop", "controls", "poster", "width", "height", "aria-label"]) if (!hasAttr(tag, need)) problems.push(`the hero video is missing ${need}`);
+    if (attr(tag, "preload") !== "none") problems.push('the hero video is missing preload="none"');
+    if (hasAttr(tag, "autoplay")) problems.push("the hero video autoplays before site.js can honour reduced motion");
   }
   return problems;
 }
