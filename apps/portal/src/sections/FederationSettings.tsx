@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { Button, KV, Pill, Section, Select, TextArea, Toggle } from "@mini/kit";
+import { Button, KV, Pill, Section, Select, Table, TextArea, Toggle } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
-import { draftFromPolicy, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
+import { draftFromPolicy, peerRows, policyBody, policyDirty, policySummary, validatePolicy, type MyFederation, type OrgFederation, type PolicyDraft } from "../federation";
 
 const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.example.com/org-slug (one org), local/org-slug (an org on this portal), local (all of them) or * (anyone).";
 
@@ -18,9 +18,10 @@ export function FederationSettings() {
   const res = useResource(() => api.orgFederation(org), [org]);
   return (
     <Async res={res} rows={2}>
-      {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : v.canEdit
-        ? <PolicyForm key={`${v.policy.updatedAt ?? 0}`} v={v} onSaved={(next) => res.set(next)} />
-        : <ReadOnly v={v} />)}
+      {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : <>
+        {v.canEdit ? <PolicyForm key={`${v.policy.updatedAt ?? 0}`} v={v} onSaved={(next) => res.set(next)} /> : <ReadOnly v={v} />}
+        <Peers v={v} />
+      </>)}
     </Async>
   );
 }
@@ -29,6 +30,22 @@ function Off() {
   return (
     <Section title="Mail outside the organisation">
       <Note>This portal does not exchange mail with other organisations. Its operator turns that on with <code>--federation</code> (see Distribution in the docs).</Note>
+    </Section>
+  );
+}
+
+/** The saved allow list as peers with what the policy does to each (PTL-41). */
+function Peers({ v }: { v: OrgFederation }) {
+  const rows = peerRows(v.policy);
+  return (
+    <Section title="Peers" sub="as saved">
+      {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
+        <Table label="Federation peers" rows={rows.map((r) => ({ ...r, key: r.entry }))} columns={[
+          { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },
+          { key: "covers", title: "Covers", render: (r) => <span class="muted">{r.covers}</span> },
+          { key: "policy", title: "Policy", render: (r) => <Pill kind={r.tone}>{r.policy}</Pill> },
+        ]} />
+      )}
     </Section>
   );
 }

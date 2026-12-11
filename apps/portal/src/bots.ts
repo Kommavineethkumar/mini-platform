@@ -170,3 +170,14 @@ export function filterBots(bots: TeamBot[], q: string): TeamBot[] {
   if (!t) return bots;
   return bots.filter((b) => [b.name, b.role, b.scheduleHint ?? "", b.recommendedModel ?? "", ...b.allowedActions].some((s) => s.toLowerCase().includes(t)));
 }
+
+/**
+ * Who owns a team bot and who may use it, in one line (PTL-16): "Owner Aiko Tanaka · Everyone in Halcyon Works can use".
+ * `scope` is the workspace's name, or null for the whole organisation. The portal lists only bots this person may see,
+ * so every listed bot is one they can use.
+ */
+export function botAccessLine(bot: Pick<TeamBot, "createdByUser">, scope: string | null, orgName: string): string {
+  const owner = bot.createdByUser?.name?.trim();
+  const who = scope ? `${scope} can use` : `Everyone in ${orgName} can use`;
+  return owner ? `Owner ${owner} · ${who}` : who;
+}

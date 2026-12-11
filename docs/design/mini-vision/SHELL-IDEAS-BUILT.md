@@ -5103,3 +5103,172 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   them); per-session Follow host apps on the host computer (the host reports the follow state only for the latest Relay shell); green,
   amber and grey chip dots. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say
   Partial.
+
+## Flows PTL-01, PTL-09, PTL-16, PTL-17, PTL-24 and PTL-48: Portal home, shared items, team bots, compute and live updates (on by default, no Labs entry)
+- What was there on main: Home already had the organisation summary card (People / Workspaces / Your role) and the Approvals
+  "N waiting" card (HomeSummary.tsx), so BUILD.md's PTL-01 row was stale on those; the Live dot in the sidebar footer already
+  re-keyed on each coalescer flush (`liveAt`), with no words.
+- Built, PTL-01: one "What needs me" card under the summary: approvals waiting (for someone who may open Approvals), overdue and
+  due-this-week tasks assigned to you, unread mentions and review or assignment rows from the inbox, at most six with "N more
+  below". A task an unread assignment points at is listed once. Each row opens where it is dealt with: the Team board task, the
+  message in Messages, or Approvals. It reads the same notifications route the Mentions inbox reads, refreshed on task changes.
+- Built, PTL-16: each team bot card says "Owner Aiko Tanaka · Platform can use" (or "Everyone in <org> can use"; the owner is
+  left out when the portal does not name one) with a You can use pill. The portal lists only bots you may see, so every listed bot
+  is one you can use.
+- Built, PTL-17: a strip above the pools: runners online of all runners in owned and granted pools (drained or offline ones not
+  counted), this team's jobs running and queued ("…" until the jobs are read, never a false 0), and the team. Shown only when there
+  is at least one pool.
+- Built, PTL-24: on Overview, a row "2 listings, 1 agent request · Oldest waiting 2 days" with a Needs approvers pill that opens
+  Approvals, from the pending requests and listings the page already reads; and, for a server operator only, a health row from the
+  existing /admin/health report naming its components ("… · All reporting · Healthy", or which need attention) that opens Server.
+  No one else makes that call or sees the row.
+- Built, PTL-48: "Updated just now" beside Live, from the coalescer's last flush, ageing to "Updated 30 s ago", "2 min ago" and
+  "1 h ago" on a 10 s tick that runs only while the shell shows the Portal (`mini.activeInterval`); nothing before a change arrives.
+- On by default: all of it is Portal UI over client calls and server routes that already exist (reads only); it needs nothing from
+  the Rust host, sends nothing new off the device and gives the agent nothing new.
+- Left out, PTL-09: "Pin to your Dashboard" with Pinned ✓ and a toast. No existing call lets an app put an item on the Dashboard
+  (`widget.place` is accepted only from the Dashboard, `widgets.suggest` suggests one of the app's own widgets, and the portal's
+  snapshot pin pins to a project home); it needs a new shell or host call.
+- Left out: PTL-16's Request pill and request flow (no route to request a bot); PTL-01's check-in rows (the portal keeps no due
+  date for check-ins); PTL-17's "runners busy" (a granted pool's runner brief does not say) and one Jobs table; PTL-24's health
+  row for org admins who are not operators, the plan card and the sidebar badge step; PTL-48's polling and offline strip.
+- Code: apps/portal/src/whatNeedsMe.ts, sections/WhatNeedsMe.tsx, sections/Home.tsx; bots.ts (`botAccessLine`),
+  sections/TeamBots.tsx; compute.ts (`computeSummary`), sections/Compute.tsx (`ComputeStrip`); overviewRows.ts,
+  sections/Overview.tsx; live.ts (`updatedWords`), LiveUpdated.tsx, app.tsx.
+- Tests: apps/portal/src/whatNeedsMe.test.ts, teambots-access.test.ts, compute-summary.test.ts, overviewRows.test.ts,
+  live-updated.test.ts. BUILD.md rows updated through docs/design/mini-vision-gap/portal-flows-checked.md and gen-build-data.py.
+  Not looked at in a running Mini window.
+
+## Flows PTL-26, PTL-27, PTL-35, PTL-36, PTL-38, PTL-41, PTL-44 and PTL-49: Portal admin gaps (`portal.html#flow=PTL-26` and the rest; on by default, no Labs entry)
+- What was there on main: a role change asked first only when an owner was involved; Offboard had no preview of what moves and no
+  done note; members could not see their own AI spend (Gateway is an admin section); Unblock version, the operator's Block a package
+  version form, the "A new member gets" template preview and most "Suggested" wording were already built.
+- Built, PTL-26: every role change asks "Make Dana Okafor an approver?", says what the new role lets them do and, for a step down,
+  what they lose.
+- Built, PTL-27: "What moves" cards in the offboard sheet (workspaces, apps, devices, reports), counted from the people directory,
+  devices and listings the client already reads, worded as the portal's offboarding acts; a source that fails says so. After the
+  confirm, the Offboarding page keeps a Done (or Scheduled) note.
+- Built, PTL-35: "My AI spend today" on My requests, with a bar against the daily allowance and who else sees the spend, from the
+  Gateway view every member can read; the same line under "Your spend today" on Gateway.
+- Built, PTL-36 and PTL-49: the listing sheet says "suggested (members choose)"; saving a template says "New members get …, and are
+  offered …".
+- Built, PTL-38: "See audit" on a decided device opens the Audit log filtered to that device's device actions over all time (the
+  Audit log now takes action, target and range from the page location).
+- Built, PTL-41: a Peers table under the federation settings, from the saved allow list, with Covers and Policy columns that apply
+  deny-over-allow as the portal does.
+- On by default: UI over existing client calls and server routes; nothing from the Rust host, no new server route, nothing new off
+  the device, nothing new for the agent.
+- Code: apps/portal/src/perms.ts (`roleChangeReview`), sections/Members.tsx, offboardPreview.ts, sections/Offboarding.tsx,
+  sections/MyAiSpend.tsx (`MyAiSpend`, `Meter`), sections/MyRequests.tsx, sections/Gateway.tsx, templatepreview.ts
+  (`templateSummary`), sections/Catalog.tsx, sections/Devices.tsx, sections/Audit.tsx, federation.ts (`peerRows`),
+  sections/FederationSettings.tsx.
+- Tests: perms.test.ts, member-paging-ui.test.ts, offboardPreview.test.ts, offboard-preview.ui.test.tsx, my-ai-spend.ui.test.tsx,
+  templatepreview.test.tsx, template-actions.test.tsx, version-block-ui.test.ts, device-audit-link.ui.test.tsx, federation.test.ts,
+  federation-peers.ui.test.tsx.
+- Left: the last-owner rule explained before the change (the portal's refusal is shown); bots and tasks cards (the portal's
+  offboarding moves neither); a monthly own spend (the portal reports a member's own spend per day) and the vision's "Only you see
+  your own spend", which would be untrue; a disk-encrypted device attribute; the federation Delivery column and Test action; the
+  operator Storage column; a template version number. Each needs a server field or route. Not looked at in a running Mini window.
+
+## Flows BLD-01, BLD-10, BLD-11, BLD-13, BLD-14, BLD-18 and BLD-20: Builder start, local install, dev reload log, publish, listings, pilot gate (on by default, no Labs entry)
+- What was there on main: the six starters in Compose; Install / Update in Mini for visual drafts, through the shell's ordinary install
+  review; Link folder with a Dev pill; Publish in four steps with a typed path, the permission summary and a Submit confirm; My listings
+  with status chips, counts and "Sent back"; staged rollouts with pilot checks and a reviewed promotion; the "Open visual Builder"
+  palette row with an "Open the Builder" confirm (BUILD.md had these as missing or partial; they were already built).
+- Built, BLD-01: Compose › New… opens "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
+  Widget open as a new project from the starters (the open one is saved first and kept); the six starters stay in Compose. Add-on and
+  Theme are not made in Builder: the sheet gives `mini app new <name> --kind plugin --for dev.mini.editor`, or points to Settings ›
+  Appearance › Add theme.json….
+- Built, BLD-10: Ship's "Install on this computer" row (Local pill). The shell's own review for a Builder build installs for you alone:
+  "Add Focus timer 0.1.0?" · "Local build · just you", then "Installed locally · Not signed", installed on this computer only, not
+  signed, not shared, and "When you're happy, use Library › Publish." A code project says to export and build first.
+- Built, BLD-11: Settings › Developer shows "<name> · linked", the Dev pill, the folder, Reload, and a reload log. The log is fed only
+  by reloads Mini already knows of: Link and Reload pressed there (timed by the round trip) and the host's `apps.changed` "installed"
+  for that app, which arrives when `mini app dev` links the folder again after a save (our own press's echo is not logged twice). The
+  host has no watcher of its own and names no file, so lines never say which file changed, and the page says so.
+- Built, BLD-13: Publish step 1 lists the package paths used here before (Publish, and Install from file), newest first, kept in this
+  window's localStorage only, to choose from or type over; the outcome points to Library › My listings.
+- Built, BLD-14: My listings has Resubmit… on a sent-back row; it opens Publish titled "Resubmit X" with the approver's note and warns
+  when the chosen package is still the version that was sent back.
+- Built, BLD-18: each pilot row has a Works pill ("✓ Works", "Reports a problem", "Not reported yet") and each pilot rollout a gate card
+  ("2 of 2 pilots report it works · Gate open"), read from the pilot checks the rollout already carries. An open gate whose rollout the
+  Portal has not cleared says so; promoting still takes the reviewed confirm.
+- BLD-20: no change; see Left.
+- On by default: UI over client calls, host events and Portal answers that already exist; nothing from the Rust host, nothing new off
+  the device (the package list stays in localStorage), nothing new for the agent.
+- Code: apps/builder/src/core/kinds.ts, ui/StartNew.tsx, ui/Compose.tsx, ui/App.tsx, ui/Ship.tsx (`LocalInstall`), styles.css;
+  ui/shell/src/pages/library/InstallFlow.tsx (`local`, `LOCAL_BUILD`, `LocalDoneDialog`), frame/BuilderDialog.tsx,
+  pages/settings/devReloadLog.ts, pages/settings/Developer.tsx, pages/library/recentPackages.ts, PublishDialog.tsx, MyListings.tsx,
+  index.tsx, library.css; apps/portal/src/pilotGate.ts, sections/StagedRollouts.tsx, portal.css.
+- Tests: apps/builder/test/startNew.test.tsx, localInstall.test.tsx; ui/shell/src/pages/tests/library.localBuild.ui.test.ts,
+  devReloadLog.ui.test.ts, library.publishChoose.ui.test.ts; apps/portal/src/pilotGate.test.tsx.
+- Left: Builder making an add-on or a theme (no generator for either; it points to where they are made); installing a code project
+  from Builder (it needs a build step); file names and host-side reload times in the dev log (the host has no file watcher of its own);
+  Withdraw in the shell's My listings; people counts and per-workspace progress bars on a pilot (the Portal does not return them);
+  BLD-20's "Prepared for you" package and "Open X in the Builder?" confirm (nothing hands the Builder a package, and an agent-prepared
+  one would give the agent something new). Not looked at in a running Mini window. BUILD.md rows for these flows say what is now true.
+
+## Flows SET-15, SET-29, SET-33, SET-39, SYN-09 and UPD-06: Auto rules on app and workspace, the Host and shell summary, a package drop zone, the refused-frame note, the pane's environment tag, restored tabs and What's new (`settings.html#flow=SET-15`, `#flow=SET-29`, `#flow=SET-33`, `#flow=SET-39`, `#flow=SYN-09`, `#flow=UPD-06`; on by default except SET-39, which is behind the new Browser lab "This site does not allow embedding", off)
+
+### SET-15: Auto rules on the focused app and the workspace (on by default)
+- What: an Auto Look rule can now switch on "Focused app" (an installed app) or "Workspace" (local or an organisation's), beside
+  time, display and window width. The editor lists the apps and workspaces the shell already has; a saved target that is gone shows
+  as "(not here now)". The main window re-checks the rules when the focused app or the active workspace changes.
+- Code: ui/shell/src/state/autoLook.ts (conditions, parse, label), autoLookRuntime.ts (focused app and workspace in the context, the
+  re-check), autoLookTargets.ts (the pick lists), frame/AutoLook.tsx (the editor).
+- Tests: state/autoLookAppWs.test.ts, frame/AutoLook.appWs.ui.test.ts.
+- Left: nothing from the flow.
+
+### SET-29: Host and shell summary with Copy diagnostics (on by default)
+- What: Settings › Diagnostics opens with "Host and shell": the host's version, role, uptime, relay and portal states (re-read every
+  5 seconds while the page is open, "Not answering" when it fails) and this window's panes, app frames, apps on, script heap (where
+  the engine reports it) and engine. Copy diagnostics copies a plain report of versions, counts and settings flags; never a path,
+  address, profile, workspace or account name. A refused clipboard gets an error toast.
+- Code: ui/shell/src/pages/settings/diagnosticsReport.ts (pure lines and report), DiagnosticsSummary.tsx, Diagnostics.tsx; search
+  words in pages/settings/search.ts.
+- Tests: pages/tests/diagnosticsSummary.ui.test.ts; settings/search.test.ts.
+- Left: host CPU and memory (the shell has no route for them; System Monitor reads them through its own capability).
+
+### SET-33: Install from file with a drop zone, Choose… and a preview (on by default)
+- What: Settings › Developer › Install from file has a drop zone and Choose…. Mini reads the .minipkg in the page (manifest and
+  SHA-256, stored or deflated zip entries) and shows its name, version, id, publisher "(not verified)", "No signature · publisher not
+  verified · asks for N permissions" and the permissions it asks for; Review and install then runs the usual install review with the
+  package's bytes. A typed path is previewed with the host's existing package preview first (an older host without it goes straight
+  to the review, as before). Nothing installs before the review.
+- Code: ui/shell/src/pages/settings/packageRead.ts (reading, checks, preview), PackageDrop.tsx, packageDrop.css, Developer.tsx.
+- Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
+- Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
+
+### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
+  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
+  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
+- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
+  be read, so there the note never shows; the flow does not fully work everywhere.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
+  ui/shell/src/state/labs.ts with its Settings search words.
+- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
+  ui/shell/src/state/labs.ui.test.ts.
+- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+
+### SYN-09: "· on <environment>" in the pane header (on by default)
+- What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone
+  while the link is down; its tooltip says the window is bound to that environment. Compact headers keep it for screen readers only.
+  A local window shows nothing.
+- Code: ui/shell/src/state/environments.ts (`paneEnvironmentTag`, `paneEnvironment`), frame/Panes.tsx (`PaneEnvTag`), styles.css.
+- Tests: frame/paneEnvironment.ui.test.ts.
+- Left: per-view routing was not traced: the whole window is served by the bound environment, so every pane carries the tag.
+
+### UPD-06: restored tabs and What's new after an update (on by default)
+- What: the restored-session strip adds the count of restored tabs (the sidebar's tab rows of the apps that came back). After Mini
+  relaunches on a new version, the strip offers "What's new in <version>" (or a toast does, when the strip does not show): a dialog
+  with the new and previous version and which apps came back on a new version. The versions last seen are kept on this device only;
+  the first start records them and says nothing.
+- Code: ui/shell/src/state/resumeModel.ts (`restoredTabCount`, `resumeSummary`), store.ts (the restored app ids), frame/ResumeStrip.tsx,
+  state/whatsNew.ts, frame/WhatsNew.tsx, frame/Frame.tsx.
+- Tests: state/whatsNew.test.ts, frame/whatsNew.ui.test.ts; existing resumeModel and resumeFocus tests.
+- Left: unsaved-draft counts (apps don't tell the shell about unsaved drafts; that needs an app protocol) and release notes text
+  (none ships with the build; the note lists versions only).
+
+- Not looked at in a running Mini window.
