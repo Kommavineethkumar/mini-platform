@@ -127,11 +127,29 @@ describe("planBotAlert", () => {
     expect(planBotAlert(at(7 * H), bot, seen, now).candidate?.kind).toBe("circuit_opened");
   });
 
-  it("throttles per bot: any alert within the hour suppresses a different kind", () => {
-    const at = (ago: number): BotAlertState => ({ v: 1, circuitAt: 1, deadLetters: [], runs: [], sent: { dead_letter: now - ago }, lastSentAt: now - ago });
-    const seen = { circuitAt: 2, deadLetterIds: [] };
+  it("throttles per bot: an alert within the hour suppresses a different, less urgent kind", () => {
+    const at = (ago: number): BotAlertState => ({ v: 1, circuitAt: 1, deadLetters: [], runs: [], sent: { circuit_opened: now - ago }, lastSentAt: now - ago });
+    const seen = { circuitAt: 1, deadLetterIds: ["d1"] };
     expect(planBotAlert(at(30 * 60_000), bot, seen, now).candidate).toBeUndefined();
-    expect(planBotAlert(at(61 * 60_000), bot, seen, now).candidate?.kind).toBe("circuit_opened");
+    expect(planBotAlert(at(61 * 60_000), bot, seen, now).candidate?.kind).toBe("dead_letter");
+    const failedRun = { circuitAt: 1, deadLetterIds: [], failedRunId: "r9" };
+    expect(planBotAlert(at(30 * 60_000), bot, failedRun, now).candidate).toBeUndefined();
+  });
+
+  it("lets the circuit opening through the per-bot hour: a failed run alert 30 minutes ago does not hide it", () => {
+    const lessUrgent = (kind: "run_failed" | "dead_letter"): BotAlertState => ({ v: 1, circuitAt: 1, deadLetters: [], runs: [], sent: { [kind]: now - 30 * 60_000 }, lastSentAt: now - 30 * 60_000 });
+    const seen = { circuitAt: 2, deadLetterIds: [] };
+    for (const kind of ["run_failed", "dead_letter"] as const) {
+      const r = planBotAlert(lessUrgent(kind), bot, seen, now);
+      expect(r.candidate?.kind).toBe("circuit_opened");
+      expect(r.next.sent.circuit_opened).toBe(now);
+    }
+  });
+
+  it("still keeps the circuit alert to one per 6 h, and the per-bot hour after it", () => {
+    const sentNow = planBotAlert({ v: 1, circuitAt: 1, deadLetters: [], runs: [], sent: { run_failed: now - 1000 }, lastSentAt: now - 1000 }, bot, { circuitAt: 2, deadLetterIds: [] }, now).next;
+    expect(planBotAlert(sentNow, bot, { circuitAt: 3, deadLetterIds: [] }, now + 30 * 60_000).candidate).toBeUndefined();
+    expect(planBotAlert(sentNow, bot, { circuitAt: 2, deadLetterIds: [], failedRunId: "r2" }, now + 30 * 60_000).candidate).toBeUndefined();
   });
 
   it("remembers failed run ids, newest kept, and never alerts twice for one", () => {

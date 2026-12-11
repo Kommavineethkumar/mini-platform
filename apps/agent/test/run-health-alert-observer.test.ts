@@ -145,6 +145,19 @@ describe("the alert observer", () => {
       expect(r.notices).toHaveLength(1);
     });
 
+    it("a failed-run alert on the way to a circuit opening does not hide the opening, and an hour limit still holds a failed run after it", async () => {
+      const r = rig();
+      await observeBot(r.deps(), bot("b1"));
+      r.state.now = T0 + 60_000;
+      expect(await observeBot(r.deps(), bot("b1"), failed("r1", "trigger:t1"))).toBe("sent");
+      r.state.now = T0 + 30 * 60_000;
+      expect(await observeBot(r.deps(), bot("b1", open(T0 + 30 * 60_000 - 5)), failed("r2", "trigger:t1"))).toBe("sent");
+      expect(r.notices).toEqual(["A run of Scout failed.", "Scout stopped itself after repeated failures."]);
+      r.state.now = T0 + 40 * 60_000;
+      expect(await observeBot(r.deps(), bot("b1", open(T0 + 30 * 60_000 - 5)), failed("r3", "trigger:t1"))).toBe("none");
+      expect(r.notices).toHaveLength(2);
+    });
+
     it("the device cap lets 4 an hour out, holds back the rest and says how many on the next one", async () => {
       const r = rig();
       const ids = ["a", "b", "c", "d", "e", "f", "g"];

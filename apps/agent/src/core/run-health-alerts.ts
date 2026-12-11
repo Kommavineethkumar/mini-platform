@@ -77,7 +77,10 @@ export function planBotAlert(
   const kind = ALERT_KINDS.find((k) => fresh.has(k));
   if (kind === undefined) return { next };
   const sentKind = next.sent[kind];
-  const throttled = (sentKind !== undefined && now - sentKind < THRESHOLDS.alertIssueMs) || (next.lastSentAt !== undefined && now - next.lastSentAt < THRESHOLDS.alertBotMs);
+  // The per-bot hour never hides a circuit opening: it is the most urgent kind, and a less urgent alert 30 minutes earlier (a failed run on the way to it) must not
+  // swallow it. A second circuit alert is still held by its own 6 h limit.
+  const botHourHolds = kind !== "circuit_opened" && next.lastSentAt !== undefined && now - next.lastSentAt < THRESHOLDS.alertBotMs;
+  const throttled = (sentKind !== undefined && now - sentKind < THRESHOLDS.alertIssueMs) || botHourHolds;
   // A suppressed alert is still recorded as seen above: it is not queued for later.
   if (throttled) return { next };
   next.sent[kind] = now;
