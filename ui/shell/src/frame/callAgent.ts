@@ -17,6 +17,7 @@ import { broadcast, handleCentrally, onFrameReady, post } from "./bridge";
 import { callsToggled } from "./callView";
 import { openCallLine, wireCallOpen } from "./callOpen";
 import { wireCallTerminal } from "./callTerminal";
+import { wirePastedDash } from "./pastedDash";
 
 /** The Agent app (the same id as `AGENT_APP` in state/labs.ts, kept here so this module stays small). */
 const AGENT = "dev.mini.agent";
@@ -68,4 +69,6 @@ export function wireCallAgent(): void {
   // "Type in Terminal" beside Copy, while a Terminal is on screen: the line typed at its prompt, never run (callTerminal.ts).
   wireCallTerminal();
   handleCentrally("calls.open", (ctx, msg) => { openCallLine(ctx, msg.line); });
+  // A pasted line's tile on the Dashboard: where it is while marked, or that it went (pastedDash.ts). Runs nothing.
+  wirePastedDash();
 }

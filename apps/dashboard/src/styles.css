@@ -436,3 +436,12 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .dash-call-lbl { font-size: var(--fs-meta); color: var(--muted); }
 .dash-call-row { display: flex; align-items: center; gap: var(--sp-2); }
 .dash-call-line { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-meta); line-height: 1.35; color: var(--ink); word-break: break-all; user-select: text; }
+/* "Copy as call", a pasted line shown on a pinned tile (labs.copycall, pastedTile.ts): the shell's ring and Mini's hand, drawn here
+   because the tile is in this frame. The same look as the shell's (pastedHand.css, pastedPerform.css): a ring that pulses a few
+   times after the line ran, a dashed ring while the hand is on its way, and the button shown pressed for a moment. */
+.act-tile[data-pasted-hand] > button { outline: 2px solid var(--focus-ring); outline-offset: 2px; animation: dash-pasted-pulse var(--dur-loop-fast) ease-in-out 3; }
+.act-tile[data-pasted-perform] > button { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+.act-tile[data-pasted-press] > button { transform: scale(.94); }
+@keyframes dash-pasted-pulse { 50% { outline-offset: 4px; } }
+:root[data-motion="reduced"] .act-tile[data-pasted-hand] > button { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .act-tile[data-pasted-hand] > button { animation: none; } }
