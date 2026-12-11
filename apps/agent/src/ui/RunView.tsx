@@ -1,7 +1,7 @@
 import { costLabel } from "../core/pricing";
 // A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
 import type { ActivityEvent } from "@mini/types";
-import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, Icon, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
+import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { accessFor } from "../core/access";
