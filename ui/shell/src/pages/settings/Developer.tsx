@@ -1,11 +1,6 @@
-<<<<<<< HEAD
-// Developer: install from file, link a dev app folder, host status and versions.
-import { useEffect, useRef, useState } from "preact/hooks";
-=======
 // Developer: install from file (a drop zone, Choose… or a typed path, each previewed before the install review: flow SET-33),
 // link a dev app folder, host status and versions.
-import { useState } from "preact/hooks";
->>>>>>> build/flow-setdevsync
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
@@ -115,10 +110,7 @@ export function Developer(props: PageProps) {
     const e = validatePackagePath(file);
     setFileErr(e);
     if (e) return;
-<<<<<<< HEAD
     rememberPackage(file);
-    setFlow({ source: { kind: "file", path: file.trim() }, name: file.trim().split(/[\\/]/).pop()!.replace(/\.minipkg$/i, "") });
-=======
     const path = file.trim();
     const source = { kind: "file", path };
     // The host's own preview of a file on disk; an older host without it goes straight to the install review as before.
@@ -130,7 +122,6 @@ export function Developer(props: PageProps) {
   const installPicked = () => {
     if (!picked) return;
     setFlow({ source: picked.source, name: picked.preview.name });
->>>>>>> build/flow-setdevsync
   };
 
   return (
