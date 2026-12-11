@@ -92,7 +92,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .quote.faint { color: var(--muted); font-weight: var(--fw-regular); }
 .voice .said { margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--muted); }
 .voice .hints { display: flex; gap: var(--sp-3); flex-wrap: wrap; font-size: 11.5px; color: var(--muted); align-items: center; }
-.voice .hints kbd { padding: 1px var(--sp-15); border-radius: var(--r-xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: var(--fs-meta); }
+.voice .hints kbd { padding: 1px var(--sp-15); border-radius: var(--c-badge-r, var(--r-xs)); background: var(--c-badge-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font-family: var(--mono); font-size: var(--fs-meta); }
 .voice .btns { display: flex; gap: var(--sp-2); flex-wrap: wrap; }
 
 /* Tactile Braun / Raycast hardware trigger button */
@@ -211,3 +211,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .pack-status.bad { color: var(--warn-ink); }
 .voice .pack-bar { width: 100%; height: 6px; accent-color: var(--accent, currentColor); }
 .voice .pack-notice { font-size: var(--fs-meta); }
+
+/* Under a look a card's rest edge and its hover edge both resolve to the look's one card shadow, so the hover vanished; the hover edge is a stronger hairline again. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .history li:hover { box-shadow: 0 0 0 1px var(--hair2), 0 1px 2px 0 var(--hair); } /* style-ok: the hover hairline, one step darker than the look's one card shadow that rest and hover would otherwise share */
+  :where(:root[data-look]:not([data-contrast="more"])) .voice .orb:hover:not(.on):not(.busy) { background: var(--sel-strong); }
+}

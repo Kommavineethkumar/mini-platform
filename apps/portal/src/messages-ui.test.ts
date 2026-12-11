@@ -146,7 +146,8 @@ function session(params: Record<string, string> = {}, role = "member"): Session 
 async function mount(s = session()) {
   const { SessionProvider } = await import("./session");
   const { Messages } = await import("./sections/Messages");
-  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {})), root); });
+  const { ToastHost } = await import("./kitx");
+  await act(async () => { render(h(SessionProvider, { session: s }, h(Messages, {}), h(ToastHost, {})), root); });
   await settle();
 }
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
@@ -257,9 +258,14 @@ describe("a thread", () => {
   it("pages back to the start of the thread", async () => {
     await mount();
     await open(/^Channel: design/);
-    await act(async () => button(/^Show earlier messages$/).click());
+    await act(async () => {
+      const earlier = button(/^Show earlier messages$/);
+      earlier.click(); earlier.click();
+    });
     await settle();
-    expect(world.calls).toContainEqual(["history", "c1", 0, 10]);
+    expect(world.calls.filter(c => c[0] === "history" && c[1] === "c1" && c[2] === 0)).toEqual([
+      ["history", "c1", 0, 10],
+    ]);
     expect(items()[0]).toBe("message 1");
     expect(items()).toHaveLength(61);
     expect(button(/^Show earlier messages$/)).toBeUndefined();
@@ -563,6 +569,39 @@ it("sends the current Portal message only once and keeps text typed before confi
   } finally { await act(async () => { confirm(stored("c2", 2, { body: "The message I meant to send", from: me })); await held; }); }
   await vi.waitFor(() => expect(items()).toContain("The message I meant to send"));
   expect(field.value).toBe("My next draft");
+  expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
+});
+
+it.each([true, false])("keeps a late conversation send refusal on its original view (switch: %s)", async (move) => {
+  let refuse!: (error: Error) => void;
+  const held = new Promise<never>((_resolve, reject) => { refuse = reject; });
+  world.sendResult = () => held;
+  await mount();
+  await open(/^Direct message: Bea Lund/);
+  const message = () => {
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+    if (!box) throw new Error("the Message box is not on the page");
+    return box;
+  };
+  await type(message(), "A private first conversation draft");
+  await act(() => button(/^Send$/).click());
+  expect(world.calls.filter(([call]) => call === "send")).toEqual([
+    ["send", "c2", { body: "A private first conversation draft" }],
+  ]);
+  if (move) {
+    await open(/^Channel: design/);
+    await type(message(), "Different channel draft");
+  }
+  const failure = "The first conversation refused the fixture message.";
+  await act(async () => { refuse(new Error(failure)); await held.catch(() => {}); });
+  await settle();
+  if (move) {
+    expect(document.body.textContent).not.toContain(failure);
+    expect(message().value).toBe("Different channel draft");
+  } else {
+    expect(document.body.textContent).toContain(failure);
+    expect(message().value).toBe("A private first conversation draft");
+  }
   expect(world.calls.filter(([call]) => call === "send")).toHaveLength(1);
 });
 

@@ -7,6 +7,7 @@
 // Progress (path, step, quick start, picked apps, name) is kept in localStorage, so quitting half-way resumes at the same
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
+import { LeadTile } from "../../frame/LeadTile";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
 import type { AccountNode, CatalogEntry } from "@mini/types";
@@ -687,7 +688,7 @@ export function ModelStep(c: Ctx) {
         {PROVIDER_KINDS.filter((p) => p.value !== "openai_compatible").map((p) => (
           <div>
             <div class="onb-prov">
-              <Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} />
+              <LeadTile><Tile icon={p.value === "ollama" ? "cpu" : p.value === "anthropic" ? "key" : "globe"} size={30} radius={8} /></LeadTile>
               <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: "block", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{p.label}</span><span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{p.value === "ollama" ? "Models on this computer" : "Paste an API key"}</span></span>
               {kinds.has(p.value) ? <Pill kind="ok" dot>Connected</Pill>
                 : open?.kind === p.value ? null

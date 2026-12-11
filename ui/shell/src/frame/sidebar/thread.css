@@ -13,11 +13,18 @@
 .th-app .sb-ib:hover:not(:disabled) { color: color-mix(in oklch, var(--th-accent, var(--sb-accent)) 55%, var(--sb-label)); }
 .th-app .sb-ib:disabled { opacity: .5; }
 
-.th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-md); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); }
-.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.th-lens { display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--sb-fill2)); box-shadow: inset 0 0 0 1px var(--sb-sep); }
+.th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
-.th-lens [role="radio"][aria-checked="true"] { background: var(--sb-sel); color: var(--sb-label); box-shadow: var(--sb-selshadow); }
+/* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
+   In light the tint is darker than the track while the selected thumb is lighter and raised, so the two cannot be confused.
+   On the dark track 7% reaches the selected thumb's fill; 4% keeps hover between rest and selected there. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look]:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 7%, transparent); }
+  :root[data-look].dark:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 4%, transparent); }
+}
+.th-lens [role="radio"][aria-checked="true"] { background: var(--c-thumb-c, var(--sb-sel)); color: var(--sb-label); box-shadow: var(--c-thumb-sh, var(--sb-selshadow)); }
 .th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
 .th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
 /* The choice came from the app, not from the person. */

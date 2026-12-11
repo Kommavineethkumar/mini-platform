@@ -9,7 +9,7 @@ import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
 import { approverWords, normWorkspaceAccess, pendingWords, sentWords } from "./workspaceAccess";
 
-const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0 }));
+const state = vi.hoisted(() => ({ waiting: [] as unknown[], posts: [] as { path: string; body: unknown }[], fail: false, listStatus: 200, reads: 0, holdList: undefined as Promise<void> | undefined }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -27,6 +27,7 @@ vi.mock("./host", async (orig) => {
           if (path === "/me") return { user: { id: "me", name: "Me" }, orgs: [{ id: "acme", name: "Acme", role: "admin", workspaces: [] }] };
           if (method === "GET" && path === "/orgs/acme/workspace-access") {
             state.reads++;
+            if (state.posts.length && state.holdList) await state.holdList;
             if (state.listStatus !== 200) throw { status: state.listStatus, message: "fixture approval list unavailable" };
             return { available: [], toDecide: state.waiting };
           }
@@ -53,7 +54,7 @@ function Harness() {
 }
 const waiting = () => [{ id: "war_1", workspaceId: "ws_platform", workspaceName: "Platform", status: "pending", createdAt: Date.now() - 60_000,
   requester: { userId: "u_ines", name: "Ines Ferreira", email: "ines@acme.test" } }];
-beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; document.body.append(root); });
+beforeEach(() => { state.waiting = waiting(); state.posts.length = 0; state.fail = false; state.listStatus = 200; state.reads = 0; state.holdList = undefined; document.body.append(root); });
 afterEach(() => { press("Cancel"); act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, {}), root));
 
@@ -78,15 +79,25 @@ it("renders nothing when no request is waiting", async () => {
   expect(root.textContent).not.toContain("Workspace access");
 });
 
-it("approves after a confirmation and clears the row", async () => {
+it("approves once even while the old workspace access row is waiting for refresh", async () => {
+  let release!: () => void;
+  state.holdList = new Promise<void>(resolve => { release = resolve; });
   mount();
-  await findText("Ines Ferreira wants to join Platform");
-  press("Approve");
-  await findText("Add Ines Ferreira to Platform?");
-  expect(state.posts).toHaveLength(0);
-  press("Approve");
-  await findText("Ines Ferreira added to Platform");
-  expect(state.posts).toEqual([{ path: "/workspaces/ws_platform/access-requests/war_1/decision", body: { decision: "approve" } }]);
+  try {
+    await findText("Ines Ferreira wants to join Platform");
+    const oldApprove = [...root.querySelectorAll("button")].find(b => b.textContent === "Approve");
+    expect(oldApprove).toBeDefined();
+    press("Approve");
+    await findText("Add Ines Ferreira to Platform?");
+    expect(state.posts).toHaveLength(0);
+    press("Approve");
+    await findText("Ines Ferreira added to Platform");
+    expect(state.posts).toEqual([{ path: "/workspaces/ws_platform/access-requests/war_1/decision", body: { decision: "approve" } }]);
+    expect(root.textContent).toContain("wants to join");
+    act(() => oldApprove?.click());
+    expect(root.textContent).not.toContain("Add Ines Ferreira to Platform?");
+    expect(state.posts).toHaveLength(1);
+  } finally { release(); }
   await vi.waitFor(() => expect(root.textContent).not.toContain("wants to join"));
 });
 

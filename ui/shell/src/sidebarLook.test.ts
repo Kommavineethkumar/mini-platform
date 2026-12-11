@@ -22,7 +22,7 @@ function rule(css: string, selector: string): string {
   return css.slice(open + 1, css.indexOf("}", open));
 }
 
-const SPLIT = "html.mini-inactive .sidebar .sb-item.sel{background: color-mix(in srgb, var(--c-row-sel-c, var(--sb-sel)) var(--inactive-sel, 55%), transparent)}";
+const SPLIT = "html.mini-inactive .sidebar .sb-item.sel{background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent))}";
 const SHARED_HEAD = "html.mini-inactive .sidebar :is(.sb-pin.sel,";
 
 describe("sidebar rules read the look", () => {
@@ -30,12 +30,12 @@ describe("sidebar rules read the look", () => {
     expect(rule(sidebar, ".sb-item")).toContain("border-radius: var(--c-row-r, 7px)");
     expect(rule(sidebar, ".sb-item:hover")).toContain("background: var(--c-row-hov-c, var(--sb-fill))");
     expect(rule(sidebar, ".sb-item.sel")).toContain("background: var(--c-row-sel-c, var(--sb-sel))");
-    expect(rule(sidebar, ".search-pill")).toContain("border-radius: var(--c-field-r, 9px)");
+    expect(rule(sidebar, ".search-pill")).toContain("border-radius: min(var(--c-field-r, 9px), 16px)");
     expect(rule(styles, '.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"]')).toContain("background: var(--c-tab-sel-c, var(--sel))");
     expect(rule(styles, '.tb-layouts .ib[data-on="1"]:hover:not(:disabled)')).toContain("background: var(--c-tab-sel-c, var(--sel))");
   });
 
-  it("the inactive window keeps the selected row at the same specificity, reading the look inside the colour mix", () => {
+  it("the inactive window keeps the selected row at the same specificity, reading the look around the colour mix", () => {
     const flat = squash(sidebar);
     expect(flat).toContain(SPLIT);
     const split = flat.indexOf(SPLIT);
@@ -50,9 +50,11 @@ describe("sidebar rules read the look", () => {
     expect(flat.slice(shared, sharedEnd)).toContain("background: color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)");
   });
 
-  it("reads no other --c- variable than the five the spec names", () => {
-    expect(reads(sidebar).sort()).toEqual(["--c-field-r", "--c-row-hov-c", "--c-row-r", "--c-row-sel-c", "--c-row-sel-c"]);
-    expect(reads(styles).sort()).toEqual(["--c-tab-sel-c", "--c-tab-sel-c"]);
+  it("reads only the --c- variables of the controls the sidebar draws", () => {
+    // row pair, search field, and (pass 5) the pile row, the scope chip and the count badge
+    expect(reads(sidebar).sort()).toEqual(["--c-badge-r", "--c-chip-c", "--c-chip-sh", "--c-chip-r", "--c-field-r", "--c-row-hov-c", "--c-row-hov-c", "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-row-sel-c", "--c-row-sel-c"].sort());
+    // styles.css also hooks the row pair and the button radius since the pairs became strict (spec 7.1)
+    expect(reads(styles).sort()).toEqual(["--c-btn-r", "--c-btn-r", "--c-row-hov-c", "--c-row-hov-c", "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-row-r", "--c-row-sel-c", "--c-row-sel-c", "--c-tab-sel-c", "--c-tab-sel-c"]);
   });
 
   for (const [rel, text] of [["ui/shell/src/sidebar.css", sidebar], ["ui/shell/src/styles.css", styles]] as const) {
@@ -75,7 +77,7 @@ describe("sidebar rules read the look", () => {
       const compared = rows.filter((r) => r.base.length > 0);
       // a vacuous pass (the parser or the base lookup finding nothing) must not read as a proof
       expect(compared.length, "hooked declarations also in the base").toBeGreaterThanOrEqual(MIN_COMPARED);
-      const mismatches = compared.filter((r) => !r.base.includes(r.now)).map((r) =>
+      const mismatches = compared.filter((r) => !r.base.includes(r.now.replace(/^min\((\S+), 16px\)$/, "$1"))).map((r) =>
         `${where(r.d)}: base ${r.base.map((v) => JSON.stringify(v)).join(" | ")}, current with fallbacks restored ${JSON.stringify(r.now)} (written ${JSON.stringify(r.d.value)})`);
       expect(mismatches, "a hooked fallback differs from what the base had").toEqual([]);
     });
@@ -90,10 +92,10 @@ describe("sidebar rules read the look", () => {
       .map((d) => `${where(d)}: base ${JSON.stringify(base.get(key(d)))}, current ${JSON.stringify(squash(d.value))}`);
     expect(moved).toEqual([]);
     for (const sel of [".sb-pin:hover", ".sb-pin.sel, .sb-pin[aria-pressed=\"true\"], .sb-pin[aria-current=\"true\"]", ".app-btn:hover", ".app-btn[aria-pressed=\"true\"]",
-      ".app-btn.sb-pin", ".app-btn.sb-pin:hover", '.app-btn.sb-pin[aria-pressed="true"]', ".sb-pilerow:hover", ".sidebar.rail .app-btn"]) {
+      ".app-btn.sb-pin", ".app-btn.sb-pin:hover", '.app-btn.sb-pin[aria-pressed="true"]', ".sidebar.rail .app-btn"]) {
       expect(rule(sidebar, sel), sel).not.toContain("--c-");
     }
     // piles and the rail: no rule that mentions them reads the look
-    for (const m of sidebar.matchAll(/(^|\})\s*([^{}]*\.(?:sb-pile\w*|rail)[^{}]*)\{([^}]*)\}/g)) expect(m[3], m[2]).not.toContain("--c-");
+    for (const m of sidebar.matchAll(/(^|\})\s*([^{}]*\.(?:sb-pile\w*|rail)[^{}]*)\{([^}]*)\}/g)) { if (!/\.sb-pilerow/.test(m[2])) expect(m[3], m[2]).not.toContain("--c-"); }
   });
 });

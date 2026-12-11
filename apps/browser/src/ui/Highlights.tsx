@@ -11,6 +11,7 @@ import {
   type Echo, type HighlightColor, type HighlightPart, type PageSource,
 } from "../core/highlights";
 import type { Block } from "../core/reader";
+import { citedHighlightsOf } from "../core/kinCited";
 import { hostOf } from "../core/url";
 import {
   forgetHighlight, forgetPageHighlights, highlight, highlightStore, setHighlightColor, setHighlightNote, type HighlightPage,
@@ -248,8 +249,14 @@ export interface RailProps {
    * The tab this rail is shown for (the one in front of the pane). With it, the rail also shows what Kin knows about the page
    * ("Found in", "Cited in"), when the shell spoke of this very tab and it is neither private nor driven by an agent.
    */
-  tab?: { id: string; private?: boolean; agent?: boolean };
+  tab?: RailTab;
 }
+
+/**
+ * The tab a rail is shown for, as Main hands it over: its id, whether it is private or driven by an agent, and the address it
+ * shows now (so a note of this page's highlights cites the tab only while it still shows the page, core/kinCited.ts).
+ */
+export type RailTab = { id: string; private?: boolean; agent?: boolean; url?: string };
 
 export function HighlightRail({ items, page, articleRoot, articleText, echoes = [], onOpen, tab }: RailProps) {
   const [confirmClear, paintConfirmClear] = useState<readonly string[]>();
@@ -279,7 +286,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const elsewhere = Object.keys(store).some((k) => k !== here);
   const copy = async (text: string, what: string) => { quietToast((await copyText(text)) ? `${what} copied` : "Couldn't copy. Select the text and copy it instead."); };
   const share = (text: string) => send("share.text", { title: page.title, text, url: page.url, sourceTitle: page.title, app: "Browser" });
-  const toNotes = () => send("create.note", { title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser" });
+  // Kin: a note of this page's highlights cites the tab in front (`kinFrom`) and its page (`kinPage`), the same fields "Save
+  // page to Notes" sends, only while that tab still shows this page; nothing is added to the stored highlights.
+  const toNotes = () => send("create.note", {
+    title: `Highlights: ${page.title}`, text: forNotes(gatheredMarkdown(items, { marks: true })), url: page.url, sourceTitle: page.title, app: "Browser",
+    ...citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
+  });
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
@@ -330,6 +342,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
         {view === "all" && shown.length > 0 && <span class="hl-head-acts">
           <IconButton icon="agent" size={14} label="Ask the agent about these highlights" onClick={askAll} />
           <IconButton icon="copy" size={14} label="Copy these highlights" onClick={() => void copy(readingMarkdown(shown).text, "Highlights")} />
+          {/* No Kin link here: these are many pages' highlights, and no one tab shows them. */}
           <IconButton icon="note" size={14} label="Send these highlights to Notes" onClick={() => void send("create.note", { title: q.trim() ? `Highlights: ${q.trim()}` : "Highlights from my reading", text: forNotes(readingMarkdown(shown, Infinity, { marks: true }).text), app: "Browser" })} />
         </span>}
       </div>

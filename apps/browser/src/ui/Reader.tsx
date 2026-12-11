@@ -5,7 +5,7 @@ import type { Article, Block } from "../core/reader";
 import { anchorAll, articleTerms, echoesFor, highlightsFor, marksByBlock, runsOf } from "../core/highlights";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
-import { HighlightBar, HighlightRail, jumpTo, useHighlightBar } from "./Highlights";
+import { HighlightBar, HighlightRail, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 
 /**
  * `justify` (Typeset Reader): set text justified and hyphenated where the page says its language. On unless turned off.
@@ -31,7 +31,7 @@ export interface ReaderZoom { condenser: Condenser; private: boolean }
  * the person can mark passages, and they gather in a rail beside the article. `onOpenPage` opens a highlight kept on another
  * page (in Reader, at the passage).
  */
-export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: { id: string; private?: boolean; agent?: boolean } }) {
+export function ReaderView({ article, prefs, gather, onOpenPage, zoom, tab }: { article: Article & { url: string }; prefs: ReaderPrefs; gather?: HighlightPage; onOpenPage?(url: string, id?: string): void; zoom?: ReaderZoom; tab?: RailTab }) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const inEl = useRef<HTMLDivElement>(null);
   useEffect(() => { if (gather) void loadHighlights(); }, [!!gather]);

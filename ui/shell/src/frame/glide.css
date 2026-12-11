@@ -28,7 +28,7 @@
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-3);
   background: radial-gradient(120% 90% at 50% 40%, color-mix(in srgb, hsl(var(--gl-hue) 70% 55%) 22%, transparent), transparent 70%);
 }
-.glide .gl-mark { display: grid; place-items: center; padding: var(--sp-4); border-radius: var(--r-2xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.glide .gl-mark { display: grid; place-items: center; padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .glide .gl-name { font-size: var(--fs-head); font-weight: var(--fw-semibold); color: var(--ink); max-width: 70%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* The app rail: one tile per view, the chosen one lit, its name beside it. Fades in with the pull-back. */

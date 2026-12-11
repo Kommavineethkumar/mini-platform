@@ -26,7 +26,7 @@
   background: repeating-linear-gradient(135deg, transparent 0 6px, var(--sb-fill2) 6px 8px); }
 
 .jr-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.jr-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 64px; min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
+.jr-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 64px; min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
 .jr-chip .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .jr-chip:hover { background: var(--sb-fill3); }
 

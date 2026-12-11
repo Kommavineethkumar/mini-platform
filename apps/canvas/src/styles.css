@@ -78,7 +78,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .wk-title { margin: 0; padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .canvas-app .wk-by { padding-top: var(--sp-05); }
 .canvas-app .wk-steps { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0 var(--sp-3) var(--sp-2); list-style: none; font-size: var(--fs-meta); color: var(--muted); }
-.canvas-app .wk-steps li { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-sm); border: 1px solid var(--hair); }
+.canvas-app .wk-steps li { padding: var(--sp-05) var(--sp-2); border-radius: var(--c-chip-r, var(--r-sm)); border: 1px solid var(--hair); }
 .canvas-app .wk-steps li[data-done] { color: var(--ok-ink); border-color: var(--ok); }
 .canvas-app .wk-steps li[aria-current="step"] { color: var(--ink); font-weight: var(--fw-semibold); border-color: var(--focus-ring); }
 .canvas-app .wk-section { padding: var(--sp-1) 0 var(--sp-2); border-top: 1px solid var(--hair); }

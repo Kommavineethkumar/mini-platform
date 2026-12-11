@@ -96,6 +96,8 @@ export const PACK_OWN_MAX = 24;
 /** Text a person reads (4.5:1) and marks they only need to find (3:1), as the kit's own contrast tests ask. */
 export const PACK_TEXT_MIN = 4.5;
 export const PACK_MARK_MIN = 3;
+/** A themed field's edge against the surface around it: a hairline that can be seen, not a mark (the kit's own card hairline draws at about 1.14:1). */
+export const PACK_EDGE_MIN = 1.1;
 
 /** The washes the kit lays over a fill on hover and press (--hover, --sel, --press in ui/kit/src/tokens.css): their alpha, over white in dark and black in light. */
 export const KIT_WASHES: Record<PackMode, { rgb: Rgb; hover: number; sel: number; press: number }> = {
@@ -268,20 +270,27 @@ function checkLook(look: PackLookSource, p: PackPalette, mode: PackMode, errors:
       }
     }
   }
-  // C3: the field keeps an edge: a solid, unblurred ring of 1px or more, 3:1 on every surface.
+  // C3: the field keeps an edge: an unblurred ring of 1px or more that, drawn on each surface, stands apart from it by a
+  // hairline's weight (PACK_EDGE_MIN). It may be see-through, like the hairline on a card. The 3:1 ring is the kit's own,
+  // and it returns under Increase contrast, where every look variable is reset (`lookCss`).
+  const usesAccent = (l: { color: string }) => /^\$(?:on-)?accent(?:@\d+)?$/.test(l.color);
+  /** A layer's colour as it is written out: the token's value, with the layer's own `@` transparency when it has one. */
+  const drawn = (l: { color: string }): string | null => {
+    const m = LOOK_LIMITS.tokenRef.exec(l.color);
+    if (m === null || m[1] === undefined || !hasOwn(tokens, m[1])) return null;
+    const value = tokens[m[1]] as string;
+    return m[2] === undefined ? value : alphaHex(value, Number(m[2]) / 100);
+  };
   for (const state of ["rest", "hover"]) {
     const ev = slotAt(look, "field", state, "elevation");
     if (ev === undefined) continue;
     const at = `components.field.${state}.elevation`;
     const layers = typeof ev === "string" && ev.startsWith("$") && look.scales?.shadows && hasOwn(look.scales.shadows, ev.slice(1)) ? look.scales.shadows[ev.slice(1)] ?? [] : [];
     const rings = layers.filter((l) => l.inset !== true && (l.blur ?? 0) === 0 && (l.spread ?? 0) >= 1);
-    const colour = (l: { color: string }) => LOOK_LIMITS.tokenRef.exec(l.color);
-    const solid = (l: { color: string }) => { const m = colour(l); return m !== null && m[2] === undefined && m[1] !== undefined && hasOwn(tokens, m[1]) && (tokens[m[1]] as string).length === 7; };
-    const plain = rings.filter((l) => solid(l) && !/^\$(?:on-)?accent$/.test(l.color));
-    const ring = plain[0];
-    if (!ring) { errors.push(rings.some((l) => /^\$(?:on-)?accent$/.test(l.color)) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more, a colour with no transparency`); continue; }
-    const hex = tokens[(colour(ring) as RegExpExecArray)[1] as string] as string;
-    for (const s of SURFACES) need(hex, `the edge of ${at}`, tokens[s] as string, s, PACK_MARK_MIN);
+    const ring = rings.find((l) => !usesAccent(l) && drawn(l) !== null);
+    if (!ring) { errors.push(rings.some(usesAccent) ? `${at} the edge layer cannot use $accent or $on-accent` : `${at} needs an edge layer: not inset, blur 0, spread 1 or more`); continue; }
+    const edge = drawn(ring) as string;
+    for (const s of SURFACES) { const bg = tokens[s] as string; need(hex(drawnOn(edge, rgbOf(bg))), `the edge of ${at}`, bg, s, PACK_EDGE_MIN); }
   }
 }
 
@@ -621,19 +630,35 @@ export function applyThemePack(pack: ThemePack | null, doc: Document | undefined
   if (!doc || !root || typeof root.setAttribute !== "function" || typeof doc.getElementById !== "function") return; // a stubbed DOM (node tests, workers): nothing to mark
   let style = doc.getElementById(PACK_STYLE_ID);
   const wrote = frameMarks; // the data-fo-* marks the last call set, so a later call takes exactly those off
-  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); try { localStorage.removeItem(PACK_BOOT_LS); } catch { /* private mode */ } return; }
+  if (!pack) { style?.remove(); for (const a of [...ROOT_MARKS, "data-pack-switcher", "data-pack-lists", ...wrote]) root.removeAttribute(a); frameMarks = []; if (root.attributes) for (const { name } of Array.from(root.attributes)) if (name.startsWith("data-fo-")) root.removeAttribute(name); forgetBoot(PACK_BOOT_LS, PACK_BOOT_V2_LS); return; }
   if (!style) { style = doc.createElement("style"); style.id = PACK_STYLE_ID; doc.head.appendChild(style); }
   frameMarks = paintPack(pack, root, style, wrote);
   rememberBoot(pack, root, style);
 }
 
-/** localStorage key of the last pack drawn: its sheet and marks, for index.html to put on the page before the first paint. */
+/**
+ * localStorage key of the last format 1 pack drawn: its sheet and marks, for index.html to put on the page before the first paint.
+ * A shell from before format 2 reads exactly this key (it paints `{ id, css, attrs }` when `id` is the chosen pack's id, before
+ * it finds out it cannot read a format 2 pack and falls back), so nothing of a format 2 pack may ever be written here.
+ */
 export const PACK_BOOT_LS = "mini.packBoot";
+/** The same memory for a format 2 pack, under a key no earlier shell reads, so a rollback never paints its colours (spec 5.4). */
+export const PACK_BOOT_V2_LS = "mini.packBoot.v2";
+function forgetBoot(...keys: string[]): void {
+  for (const k of keys) { try { localStorage.removeItem(k); } catch { /* private mode */ } }
+}
+/**
+ * Keep the pack just drawn for the next launch: under `mini.packBoot.v2` when it is format 2, under `mini.packBoot` when it is
+ * format 1. The other key is cleared, so a copy a build from before the split wrote for a format 2 pack (that key, the pack's
+ * id, its sheet) is gone after the first launch of this one, and an old copy of a format 1 pack does not outlive its choice.
+ */
 function rememberBoot(pack: ThemePack, root: HTMLElement, style: HTMLElement): void {
   if (typeof root.getAttribute !== "function") return; // a stubbed DOM
   const attrs: Record<string, string> = {};
   for (const a of [...ROOT_MARKS, ...frameMarks]) { const v = root.getAttribute(a); if (v !== null) attrs[a] = v; }
-  try { localStorage.setItem(PACK_BOOT_LS, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
+  const [keep, drop] = pack.format === 2 ? [PACK_BOOT_V2_LS, PACK_BOOT_LS] : [PACK_BOOT_LS, PACK_BOOT_V2_LS];
+  forgetBoot(drop);
+  try { localStorage.setItem(keep, JSON.stringify({ id: pack.id, css: style.textContent ?? "", attrs })); } catch { /* private mode: the first frame is Classic */ }
 }
 
 /**

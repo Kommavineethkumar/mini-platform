@@ -53,7 +53,7 @@ let root: HTMLElement;
 let kv: ReturnType<typeof memKv>;
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const openedPages: [string, string][] = [];
-const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article, tab?: { id: string; private?: boolean; agent?: boolean }) => {
+const show = async (gather: { url: string; title: string; from?: { url: string; title: string } } | undefined, a: Article & { url: string } = article, tab?: { id: string; private?: boolean; agent?: boolean; url?: string }) => {
   await act(async () => { render(h(ReaderView, { article: a, prefs: DEFAULT_READER, gather, tab, onOpenPage: (u: string, id?: string) => { openedPages.push([u, id ?? ""]); } }), root); });
   await settle();
 };
@@ -569,5 +569,61 @@ describe("what Kin knows about the page (Found in, Cited in)", () => {
     await show({ url: article.url, title: article.title, private: true } as never, article, { id: "t1" });
     expect(lines()).toEqual([]);
     expect(posted).toEqual([]);
+  });
+
+  // Kin `cites`: "Send all highlights to Notes" names the tab in front and its page, as "Save page to Notes" does
+  // (core/kinCited.ts `citedHighlightsOf`), only while that tab still shows this page.
+  const seed = () => kv.m.set(KV.highlights, { [article.url]: kept(article.url, article.title, [{ id: "h1", text: "I went" }], 5) });
+  const stored = () => JSON.stringify(kv.m.get(KV.highlights));
+
+  it("a note of this page's highlights cites the tab in front and its page", async () => {
+    seed();
+    const before = stored();
+    await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
+    await press("Send all highlights to Notes");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.intent).toBe("create.note");
+    expect(sent[0]?.data).toMatchObject({
+      title: "Highlights: Where I Lived", text: "> \u{1F7E1} I went\n\n#highlights", url: article.url,
+      kinFrom: "t1", kinPage: "https://example.com/walden",
+    });
+    expect(stored()).toBe(before); // nothing is added to the stored highlights
+  });
+
+  it("names no tab or page for an agent-driven or private tab, a private page, a tab on another page, or no tab", async () => {
+    seed();
+    const cases: [{ url: string; title: string; private?: boolean }, { id: string; private?: boolean; agent?: boolean; url?: string } | undefined][] = [
+      [{ url: article.url, title: article.title }, { id: "t1", agent: true, url: article.url }],
+      [{ url: article.url, title: article.title }, { id: "t1", private: true, url: article.url }],
+      [{ url: article.url, title: article.title, private: true }, { id: "t1", url: article.url }],
+      [{ url: article.url, title: article.title }, { id: "t1", url: "https://example.com/elsewhere" }],
+      [{ url: article.url, title: article.title }, undefined],
+      [{ url: article.url, title: article.title }, { id: "t1" }],
+    ];
+    for (const [page, t] of cases) {
+      sent.length = 0;
+      await show(page as never, article, t);
+      await press("Send all highlights to Notes");
+      expect(sent).toHaveLength(1);
+      expect(sent[0]?.data).toMatchObject({ title: "Highlights: Where I Lived", url: article.url });
+      expect(sent[0]?.data).not.toHaveProperty("kinFrom");
+      expect(sent[0]?.data).not.toHaveProperty("kinPage");
+    }
+  });
+
+  it("All reading's send names no tab: many pages, no one tab", async () => {
+    const other = "https://example.org/queues";
+    kv.m.set(KV.highlights, {
+      [article.url]: kept(article.url, article.title, [{ id: "h1", text: "I went" }], 5),
+      [other]: kept(other, "Durable queues", [{ id: "q1", text: "Back pressure." }], 50),
+    });
+    const before = stored();
+    await show({ url: article.url, title: article.title }, article, { id: "t1", url: article.url });
+    await act(async () => { must(tab("All reading"), "All reading").click(); }); await settle();
+    await press("Send these highlights to Notes");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.data).not.toHaveProperty("kinFrom");
+    expect(sent[0]?.data).not.toHaveProperty("kinPage");
+    expect(stored()).toBe(before);
   });
 });
