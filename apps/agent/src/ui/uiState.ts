@@ -8,6 +8,7 @@ import type { Commit, MemoryContext, MemoryFile, MemoryItem } from "../core/memo
 import type { ActionInfo, BotPastChatSummary, BudgetQuestion, ContextAttachment, ContextBreakdown, Conversation, ConversationSummary, DeadLetterEntry, InteractionMode, Mode, ModelInfo, PromptTemplate, ProviderGroup, QueuedMessage, Run, RunSummary, SkillInfo, Thinking } from "../core/types";
 import type { EffortLevel } from "@mini/kit";
 import type { TaskGraph } from "../core/task-graph";
+import type { SkillDraft } from "../core/skillDraft";
 import type { BotRoutine, BotStatus } from "./bot";
 
 export type { FollowUp, Queued, SessionState };
@@ -24,6 +25,22 @@ export interface MailViewState { loading: boolean; bots: MailBotView[] }
 export interface WorkBotView { id: string; title: string; address?: string; registered?: boolean; acceptsFrom?: AcceptsFrom; tasks: WorkTask[]; held?: Record<string, string>; details?: Record<string, string> }
 /** The Work page, once opened. `team`: in a team workspace (a personal one has no portal queue). */
 export interface WorkViewState { loading: boolean; team?: boolean; bots: WorkBotView[]; error?: string }
+
+/**
+ * The card above the composer that offers to save a task typed again and again as a skill (`Controller.acceptSkillOffer`).
+ * `runIds` are the runs behind the offer, newest first. `draft` is there from `preview` on; `error` says why a save was
+ * refused (the card stays in `preview`).
+ */
+export interface SkillOfferUi {
+  convId: string;
+  hintId: string;
+  title: string;
+  count: number;
+  runIds: string[];
+  phase: "offer" | "drafting" | "preview" | "saving" | "saved";
+  draft?: SkillDraft;
+  error?: string;
+}
 
 export interface AttachSource {
   kind: ContextAttachment["kind"];
@@ -310,6 +327,8 @@ export interface UiState {
   compacting: boolean;
   /** A run reached its token budget and waits for the person. */
   budgetAsk?: BudgetQuestion;
+  /** A task typed again and again may become a skill: the offer, its draft and its preview. Cleared by the next send. */
+  skillOffer?: SkillOfferUi;
   memory: MemorySheetState;
   /**
    * Customs (labs): what became of the person's press of "Bring it into this room" on a stop, by step id: `bringing`
