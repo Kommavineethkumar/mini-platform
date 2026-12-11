@@ -36,6 +36,7 @@ import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, rep
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
 import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
+import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
@@ -2768,7 +2769,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         textSeg = undefined;
         thinkSeg = undefined;
         await saveRun();
-        const said = !tstop ? noSessionCustomsNote() : tstop.kind === "files" ? typedFileCustomsNote(tstop) : terminalCustomsNote(tstop, { refused: true });
+        const said = !tstop ? noSessionCustomsNote() : tstop.kind === "files" ? ("reached" in tcheck ? reachedFileCustomsNote(tstop) : typedFileCustomsNote(tstop)) : terminalCustomsNote(tstop, { refused: true });
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
       }
     }
@@ -3004,6 +3005,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         if (wall.stops.length) {
           res = { ...res, output: wall.output };
           notesKept = [...notesKept, ...wall.stops];
+        }
+        // Round forty-nine: lines of output that name a workspace file written in another Room are left out.
+        const lines = wallOutputLines(await readFilesRooms(p.store), action.id, res.output, filesHere);
+        if (lines.stops.length) {
+          res = { ...res, output: lines.output };
+          notesKept = [...notesKept, ...lines.stops];
         }
         await recordSessionUse(p.store, action.id, input, res.output, filesHere.room, now());
       }

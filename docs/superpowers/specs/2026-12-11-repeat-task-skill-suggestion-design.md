@@ -242,6 +242,8 @@ Who may call either:
   skill whatever rules or agent mode say. The operation is not added to the Agent's model-facing tools.
 - Only in a personal context. A call whose context has an organisation is refused, as `personscope.rs` refuses
   such writes.
+- Only on the computer itself. A call that arrives over a remote session is refused (`remote_session`), so a paired
+  device cannot write a skill into the profile.
 - Because the caller is the window, the Save click is the consent; there is no second host prompt. The host
   cannot verify that the person read the text. The first-party restriction is what stands behind that.
 
