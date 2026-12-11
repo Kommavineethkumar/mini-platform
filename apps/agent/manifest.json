@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.agent",
   "name": "Agent",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -3516,6 +3516,27 @@
       "title": "Let chats flag problems",
       "description": "Bots can already note a problem with a run: a missing tool, unclear instructions, being blocked. This lets chats do it too. The notes stay on this device and are deleted with the run.",
       "default": false
+    },
+    {
+      "key": "backgroundAi",
+      "type": "boolean",
+      "title": "Let Mini read finished runs with a cheaper model",
+      "description": "Coming with judged signals: today this switch does nothing and Mini sends no run to any model. Later, Mini will send a short digest of a finished run (never tool arguments or output) to the model you choose below, only up to your daily limit. Turning it off stops every such call. Turn it on in the Issues tab: it shows the model and its price first, and a model typed here is not used until you have confirmed it there. The Issues tab also shows the digest in a preview.",
+      "default": false
+    },
+    {
+      "key": "backgroundModel",
+      "type": "string",
+      "title": "Model for background reading (provider::model)",
+      "description": "The one model Mini would use for the switch above. Empty means none is chosen: the Issues tab suggests one and Mini never picks it for you. A model typed here is used only after you confirm it, with its price, in the Issues tab. A model with no known price is refused, unless it is an Ollama model.",
+      "default": ""
+    },
+    {
+      "key": "backgroundDailyBudgetUsd",
+      "type": "string",
+      "title": "Background reading limit per day (USD)",
+      "description": "The most Mini may spend a day on the switch above, by your device's calendar day. 0 turns it off. Empty means 0.25.",
+      "default": "0.25"
     },
     {
       "key": "memory",
