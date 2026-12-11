@@ -331,16 +331,24 @@ const revs = {
 };
 
 /**
- * The source a capture may keep (CONTRACT § 3.4 `kinFrom`): only when the host delivered it from another app
- * (`actor.kind === "app"`, which the host sets to the sender) and the data named an entry id of that app. The sender is
- * never taken from the data. An agent, a person or Notes itself names none, and an id the host's rule refuses
+ * The one app whose capture names the entry it came from (Kin `cites`): Mini's Browser, whose "Save page to Notes" and "Save
+ * selection to Notes" send `create.note` with the tab's sidebar id (apps/browser/src/core/kinCited.ts). Notes knows what a tab
+ * id is and the shell can draw and reopen a closed one; any other sender's id would be a guess about another app's rows.
+ */
+export const CAPTURE_SOURCE_APP = "dev.mini.browser";
+
+/**
+ * The source a capture may keep (CONTRACT § 3.4 `kinFrom`): only when the host delivered it from the Browser
+ * (`actor.kind === "app"` with `actor.appId` the Browser's, which the host sets to the sender, as it does for an `open.url`
+ * the Browser trusts in apps/browser/src/core/kinOpened.ts) and the data named an entry id. The sender is never taken from the
+ * data. An agent (`makerOf`), a person, another app or Notes itself names none, and an id the host's rule refuses
  * (`kinSourceOf`) is dropped, so a capture never fails over it.
  */
 export function captureSource(kinFrom: unknown, actor: unknown): NoteSource | undefined {
   const a = actor as { kind?: unknown; appId?: unknown } | null | undefined;
-  if (a?.kind !== "app" || typeof a.appId !== "string" || a.appId.trim() === APP_ID) return undefined;
+  if (a?.kind !== "app" || typeof a.appId !== "string" || a.appId.trim() !== CAPTURE_SOURCE_APP) return undefined;
   const link = kinSourceOf({ intent: "create.note", data: { [KIN_SOURCE_FIELD]: kinFrom }, from: a.appId });
-  return link?.appId ? { appId: link.appId, id: link.id } : undefined;
+  return link?.appId === CAPTURE_SOURCE_APP ? { appId: link.appId, id: link.id } : undefined;
 }
 
 /**
