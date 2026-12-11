@@ -495,6 +495,11 @@ describe("new conversations", () => {
     await type(to(), "user:zed@other.example");
     await key(to(), "Enter");
     expect(dialog().querySelector(".msg-chip")?.textContent).toContain("zed@other.example");
+    // PTL-03: it says the mail leaves Acme, and how it travels
+    const route = () => dialog().querySelector('[aria-label="Sending outside"]');
+    expect(route()?.textContent).toContain("Outside Acme");
+    expect([...route()!.querySelectorAll(".msg-route-stop")].map((e) => e.textContent)).toEqual(["Your portal", "other.example"]);
+    expect(route()?.textContent).toContain("signed by your portal");
     // a bare address of another portal's bot is fine too; a typo is not
     await type(to(), "bot:zed/helper@other");
     await key(to(), "Enter");
@@ -508,6 +513,33 @@ describe("new conversations", () => {
     await act(async () => button(/^Send mail$/).click());
     await settle();
     expect(world.calls).toContainEqual(["mail.send", { to: ["user:zed@other.example", "bot:zed/helper@other"], subject: "Partner launch", body: "Dates attached." }]);
+  });
+});
+
+describe("sending outside (PTL-03)", () => {
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const newOne = async () => { await act(async () => button(/^New$/).click()); await settle(); };
+  const kind = async (name: string) => { await act(async () => [...dialog().querySelectorAll("button")].find((b) => b.textContent === name)!.click()); };
+  it("marks a thread with someone on another portal, and says nothing for one inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await open(/^Direct message: Bea Lund/);
+    expect(root.textContent).not.toContain("Outside Acme");
+    await open(/^Mail: Launch notes/);
+    const line = [...root.querySelectorAll('[role="note"]')].find((e) => e.textContent?.includes("Outside Acme"));
+    expect(line?.textContent).toContain("Goes from Your portal to other.example, signed by your portal.");
+  });
+
+  it("names no other portal in a new message to someone inside the org", async () => {
+    world.outside = true;
+    await mount();
+    await newOne();
+    await kind("Mail");
+    const to = dialog().querySelector<HTMLInputElement>("#msg-new-to")!;
+    await type(to, "Bea Lund");
+    await key(to, "Enter");
+    expect(dialog().querySelector(".msg-chip")?.textContent).toContain("Bea Lund");
+    expect(dialog().querySelector('[aria-label="Sending outside"]')).toBeNull();
   });
 });
 

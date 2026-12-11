@@ -4,7 +4,7 @@
 // panel, and new conversations: a DM, a channel, or mail, to another portal too when the org exchanges mail outside it.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
+import { Badge, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Pill, Segmented, Select, Sheet, Spinner, TextArea } from "@mini/kit";
 import type { ConversationHandle, MiniMessages } from "@mini/sdk";
 import { addressParts, noticeText, type Address, type ChatMessage, type Conversation, type ConversationKind, type MailItem, type Message } from "@mini/types";
 import * as api from "../portal";
@@ -17,7 +17,7 @@ import { ReceivedPartnerProposal } from "./ReceivedPartnerProposal";
 import "./messages.css";
 import {
   KIND_LABEL, PAGE, addressLabel, byRecent, canWrite, conversationTitle, encodeMentions, filterConversations, lastLine, latestSeq,
-  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, readSeqOf, resolveRecipient, rowKey, segments, suggest,
+  mentionPeople, mentionQuery, mergeOlder, oldestSeq, olderPage, outsideHosts, readSeqOf, resolveRecipient, rowKey, segments, suggest,
   unreadOf, upsert, whoText, type KindFilter, type Names, type Person,
 } from "../messages";
 
@@ -441,6 +441,7 @@ function Thread({ id, summary, msgs, me, names, learn, directory, focus, onFocus
         </ol>
       </div>
       {status === "ready" && member && readMarkFailed && <div class="msg-note" role="status">Portal did not mark this conversation as read. <Button size="sm" onClick={() => void mark(true)}>Retry read mark</Button></div>}
+      {status === "ready" && conv && member && conv.kind !== "channel" && <OutsideRoute hosts={outsideHosts(conv.members)} compact />}
       {status === "ready" && conv && (member
         ? <Composer key={id} kind={conv.kind} subject={conv.kind === "mail" ? title : undefined} people={people} onSend={send} />
         : <p class="msg-note msg-readonly" role="note">{bots.length ? `You read this through ${bots.join(", ")}; it answers from the Agent. ` : ""}You are not a member, so you cannot write here.</p>)}
@@ -684,6 +685,37 @@ function RecipientPicker({ r, label, id, hint, onEdit }: { r: Recipients; label:
   );
 }
 
+// ---------------------------------------------------------------- sending outside (PTL-03)
+
+/**
+ * Before anything goes to another portal: that it leaves the organisation, and how it travels (this portal, signed, the
+ * other portal, which keeps its own copy). Nothing when every recipient is here. `compact` is the line over a thread's composer.
+ */
+function OutsideRoute({ hosts, compact = false }: { hosts: string[]; compact?: boolean }) {
+  const s = useSession();
+  if (!hosts.length) return null;
+  const org = s.org.name;
+  const here = s.portalHost || "Your portal";
+  if (compact) {
+    return (
+      <p class="msg-note" role="note">
+        <Pill kind="warn" dot>Outside {org}</Pill> Goes from {here} to {hosts.join(", ")}, signed by your portal.
+      </p>
+    );
+  }
+  return (
+    <div class="msg-outside" role="note" aria-label="Sending outside">
+      <span><Pill kind="warn" dot>Outside {org}</Pill></span>
+      <div class="msg-route">
+        <span class="msg-route-stop">{here}</span>
+        <i>→ signed →</i>
+        {hosts.map((h) => <span key={h} class="msg-route-stop">{h}</span>)}
+      </div>
+      <p class="hint">It travels portal to portal, signed by your portal, and the other portal keeps its own copy. Nothing else from {org} goes with it.</p>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------- new conversation
 
 function scopeOptions(s: Session): { value: string; label: string }[] {
@@ -771,6 +803,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
       <fieldset disabled={busy} style={{ display: "contents" }}>
       <Segmented<ConversationKind> label="Kind" value={kind} onChange={(k) => changeDestination(setKind, k)} items={[{ value: "dm", label: "Direct message" }, { value: "channel", label: "Channel" }, { value: "mail", label: "Mail" }]} />
       {kind === "dm" && <RecipientPicker r={dmTo} id="msg-new-dm" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />}
+      {kind === "dm" && <OutsideRoute hosts={outsideHosts(dmTo.chips.map((c) => c.address))} />}
       {kind === "channel" && (
         <>
           <Field label="Title" value={title} onInput={setTitle} placeholder="design-reviews" autoFocus />
@@ -783,6 +816,7 @@ function NewConversation({ initial, msgs, me, directory, outside, onClose, onOpe
       {kind === "mail" && (
         <>
           <RecipientPicker r={mailTo} id="msg-new-to" onEdit={() => { destinationRevision.current++; }} label="To" hint={outsideHint} />
+          <OutsideRoute hosts={outsideHosts(mailTo.chips.map((c) => c.address))} />
           <Field label="Subject" value={subject} onInput={setSubject} />
           <TextArea label="Message" rows={5} value={body} onInput={setBody} />
         </>

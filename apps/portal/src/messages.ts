@@ -12,6 +12,20 @@ export const PAGE = 50;
 
 // ---------------------------------------------------------------- addresses
 
+/**
+ * The other portals a message to these addresses travels to (PTL-03), each once, in the order first named. Empty when
+ * every address is on this portal, so the composer says nothing about leaving.
+ */
+export function outsideHosts(addresses: readonly Address[]): string[] {
+  const out: string[] = [];
+  for (const a of addresses) {
+    const host = addressParts(a)?.host;
+    if (host && !out.includes(host)) out.push(host);
+  }
+  return out;
+}
+
+
 export interface AddressLabel {
   /** A person's or bot's name, or the id when nobody here knows it (an address on another portal). */
   name: string;
