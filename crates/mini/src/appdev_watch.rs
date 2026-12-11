@@ -82,7 +82,7 @@ impl Event {
                 version,
                 first: false,
                 ..
-            } => format!("Linked {id} {version} again. Its open view reloads."),
+            } => format!("Linked {id} {version} again. Reopen its view to see the change."),
             Event::Changed { files } => {
                 let named = files
                     .iter()
