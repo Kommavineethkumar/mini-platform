@@ -62,3 +62,17 @@ it("with nothing open the menu has no Open beside (it would be Open)", () => {
   act(() => render(h(AppSurfaceMenu, { a: app("a"), x: 1, y: 1, onClose: vi.fn() }), root));
   expect(document.body.textContent).not.toContain("Open beside");
 });
+
+it("Alt-click on an app that is already open focuses its pane, adds none, and says so", () => {
+  layout.value = { mode: 2, items: [item("a"), item("b")] } as ShellLayout; focusedId.value = "b1";
+  click(mount(app("a")), { altKey: true });
+  expect(ids()).toEqual(["a", "b"]);
+  expect(layout.value.mode).toBe(2);
+  expect(focusedId.value).toBe("a1");
+});
+
+it("an app already in a pane has no Open beside in its menu", () => {
+  layout.value = { mode: 2, items: [item("a"), item("b")] } as ShellLayout; focusedId.value = "b1";
+  act(() => render(h(AppSurfaceMenu, { a: app("a"), x: 1, y: 1, onClose: vi.fn() }), root));
+  expect(document.body.textContent).not.toContain("Open beside");
+});
