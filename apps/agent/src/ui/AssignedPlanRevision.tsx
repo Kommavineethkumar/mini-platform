@@ -47,8 +47,12 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
   mini: Pick<Mini,"portal"|"kv">; source: RevisionSource; current: () => boolean; parent?: ParentRevision;
 }) {
   const [editing,setEditing] = useState(false);
-  const [text,setText] = useState("");
-  const [preview,setPreview] = useState<Preview>();
+  const [text,paintText] = useState("");
+  const inputText = useRef("");
+  const setText = (value: string) => { inputText.current = value; paintText(value); };
+  const [preview,paintPreview] = useState<Preview>();
+  const exactPreview = useRef<Preview>();
+  const setPreview = (value?: Preview) => { exactPreview.current = value; paintPreview(value); };
   const [saved,setSaved] = useState<Saved>();
   const [pending,setPending] = useState<PendingSave>();
   const [saveMissing,setSaveMissing] = useState(false);
@@ -120,8 +124,9 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
     return { previewDigest:reply.previewDigest, reviewerName:p.reviewer.name };
   };
   const run = async (action: "preview" | "save" | "check") => {
-    if (!here() || !ready || lock.current || (action !== "check" && ((pending && !saveMissing) || saved || !plainPlan(text))) ||
-        (action === "save" && (!preview || text !== preview.output || (pending && !sameSave(pending,preview))))) return;
+    const candidateText = inputText.current;
+    if (!here() || !ready || lock.current || (action !== "check" && ((pending && !saveMissing) || saved || !plainPlan(candidateText))) ||
+        (action === "save" && (!preview || exactPreview.current !== preview || candidateText !== preview.output || (pending && !sameSave(pending,preview))))) return;
     lock.current = true;
     setBusy(true); setStatus("");
     if (action === "check" || action === "save") { setSaveMissing(false); setPreview(undefined); }
@@ -129,7 +134,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       await checkIdentity();
       if (!here()) return;
       if (action === "preview") {
-        const candidate = await digest(text);
+        const candidate = await digest(candidateText);
         if (!here()) return;
         if (pending && candidate !== pending.digest) {
           setStatus("Enter the exact text of the original private save to retry.");
@@ -137,7 +142,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
         }
         const exact = await checkPreview(candidate);
         if (pending && exact.previewDigest !== pending.previewDigest) throw new Error("The pending review changed.");
-        if (here()) setPreview({output:text, digest:candidate, ...exact});
+        if (here() && inputText.current === candidateText) setPreview({output:candidateText, digest:candidate, ...exact});
         return;
       }
       const key = await address();
@@ -335,7 +340,7 @@ export function AssignedPlanRevision({ mini, source, current, parent }: {
       {pending && !saveMissing ? <p>A private revision save needs checking before another can be made.</p> :
         editing ? <>
           {pending && <p>Enter the exact text again to review a retry of the private save.</p>}
-          <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { setText(value); setPreview(undefined); }} />
+          <TextArea label={parent ? "Version 3 plan text" : "Revised plan text"} value={text} rows={4} disabled={busy} onInput={value => { if (!lock.current) { setText(value); setPreview(undefined); } }} />
           {!preview ? <Button disabled={!ready || busy || !plainPlan(text)} onClick={() => void run("preview")}>{parent ? (pending ? "Review version 3 save retry" : "Preview private version 3") :
             (pending ? "Review private save retry" : "Preview private revision")}</Button> : <>
             <p>This revision is intended for {preview.reviewerName}. Saving keeps it private and does not send it for review.</p>
