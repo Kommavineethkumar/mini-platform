@@ -67,6 +67,21 @@ export function launchBuilder(): boolean {
 }
 
 
+/** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
+export const AGENT_APP = "dev.mini.agent";
+/**
+ * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`, no checkout
+ * needed) and then follows it. The person reads it, adds what the app should do, and presses send; nothing is sent for them.
+ */
+export const AGENT_BUILD_DRAFT = "Build me a Mini app. First run `mini skill install` so you have the mini-app skill, then follow it: scaffold with `mini app new`, check with `mini app check`, and pack with `mini app pack`. Do not install it yourself; I review and install it in Library. The app should: ";
+/** Is the Agent here and switched on? */
+export const agentInstalled = (): boolean => appById.value.get(AGENT_APP)?.enabled === true;
+/** Open the Agent on the unsent build draft. Says whether it opened. `source` is not `palette`, so the Agent never sends it. */
+export function openAgentToBuild(): boolean {
+  if (!agentInstalled()) return false;
+  return openView({ appId: AGENT_APP, params: { prefill: AGENT_BUILD_DRAFT, source: "builder" } }) !== null;
+}
+
 /** The Builder can request the shell's normal install review, never grant itself permissions. */
 export const builderInstallRequest = signal<{name:string;base64:string}|null>(null);
 if (typeof window !== "undefined") window.addEventListener("message", (event:MessageEvent) => {
