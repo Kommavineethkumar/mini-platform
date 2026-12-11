@@ -8,8 +8,8 @@ import { api } from "../api/client";
 import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
-  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, forgetRecallSig, markNotIt, unforgetRecall, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
+  recallWhen, touchRecall, type NotItMark, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { thingLabel } from "./recallBeside";
@@ -167,6 +167,58 @@ export function forgetLayoutHistory(): void {
   recallNotIt.value = {};
   try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); } catch { /* nothing stored */ }
   standing = null;
+  forgottenSig = null;
+}
+
+/** What one "Forget" took out, held only by the form that asked, so its Undo can put it back. */
+export interface ForgottenLayout { sig: string; gone: readonly RecallEntry[]; mark?: NotItMark }
+
+/**
+ * The layout whose kept times were just forgotten. While it is still the layout on screen it is not noted again; it is
+ * cleared once another layout has stood long enough to be noted, so having it again later is recorded as usual.
+ */
+let forgottenSig: string | null = null;
+
+function writeNotIt(m: NotItMarks) {
+  recallNotIt.value = m;
+  if (PREVIEW) return;
+  try {
+    if (Object.keys(m).length) localStorage.setItem(NOT_IT_KEY, JSON.stringify(m));
+    else localStorage.removeItem(NOT_IT_KEY);
+  } catch { /* kept for this session */ }
+}
+
+/**
+ * "Forget" on a result in Layouts I had (the person's press): take every kept time of the layout with signature `sig` out
+ * of the record on this device, with its "Not it" mark. Null with the lab off or when nothing is kept for it. If the store
+ * refuses the smaller record, the stored copy is deleted rather than left holding what was forgotten (as Keep titles too
+ * does). Nothing is fetched or sent.
+ */
+export function forgetRecalledLayout(sig: string, now = Date.now()): ForgottenLayout | null {
+  if (!labRecall.peek()) return null;
+  ensureLoaded(now);
+  const { record, gone } = forgetRecallSig(layoutRecall.peek(), sig);
+  if (!gone.length) return null;
+  const marks = notItMarks(now);
+  const mark = marks[sig];
+  layoutRecall.value = record;
+  writeBare(record);
+  if (mark) { const { [sig]: _m, ...rest } = marks; writeNotIt(rest); }
+  forgottenSig = sig;
+  return { sig, gone, ...(mark ? { mark } : {}) };
+}
+
+/** Undo on a forget, while the form that forgot it is still open. False with the lab off or when nothing came back. */
+export function unforgetRecalledLayout(f: ForgottenLayout, now = Date.now()): boolean {
+  if (!labRecall.peek()) return false;
+  ensureLoaded(now);
+  const before = layoutRecall.peek();
+  const next = unforgetRecall(before, f.gone, now);
+  if (forgottenSig === f.sig) forgottenSig = null;
+  if (next === before) return false;
+  commit(next);
+  if (f.mark) writeNotIt({ ...notItMarks(now), [f.sig]: f.mark });
+  return true;
 }
 
 /**
@@ -320,6 +372,9 @@ function onLayout(on: boolean, l: ShellLayout, now: number) {
     const t = Date.now();
     const e = capture(cur.l, cur.since);
     if (!e) return;
+    // Just forgotten and still on screen: not noted again. Another layout noted clears it.
+    if (e.sig === forgottenSig) return;
+    forgottenSig = null;
     cur.sig = e.sig;
     commit(noteRecall(layoutRecall.peek(), e, t));
   }, RECALL_DWELL_MS);
@@ -397,6 +452,7 @@ export function __resetRecallForTests(): void {
   dispose?.();
   stop();
   standing = null;
+  forgottenSig = null;
   loaded = false;
   notItLoaded = false;
   layoutRecall.value = emptyRecall;

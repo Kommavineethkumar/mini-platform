@@ -1,7 +1,7 @@
 // The runtime of the Look's Auto rules (docs/design/quick-style/DESIGN.md, "Auto rules"; the model is state/autoLook.ts).
 //
 // - When: at start (once the shell has read the core settings), on a timer set for the next schedule boundary, on a debounced
-//   window resize, on a display change, when the page becomes visible again (a sleep, a clock or time zone change) and on a
+//   window resize, on a display change, when the focused pane's app or the active workspace changes, when the page becomes visible again (a sleep, a clock or time zone change) and on a
 //   coarse one-minute backstop. Timers and listeners exist only while Auto is on and has rules.
 // - What: only when the winning rule changes (its id or its Look) is anything applied, and through the same `applyLook` a
 //   click on a Look uses, so the panel, Settings and the other windows follow as for a manual pick and nothing flickers.
@@ -10,10 +10,11 @@
 //   changed it meanwhile.
 // - Where: the main window only. Runtime windows, the palette and the menu bar window never run it, so two windows with
 //   different widths cannot fight over the (shared) theme.
-import { computed, effect, signal, type ReadonlySignal } from "@preact/signals";
+import { computed, effect, signal, untracked, type ReadonlySignal } from "@preact/signals";
 import type { Look } from "./appearance";
 import { autoPref, evaluate, nextBoundary, parseRule, type AutoRule, type Displays, type LookRef } from "./autoLook";
 import { allLooks, applyLook, currentLook } from "./looks";
+import { activeWorkspaceId, focused } from "./store";
 
 type Fields = Omit<Look, "id" | "name">;
 export const RESIZE_DEBOUNCE_MS = 250;
@@ -28,6 +29,10 @@ export interface AutoDeps {
   now: () => Date;
   width: () => number;
   displays: () => Displays | undefined;
+  /** The app id of the focused pane (App rules), undefined when none. */
+  app: () => string | undefined;
+  /** The active workspace's id (Workspace rules), undefined or empty when unknown. */
+  workspace: () => string | undefined;
   current: ReadonlySignal<Fields>;
   looks: ReadonlySignal<readonly Look[]>;
   apply: (fields: Fields) => void;
@@ -107,7 +112,7 @@ export function reevaluate(): void {
   const now = d.now();
   const displays = d.displays();
   displaysKnown.value = !!displays;
-  const rule = evaluate(a.rules, { now, width: d.width(), displays, hasLook: (id) => looks.some((l) => l.id === id) });
+  const rule = evaluate(a.rules, { now, width: d.width(), displays, app: d.app(), workspace: d.workspace(), hasLook: (id) => looks.some((l) => l.id === id) });
   const key = rule ? lookKey(rule) : null;
   const s = state.peek();
   if (key !== s.key) {
@@ -179,12 +184,17 @@ export function startAutoLook(o: Partial<AutoDeps> = {}): () => void {
   const w = typeof window === "undefined" ? null : window;
   deps = {
     now: () => new Date(), width: () => (w ? w.innerWidth : 0), displays: webDisplays,
+    app: () => focused.peek()?.appId, workspace: () => activeWorkspaceId.peek() || undefined,
     current: currentLook, looks: allLooks, apply: applyLook, win: w, ...o,
   };
   state.value = loadState();
   const d = deps;
   // The rules or the Looks changed: look again.
   stopEffects.push(effect(() => { void autoPref.value; void d.looks.value; reevaluate(); }));
+  // The focused pane's app or the active workspace changed (App and Workspace rules): look again. Only the app id and the
+  // workspace id are read, so a title or a pane resize does not.
+  const focusedApp = computed(() => focused.value?.appId);
+  stopEffects.push(effect(() => { void focusedApp.value; void activeWorkspaceId.value; untracked(reevaluate); }));
   // The person changed the theme or the Look while a rule holds it: pause until the winning rule changes.
   stopEffects.push(effect(() => {
     const cur = d.current.value;

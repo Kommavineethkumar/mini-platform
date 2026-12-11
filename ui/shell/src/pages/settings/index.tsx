@@ -147,7 +147,16 @@ export function SettingsPage(props: PageProps) {
   // An app's settings page (a `settings-page` surface, CONTRACT § 3.14) is addressed as `page:<appId>/<surfaceId>`.
   const fromRoute: Section | string = parsePageValue(raw) ? String(raw) : sectionOf(raw);
   const [section, setSection] = useState<string>(fromRoute);
-  useEffect(() => setSection(fromRoute), [fromRoute]);
+  // A phone-width Settings (flow SET-37) shows one thing at a time: the section list, or one section under "‹ Settings". Opened
+  // with no section named, it starts on the list; a link that names a section opens on that section. Wider, both show and this is
+  // only remembered (styles.css draws the drill-down under the 440px container query).
+  const [drill, setDrill] = useState<"list" | "page">(raw ? "page" : "list");
+  useEffect(() => { setSection(fromRoute); if (raw) setDrill("page"); }, [fromRoute]);
+  const back = useRef<HTMLButtonElement>(null);
+  /** The drill-down is in use only where its back bar is drawn (a narrow Settings; it is still drawn, inside the hidden section,
+   *  while the list shows): only then does focus follow it. */
+  const drilling = () => { const bar = back.current?.parentElement; return !!bar && typeof getComputedStyle === "function" && getComputedStyle(bar).display !== "none"; };
+  const moveFocus = useRef<"list" | "page" | null>(null);
   // A search result can name a row: the page opens on its section, scrolls to the row and lights it up (once, however it was reached).
   const [jump, setJump] = useState<{ section: string; row: string; n: number } | null>(() => (props.params?.row ? { section: fromRoute, row: String(props.params.row), n: 0 } : null));
   // A row named by a link from another section (Privacy's "Where your data lives" → About) arrives as a new route, not a search pick.
@@ -158,6 +167,8 @@ export function SettingsPage(props: PageProps) {
   const body = useRef<HTMLDivElement>(null);
   useNavScrollCue(body);
   const go = (s: string, row?: string) => {
+    if (drilling()) moveFocus.current = "page";
+    setDrill("page");
     setSection(s);
     setJump(row ? { section: s, row, n: Date.now() } : null);
     props.navigate("settings", row ? { section: s, row } : { section: s });
@@ -166,6 +177,30 @@ export function SettingsPage(props: PageProps) {
     if (!jump || jump.section !== section) return;
     return focusSettingSoon(jump.row, body.current ?? document);
   }, [jump, section]);
+  const toList = () => { moveFocus.current = drilling() ? "list" : null; setDrill("list"); };
+  // After a step of the drill-down, the keyboard lands where the eye goes: the back button on a section, the section's own
+  // row on the list. Escape on a section goes back to the list.
+  useEffect(() => {
+    const to = moveFocus.current;
+    moveFocus.current = null;
+    const scope = body.current?.parentElement;
+    if (to === "page") back.current?.focus({ preventScroll: true });
+    else if (to === "list") scope?.querySelector<HTMLElement>(":scope > nav button.row[aria-current]")?.focus({ preventScroll: true });
+  }, [drill, section]);
+  // Escape on a drilled-into section (not in a field or a dialog, which keep their own Escape) goes back to the list.
+  const toListRef = useRef(toList);
+  toListRef.current = toList;
+  useEffect(() => {
+    const el = body.current;
+    if (!el) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || !drilling() || (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [role=dialog]")) return;
+      e.preventDefault();
+      toListRef.current();
+    };
+    el.addEventListener("keydown", onKey);
+    return () => el.removeEventListener("keydown", onKey);
+  }, []);
   const [q, setQ] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // ⌘F / Ctrl+F finds a setting (G4).
@@ -191,11 +226,12 @@ export function SettingsPage(props: PageProps) {
   const View = { appearance: Appearance, general: General, shortcuts: Shortcuts, menubar: MenuBarSettings, voice: VoiceSettings, lasso: LassoSettings, notifications: Notifications, workspaces: Workspaces, engine: Engine, agent: AgentAccess, models: Models, agents: Agents, "mcp-servers": McpServers, vault: Vault, privacy: Privacy, accounts: Accounts, developer: Developer, diagnostics: Diagnostics, running: Running, about: About, relay: RelayPanel, channels: ChannelsPanel, handoff: Handoff, labs: Labs }[(picked ? "general" : section) as Section];
   return (
     <Page>
-      <div class="set-responsive">
+      <div class="set-responsive" data-drill={drill}>
         <div class="set-layout" style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex" }}>
           <SubNav<string> items={nav} value={section} onChange={go}
             header={<><h2 class="set-title">Settings</h2><SettingsSearch q={q} setQ={setQ} hits={hits} inputRef={search} onPick={(h) => { go(h.value, h.row); setQ(""); }} /></>} />
           <div ref={body} style={{ flex: 1, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>
+            <div class="set-back-bar"><button ref={back} type="button" class="btn ghost set-back" aria-label="Back to Settings" onClick={toList}>‹ Settings</button></div>
             <Body max={920} gap={20}>
               {warnings.map((w) => (
                 <Banner role="status" icon="org">{w.message}</Banner>

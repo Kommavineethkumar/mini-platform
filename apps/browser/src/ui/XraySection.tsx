@@ -17,7 +17,8 @@
 // Under the cut list, how many of this page's requests to the cut sites didn't go through, and per cut site (BRW-20,
 // "7 blocked on this page"; core/xrayStopped.ts), from the same counts; the address field's mark says the same.
 // "Scripts by layer" (ui/XrayLayers.tsx, core/xrayLayers.ts) folds the script files the page loaded into this site, the
-// purposes Mini knows and the rest, with counts and sizes ("scripts become layers"); it only shows.
+// purposes Mini knows and the rest, with counts and sizes ("scripts become layers"); each other sites' layer has Cut,
+// which cuts that layer's sites on this site on a press, with Reload and Undo, while cuts can be made here.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
@@ -88,7 +89,7 @@ export function XraySection({ wvId }: { wvId: string }) {
       {owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}
       {x && x.sites.length > 0 && <Button size="sm" kind="ghost" pressed={onPage} onClick={toggleOnPage}>Show on the page</Button>}
       {drawFailed && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This page can't show outlines right now.</div>}
-      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} />}
+      {raw && <XrayLayers wvId={wvId} top={raw.top} since={raw.since} cutting={page && !isPaused && !cannotCut ? { page, here, cut, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); } } : undefined} />}
       {(cut.length > 0 || spared.length > 0 || allowed.length > 0) && <CutPart page={page} isPrivate={isPrivate} stops={stops} cut={here} everywhere={cutAll} everywhereOutside={everywhereOutside} spared={spared} letThrough={allowed} letThroughOutside={letThroughOutside} paused={isPaused} pausedOutside={pausedOutside} onUncut={(site) => setCut(wvId, site, false)} onEverywhere={(site, on) => setEverywhere(wvId, site, on)} onLetThrough={(site, on) => setLetThrough(wvId, site, on)} onPause={(on) => setPaused(wvId, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {cannotCut && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>This computer's engine can't cut sites yet.</div>}
       <StoredPart stored={stored} />

@@ -92,6 +92,7 @@ import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
+import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
@@ -479,6 +480,8 @@ export function Frame() {
       <PointerTail />
       {/* First-run hints (flow ONB-22): the faster key, once, beside the control just used the slow way. */}
       <FirstHintMount />
+      {/* After an update (UPD-06): the "What's new" note the restored-session strip offers. */}
+      <WhatsNewMount />
       <Overlays />
     </div>
   );

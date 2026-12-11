@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Icon, Segmented, Table, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, StatusPill, confirmDialog, run, toast, useResource, PageHead } from "../kitx";
-import { can } from "../perms";
+import { can, canOpenSection } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
 import type { Device } from "../types";
@@ -28,6 +28,10 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const rows = f === "all" ? all : all.filter((d) => d.status === f);
   const refresh = async () => { await res.reload(); if (!scope.signal.aborted) await s.refreshBadges(); };
   const owner = (d: Device) => d.ownerName || s.nameOf(d.userId);
+  // PTL-38: a decided device links to its audit entries (device.approve / device.revoke name the device as their target).
+  const seesAudit = canOpenSection("audit", s.role, s.isOperator);
+  const auditLink = (d: Device) => seesAudit && d.status !== "pending"
+    ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => s.go("audit", { action: "device", target: d.id, range: "all" })}>See audit</Button> : null;
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
     if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
@@ -74,6 +78,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
                 { key: "v", title: "Mini", width: 80, render: (d) => <span class="mono">{d.miniVersion}</span> },
                 { key: "s", title: "Status", width: 120, render: (d) => <StatusPill status={d.status} /> },
                 { key: "seen", title: "Seen", width: 100, render: (d) => <span class="muted">{d.lastSeenAt ? ago(d.lastSeenAt) : "Never"}</span> },
+                ...(seesAudit ? [{ key: "audit", title: "", width: 100, align: "right" as const, render: auditLink }] : []),
                 ...(manage ? [{ key: "a", title: "", width: 150, align: "right" as const, render: (d: Device) => d.status === "pending" ? <span style={{ display: "inline-flex", gap: "var(--sp-15)" }}><Button size="sm" kind="danger" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Deny</Button><Button size="sm" kind="primary" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve</Button></span> : d.status === "approved" ? <Button size="sm" disabled={pending.includes(d.id)} onClick={() => revoke(d)}>Revoke</Button> : <Button size="sm" disabled={pending.includes(d.id)} onClick={() => approve(d)}>Approve again</Button> }] : []),
               ]} />
             )}

@@ -4927,3 +4927,348 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   Turn off, only the two settings written).
 - Left: the vision's own rebinding of ⌘B and ⌘\ was not changed. An Island app that draws its own voice pill is not hidden by the
   Voice button row. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.
+
+## Flows LIB-04, LIB-05, LIB-08 and LIB-09: Don't allow on Requests, the Library ⋯ menu and Catalog sources, a dropped package's size, update progress and failure in words, the update review as the vision words it (`portal.html#flow=LIB-04`, `#flow=LIB-05`, `#flow=LIB-08`, `#flow=LIB-09`; on by default, no Labs entry)
+
+- Built, LIB-04: the Requests page's refusal button reads "Don't allow", as the approval card already does (`DONT_ALLOW` in
+  pages/requests/logic.ts); the limits note says so too. Words only: the same decisions, in the same order.
+- Built, LIB-05: the Library header's row of buttons became a ⋯ menu after Search: Install from file…, Publish…, Catalog sources,
+  then My listings and Developer settings. Catalog sources opens a dialog listing every source (built-in, each portal) with where it
+  stands, Try again on one that is offline, and Accounts… to connect a portal. A drop on Install from file that carries the file says
+  its name and size ("notes-1.0.0.minipkg · 2.0 KB"). The "publisher not verified" note, "(not verified)" beside the publisher and
+  Install anyway now show for every file install, not only with the "What it can touch" lab on: a file is not checked against a
+  signed catalogue, and the review carries no signature, so Mini can't say who made it.
+- Built, LIB-08: under an installed app's Library card and on its Updates row, a line says "Updating Terminal Buddy to 1.0.0…"
+  while the update runs, a visible "Update failed · Retry" pill with the reason and "You are still on 0.9.2." after a failed try
+  (Retry is the same one-click update as the icon), and an "Updated" mark with "0.9.2 → 1.0.0" for ten minutes after it worked,
+  whether it went by the icon, the Updates list or a review (`recentUpdates`, `noteUpdated` in state/updates.ts).
+- Built, LIB-09: an update that asks for more reads "Terminal Buddy 1.0.0 needs more", "Added access is marked", with Keep current
+  (which says "Still on 0.9.2. Nothing was installed. 1.0.0 stays in Updates until you accept it."), Update without new access and
+  Accept and update, and the update icon is marked Needs review, with the "What it can touch" lab off too. The lab still adds the
+  map, the diff in words and the four cells. Same three actions as before.
+- Not built: "Choose file…". Neither the SDK nor the host has a file picker that returns a path, and the engine's own file input
+  gives a name without one, so the path field stays. "Never offers Always for a push" and the "In ~/Projects/atlas · uses the
+  network to reach github.com" line (LIB-04) change what is offered and need data the request does not carry; the request toast's
+  Deny and Approve are the Trust lane's and were left. The "updated" badge and failure pill are not on the sidebar entry or the
+  launcher tile, where the 16px icon keeps its tip. The probation sentence after Accept and update is the existing Installed note
+  (LIB-10), not a new line in the dialog.
+- On by default: all of it is words and layout over what the host already returns; it needs nothing from the Rust host, sends
+  nothing new off the device and gives the agent nothing new.
+- Code: ui/shell/src/pages/library/LibraryMenu.tsx, CatalogSources.tsx (`CatalogSourcesDialog`), index.tsx, FileDialog.tsx,
+  drop.ts (`packageLine`, `baseName`, the File kept beside a path), UpdateStatus.tsx, UpdatesList.tsx, InstallFlow.tsx
+  (`ReviewDialog`), library.css; ui/shell/src/state/updatesModel.ts (`updateStatus`, `UPDATED_FOR_MS`), updates.ts;
+  frame/UpdateButton.tsx, frame/UpdateReview.tsx; pages/requests/logic.ts, index.tsx.
+- Tests: pages/tests/library.libreview.ui.test.ts (the menu and its rows, the page's bar, Catalog sources, the update line's three
+  states, Retry, the note from a review); pages/library/drop.test.ts and fileDialog.ui.test.ts (name and size);
+  frame/touchUpdate.ui.test.ts and pages/tests/library.installFlow.touch.ui.test.ts (the LIB-09 words and the file note with the lab
+  off); pages/tests/requests.test.ts and requestsRefusal.ui.test.ts (Don't allow).
+
+## Library polish: app detail gaps, add-on foot, Themes shelf, widget look, one Don't suggest (LIB-11, LIB-14, LIB-16, LIB-20, LIB-21)
+
+- Built, LIB-11: Library › Installed says under each app with screens how often it was opened, "Opened 31× in the last 7 days",
+  with a small bar against the most-opened app, read from Mini's own local counters (`GET /api/v1/usage`, counts only, on this
+  computer). An app not opened once in that window, and installed longer than it, reads "Not opened in the last 7 days" with
+  Remove…, which opens that app's usual Uninstall confirmation (nothing is removed without its press; never for a required app).
+  With counting off nothing is said. The per-row Enabled switch, Revoke, settings, actions, Data, Updates and uninstall were there.
+- Built, LIB-14: an add-on's card in the catalogue ends with "Adds to Editor" (its `extends` hosts, named from the installed apps or
+  the catalogue, else by id). Its details draw the host app as a box with the parts the add-on fills, one per contribution
+  (`contributes[point]`), named by the host's own `extensionPoints[].ui.slot` (Panel, Toolbar item, Renderer…) when the host is
+  known, else "Part of the screen" or "Behind the scenes"; a host that is not installed says so.
+- Built, LIB-16: a Themes chip after Packs filters the catalogue to theme packs and shows them as a shelf. Each card draws a small
+  window (sidebar, ground, a card, an accent button) in the pack's own colours for the light or dark Mini is in, read from the
+  manifest's `pack.theme` with the theme file's own checks (`parseThemePack`); a rail pack draws a rail. An installed pack offers
+  "Use this theme", which goes through Appearance's own `switchPack` (the wipe lab included); the chosen one says In use; one not
+  installed offers Get (the usual install review). A theme pack's details show the preview in light and in dark.
+- Built, LIB-20: each Widget Gallery card has Glass / Flat beside its size. Both are the one shipped preset (`glass`): Flat draws it
+  opaque, as Reduce transparency does. It changes the preview only; a placed widget follows Mini's look.
+- Built, LIB-21: the shelf's two refusals are one "Don't suggest" button with a menu, in the gallery's shelf and the Dashboard's:
+  "This one" (new `neverThis` op: that suggestion never again, kept in the ledger as `refused`, the app's others stay), and "From my
+  usage" on a usage card (as before: no usage suggestions, counters off and cleared) or "From <app>" on an app's card (as before).
+- On by default: everything above works in the web UI, needs nothing from the Rust host, sends nothing new off the device and gives
+  the agent nothing new. No Labs switch.
+- Not built: LIB-11 "Clear data" (the host has no op that empties an app's storage and keeps the app; only uninstall with purge),
+  and "Undo" on the uninstall toast (no op puts a removed app back without a new install review; that is LIB-12). The "What it can
+  touch" map was already built behind Labs › Touch and is unchanged. LIB-14's host "Add-ons" settings list with per-add-on toggles
+  exists as the add-on performance lab (AddOnLoad.tsx); no host app mounts add-on slots yet (runtime slot work, AK21). LIB-20's Flat
+  as a choice that sticks to a placed widget needs a second preset id, mirrored in Rust (`WIDGET_PRESET_IDS`), and a style field
+  in `dashboard.tile.add.v1`; so the picker is a preview.
+- Code: ui/shell/src/pages/library/installedUse.ts, InstalledUseLine.tsx; addOnSlots.ts, AddOnParts.tsx (`AddsToFoot`,
+  `AddOnDiagram`); ThemeShelf.tsx (`entryPack`, `themeOffer`, `ThemePreview`, `ThemeShelf`); logic.ts (`theme` kind filter,
+  `isThemePack`); index.tsx and AppDetail.tsx (wiring); library.css; pages/widgets/Gallery.tsx (`PREVIEW_LOOKS`, `PreviewCard`
+  `look`), frame/widgetView.css; pages/widgets/Suggested.tsx (`DontSuggest`), apps/dashboard/src/ui/Suggested.tsx;
+  sdk/types/suggestions.ts (`neverThis`, `dontSuggestChoices`); state/suggestionsModel.ts (`neverThis`, `refused`), suggestions.ts.
+- Tests: pages/tests/library.polish.ui.test.ts (usage line and Remove…, add-on foot and diagram, Themes chip, shelf, Use this
+  theme and In use, details preview, Glass/Flat, the Don't suggest menu); state/suggestionsModel.test.ts (`neverThis`, storage);
+  pages/tests/updates.test.ts (chip list); apps/dashboard/test/suggested.test.tsx (one button, the menu, the ops sent).
+- Left: not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.
+
+## Flows SET-31, UPD-03, SET-23, SET-25 and SET-19: About build rows and Copy version, the manual Updates row, whose visits to delete, the restore report, the mic test (`settings.html#flow=SET-31`, `#flow=UPD-03`, `#flow=SET-23`, `#flow=SET-25`, `#flow=SET-19`; on by default, no Labs entry)
+- What was there on main: About had the version in its header, a "View desktop releases" link, Mini updates (check now, check
+  automatically), Where your data lives and the licences. Delete browsing data already had the time range (hour, day, 7 days, all) and
+  "Cleared N visits." in the row's sub line. Restore already showed the Added / Skipped / Changed report as a table with counts
+  (`restoreRows`, tested in pages/tests/privacy.model.test.ts), so SET-25 needed nothing new; BUILD.md was stale there. Voice had
+  device, engine, noise, autosend, wake, voice, rate, narrate and a speak preview, with no mic test.
+- Built, SET-31: a "This build" group at the top of About: Version ("Mini 1.4.2") with Copy version, Build (the first 12 characters of
+  the embedded shell's SHA-256 the host already reports as `shellBuild`, the platform, "development build" when `dev`), Host
+  ("mini-host 1.4.2 · API v1 · the desktop app", from `version`, `api`, `role`) and Engine (the engine new pages open in, from
+  `GET /api/v1/engines` read without the catalogue, with its version and a count of other packs; hidden when the host lists none).
+  Copy version writes the same lines, with the full build id, to the clipboard and says "Copied the version and build."; nothing is
+  sent. `HostStatus` gained the optional `api`, `shellBuild` and `dev` the host already sends.
+- Built, UPD-03: an Updates row "How updates install": "Updates are manual today…" with Open release page, which is the newer
+  version's own page when the host found one, else the release list About already linked (`VITE_MINI_RELEASE_REPO`); a build with no
+  release page says so and offers no link. The header's duplicate "View desktop releases" link was dropped.
+- Built, SET-23: "Whose visits" (Mine and the agent's / Only the agent's), the two things the host's clear op takes (`since`,
+  `agentOnly`). With Only the agent's the range is hidden, since the op then deletes every agent visit whatever the range, and the
+  confirm asks "Delete all of the agent's browsing history?". A "What is deleted" row says Browsing history; its help says cookies and
+  site data are kept by the engine and cannot be deleted from here yet. The result is its own status line from the op's count
+  ("Cleared 1,284 visits.", "Cleared 1 visit.", "Nothing to delete: no visits matched.").
+- Built, SET-19: "Test the microphone" under Input device. Test opens the chosen device through a new `openLevelMeter` in
+  frame/micCapture.ts (getUserMedia and an analyser only, no MediaRecorder) and shows the level as a bar; Stop, leaving the page or
+  30 seconds let the microphone go. Heard text shows only when the window's speech recognition says it runs on this device for
+  Voice's language (`SpeechRecognition.available({langs, processLocally: true})` is "available", or the older `availableOnDevice`) and
+  the instance takes `processLocally` (or `mode = "ondevice-only"`); otherwise the panel says heard text needs on-device recognition
+  and shows the level alone, so no audio goes anywhere new. A refused or missing microphone is said in the panel.
+- Not built: cookie and site-data kinds (no host op; would need a Rust change). The listening-mode setting (Hold / Tap / Always):
+  Voice has no such mode, only the shortcut's hold-or-quick-press behaviour and the existing "When a session starts" and "After Mini
+  answers" settings, so nothing was added. The "Restore later" saved card with size (SET-25's second gap): the backup's done line
+  already gives the file name and size. A build number beyond the shell hash: the host reports none.
+- On by default: every part works in the web UI with what the host already returns, needs nothing from the Rust host, sends nothing
+  new off the device (clipboard only; the release link existed; mic audio stays local) and gives the agent nothing new.
+- Code: ui/shell/src/pages/settings/aboutModel.ts, About.tsx (`BuildRows`, `ManualUpdates`), privacyModel.ts (`CLEAR_WHO`,
+  `clearBody`, `clearQuestion`, `clearWarning`, `clearedLine`, `CLEAR_KINDS`, `CLEAR_NOT_COVERED`), Privacy.tsx (`ClearHistory`),
+  micTestModel.ts (`localRecognizer`, `levelPercent`, `micError`, `micTestLanguage`), Voice.tsx (`MicTest`), frame/micCapture.ts
+  (`openLevelMeter`), search.ts (words and rows), api/client.ts (`HostStatus`).
+- Tests: pages/settings/aboutModel.test.ts (rows, copy text, release page, search words), aboutBuild.ui.test.ts (rows rendered, Copy
+  to the clipboard with no request, clipboard refusal, no engines, the Updates row and its link), clearHistoryWho.ui.test.ts (bodies,
+  result words, no cookie kind, the agent-only clear), micTestModel.test.ts (meter maths, errors, language, on-device only),
+  micTest.ui.test.ts (meter, no heard text without local recognition, heard text with it, release on Stop and unmount, refusal).
+- Left: not looked at in a running Mini window; the mic test was not tried against a real microphone. BUILD.md is generated from the
+  gap reports, so its rows still say Partial.
+
+## Flows SET-11, SET-34, SET-35 and SET-37: Your packs, typed fields in an app's settings, a lock for settings your organisation sets, Settings at phone width (`settings.html#flow=SET-11`, `#flow=SET-34`, `#flow=SET-35`, `#flow=SET-37`; on by default except SET-34, which is behind the new lab "JSON and number ranges in app settings", off)
+- Built, SET-11: under Appearance › Theme pack, a "Your packs" list. Its first row takes a theme.json dropped on it (dashed, lit
+  with the accent while a file is held over it) or picked with Choose file; the file goes through the same checks as before and a
+  refused file lists every reason. Each of your packs is a row, "Studio Warm (yours)", with "Checked: contrast 4.8:1" (the weakest
+  ink, ink2 and muted on any of its surfaces, and on-accent on accent, in light and dark, rounded down) and "In use" when chosen, and
+  Use, Save as a file and Remove. Add and Remove moved from the picker row into the list; Save as a file stays there for built-ins.
+- Built, SET-34 (lab): in Library › an app › Settings, a setting declared `"type": "json"` is a monospaced JSON box whose parse
+  error shows as you type and blocks Save, and is saved as the value it parses to; a number with `min` and/or `max` says "2 to 60"
+  (or "2 or more", "60 or less") beside its description and is refused outside it ("Enter a number from 2 to 60.").
+- Built, SET-35: a shared lock for any settings row (`Setting`'s `lock`): the row keeps its control in view, dimmed inside a
+  disabled fieldset, and a lock line under its words, "Set by your organisation · Acme IT", with who and when only when known. The
+  policy names only the organisation whose rules are in force (its name comes from the active context), and nothing says when a rule
+  was set, so "when" is never shown today. Applied to the rows org policy already covers: Notifications › Show details,
+  Background's three switches and Developer mode. The start page row (flow ACC-22) and the org rules table keep their own copy.
+- Built, SET-37: at 440px of Settings or less (the existing third-pane and phone breakpoint), Settings drills down: opened with no
+  section named it shows the section list alone, full height, each row with a chevron, search included; picking a section shows it
+  alone under a "‹ Settings" button, which has the keyboard; the button (or Escape outside a field) goes back to the list with
+  that section's row focused. A link that names a section opens on it. Wider, nothing changes.
+- On by default: SET-11, SET-35 and SET-37 work in the web UI, need nothing from the Rust host, send nothing new off the device and
+  give the agent nothing new. SET-34 is behind the lab because it needs the host: crates/mini-contract's manifest schema refuses a
+  setting of type json and its `SettingDef` keeps no `min` or `max`, so no installed app can reach the form with either yet.
+- Code: ui/shell/src/pages/settings/ThemePacks.tsx, packContrast.ts (`packWeakestContrast`, `contrastLine`), SettingsUi.tsx
+  (`Setting` `lock`, `OrgLock`, `orgLockText`, `activeOrgName`), settingsUi.css, Notifications.tsx, Background.tsx, Developer.tsx,
+  index.tsx (`data-drill`, the back bar, focus), styles.css (the 440px drill-down), search.ts; pages/library/typedFields.ts,
+  AppSettings.tsx (`SettingField` `typed`); state/labs.ts and labSignals.ts (`labTypedFields`).
+- Tests: pages/settings/setForms.ui.test.ts (drop and list, refused file, Use, the contrast line; the JSON box and the range hint
+  with the lab on and off; the lock line, who and when, the disabled control; list first, drill in and back);
+  pages/library/typedFields.test.ts; state/labs.ui.test.ts; pages/settings/layout.browser.mjs updated for the drill-down at 390px
+  (not run here: no Chrome in this environment).
+- Left: SET-11's live preview of a dropped pack (the picker already previews the chosen pack). SET-35's policy-note panel ("Read
+  why"), "who" finer than the organisation and "when" (the policy carries neither), and the org banner on Privacy (another lane
+  owns Privacy's data rows). SET-34 shows nothing until the host's schema and `SettingDef` carry `json`, `min` and `max`.
+
+## Flows SYN-04, SYN-05, SYN-07, SYN-10 and SYN-11: Relay devices, session details, chip menu, last connected, follow host apps (on by default, no Labs entry)
+- What was there on main: Remembered devices listed with scope, dates and an immediate Forget; Paired devices with Revoke; the top-bar
+  chip went straight to the Relay page; the environment badge showed the link state; Follow host apps was set only from the Remote app.
+- Built, SYN-04: Forget asks first ("Forget My iPhone?", danger, a failure shows in place). Each remembered device shows Connected or
+  Not connected, read from the session list (a session a remembered device opened carries its label and `remembered`); when two
+  devices share a label, or the list cannot be read, no state is shown rather than a guess.
+- Built, SYN-05: a Tunnel details row while the tunnel runs: kind, transport, hostname (named), live streaming (`supportsSse`) and the
+  gateway port, from the saved settings and status. Sessions keep their paired, last seen and expiry times.
+- Built, SYN-07: pressing the Relay chip opens a menu: "Relay is running" (or starting / has an error), the paired sessions by name and
+  access (loaded when it opens), and Relay settings…. Hiding the chip still moves Relay into Controls.
+- Built, SYN-10: while a remote environment's link is down, the badge adds "Last connected 3:10 pm. What you see may be out of date."
+  from the host's `lastConnectedAt` (in the rail, in its tooltip).
+- Built, SYN-11: in a shell over a Relay session, Settings › Mini Relay shows a "Follow host apps" switch that sends the existing
+  `set_relay_follow` command for its own session; a refusal puts the switch back and says so.
+- On by default: UI over host data and commands that already exist; nothing from the Rust host, nothing new off the device, nothing
+  new for the agent.
+- Code: ui/shell/src/pages/relay/Devices.tsx, FollowHostApps.tsx, index.tsx, model.ts (`deviceOnline`, `tunnelReadout`);
+  frame/RelayIndicator.tsx; frame/EnvironmentMenu.tsx, state/environments.ts (`currentView`, `lastConnectedNote`); api/client.ts
+  (`setRelayFollow`); pages/settings/search.ts.
+- Tests: pages/relay/rememberedDevices.test.ts, relayFlows.test.ts, relay.test.ts, indicator.test.ts; frame/environmentMenu.test.ts.
+- Left: Reconnect for a remembered device or a remote environment (no host op; a device signs back in itself and the environment link
+  retries on its own); browser and IP per session, tunnel edge and latency, and an availability history (the host does not report
+  them); per-session Follow host apps on the host computer (the host reports the follow state only for the latest Relay shell); green,
+  amber and grey chip dots. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say
+  Partial.
+
+## Flows PTL-01, PTL-09, PTL-16, PTL-17, PTL-24 and PTL-48: Portal home, shared items, team bots, compute and live updates (on by default, no Labs entry)
+- What was there on main: Home already had the organisation summary card (People / Workspaces / Your role) and the Approvals
+  "N waiting" card (HomeSummary.tsx), so BUILD.md's PTL-01 row was stale on those; the Live dot in the sidebar footer already
+  re-keyed on each coalescer flush (`liveAt`), with no words.
+- Built, PTL-01: one "What needs me" card under the summary: approvals waiting (for someone who may open Approvals), overdue and
+  due-this-week tasks assigned to you, unread mentions and review or assignment rows from the inbox, at most six with "N more
+  below". A task an unread assignment points at is listed once. Each row opens where it is dealt with: the Team board task, the
+  message in Messages, or Approvals. It reads the same notifications route the Mentions inbox reads, refreshed on task changes.
+- Built, PTL-16: each team bot card says "Owner Aiko Tanaka · Platform can use" (or "Everyone in <org> can use"; the owner is
+  left out when the portal does not name one) with a You can use pill. The portal lists only bots you may see, so every listed bot
+  is one you can use.
+- Built, PTL-17: a strip above the pools: runners online of all runners in owned and granted pools (drained or offline ones not
+  counted), this team's jobs running and queued ("…" until the jobs are read, never a false 0), and the team. Shown only when there
+  is at least one pool.
+- Built, PTL-24: on Overview, a row "2 listings, 1 agent request · Oldest waiting 2 days" with a Needs approvers pill that opens
+  Approvals, from the pending requests and listings the page already reads; and, for a server operator only, a health row from the
+  existing /admin/health report naming its components ("… · All reporting · Healthy", or which need attention) that opens Server.
+  No one else makes that call or sees the row.
+- Built, PTL-48: "Updated just now" beside Live, from the coalescer's last flush, ageing to "Updated 30 s ago", "2 min ago" and
+  "1 h ago" on a 10 s tick that runs only while the shell shows the Portal (`mini.activeInterval`); nothing before a change arrives.
+- On by default: all of it is Portal UI over client calls and server routes that already exist (reads only); it needs nothing from
+  the Rust host, sends nothing new off the device and gives the agent nothing new.
+- Left out, PTL-09: "Pin to your Dashboard" with Pinned ✓ and a toast. No existing call lets an app put an item on the Dashboard
+  (`widget.place` is accepted only from the Dashboard, `widgets.suggest` suggests one of the app's own widgets, and the portal's
+  snapshot pin pins to a project home); it needs a new shell or host call.
+- Left out: PTL-16's Request pill and request flow (no route to request a bot); PTL-01's check-in rows (the portal keeps no due
+  date for check-ins); PTL-17's "runners busy" (a granted pool's runner brief does not say) and one Jobs table; PTL-24's health
+  row for org admins who are not operators, the plan card and the sidebar badge step; PTL-48's polling and offline strip.
+- Code: apps/portal/src/whatNeedsMe.ts, sections/WhatNeedsMe.tsx, sections/Home.tsx; bots.ts (`botAccessLine`),
+  sections/TeamBots.tsx; compute.ts (`computeSummary`), sections/Compute.tsx (`ComputeStrip`); overviewRows.ts,
+  sections/Overview.tsx; live.ts (`updatedWords`), LiveUpdated.tsx, app.tsx.
+- Tests: apps/portal/src/whatNeedsMe.test.ts, teambots-access.test.ts, compute-summary.test.ts, overviewRows.test.ts,
+  live-updated.test.ts. BUILD.md rows updated through docs/design/mini-vision-gap/portal-flows-checked.md and gen-build-data.py.
+  Not looked at in a running Mini window.
+
+## Flows PTL-26, PTL-27, PTL-35, PTL-36, PTL-38, PTL-41, PTL-44 and PTL-49: Portal admin gaps (`portal.html#flow=PTL-26` and the rest; on by default, no Labs entry)
+- What was there on main: a role change asked first only when an owner was involved; Offboard had no preview of what moves and no
+  done note; members could not see their own AI spend (Gateway is an admin section); Unblock version, the operator's Block a package
+  version form, the "A new member gets" template preview and most "Suggested" wording were already built.
+- Built, PTL-26: every role change asks "Make Dana Okafor an approver?", says what the new role lets them do and, for a step down,
+  what they lose.
+- Built, PTL-27: "What moves" cards in the offboard sheet (workspaces, apps, devices, reports), counted from the people directory,
+  devices and listings the client already reads, worded as the portal's offboarding acts; a source that fails says so. After the
+  confirm, the Offboarding page keeps a Done (or Scheduled) note.
+- Built, PTL-35: "My AI spend today" on My requests, with a bar against the daily allowance and who else sees the spend, from the
+  Gateway view every member can read; the same line under "Your spend today" on Gateway.
+- Built, PTL-36 and PTL-49: the listing sheet says "suggested (members choose)"; saving a template says "New members get …, and are
+  offered …".
+- Built, PTL-38: "See audit" on a decided device opens the Audit log filtered to that device's device actions over all time (the
+  Audit log now takes action, target and range from the page location).
+- Built, PTL-41: a Peers table under the federation settings, from the saved allow list, with Covers and Policy columns that apply
+  deny-over-allow as the portal does.
+- On by default: UI over existing client calls and server routes; nothing from the Rust host, no new server route, nothing new off
+  the device, nothing new for the agent.
+- Code: apps/portal/src/perms.ts (`roleChangeReview`), sections/Members.tsx, offboardPreview.ts, sections/Offboarding.tsx,
+  sections/MyAiSpend.tsx (`MyAiSpend`, `Meter`), sections/MyRequests.tsx, sections/Gateway.tsx, templatepreview.ts
+  (`templateSummary`), sections/Catalog.tsx, sections/Devices.tsx, sections/Audit.tsx, federation.ts (`peerRows`),
+  sections/FederationSettings.tsx.
+- Tests: perms.test.ts, member-paging-ui.test.ts, offboardPreview.test.ts, offboard-preview.ui.test.tsx, my-ai-spend.ui.test.tsx,
+  templatepreview.test.tsx, template-actions.test.tsx, version-block-ui.test.ts, device-audit-link.ui.test.tsx, federation.test.ts,
+  federation-peers.ui.test.tsx.
+- Left: the last-owner rule explained before the change (the portal's refusal is shown); bots and tasks cards (the portal's
+  offboarding moves neither); a monthly own spend (the portal reports a member's own spend per day) and the vision's "Only you see
+  your own spend", which would be untrue; a disk-encrypted device attribute; the federation Delivery column and Test action; the
+  operator Storage column; a template version number. Each needs a server field or route. Not looked at in a running Mini window.
+
+## Flows BLD-01, BLD-10, BLD-11, BLD-13, BLD-14, BLD-18 and BLD-20: Builder start, local install, dev reload log, publish, listings, pilot gate (on by default, no Labs entry)
+- What was there on main: the six starters in Compose; Install / Update in Mini for visual drafts, through the shell's ordinary install
+  review; Link folder with a Dev pill; Publish in four steps with a typed path, the permission summary and a Submit confirm; My listings
+  with status chips, counts and "Sent back"; staged rollouts with pilot checks and a reviewed promotion; the "Open visual Builder"
+  palette row with an "Open the Builder" confirm (BUILD.md had these as missing or partial; they were already built).
+- Built, BLD-01: Compose › New… opens "What are you making?" (App, Add-on, Theme, Widget), then "Name your …" with Create. App and
+  Widget open as a new project from the starters (the open one is saved first and kept); the six starters stay in Compose. Add-on and
+  Theme are not made in Builder: the sheet gives `mini app new <name> --kind plugin --for dev.mini.editor`, or points to Settings ›
+  Appearance › Add theme.json….
+- Built, BLD-10: Ship's "Install on this computer" row (Local pill). The shell's own review for a Builder build installs for you alone:
+  "Add Focus timer 0.1.0?" · "Local build · just you", then "Installed locally · Not signed", installed on this computer only, not
+  signed, not shared, and "When you're happy, use Library › Publish." A code project says to export and build first.
+- Built, BLD-11: Settings › Developer shows "<name> · linked", the Dev pill, the folder, Reload, and a reload log. The log is fed only
+  by reloads Mini already knows of: Link and Reload pressed there (timed by the round trip) and the host's `apps.changed` "installed"
+  for that app, which arrives when `mini app dev` links the folder again after a save (our own press's echo is not logged twice). The
+  host has no watcher of its own and names no file, so lines never say which file changed, and the page says so.
+- Built, BLD-13: Publish step 1 lists the package paths used here before (Publish, and Install from file), newest first, kept in this
+  window's localStorage only, to choose from or type over; the outcome points to Library › My listings.
+- Built, BLD-14: My listings has Resubmit… on a sent-back row; it opens Publish titled "Resubmit X" with the approver's note and warns
+  when the chosen package is still the version that was sent back.
+- Built, BLD-18: each pilot row has a Works pill ("✓ Works", "Reports a problem", "Not reported yet") and each pilot rollout a gate card
+  ("2 of 2 pilots report it works · Gate open"), read from the pilot checks the rollout already carries. An open gate whose rollout the
+  Portal has not cleared says so; promoting still takes the reviewed confirm.
+- BLD-20: no change; see Left.
+- On by default: UI over client calls, host events and Portal answers that already exist; nothing from the Rust host, nothing new off
+  the device (the package list stays in localStorage), nothing new for the agent.
+- Code: apps/builder/src/core/kinds.ts, ui/StartNew.tsx, ui/Compose.tsx, ui/App.tsx, ui/Ship.tsx (`LocalInstall`), styles.css;
+  ui/shell/src/pages/library/InstallFlow.tsx (`local`, `LOCAL_BUILD`, `LocalDoneDialog`), frame/BuilderDialog.tsx,
+  pages/settings/devReloadLog.ts, pages/settings/Developer.tsx, pages/library/recentPackages.ts, PublishDialog.tsx, MyListings.tsx,
+  index.tsx, library.css; apps/portal/src/pilotGate.ts, sections/StagedRollouts.tsx, portal.css.
+- Tests: apps/builder/test/startNew.test.tsx, localInstall.test.tsx; ui/shell/src/pages/tests/library.localBuild.ui.test.ts,
+  devReloadLog.ui.test.ts, library.publishChoose.ui.test.ts; apps/portal/src/pilotGate.test.tsx.
+- Left: Builder making an add-on or a theme (no generator for either; it points to where they are made); installing a code project
+  from Builder (it needs a build step); file names and host-side reload times in the dev log (the host has no file watcher of its own);
+  Withdraw in the shell's My listings; people counts and per-workspace progress bars on a pilot (the Portal does not return them);
+  BLD-20's "Prepared for you" package and "Open X in the Builder?" confirm (nothing hands the Builder a package, and an agent-prepared
+  one would give the agent something new). Not looked at in a running Mini window. BUILD.md rows for these flows say what is now true.
+
+## Flows SET-15, SET-29, SET-33, SET-39, SYN-09 and UPD-06: Auto rules on app and workspace, the Host and shell summary, a package drop zone, the refused-frame note, the pane's environment tag, restored tabs and What's new (`settings.html#flow=SET-15`, `#flow=SET-29`, `#flow=SET-33`, `#flow=SET-39`, `#flow=SYN-09`, `#flow=UPD-06`; on by default except SET-39, which is behind the new Browser lab "This site does not allow embedding", off)
+
+### SET-15: Auto rules on the focused app and the workspace (on by default)
+- What: an Auto Look rule can now switch on "Focused app" (an installed app) or "Workspace" (local or an organisation's), beside
+  time, display and window width. The editor lists the apps and workspaces the shell already has; a saved target that is gone shows
+  as "(not here now)". The main window re-checks the rules when the focused app or the active workspace changes.
+- Code: ui/shell/src/state/autoLook.ts (conditions, parse, label), autoLookRuntime.ts (focused app and workspace in the context, the
+  re-check), autoLookTargets.ts (the pick lists), frame/AutoLook.tsx (the editor).
+- Tests: state/autoLookAppWs.test.ts, frame/AutoLook.appWs.ui.test.ts.
+- Left: nothing from the flow.
+
+### SET-29: Host and shell summary with Copy diagnostics (on by default)
+- What: Settings › Diagnostics opens with "Host and shell": the host's version, role, uptime, relay and portal states (re-read every
+  5 seconds while the page is open, "Not answering" when it fails) and this window's panes, app frames, apps on, script heap (where
+  the engine reports it) and engine. Copy diagnostics copies a plain report of versions, counts and settings flags; never a path,
+  address, profile, workspace or account name. A refused clipboard gets an error toast.
+- Code: ui/shell/src/pages/settings/diagnosticsReport.ts (pure lines and report), DiagnosticsSummary.tsx, Diagnostics.tsx; search
+  words in pages/settings/search.ts.
+- Tests: pages/tests/diagnosticsSummary.ui.test.ts; settings/search.test.ts.
+- Left: host CPU and memory (the shell has no route for them; System Monitor reads them through its own capability).
+
+### SET-33: Install from file with a drop zone, Choose… and a preview (on by default)
+- What: Settings › Developer › Install from file has a drop zone and Choose…. Mini reads the .minipkg in the page (manifest and
+  SHA-256, stored or deflated zip entries) and shows its name, version, id, publisher "(not verified)", "No signature · publisher not
+  verified · asks for N permissions" and the permissions it asks for; Review and install then runs the usual install review with the
+  package's bytes. A typed path is previewed with the host's existing package preview first (an older host without it goes straight
+  to the review, as before). Nothing installs before the review.
+- Code: ui/shell/src/pages/settings/packageRead.ts (reading, checks, preview), PackageDrop.tsx, packageDrop.css, Developer.tsx.
+- Tests: pages/tests/packageDrop.ui.test.ts, developerInstallFile.ui.test.ts.
+- Left: a signature check. Packages carry no signature Mini can verify, so the preview says so rather than showing one.
+
+### SET-39: "This site does not allow embedding" (behind the new Browser lab of that name, off)
+- What: when the Browser shows pages in a frame (Mini opened in a web browser by `mini serve`, or preview mode), a site that refuses
+  to be embedded gets a note in place of the blank frame, naming the site, with Open in a new tab (a new tab of the browser Mini is
+  shown in, `noopener`). After a frame loads, the Browser reads only the frame's own address; nothing is fetched or sent.
+- Why a lab: a refusal can be seen only where the refused frame stays readable (WebKit, Firefox). Chromium's error page for it can't
+  be read, so there the note never shows; the flow does not fully work everywhere.
+- Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (switch, per-tab state), ui/FrameRefusedNote.tsx, pages.ts
+  (`onFrameLoad`), ui/Main.tsx; setting `labsFrameRefused` (manifest.json, core/types.ts, state.ts); the lab is last in
+  ui/shell/src/state/labs.ts with its Settings search words.
+- Tests: apps/browser/src/core/frameRefused.test.ts, settings.frameRefused.test.ts, ui/FrameRefusedNote.ui.test.ts;
+  ui/shell/src/state/labs.ui.test.ts.
+- Left: Chromium detection (it needs the host to say a frame was refused); the once-printed token link of `mini serve` (not looked at).
+
+### SYN-09: "· on <environment>" in the pane header (on by default)
+- What: in a window bound to a remote environment, each pane header carries "· on studio-mac" with a link glyph, in the warning tone
+  while the link is down; its tooltip says the window is bound to that environment. Compact headers keep it for screen readers only.
+  A local window shows nothing.
+- Code: ui/shell/src/state/environments.ts (`paneEnvironmentTag`, `paneEnvironment`), frame/Panes.tsx (`PaneEnvTag`), styles.css.
+- Tests: frame/paneEnvironment.ui.test.ts.
+- Left: per-view routing was not traced: the whole window is served by the bound environment, so every pane carries the tag.
+
+### UPD-06: restored tabs and What's new after an update (on by default)
+- What: the restored-session strip adds the count of restored tabs (the sidebar's tab rows of the apps that came back). After Mini
+  relaunches on a new version, the strip offers "What's new in <version>" (or a toast does, when the strip does not show): a dialog
+  with the new and previous version and which apps came back on a new version. The versions last seen are kept on this device only;
+  the first start records them and says nothing.
+- Code: ui/shell/src/state/resumeModel.ts (`restoredTabCount`, `resumeSummary`), store.ts (the restored app ids), frame/ResumeStrip.tsx,
+  state/whatsNew.ts, frame/WhatsNew.tsx, frame/Frame.tsx.
+- Tests: state/whatsNew.test.ts, frame/whatsNew.ui.test.ts; existing resumeModel and resumeFocus tests.
+- Left: unsaved-draft counts (apps don't tell the shell about unsaved drafts; that needs an app protocol) and release notes text
+  (none ships with the build; the note lists versions only).
+
+- Not looked at in a running Mini window.

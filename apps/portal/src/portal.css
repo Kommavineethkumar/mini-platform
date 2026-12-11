@@ -687,3 +687,5 @@
   /* The look draws its hairline a few percent dark; this raised, bordered toolbar button took its whole edge from it (1.14:1 on white), so the edge is the stronger hairline. */
   :where(:root[data-look]:not([data-contrast="more"])) .net-tbtn { border-color: var(--hair2); }
 }
+/* BLD-18: the pilot gate card on a staged rollout */
+.portal-gate { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); }

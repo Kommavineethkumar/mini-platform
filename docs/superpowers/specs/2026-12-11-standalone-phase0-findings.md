@@ -45,7 +45,8 @@ All `file:line` references are to branch `spike/standalone-phase0`. The branch w
 `9177d8935` and was rebased onto `origin/main` at `2a4449f70` on 2026-12-11. Sections 1, 5 and 6 were written
 against the older base; each has a "Re-check on main" line with citations read at `2a4449f70`. Section 7 was
 rewritten. Main has moved since: the branch was rebased once more, onto `e9f0603e8`, before it was pushed, and
-the line numbers were not read again, so some have shifted.
+the line numbers were not read again, so some have shifted. Only section 6's own citations were read again
+afterwards, at `35a5c158e`.
 
 Each section follows this shape:
 
@@ -71,7 +72,8 @@ Each section follows this shape:
   - The launcher already hides it: `launchable` keeps only rows with `a.enabled`
     (`ui/shell/src/state/store.ts:281-283`).
   - The shell cannot get a frame token for it: `403`, code `forbidden`, message
-    `"dev.test.dormant is turned off."` (`crates/mini-host/src/api.rs:953-955`).
+    `"dev.test.dormant is turned off."` (`crates/mini-host/src/api.rs:953-955`). The test asserts the status
+    and the code; the message is read from the code.
   - Its actions do not run either: `find_action` skips apps that are not enabled
     (`crates/mini-host/src/dispatch.rs:914-916`). Read in code, not exercised by the test.
 - Re-check on main (`2a4449f70`): the result holds, and the citations above are from the older base. Today the
@@ -127,6 +129,13 @@ Each section follows this shape:
   - Sorted by what they do, 26 of the 31 are things another app may sensibly ask for. Five only mean something
     inside the Browser's own view: `browser.tab.new.v1`, `browser.reader.toggle.v1`, `browser.widget.tabs.v1`,
     `browser.widget.recent.v1` and `browser.snooze.wake.v1`.
+  - The other 26, none left undecided: `browser.open.v1`, `browser.navigate.v1`, `browser.read.v1`,
+    `browser.page.compare.v1`, `browser.click.v1`, `browser.type.v1`, `browser.screenshot.v1`,
+    `browser.check_url.v1`, `browser.snapshot.v1`, `browser.fill.v1`, `browser.press.v1`, `browser.select.v1`,
+    `browser.hover.v1`, `browser.scroll.v1`, `browser.wait_for.v1`, `browser.console.v1`, `browser.network.v1`,
+    `browser.prompt.answer.v1`, `browser.prompt.dismiss.v1`, `browser.tabs.list.v1`, `browser.tabs.group.v1`,
+    `browser.history.search.v1`, `browser.bookmarks.list.v1`, `browser.bookmark.add.v1`,
+    `browser.bookmarks.import.v1`, `browser.bookmarks.import.undo.v1`.
 - Not checked:
   - `browser.screenshot.v1`. A page capture through `host.webview/capture` failed in this debug build
     (section 3), so the screenshot action may fail the same way outside a packaged app.
@@ -186,7 +195,8 @@ Each section follows this shape:
   the provider, and the page neither follows the consumer's view nor moves to a popped-out window. The broker is
   therefore host-side: it places the page for the provider under the consumer's view instance, keeps its bounds
   and visibility in step with the consumer's frame, and refuses a popped-out consumer in the first version." In
-  the phase 0 spike list, the embed bullet is answered: it can be placed, and it does not survive a pop-out.
+  the phase 0 spike list, the embed bullet is answered: it can be placed, and it does not survive a pop-out. In
+  "Constraints found in the code", add one bullet with the same result.
 
 ## 4. Can two branded bundles share one profile's keychain and permissions?
 
@@ -220,8 +230,9 @@ Each section follows this shape:
 
   The menu bar showed each bundle's own name while that bundle was the running app.
 - What this shows.
-  - The keychain item follows the identifier and the certificate, not the name. Same identifier: silent. A
-    different identifier: a password prompt that blocks start-up.
+  - The keychain item follows the identifier, not the name. Same identifier: silent. A different identifier: a
+    password prompt that blocks start-up. The certificate was the same in every run; that it also counts is
+    from the header comment in `crates/mini-seal/src/osstore/macos.rs`, not from a run.
   - macOS treats two bundles with one identifier as one app. A permission prompt named the wrong one.
   - A launcher shares everything, because the app that runs is the shared one. The product's own name is on the
     icon the person clicks and nowhere else: the menu bar, the Dock and permission prompts show the shared app.
@@ -372,9 +383,10 @@ desktop app.
   `text/event-stream` and then sends nothing: 0 bytes in 12 s, against 1480 bytes for the same request on
   loopback. In the run with both listeners, host A pushed 44 `portal.collab.ops` and 22 `portal.event` to its
   shell, one batch per write. Host B pushed none in any of the three runs that listened. The host only falls back to its
-  5-second poll when the feed is refused (`portal.rs:1352`, `:1535`, `:874`); a feed that is accepted and silent is
-  waited on with no time limit (`portal.rs:1509`). The room driver in the SDK updates on `portal.collab.ops`
-  (`sdk/js/src/collab.ts:885`). Its timers fire after the app's own writes (`:599`) and after errors (`:817`),
+  5-second poll when the feed is refused (`portal.rs:2168-2172`, `:2445-2451`, `:1475`); a feed that is accepted and
+  silent is waited on with no time limit (`portal.rs:2399`). The room driver in the SDK updates on
+  `portal.collab.ops` (`sdk/js/src/collab.ts:1060`). Its timers fire after the app's own writes (`:774`) and
+  after errors (`:992`),
   not on a schedule, so a joiner who only watches has nothing that would fetch the other person's edits.
 - Result, a dropped link: during the 15 s pause B's reads failed (time-outs, then Cloudflare `530`) and B saw
   none of entries 11-15. They appeared 6.4 to 15.6 s after the connector resumed. Nothing was lost and A never
@@ -383,10 +395,10 @@ desktop app.
   still points at the old address, which answers `530`.
 - The three facts the plan asks for. Sync path: `sse=no`, and B did not fall back to polling either. Invite link:
   the invite came back with a token and `url: None`; the link is built from the Portal's public address
-  (`mini-portal/src/service/orgs.rs:577`), and `local_portal.rs:171-180` starts the Portal without one.
-  Connector: not on this Mac's PATH or in the search paths (`relay/bootstrap.rs:48`). I downloaded the pinned
+  (`mini-portal/src/service/orgs.rs:773`), and `local_portal.rs:169-180` starts the Portal without one.
+  Connector: not on this Mac's PATH or in the search paths (`relay/bootstrap.rs:38-50`). I downloaded the pinned
   release 2026.11.0 by hand; its SHA-256 is the one pinned in `bootstrap.rs`. `ensure_cloudflared`
-  (`relay/bootstrap.rs:18`) does the same download, but only the relay gateway calls it (`relay/mod.rs:260`).
+  (`relay/bootstrap.rs:18`) does the same download, but only the relay gateway calls it (`relay/mod.rs:270`).
 - Not checked: Canvas on screen on host B. The absence of pushes is measured at the host's shell socket, and the
   SDK reading is from source. A named tunnel was not tried.
 - Re-check on main (`2a4449f70`): the result holds. The silent feed is still waited on with no limit, the Local
@@ -397,8 +409,9 @@ desktop app.
 - Decision: go with change — a free tunnel carries sign-up, reads and writes, and loses nothing over a short
   drop. It does not carry live updates, the invite has no link to share, and the address dies with the
   connector. Sharing from a Local Portal needs four pieces of work before it can be offered.
-- Changes to the spec: in the phase 0 spike list, the bullet "Collaboration through the tunnel" is answered and
-  comes out. Section 7 "Canvas track", add: "Measured in phase 0 (findings, section 6): a quick tunnel carries
+- Changes to the spec: in the phase 0 spike list, the bullet "Collaboration through the tunnel" is marked
+  answered, with the result beside it. Section 7 "Canvas track", add: "Measured in phase 0 (findings, section
+  6): a quick tunnel carries
   reads and writes but no live updates, and its address changes on every start. The Canvas track therefore
   includes: (1) the host treats an event feed that stays silent after opening as unsupported and
   polls; (2) starting a share passes the public address to the Local Portal so invites carry a link; (3) the

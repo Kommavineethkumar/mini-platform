@@ -18,6 +18,7 @@ vi.mock("../src/ui/bots/actions", async (orig) => ({
   ...(await orig<typeof import("../src/ui/bots/actions")>()),
   loadFleet: vi.fn(),
   loadBotLedger: vi.fn(),
+  ledgerTestInput: vi.fn(),
   readBotMemory: vi.fn(),
 }));
 
@@ -89,6 +90,58 @@ describe("choosing a pack file that cannot be read", () => {
   });
 });
 
+it("issues one ledger replay when actions are pressed before repaint", async () => {
+  const data: actions.BotLedger = {
+    entries: [{ runId: "fixture-run", conversationId: bot.id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
+      tokens: { inputTokens: 2, outputTokens: 3 } }],
+    health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
+  };
+  mocked.loadBotLedger.mockResolvedValue(data);
+  let finish!: (result: { status: string }) => void;
+  const pending = new Promise<{ status: string }>((resolve) => { finish = resolve; });
+  const invoke = vi.fn().mockResolvedValue({ status: "ok", output: { status: "done" } }).mockReturnValueOnce(pending);
+  const c = { mini: { invoke } } as unknown as Controller;
+  mount(<RunLedger c={c} s={S} conv={bot} onLoad={() => {}} />);
+  await tick();
+  const live = byText("Replay live");
+  const dry = byText("Replay as dry run");
+  expect(live).toBeTruthy();
+  expect(dry).toBeTruthy();
+  act(() => { live?.click(); live?.click(); dry?.click(); });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: false });
+  await act(async () => { finish({ status: "pending" }); });
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Waiting for your OK"));
+  await click(byText("Replay as dry run"));
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenLastCalledWith("agent.bot.replay.v1", { botId: bot.id, runId: "fixture-run", dryRun: true });
+});
+
+it("does not load a replay payload after the original bot ledger closes", async () => {
+  const makeLedger = (id: string): actions.BotLedger => ({
+    entries: [{ runId: `run-${id}`, conversationId: id, at: Date.now(), source: "Fixture", status: "done", steps: 1,
+      tokens: { inputTokens: 2, outputTokens: 3 } }],
+    health: { consecutiveFailures: 0, totalRuns: 1, successRuns: 1, failedRuns: 0 },
+  });
+  const other = { ...bot, id: "b2", title: "Reader" };
+  mocked.loadBotLedger.mockImplementation(async (_c, selected) => makeLedger(selected.id));
+  type Result = Awaited<ReturnType<typeof actions.ledgerTestInput>>;
+  let finish!: (result: Result) => void;
+  mocked.ledgerTestInput.mockReturnValueOnce(new Promise<Result>((resolve) => { finish = resolve; }))
+    .mockResolvedValueOnce({ input: { prompt: "Current fixture prompt" }, exact: true });
+  const onLoad = vi.fn();
+  const root = mount(<RunLedger key={bot.id} c={C} s={S} conv={bot} onLoad={onLoad} />);
+  await tick();
+  await click(byText("Load into Test Bench"));
+  expect(mocked.ledgerTestInput).toHaveBeenCalledExactlyOnceWith(C, bot, "run-b1");
+  await act(async () => render(<RunLedger key={other.id} c={C} s={S} conv={other} onLoad={onLoad} />, root));
+  await act(async () => finish({ input: { prompt: "Old fixture prompt" }, exact: true }));
+  await tick();
+  expect(onLoad).not.toHaveBeenCalled();
+  await click(byText("Load into Test Bench"));
+  await vi.waitFor(() => expect(onLoad).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ input: { prompt: "Current fixture prompt" } })));
+  expect(mocked.ledgerTestInput).toHaveBeenLastCalledWith(C, other, "run-b2");
+});
+
 describe("Work", () => {
   const run: ScheduledRun = { id: "r1", botId: "b1", label: "Morning check", source: "schedule", scheduledAt: Date.now() - 1000 } as unknown as ScheduledRun;
 
@@ -116,6 +169,34 @@ describe("Work", () => {
     expect(document.body.textContent).toContain(fresh.label);
     await click(byText("Start"));
     expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith(fresh.botId, fresh.id);
+  });
+
+  it("runs just one read for rapid checks or retries, and can check again", async () => {
+    let finish!: (value: ScheduledRun[]) => void;
+    const checking = new Promise<ScheduledRun[]>((resolve) => { finish = resolve; });
+    const scheduledRuns = vi.fn().mockResolvedValue([]).mockRejectedValueOnce(new Error("Offline")).mockReturnValueOnce(checking);
+    const startScheduledRun = vi.fn(), dismissScheduledRun = vi.fn();
+    const c = { scheduledRuns, startScheduledRun, dismissScheduledRun, state: { convs: [bot] } } as unknown as Controller;
+    mount(<ScheduledRunsList c={c} bots={1} />);
+    await tick();
+    act(() => {
+      const retry = byText("Retry scheduled runs");
+      if (!retry) throw new Error("no Retry scheduled runs button");
+      retry.click();
+      retry.click();
+    });
+    expect(scheduledRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { finish([run]); });
+    expect(document.body.textContent).toContain(run.label);
+    act(() => {
+      const check = byText("Check scheduled runs");
+      if (!check) throw new Error("no Check scheduled runs button");
+      check.click();
+      check.click();
+    });
+    expect(scheduledRuns).toHaveBeenCalledTimes(3);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
   });
 
   it("a scheduled run that fails to start says so next to it", async () => {

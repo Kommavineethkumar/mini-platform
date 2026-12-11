@@ -47,6 +47,8 @@ export interface Ledger {
   added: string[];
   neverApps: string[];
   neverUsage: boolean;
+  /** Single suggestions the person refused for good ("Don't suggest" › "This one"), by id. Absent in a ledger kept before it. */
+  refused?: string[];
 }
 
 export interface SuggestionState { ledger: Ledger; visible: Suggestion[] }
@@ -67,7 +69,7 @@ export interface Gate {
 
 export type DropReason =
   | "policy" | "locked" | "presenting" | "focus" | "never" | "usage_off" | "added" | "dismissed" | "snoozed" | "expired"
-  | "one_visible" | "app_hour" | "app_day" | "day" | "invalid";
+  | "one_visible" | "app_hour" | "app_day" | "day" | "invalid" | "refused";
 export type Outcome = { accepted: true; refreshed?: boolean } | { accepted: false; reason: DropReason };
 
 /** The words for a dropped suggestion (returned to the app that sent it). */
@@ -77,6 +79,7 @@ export const DROP_TEXT: Record<DropReason, string> = {
   dismissed: "The person dismissed this suggestion twice.", snoozed: "The person said not now.", expired: "The suggestion had already expired.",
   one_visible: "This app already has a suggestion on screen.", app_hour: "At most one suggestion an hour from one app.",
   app_day: "At most three suggestions a day from one app.", day: "At most six suggestions a day.", invalid: "The suggestion is not valid.",
+  refused: "The person asked not to see this suggestion again.",
 };
 
 /** The reason a gate blocks everything, if it does. */
@@ -119,6 +122,7 @@ export function offer(st: SuggestionState, c: Candidate, now: number, gate: Gate
   if (lg.neverApps.includes(c.app)) return drop("never");
   if (c.source === "usage" && (lg.neverUsage || !gate.usageOn)) return drop(lg.neverUsage ? "never" : "usage_off");
   if (lg.added.includes(c.id)) return drop("added");
+  if (lg.refused?.includes(c.id)) return drop("refused");
   if ((lg.dismissed[c.id] ?? 0) >= L.dismissalsToDrop) return drop("dismissed");
   if ((lg.snoozed[c.id] ?? 0) > now) return drop("snoozed");
   // "Not now" on an app to build covers every app to build: the same actions less one are not asked about a minute later.
@@ -168,6 +172,11 @@ export function notNow(st: SuggestionState, id: string, now: number): Suggestion
 /** "Don't suggest this" for an app: nothing more from it, and what waits goes. */
 export function neverForApp(st: SuggestionState, app: string): SuggestionState {
   return { ledger: { ...st.ledger, neverApps: st.ledger.neverApps.includes(app) ? st.ledger.neverApps : [...st.ledger.neverApps, app] }, visible: without(st, (v) => v.app === app) };
+}
+/** "Don't suggest" › "This one": this suggestion never again; the app's other suggestions and usage ones stay. */
+export function neverThis(st: SuggestionState, id: string): SuggestionState {
+  const refused = st.ledger.refused ?? [];
+  return { ledger: { ...st.ledger, refused: refused.includes(id) ? refused : [...refused, id].slice(-200) }, visible: without(st, (v) => v.id === id) };
 }
 /** "Don't suggest from my usage": no usage suggestion any more (the shell also switches the counters off). */
 export function neverUsage(st: SuggestionState): SuggestionState {
@@ -367,5 +376,5 @@ export function parseState(v: unknown): SuggestionState {
       ? [{ id: s.id, source: (s.source === "usage" ? "usage" : "app") as SuggestionSource, kind: (s.kind === "build" ? "build" : "add") as SuggestionKind, app: s.app, widget: typeof s.widget === "string" ? s.widget : undefined, action: typeof s.action === "string" ? s.action : undefined, steps: stepList(s.steps), reason: cleanReason(s.reason), createdAt: s.createdAt, until: s.until }]
       : [])).slice(0, 12)
     : [];
-  return { ledger: { shown, dismissed: nums(l.dismissed), snoozed: nums(l.snoozed), added: strs(l.added), neverApps: strs(l.neverApps), neverUsage: l.neverUsage === true }, visible };
+  return { ledger: { shown, dismissed: nums(l.dismissed), snoozed: nums(l.snoozed), added: strs(l.added), neverApps: strs(l.neverApps), neverUsage: l.neverUsage === true, ...(Array.isArray(l.refused) ? { refused: strs(l.refused).slice(-200) } : {}) }, visible };
 }

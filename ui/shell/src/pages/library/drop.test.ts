@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fileUrlToPath, isZipHeader, pathFromText, pathFromUriList, readDrop } from "./drop";
+import { baseName, fileUrlToPath, isZipHeader, packageLine, pathFromText, pathFromUriList, readDrop } from "./drop";
 
 const dt = (data: Record<string, string>, files: unknown[] = []) => ({ getData: (t: string) => data[t] ?? "", files: files as never });
 
@@ -23,7 +23,13 @@ describe("paths from drops", () => {
 
 describe("readDrop", () => {
   it("prefers a native path on the File", () => {
-    expect(readDrop(dt({ "text/uri-list": "file:///other.minipkg" }, [{ name: "a.minipkg", path: "/x/a.minipkg" }]))).toEqual({ kind: "path", path: "/x/a.minipkg" });
+    const f = { name: "a.minipkg", path: "/x/a.minipkg" };
+    expect(readDrop(dt({ "text/uri-list": "file:///other.minipkg" }, [f]))).toEqual({ kind: "path", path: "/x/a.minipkg", file: f });
+  });
+  it("keeps the File beside a uri-list path when it is the same file, for its size (LIB-05)", () => {
+    const f = { name: "a.minipkg", size: 38_912 };
+    expect(readDrop(dt({ "text/uri-list": "file:///x/a.minipkg" }, [f]))).toEqual({ kind: "path", path: "/x/a.minipkg", file: f });
+    expect(readDrop(dt({ "text/uri-list": "file:///x/other.minipkg" }, [f]))).toEqual({ kind: "path", path: "/x/other.minipkg" });
   });
   it("falls back to the uri-list, then text, then the bare File", () => {
     expect(readDrop(dt({ "text/uri-list": "file:///x/a.minipkg" }))).toEqual({ kind: "path", path: "/x/a.minipkg" });
@@ -41,4 +47,10 @@ describe("readDrop", () => {
 it("recognises the zip header of a package", () => {
   expect(isZipHeader(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0]))).toBe(true);
   expect(isZipHeader(new Uint8Array([0x7b, 0x22]))).toBe(false);
+});
+
+it("names a chosen package, with its size when the engine gave the file (LIB-05)", () => {
+  expect(baseName("C:\\Builds\\q.minipkg")).toBe("q.minipkg");
+  expect(packageLine("/Users/me/quick-commands-0.1.0.minipkg", { size: 38_912 })).toBe("quick-commands-0.1.0.minipkg · 38 KB");
+  expect(packageLine(" /tmp/a.minipkg ")).toBe("a.minipkg");
 });

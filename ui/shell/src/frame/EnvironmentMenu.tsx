@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api, type EnvironmentView } from "../api/client";
 import {
-  current, currentLink, environments, environmentsAvailable, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
+  current, currentLink, currentView, environments, environmentsAvailable, lastConnectedNote, linkLabel, refreshEnvironments, setEnvironmentMenuOpen, switchEnvironment,
 } from "../state/environments";
 import { askConfirm, toast } from "../state/store";
 
@@ -38,7 +38,7 @@ const messageOf = (e: unknown, fallback: string): string => {
   return typeof m === "string" && m ? m : fallback;
 };
 
-function AddForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+function AddForm({ current, onDone, onCancel }: { current: () => boolean; onDone: () => void; onCancel: () => void }) {
   const [name, setName] = useState("");
   const [link, setLink] = useState("");
   const [nameError, setNameError] = useState("");
@@ -51,7 +51,7 @@ function AddForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => voi
   useEffect(() => { form.current?.querySelector("input")?.focus(); }, []);
 
   const submit = async () => {
-    if (submitting.current) return;
+    if (submitting.current || !current() || !form.current?.isConnected) return;
     const n = name.trim();
     const l = link.trim();
     const ne = !n ? "Enter a name." : n.length > NAME_MAX ? `Use at most ${NAME_MAX} characters.` : "";
@@ -73,7 +73,7 @@ function AddForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => voi
     try { await refreshEnvironments(); } catch { /* the list refreshes again on its own */ }
     submitting.current = false;
     setBusy(false);
-    onDone();
+    if (current() && form.current?.isConnected) onDone();
   };
 
   return (
@@ -108,14 +108,16 @@ function EnvRow({ env, error, busy, onChoose, onRemove }: {
 
 export function EnvironmentList({ onClose }: { onClose: () => void }) {
   const available = environmentsAvailable.value;
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<number | null>(null);
+  const addRevision = useRef(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [rowMenu, setRowMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const group = useRef<HTMLFieldSetElement>(null);
   // Escape or Cancel leaves the form for the list: focus goes back to "+ Add environment…", not to `body`.
   const refocusAdd = useRef(false);
-  const leave = () => { refocusAdd.current = true; setAdding(false); };
+  const retireAdd = () => { addRevision.current++; setAdding(null); };
+  const leave = () => { refocusAdd.current = true; retireAdd(); };
 
   useLayoutEffect(() => {
     if (!adding) {
@@ -175,13 +177,13 @@ export function EnvironmentList({ onClose }: { onClose: () => void }) {
     <>
       <fieldset ref={group} aria-label="Environment" class="env-group">
         <div class="sb-mh">Environment</div>
-        {adding ? <AddForm onDone={() => setAdding(false)} onCancel={leave} /> : (
+        {adding !== null ? <AddForm key={adding} current={() => addRevision.current === adding} onDone={retireAdd} onCancel={leave} /> : (
           <>
             {rows.map((env) => (
               <EnvRow key={env.id} env={env} error={errors[env.id]} busy={busyId === env.id} onChoose={() => void choose(env)}
                 onRemove={(x, y) => setRowMenu({ id: env.id, x, y })} />
             ))}
-            <MenuItem onClick={() => setAdding(true)}>+ Add environment…</MenuItem>
+            <MenuItem onClick={() => setAdding(++addRevision.current)}>+ Add environment…</MenuItem>
           </>
         )}
       </fieldset>
@@ -199,12 +201,14 @@ export function EnvironmentBadge({ rail }: { rail?: boolean }) {
   const now = current.value;
   if (now.kind === "local") return null;
   const link = currentLink.value;
+  const last = lastConnectedNote(link, currentView.value?.lastConnectedAt);
   return (
     <div class={`sb-env${rail ? " rail" : ""}`} data-state={link.state} role="status" data-testid="environment-badge"
-      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : ""].filter(Boolean).join(" · ") : undefined}>
+      title={rail ? [now.name, linkLabel(link), link.state === "revoked" ? "Pair this Mini again to reconnect." : link.state === "mismatch" ? link.message : "", last ?? ""].filter(Boolean).join(" · ") : undefined}>
       <span class="sb-env-line"><span class="sb-env-name">{now.name}</span><span class="sb-env-state">{linkLabel(link)}</span></span>
       {!rail && link.state === "revoked" && <span class="sb-env-note">Pair this Mini again to reconnect.</span>}
       {!rail && link.state === "mismatch" && <span class="sb-env-note">{link.message}</span>}
+      {!rail && last && <span class="sb-env-note" data-testid="environment-last-connected">{last}</span>}
     </div>
   );
 }

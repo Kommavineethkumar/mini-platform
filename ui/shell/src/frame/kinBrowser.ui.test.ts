@@ -147,3 +147,30 @@ describe("a press on a line in the rail", () => {
     expect(opened()).toEqual([]);
   });
 });
+
+describe("Cited in: a note saved from the page in front", () => {
+  const note = (page: string): SbEntry => ({ appId: N, id: "n1", kind: "item", title: "Queue notes", lastActiveAt: 3, from: [{ rel: "cites", id: "t1", appId: B, page }] });
+
+  it("is told while the tab shows the page the note was saved from, not after it moved, and a press opens the note", () => {
+    const b = frame(B, "b");
+    sidebarEntries.value = rows(tab("t1", URL1, { state: { active: true } }), [note(URL1)]);
+    labKin.value = true;
+    expect(b.last()?.rows.map((r) => [r.rel, r.title])).toEqual([["found", "Ring buffers"], ["cites", "Queue notes"]]);
+    const ref = b.last()?.rows[1]?.ref ?? "";
+    b.say({ type: "kin.open", tabId: "t1", ref });
+    expect(opened()).toEqual([`${N}:n1:activate`]);
+    // The same tab follows a link to another page: the note no longer cites what is in front.
+    sidebarEntries.value = rows(tab("t1", "https://elastic.co/guide/other", { state: { active: true } }), [note(URL1)]);
+    expect(b.last()).toEqual({ rows: [] });
+    vi.mocked(sidebarCommand).mockClear();
+    b.say({ type: "kin.open", tabId: "t1", ref });
+    expect(opened()).toEqual([]);
+  });
+
+  it("is never told for a private note", () => {
+    const b = frame(B, "b");
+    sidebarEntries.value = rows(tab("t1", URL1, { state: { active: true } }), [{ ...note(URL1), private: true }]);
+    labKin.value = true;
+    expect(b.last()?.rows.map((r) => r.rel)).toEqual(["found"]);
+  });
+});

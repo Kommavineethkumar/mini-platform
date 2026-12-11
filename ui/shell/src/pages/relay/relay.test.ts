@@ -43,6 +43,29 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("Mini Relay controls", () => {
+  it("shows a tunnel readout from the saved settings while the tunnel runs (SYN-05)", async () => {
+    current.config.tunnelProtocol = "quic";
+    current.status = { ...current.status, state: "running", url: "https://mini.example.com", supportsSse: false, originPort: 17411 };
+    await mount();
+    const readout = root.querySelector('[data-testid="relay-tunnel-readout"]')?.textContent ?? "";
+    expect(readout).toContain("Kind: Quick tunnel");
+    expect(readout).toContain("Transport: QUIC");
+    expect(readout).toContain("Live streaming: Not on quick tunnels");
+    expect(readout).toContain("Gateway: 127.0.0.1:17411");
+    // A draft transport is not what the tunnel runs with: the readout keeps the saved one.
+    await input("Tunnel transport", "http2");
+    expect(root.querySelector('[data-testid="relay-tunnel-readout"]')?.textContent).toContain("Transport: QUIC");
+  });
+
+  it("has no tunnel readout while the tunnel is stopped", async () => {
+    await mount();
+    expect(root.querySelector('[data-testid="relay-tunnel-readout"]')).toBeNull();
+  });
+
+  it("finds the new rows from Settings search", () => {
+    for (const q of ["Follow host apps", "Remembered devices", "Tunnel details"]) expect(searchSettings([{ value: "relay", label: "Mini Relay", icon: "link" }], q)[0]?.value).toBe("relay");
+  });
+
   it("saves before starting and lets a starting tunnel be stopped", async () => {
     await mount(); await click("Start tunnel");
     expect(api.saveRelay).toHaveBeenCalledWith(current.config);

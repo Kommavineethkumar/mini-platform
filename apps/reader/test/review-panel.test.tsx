@@ -8,7 +8,7 @@ import { savedReplyStore } from "../src/replyReceipts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { ReviewPanel, type ActiveReview } from "../src/ReviewPanel";
+import { ReviewPanel, type ActiveReview, type ReviewPanelProps } from "../src/ReviewPanel";
 import { ReviewClient, type Note, type PortalApi, type ReviewView, type RevisionPages } from "../src/review";
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -556,10 +556,50 @@ describe("share a review to the selected project", () => {
     el.value = value;
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
-  const mount = async (request: PortalApi["request"], listProjects = projects) => {
+  const mount = async (request: PortalApi["request"], listProjects = projects,
+    scope: Pick<ReviewPanelProps, "draftWorkspace" | "isDraftScopeCurrent"> = {}) => {
     const c = new ReviewClient({ request }, "fixture");
-    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={local} projects={listProjects} />, host); });
+    await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={local} projects={listProjects} {...scope} />, host); });
   };
+
+  it.each(["Close button", "Escape"])("cannot share from the old PDF form after %s", async (action) => {
+    const request = vi.fn(async (_account: string, method: string, _path: string, _body?: unknown) =>
+      method === "POST" ? view : list("alpha"));
+    await mount(request as unknown as PortalApi["request"]);
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    const form = must(host.querySelector<HTMLFormElement>("form.share"), "share form");
+    const close = must(host.querySelector<HTMLButtonElement>('[aria-label="Close review"]'), "close review");
+    const submitOld = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const writes = () => request.mock.calls.filter(call => call[1] === "POST");
+    await act(() => {
+      if (action === "Escape") form.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else close.click();
+      submitOld(); submitOld();
+    });
+    expect(writes()).toEqual([]);
+    await act(() => render(null, host));
+    await mount(request as unknown as PortalApi["request"]);
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    const fresh = must(host.querySelector<HTMLFormElement>("form.share"), "new share form");
+    await submit(fresh);
+    expect(writes()).toEqual([["fixture", "POST", "/projects/alpha/document-reviews",
+      expect.objectContaining({ title: "Review fixture" })]]);
+  });
+
+  it.each(["account", "workspace"] as const)("does not upload if the sharing %s has changed before submit", async (changed) => {
+    const request = vi.fn(async (_account: string, method: string, _path: string, _body?: unknown) =>
+      method === "POST" ? view : list("alpha"));
+    const current = { account: "fixture", workspace: "fixture/team" };
+    await mount(request as unknown as PortalApi["request"], projects, {
+      draftWorkspace: current.workspace,
+      isDraftScopeCurrent: (account, workspace) => current.account === account && current.workspace === workspace,
+    });
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    const form = must(host.querySelector<HTMLFormElement>("form.share"), "share form");
+    current[changed] = "different";
+    await submit(form);
+    expect(request.mock.calls.filter(call => call[1] === "POST")).toEqual([]);
+  });
 
   it("clears the selected revision immediately when the project changes", async () => {
     let resolveBeta = (value: unknown) => { void value; };

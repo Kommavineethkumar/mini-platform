@@ -10,6 +10,7 @@ import { toPortalError } from "../host";
 import type { GatewayCapacity, GatewayConfig, GatewayView, Workspace } from "../types";
 import { GatewayRequests } from "./GatewayRequests";
 import { StrategyRehearsal } from "./StrategyRehearsal";
+import { MY_SPEND_PRIVACY, Meter } from "./MyAiSpend";
 
 export function Gateway() {
   const s = useSession();
@@ -238,6 +239,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
               <span class="muted" style={{ fontSize: 12.5 }}>{saved.perMemberDailyMicros > 0 ? `of ${formatUsd(saved.perMemberDailyMicros)}` : "no daily limit"}</span>
             </div>
             <Meter pct={today.pct} level={today.level} label={`Your daily allowance used: ${saved.perMemberDailyMicros > 0 ? `${today.pct}%` : "no limit"}`} />
+            <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{MY_SPEND_PRIVACY}</div>
           </Card>
           {saved.updatedAt ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Last changed {fmtTime(saved.updatedAt)}{saved.updatedBy?.name ? ` by ${saved.updatedBy.name}` : ""}.</div> : null}
         </aside>
@@ -295,10 +297,6 @@ function BudgetComparison({ base, current, draft, workspaces }: {
       </table>
     </div> : <p>There’s no difference in the budgets shown here.</p>}
   </Section>;
-}
-
-function Meter({ pct, level, label }: { pct: number; level: string; label: string }) {
-  return <div class="portal-meter" data-level={level} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level === "none" ? undefined : pct}><span style={{ width: level === "none" ? "100%" : `${pct}%` }} /></div>;
 }
 
 function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: ProviderDraft; index: number; editable: boolean; error?: string; onChange: (patch: Partial<ProviderDraft>) => void; onRemove: () => void }) {

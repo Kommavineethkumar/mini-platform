@@ -953,7 +953,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <Icon name="search" size={13} />
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+                e.preventDefault();
+                if (e.repeat) return;
+                if (e.currentTarget.value) {
+                  e.currentTarget.value = "";
+                  setQuery("");
+                } else e.currentTarget.blur();
+              }} />
             {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
           </span>
           <ChipGroup label="Quick filters">

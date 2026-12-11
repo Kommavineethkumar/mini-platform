@@ -50,21 +50,56 @@ describe("Found in: the Agent chats whose newest run cited the page in front", (
 });
 
 describe("Cited in: notes saved from the page in front", () => {
-  it("is claimed only when the note's row carries this page's address (Notes publishes none today, so nothing shows)", () => {
-    const t = tab("t1", "https://elastic.co/guide/bulk");
-    // A note saved from the tab names only the tab's id: the tab may have moved on since, so it is not claimed.
-    expect(kinPageRows(t, [t, note("n1", "Queue notes", "t1")], [], off)).toEqual([]);
-    // A row that also carried the page it was saved from would be matched by address.
-    expect(kinPageRows(t, [t, note("n1", "Queue notes", "t1", { url: "https://www.elastic.co/guide/bulk/" })], [], off)).toEqual([{ ref: "k1", rel: "cites", title: "Queue notes" }]);
-    // The same address on a note that cites another tab, or another page on a note that cites this tab, is not.
-    expect(kinPageRows(t, [t, note("n1", "Queue notes", "t9", { url: t.url })], [], off)).toEqual([]);
-    expect(kinPageRows(t, [t, note("n1", "Queue notes", "t1", { url: "https://elastic.co/other" })], [], off)).toEqual([]);
+  const cited = (id: string, title: string, tabId: string, page: string | undefined, extra: Partial<SbEntry> = {}): SbEntry =>
+    note(id, title, tabId, { from: [{ rel: "cites", id: tabId, appId: BROWSER, ...(page ? { page } : {}) }], ...extra });
+
+  it("is claimed when the note's cites link names this tab and the page it showed is this page", () => {
+    const t = tab("t1", "https://www.elastic.co/guide/bulk/?tab=1#top");
+    // Matched as Found is: no www., no trailing slash, no query or fragment, on either side.
+    expect(kinPageRows(t, [t, cited("n1", "Queue notes", "t1", "https://elastic.co/guide/bulk")], [], off)).toEqual([{ ref: "k1", rel: "cites", title: "Queue notes" }]);
+    expect(kinPageRows(t, [t, cited("n1", "Queue notes", "t1", "https://www.elastic.co/guide/bulk/")], [], off)).toEqual([{ ref: "k1", rel: "cites", title: "Queue notes" }]);
   });
 
-  it("skips a private note, and comes after the chats", () => {
+  it("is not claimed once the tab moved to another page, nor for a link with no page", () => {
+    const saved = cited("n1", "Queue notes", "t1", "https://elastic.co/guide/bulk");
+    const moved = tab("t1", "https://elastic.co/guide/other");
+    expect(kinPageRows(moved, [moved, saved], [], off)).toEqual([]);
+    // Back on the page it was saved from, the line is back.
+    const back = tab("t1", "https://elastic.co/guide/bulk");
+    expect(kinPageRows(back, [back, saved], [], off)).toHaveLength(1);
+    // A note that names the tab but no page (saved before Notes kept one) may have come from any page the tab showed.
+    expect(kinPageRows(back, [back, note("n2", "Older notes", "t1")], [], off)).toEqual([]);
+    // The row's own address is not the page it cites.
+    expect(kinPageRows(back, [back, note("n2", "Older notes", "t1", { url: back.url })], [], off)).toEqual([]);
+  });
+
+  it("is not claimed for this page cited from another tab, a page on another relation, or another app's cites link", () => {
     const t = tab("t1", "https://elastic.co/guide/bulk");
-    const all = [t, note("n1", "Private", "t1", { url: t.url, private: true }), note("n2", "Queue notes", "t1", { url: t.url }), chat("c1", "Ring buffers"), found("r1", 0, t.url ?? "", "c1")];
+    expect(kinPageRows(t, [t, cited("n1", "Queue notes", "t9", t.url)], [], off)).toEqual([]);
+    expect(kinPageRows(t, [t, note("n1", "Queue notes", "t1", { from: [{ rel: "opened", id: "t1", appId: BROWSER, page: t.url }] })], [], off)).toEqual([]);
+    expect(kinPageRows(t, [t, cited("n1", "Queue notes", "t1", t.url, { appId: "dev.mini.reader" })], [], off)).toEqual([]);
+  });
+
+  it("skips a private, redacted or untitled note, and comes after the chats", () => {
+    const t = tab("t1", "https://elastic.co/guide/bulk");
+    const all = [
+      t,
+      cited("n1", "Private", "t1", t.url, { private: true }),
+      cited("n3", "Redacted", "t1", t.url, { redacted: true }),
+      cited("n4", "   ", "t1", t.url),
+      cited("n2", "Queue notes", "t1", t.url),
+      chat("c1", "Ring buffers"),
+      found("r1", 0, t.url ?? "", "c1"),
+    ];
     expect(kinPageRows(t, all, [], off).map((r) => [r.rel, r.title])).toEqual([["found", "Ring buffers"], ["cites", "Queue notes"]]);
+    expect(kinPageRows(t, all, [], { ...off, isPrivate: (e) => e.appId === NOTES_APP }).map((r) => r.rel)).toEqual(["found"]);
+  });
+
+  it("names each note once, the newest first, at most three", () => {
+    const t = tab("t1", "https://elastic.co/guide/bulk");
+    const all: SbEntry[] = [t];
+    for (let i = 1; i <= 5; i++) all.push(cited(`n${i}`, `Note ${i}`, "t1", t.url, { lastActiveAt: i }));
+    expect(kinPageRows(t, all, [], off).map((r) => r.title)).toEqual(["Note 5", "Note 4", "Note 3"]);
   });
 });
 

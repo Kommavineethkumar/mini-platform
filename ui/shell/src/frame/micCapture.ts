@@ -67,3 +67,31 @@ export async function listInputs(): Promise<{ id: string; label: string }[]> {
     .filter((d) => d.kind === "audioinput" && d.deviceId !== "default" && d.deviceId !== "communications")
     .map((d) => ({ id: d.deviceId, label: d.label }));
 }
+
+/**
+ * A level meter on the chosen microphone, for Settings › Voice's mic test (SET-19). No MediaRecorder: nothing is recorded, and
+ * `stop()` lets go of the microphone at once.
+ */
+export async function openLevelMeter(deviceId: string): Promise<{ level(): number; stop(): void }> {
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("This browser cannot use a microphone."), { name: "NotSupportedError" });
+  const stream = await openStream(deviceId);
+  let ctx: AudioContext | undefined;
+  const stop = () => { try { void ctx?.close(); } catch { /* closed */ } stream.getTracks().forEach((t) => { t.enabled = false; t.stop(); }); };
+  try {
+    ctx = new AudioContext();
+    await ctx.resume().catch(() => {});
+    const an = ctx.createAnalyser();
+    an.fftSize = 1024;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const buf = new Uint8Array(an.fftSize);
+    return {
+      level() {
+        an.getByteTimeDomainData(buf);
+        let s = 0;
+        for (const b of buf) { const v = (b - 128) / 128; s += v * v; }
+        return Math.sqrt(s / buf.length);
+      },
+      stop,
+    };
+  } catch (e) { stop(); throw e; }
+}

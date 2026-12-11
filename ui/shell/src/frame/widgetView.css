@@ -61,6 +61,10 @@
 .wg-sizes button { min-width: 34px; height: 24px; border: 0; border-radius: var(--c-thumb-r, var(--r-pill)); background: transparent; color: var(--muted); font: inherit; font-size: calc(11.5px * var(--text-scale)); font-weight: var(--fw-semibold); }
 .wg-sizes button[aria-checked="true"] { background: var(--c-thumb-c, var(--raised)); color: var(--ink); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .wg-sizes button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* LIB-20: size and the preview's look side by side; Flat draws the preset opaque, as Reduce transparency does (ui/kit widgets.css) */
+.wg-pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.wg-pv[data-look="flat"] .wg { background-color: var(--ground-solid); background-image: linear-gradient(var(--wg-fill-solid), var(--wg-fill-solid)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.wg-pv[data-look="flat"] .wg-glass { background: var(--fill); }
 .wg-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: auto; }
 .wg-note { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); }
 .wg-side { display: flex; flex-direction: column; gap: var(--sp-2); margin: var(--sp-1) 0 18px; }

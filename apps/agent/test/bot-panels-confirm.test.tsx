@@ -137,6 +137,30 @@ describe("saving a test case", () => {
   });
 });
 
+it("checks and sends the latest sandbox inputs before repaint", async () => {
+  mocked.runSandbox.mockRejectedValue(new Error("Synthetic sandbox refusal"));
+  mount(<TestBench c={C} s={S} conv={conv([])} />);
+  const sample = byLabel("Test sample data");
+  const prompt = byLabel("Test prompt override");
+  if (!sample || !prompt) throw new Error("No sandbox inputs");
+  const enter = (field: HTMLElement, value: string) => {
+    (field as HTMLTextAreaElement).value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await type(prompt, "Old fixture prompt");
+  await act(() => { enter(sample, "["); buttonText("Run sandbox test").click(); });
+  expect(mocked.runSandbox).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("The sample is not valid JSON.");
+  await type(sample, '{"batch":1}');
+  await act(() => {
+    enter(sample, '{"batch":2}');
+    enter(prompt, "New fixture prompt");
+    buttonText("Run sandbox test").click();
+  });
+  expect(mocked.runSandbox).toHaveBeenCalledExactlyOnceWith(C, expect.objectContaining({ id: "b1" }),
+    { prompt: "New fixture prompt", payload: '{"batch":2}' }, expect.any(AbortSignal));
+});
+
 it("claims Run all once and stops the entire batch after the Stop button", async () => {
   const cases = [{ id: "a", label: "First fixture", event: "fixture.a" }, { id: "b", label: "Second fixture", event: "fixture.b" }];
   const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 0, outputTokens: 0 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;

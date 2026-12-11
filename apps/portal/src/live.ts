@@ -69,3 +69,19 @@ export function createCoalescer(flush: (scopes: ReadonlySet<LiveScope>) => void,
     get pending() { return pending; },
   };
 }
+
+// ---------------------------------------------------------------- "Updated just now" (PTL-48)
+
+/**
+ * How long ago the coalescer last applied an org change, for the indicator beside "Live": "Updated just now" under 10 s,
+ * then seconds, minutes and hours. `null` before any change arrived (there is nothing to date yet). A
+ * clock that runs backwards reads as just now.
+ */
+export function updatedWords(at: number, now: number): string | null {
+  if (!(at > 0)) return null;
+  const s = Math.floor((now - at) / 1000);
+  if (s < 10) return "Updated just now";
+  if (s < 60) return `Updated ${s} s ago`;
+  if (s < 3600) return `Updated ${Math.floor(s / 60)} min ago`;
+  return `Updated ${Math.floor(s / 3600)} h ago`;
+}

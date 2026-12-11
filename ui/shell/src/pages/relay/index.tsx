@@ -5,12 +5,13 @@ import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
 import { SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
 import { RelaySessions } from "./Sessions";
 import { RelayDevices } from "./Devices";
+import { RelayFollowHostApps } from "./FollowHostApps";
 import { openView } from "../../state/store";
 import { useRelayStatus } from "./useRelayStatus";
 
@@ -30,7 +31,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
   const [pairEpoch, setPairEpoch] = useState(0);
 
   const data = load.data;
-  if (load.unavailable) return <><SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup></>;
+  if (load.unavailable) return <><SectionHead title="Mini Relay" sub="Reach this Mini from another device through a Cloudflare Tunnel." /><SettingGroup><div class="set-row muted" style={{ fontSize: "var(--fs-sm)" }}>Manage Mini Relay from the local shell on the host computer. Relay management is unavailable in this session.</div></SettingGroup><RelayFollowHostApps /></>;
   if (!data) return load.error ? <ErrorState title="Mini Relay is unavailable" error={load.error} cause={load.cause} onRetry={load.reload} safe="Paired devices and Relay’s settings were not changed." /> : <Loading />;
   const { status, capabilities } = data;
   const config = { ...data.config, ...draft };
@@ -93,6 +94,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
         <Setting id="relay-url" title="Public URL" sub={<><Code>{status.url}</Code><div style={{ marginTop: "var(--sp-1)" }}>This is the current tunnel address. For a new browser, use Pair another device. For a bookmark that follows this computer, use Persistent link.</div></>}
           control={<Button icon="copy" disabled={blocked} onClick={() => void copy(status.url!, "Public URL copied")}>Copy public URL</Button>} />
       )}
+      {status.state === "running" && <Setting id="relay-tunnel-details" title="Tunnel details" sub={<span data-testid="relay-tunnel-readout">{tunnelReadout(data.config, status).map((r) => `${r.label}: ${r.value}`).join(" · ")}</span>} />}
       {deriveRelayProgress(status, config, capabilities).visible && <div class="set-row" style={{ display: "block" }}>
         {(() => {
           const prog = deriveRelayProgress(status, config, capabilities);

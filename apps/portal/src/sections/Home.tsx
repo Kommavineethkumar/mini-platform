@@ -13,6 +13,8 @@ import { dueText, isOverdue, isoDay, myWork } from "../projects";
 import { memberNews, snapshotIcon, snapshotLabel, snapshotWhere } from "../collab";
 import { AccessNotices } from "./AccessNotices";
 import { HomeSummary } from "./HomeSummary";
+import { WhatNeedsMe } from "./WhatNeedsMe";
+import { whatNeedsMe, type NeedRow } from "../whatNeedsMe";
 import { CollaborationInbox } from "./CollaborationInbox";
 import { OutsideMail } from "./FederationSettings";
 import { openBoard } from "./Projects";
@@ -71,6 +73,16 @@ export function Home() {
   const names = new Map((catalog.data ?? []).map((c) => [c.packageId, c.name]));
   const ws = wsList.find((w) => bare(w.id) === wsId);
   const work = useMemo(() => myWork(tasks.data ?? [], s.me.user.id, today), [tasks.data, s.me.user.id, today]);
+  // What needs me: the same tasks and approvals count, plus the unread rows of the inbox below (read again on task changes).
+  const inbox = useResource(() => api.notifications(s.account, org).catch(() => []), [s.account, org], false, ["tasks"]);
+  const needs = useMemo(() => whatNeedsMe({ tasks: tasks.data ?? [], meId: s.me.user.id, today, notifications: inbox.data ?? [], approvals: canApprove ? waiting.data : undefined }),
+    [tasks.data, inbox.data, s.me.user.id, today, canApprove, waiting.data]);
+  const openNeed = (r: NeedRow) => {
+    const t = r.target;
+    if (t.to === "approvals") s.go("approvals");
+    else if (t.to === "message") s.go("messages", { conversation: t.conversationId, message: t.messageId });
+    else openBoard(s, { workspaceId: bare(t.workspaceId), projectId: t.projectId ? bare(t.projectId) : null, task: t.task });
+  };
   const news: News[] = [
     ...(notes.data ?? []).map((r) => announcementOf(r, s.nameOf)).filter((x): x is News => !!x),
     ...memberNews(policy.data, skills.data).map((n) => ({ ...n, go: n.kind === "Team skill" ? () => s.go("shared", { tab: "skills" }) : undefined })),
@@ -85,6 +97,7 @@ export function Home() {
 
       <HomeSummary orgName={s.org.name} people={headcount.data ?? undefined} workspaces={wsList.length} role={ROLE_LABEL[s.role as keyof typeof ROLE_LABEL] ?? s.role}
         approvals={canApprove ? waiting.data : undefined} onApprovals={canApprove ? () => s.go("approvals") : undefined} />
+      <WhatNeedsMe rows={needs.rows} total={needs.total} loading={tasks.loading || inbox.loading} onOpen={openNeed} />
       <AccessNotices />
       <FloorOnHome />
       {news.length > 0 && (

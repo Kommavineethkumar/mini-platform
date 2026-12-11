@@ -323,8 +323,8 @@ Phase 0 spikes, all run, with the gaps each one left listed in the findings. Res
 - The Browser action set and the `pages.ts` seam (section 2). 26 of 31 actions are candidates
   to export, and there is no seam to cut.
 - Collaboration through the tunnel (section 6). Reads and writes pass. Live updates do not,
-  and the address changes on every start. The connector is not on the user's machine; it has
-  to be fetched.
+  and the address changes on every start. The connector was not on the test Mac, so the share
+  action has to fetch it when it is missing.
 - Each focal app alone (section 5), and the second-launch hand-off (section 7).
 
 A release gate from phase 2 on: every product is tested alone and with each one sibling.

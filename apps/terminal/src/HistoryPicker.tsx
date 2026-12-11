@@ -49,24 +49,25 @@ export function HistoryPicker(props: {
   const results = useMemo(() => props.search(q), [q, props.search]);
   // Focus while committing, not after paint: an Enter pressed right after opening must reach the search box.
   useLayoutEffect(() => { input.current?.focus(); }, []);
-  useEffect(() => setI(0), [q]);
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); }, [i]);
 
-  const indexOf = (index: number) => Math.max(0, Math.min(index, results.length - 1));
+  const indexOf = (index: number, count = results.length) => Math.max(0, Math.min(index, count - 1));
   const active = indexOf(i);
-  const pick = (index: number) => {
-    const command = results[index];
-    if (!command || props.ended || settled.current || input.current?.value !== q) return;
+  const pick = (command: string | undefined) => {
+    if (!command || props.ended || settled.current) return;
     settled.current = true;
     props.onPick(command);
   };
   const key = (e: KeyboardEvent) => {
     if (settled.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    const index = indexOf(selection.current);
-    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } }
-    else if (e.key === "ArrowDown") { e.preventDefault(); setI(indexOf(index + 1)); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); setI(indexOf(index - 1)); }
-    else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) pick(index); }
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); if (!e.repeat) { settled.current = true; props.onClose(); } return; }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    const query = input.current?.value ?? q;
+    const currentResults = query === q ? results : props.search(query);
+    const index = indexOf(selection.current, currentResults.length);
+    if (e.key === "ArrowDown") { e.preventDefault(); setI(indexOf(index + 1, currentResults.length)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setI(indexOf(index - 1, currentResults.length)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) pick(currentResults[index]); }
   };
   const status = props.ended ? "This session has ended, so nothing can be typed into it." : historyStatus(results.length, q);
 
@@ -75,12 +76,12 @@ export function HistoryPicker(props: {
       <input
         ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="hist-list" aria-autocomplete="list"
         aria-activedescendant={results.length ? `hist-o-${active}` : undefined} aria-label="Search command history" placeholder="Search commands you ran"
-        spellcheck={false} autocomplete="off" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)}
+        spellcheck={false} autocomplete="off" value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }}
       />
       <div class="histn" aria-live="polite">{status}</div>
       <div class="histlist" id="hist-list" ref={list} role="listbox" aria-label="Commands, newest first">
         {results.map((c, n) => (
-          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} onMouseMove={() => setI(n)} onClick={() => pick(n)}>
+          <div key={c} id={`hist-o-${n}`} class="hrow" role="option" aria-selected={n === active} aria-disabled={props.ended} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) pick(c); }}>
             <code class="cmd"><Marked text={c} query={q} /></code>
           </div>
         ))}
