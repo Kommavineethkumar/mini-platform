@@ -336,3 +336,76 @@ async fn opening_and_ending_a_view_are_in_the_activity_log() {
     assert!(seen.contains("\"inputBytes\":3"), "the count is logged, not the keystrokes: {seen}");
     assert!(!seen.contains("ls\\r"), "{seen}");
 }
+
+/// One call into the host's real router, the way a client's HTTP request reaches it.
+async fn route(r: &Rig, token: &str, path: &str, body: Value) -> axum::http::StatusCode {
+    use tower::ServiceExt;
+    let req = axum::http::Request::builder()
+        .method("POST")
+        .uri(path)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    crate::api::router(r.state(), false).oneshot(req).await.unwrap().status()
+}
+
+fn phone_token(r: &Rig) -> String {
+    r.headers.get(header::AUTHORIZATION).unwrap().to_str().unwrap().trim_start_matches("Bearer ").to_string()
+}
+
+#[tokio::test]
+async fn a_paired_phone_token_is_refused_on_the_real_decide_route() {
+    let r = rig(None, &[]).await;
+    let id = r.attach("t1", true).await.unwrap();
+    let path = format!("/api/v1/requests/{id}/decide");
+    for via in [None, Some("menubar"), Some("dashboard")] {
+        let mut body = json!({ "decision": "allow_once" });
+        if let Some(via) = via {
+            body["via"] = json!(via);
+        }
+        let status = route(&r, &phone_token(&r), &path, body).await;
+        assert!(status.is_client_error(), "via {via:?} gave {status}");
+    }
+    assert_eq!(r.state().store.request_get(&id).unwrap().unwrap().status, mini_contract::RequestStatus::Pending);
+    assert_eq!(refusal(r.stream(&id).await).0, ErrorCode::Conflict);
+}
+
+#[tokio::test]
+async fn the_shell_deciding_from_the_menu_bar_opens_the_view_end_to_end() {
+    let r = rig(None, &[]).await;
+    r.pty.emit(b"before\r\n");
+    let id = r.attach("t1", false).await.unwrap();
+    let path = format!("/api/v1/requests/{id}/decide");
+    // The shell's answer relayed from a phone surface is accepted as an answer, but does not open a view.
+    let other = r.attach("t1", true).await.unwrap();
+    let status = route(&r, r.host.shell_token(), &format!("/api/v1/requests/{other}/decide"), json!({ "decision": "allow_once", "via": "phone" })).await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(refusal(r.stream(&other).await).0, ErrorCode::Forbidden);
+    // From the menu bar it does.
+    let status = route(&r, r.host.shell_token(), &path, json!({ "decision": "allow_once", "via": "menubar" })).await;
+    assert!(status.is_success(), "{status}");
+    let seen = r.stream(&id).await.unwrap();
+    seen.until("event: hello").await;
+    seen.until("event: out").await;
+}
+
+#[tokio::test]
+async fn a_dropped_connection_ends_the_view_and_the_phone_must_ask_again() {
+    let r = rig(None, &[]).await;
+    let id = r.attach("t1", false).await.unwrap();
+    r.allow(&id, Some("menubar"));
+    let resp = http_stream(State(r.state()), Path((r.sid.clone(), id.clone())), r.headers.clone(), Query(HashMap::new())).await.unwrap();
+    drop(resp);
+    // The host notices the closed connection and frees the view: a retry is "no such view", never a half-open one.
+    for _ in 0..200 {
+        if r.state().remote.terminals.owned(&id, "x").is_err() && refusal(r.stream(&id).await).0 == ErrorCode::NotFound {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(refusal(r.stream(&id).await).0, ErrorCode::NotFound);
+    // Asking again starts clean and does not count the lost view against the phone.
+    let again = r.attach("t1", false).await.unwrap();
+    assert_ne!(again, id);
+}

@@ -91,7 +91,6 @@
     "clippy::doc_lazy_continuation": 1,
     "clippy::duplicate_mod": 1,
     "clippy::explicit_counter_loop": 1,
-    "clippy::field_reassign_with_default": 3,
     "clippy::items_after_test_module": 2,
     "clippy::iter_kv_map": 1,
     "clippy::iter_overeager_cloned": 1,

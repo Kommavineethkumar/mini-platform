@@ -202,7 +202,8 @@ fn pending() -> ApiError {
     ApiError(MiniError::new(ErrorCode::Conflict, "Waiting for you to allow this on your computer.").with_detail(json!({ "reason": "pending" })))
 }
 
-/// `GET …/terminal/{attach}/stream`: open an allowed view, once.
+/// `GET …/terminal/{attach}/stream`: open an allowed view, once. A view cannot be resumed: when the connection drops the
+/// host frees it (so it no longer counts against the phone) and the phone asks again on the computer.
 pub(super) async fn http_stream(
     State(s): State<S>,
     Path((session_id, attach_id)): Path<(String, String)>,
