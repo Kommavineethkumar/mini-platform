@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.14.0",
-    "sha256": "9110e35b85a8fae78d2c1fd5ee13e2b833a99bf67d9860e2b61b6120fde58365",
-    "size": 1109630,
+    "sha256": "2ed70cd3e1e62278b3227155b53a542e6806bb79b139c0e15d1eef257d9101a5",
+    "size": 1118461,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -2683,6 +2683,27 @@
           "handler": "worker"
         },
         {
+          "id": "agent.health.printout.v1",
+          "title": "Run health printout",
+          "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 200
+              }
+            },
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object"
+          },
+          "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
           "id": "agent.conversations.list.v1",
           "title": "List agent conversations",
           "description": "Conversations with Mini's agent, newest first.",
@@ -4123,6 +4144,18 @@
           "title": "Labs: Answers you can press",
           "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
           "default": false
+        }
+      ],
+      "retention": [
+        {
+          "prefix": "runstamp:",
+          "class": "transcripts",
+          "days": 30
+        },
+        {
+          "prefix": "rh:",
+          "class": "transcripts",
+          "days": 30
         }
       ],
       "roles": [
