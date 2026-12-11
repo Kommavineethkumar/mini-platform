@@ -13,6 +13,9 @@ import { labTouch } from "../../state/labs";
 import { appById } from "../../state/store";
 import { openApp } from "../../state/launcher";
 import { REPLACE_LOSSES, acceptedIds, existingText, reviewLines, takenBy, type ReviewLine } from "./logic";
+import { reviewCells, type ReviewCells } from "./reviewCells";
+import { UNDO_GLYPH, UNDO_TONE } from "../../state/trustModel";
+import "../../frame/approvalCard.css";
 
 export interface InstallTarget {
   source: Record<string, unknown>;
@@ -257,6 +260,10 @@ export function ReviewDialog(props: {
           {lines.length ? <PermissionLines lines={lines} onToggle={stale ? undefined : toggle} /> : <div class="muted" style={{ padding: "var(--sp-25) 0", fontSize: textPx(12.5) }}>It asks for no permissions.</div>}
         </div>
       )}
+      {lab && <FourCells cells={reviewCells({
+        lines: mapLines, name: review.app.name, version: review.app.version, where, scopeKind: scope.kind,
+        updating: props.updating ? { from } : undefined, replaces: replaces ? { name: replaces.name } : undefined,
+      })} />}
       {review.background && (
         <div data-testid="background-review">
           <div class="cap">Works in the background</div>
@@ -267,6 +274,31 @@ export function ReviewDialog(props: {
       )}
       <ErrorNote error={stale ? "This update offer changed. Nothing was installed. Check for updates to see what’s available now." : props.error} />
     </Dialog>
+  );
+}
+
+/**
+ * The review's four cells under the map (lab "What it can touch"): What, Where, Cost and Undo, in the approval card's order
+ * and look, so an install asks the way every other request does. They follow the tiles as the person switches them off.
+ */
+function FourCells({ cells }: { cells: ReviewCells }) {
+  const row: [string, ReviewCells[keyof ReviewCells]][] = [["What", cells.what], ["Where", cells.where], ["Cost", cells.cost], ["Undo", cells.undo]];
+  return (
+    <dl class="ac-cells" data-testid="review-cells" aria-label="The request, in four cells"
+      style={{ paddingTop: "var(--sp-25)", borderTop: "1px solid var(--hair)", fontSize: textPx(12.5) }}>
+      {row.map(([term, c]) => (
+        <div class="ac-cell" key={term} data-cell={term.toLowerCase()}>
+          <dt>{term}</dt>
+          <dd>
+            <span class="ac-head">
+              {term === "Undo" && <span class={`ac-glyph ${UNDO_TONE[cells.undo.state]}`} aria-hidden="true">{UNDO_GLYPH[cells.undo.state]}</span>}
+              {c.text}
+            </span>
+            {c.sub && <span class="ac-sub">{c.sub}</span>}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
