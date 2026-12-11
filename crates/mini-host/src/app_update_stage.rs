@@ -22,10 +22,18 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// The release public key (the base64 line of `mini.pub`), baked in by the release build. Absent in a local build.
-pub const PUBKEY: Option<&str> = option_env!("MINI_MINISIGN_PUBKEY");
+pub fn release_key() -> Option<&'static str> {
+    configured(option_env!("MINI_MINISIGN_PUBKEY"))
+}
+
+/// A key variable that was set but left empty (`MINI_MINISIGN_PUBKEY=`, an unset repository variable expanding to nothing) is no key.
+fn configured(raw: Option<&str>) -> Option<&str> {
+    raw.map(str::trim).filter(|k| !k.is_empty())
+}
 
 const MAX_SUMS: u64 = 256 * 1024;
 const MAX_SIG: u64 = 4 * 1024;
@@ -119,15 +127,17 @@ fn data_lines(text: &str) -> impl Iterator<Item = &str> {
 }
 
 /// Check `sig_file` (a `.minisig`) over `message` with the minisign public key `pubkey` (the base64 line, or a whole `.pub`
-/// file). Both minisign algorithms are understood: `Ed` signs the message, `ED` signs its BLAKE2b-512 digest.
-pub fn verify_minisign(pubkey: &str, message: &[u8], sig_file: &str) -> Result<(), String> {
+/// file). Both minisign algorithms are understood: `Ed` signs the message, `ED` signs its BLAKE2b-512 digest. The trusted
+/// comment is signed too (by the global signature); it is returned once that signature holds, so a caller can rely on it.
+pub fn verify_minisign(pubkey: &str, message: &[u8], sig_file: &str) -> Result<String, String> {
     let key = b64(data_lines(pubkey).next().ok_or("no public key")?)?;
     if key.len() != 42 || &key[..2] != b"Ed" {
         return Err("not a minisign public key".into());
     }
     let verifying = VerifyingKey::from_bytes(&<[u8; 32]>::try_from(&key[10..]).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
-    // The signature is the first data line; the trusted-comment lines after it are not needed to authenticate the message.
-    let sig = b64(data_lines(sig_file).next().ok_or("no signature")?)?;
+    let mut lines = sig_file.lines().map(str::trim).filter(|l| !l.is_empty());
+    let _untrusted = lines.next().filter(|l| l.starts_with("untrusted comment:")).ok_or("not a minisign signature")?;
+    let sig = b64(lines.next().ok_or("no signature")?)?;
     if sig.len() != 74 {
         return Err("not a minisign signature".into());
     }
@@ -140,7 +150,13 @@ pub fn verify_minisign(pubkey: &str, message: &[u8], sig_file: &str) -> Result<(
         b"ED" => Blake2b512::digest(message).to_vec(),
         _ => return Err("unknown signature algorithm".into()),
     };
-    verifying.verify_strict(&signed, &signature).map_err(|e| e.to_string())
+    verifying.verify_strict(&signed, &signature).map_err(|e| e.to_string())?;
+    let comment = lines.next().and_then(|l| l.strip_prefix("trusted comment:")).map(|c| c.strip_prefix(' ').unwrap_or(c)).ok_or("no trusted comment")?;
+    let global = b64(lines.next().ok_or("no global signature")?)?;
+    let global = Signature::from_bytes(&<[u8; 64]>::try_from(global.as_slice()).map_err(|_| "not a minisign signature".to_string())?);
+    let covered = [&sig[10..], comment.as_bytes()].concat();
+    verifying.verify_strict(&covered, &global).map_err(|e| e.to_string())?;
+    Ok(comment.to_string())
 }
 
 /// The SHA-256 a `sha256sum`-style list gives for `name`. A name listed twice with different hashes is no answer.
@@ -241,12 +257,17 @@ fn dir_for(profile: &Path, version: &str) -> PathBuf {
 /// Fetch the signed checksum list, check its signature, download the file for this computer and keep it only if it hashes to
 /// the listed value. On any failure the folder is left without the file. The `Err` is a sentence for the person.
 pub fn fetch_verified(profile: &Path, repo: &str, version: &str, pubkey: Option<&str>, os: &str, arch: &str, src: &dyn Source) -> Result<Staged, String> {
-    let pubkey = pubkey.ok_or(NO_KEY)?;
+    let pubkey = configured(pubkey).ok_or(NO_KEY)?;
     let name = artifact_name(version, os, arch).ok_or(NOT_LISTED)?;
     let base = format!("https://github.com/{repo}/releases/download/v{version}");
     let sums = src.text(&format!("{base}/SHA256SUMS"), MAX_SUMS).map_err(|_| UNREACHABLE)?;
     let sig = src.text(&format!("{base}/SHA256SUMS.minisig"), MAX_SIG).map_err(|_| UNREACHABLE)?;
-    verify_minisign(pubkey, sums.as_bytes(), &sig).map_err(|_| BAD_SIGNATURE)?;
+    let signed_for = verify_minisign(pubkey, sums.as_bytes(), &sig).map_err(|_| BAD_SIGNATURE)?;
+    // The list is signed for one release (`release.yml` writes `Mini v<version>` as the trusted comment): an older signed list
+    // served at this tag's address is refused, not trusted.
+    if signed_for != format!("Mini v{version}") {
+        return Err(BAD_SIGNATURE.into());
+    }
     let expected = checksum_for(&sums, &name).ok_or(NOT_LISTED)?;
 
     let _ = std::fs::remove_dir_all(root(profile));
@@ -294,7 +315,7 @@ fn record(state: &HostState, available: &Available, stage: Stage, staged: Option
 
 /// Start a download: the newer version must be known and not already on its way. Marks it `Downloading` and returns it.
 pub fn begin(state: &HostState, pubkey: Option<&str>) -> Result<Available, MiniError> {
-    if pubkey.is_none() {
+    if configured(pubkey).is_none() {
         return Err(MiniError::new(ErrorCode::InvalidInput, NO_KEY));
     }
     let s: Stored = app_update::load(state);
@@ -329,10 +350,15 @@ pub fn settle_interrupted(state: &HostState) {
 /// `POST /api/v1/app-update/download`: begin, then fetch in the background. The answer is the status, which says
 /// `downloading`; the end of it arrives as an `app.update.stage` event and in the status.
 pub async fn download(state: &S) -> MiniResult<Value> {
-    let repo = app_update::release_repo().ok_or_else(|| MiniError::new(ErrorCode::NotFound, "This copy of Mini has no release page to download from."))?;
-    let available = begin(state, PUBKEY)?;
+    download_with(state, app_update::release_repo(), release_key(), Arc::new(Http)).await
+}
+
+/// [`download`] with the release page, the key and the network given, so a test can stand in for each.
+async fn download_with(state: &S, repo: Option<&'static str>, pubkey: Option<&'static str>, src: Arc<dyn Source + Send + Sync>) -> MiniResult<Value> {
+    let repo = repo.ok_or_else(|| MiniError::new(ErrorCode::NotFound, "This copy of Mini has no release page to download from."))?;
+    let available = begin(state, pubkey)?;
     let st = state.clone();
-    tokio::task::spawn_blocking(move || finish(&st, &available, repo, PUBKEY, std::env::consts::OS, std::env::consts::ARCH, &Http));
+    tokio::task::spawn_blocking(move || finish(&st, &available, repo, pubkey, std::env::consts::OS, std::env::consts::ARCH, src.as_ref()));
     Ok(app_update::status(state))
 }
 
@@ -358,11 +384,19 @@ mod tests {
 
     /// A `.minisig` over `message`, hashed ("ED") or plain ("Ed") the way minisign does either.
     fn sign(message: &[u8], prehashed: bool) -> String {
+        sign_for(message, prehashed, "t")
+    }
+
+    /// The same with a chosen trusted comment, which the global signature covers as minisign does.
+    fn sign_for(message: &[u8], prehashed: bool, comment: &str) -> String {
         let signed: Vec<u8> = if prehashed { Blake2b512::digest(message).to_vec() } else { message.to_vec() };
         let mut raw = if prehashed { b"ED".to_vec() } else { b"Ed".to_vec() };
         raw.extend_from_slice(&KEY_ID);
-        raw.extend_from_slice(&signing().sign(&signed).to_bytes());
-        format!("untrusted comment: signature\n{}\ntrusted comment: t\nxx\n", base64::engine::general_purpose::STANDARD.encode(raw))
+        let sig = signing().sign(&signed).to_bytes();
+        raw.extend_from_slice(&sig);
+        let global = signing().sign(&[sig.as_slice(), comment.as_bytes()].concat()).to_bytes();
+        let b64 = |b: &[u8]| base64::engine::general_purpose::STANDARD.encode(b);
+        format!("untrusted comment: signature\n{}\ntrusted comment: {comment}\n{}\n", b64(&raw), b64(&global))
     }
 
     fn hash(bytes: &[u8]) -> String {
@@ -393,7 +427,7 @@ mod tests {
     fn release(file: &[u8], listed: &[u8], prehashed: bool) -> Fake {
         let sums = format!("{}  {NAME}\n{}  other.zip\n", hash(listed), hash(b"x"));
         let mut f = Fake::default();
-        f.bodies.insert(format!("{BASE}/SHA256SUMS.minisig"), sign(sums.as_bytes(), prehashed).into_bytes());
+        f.bodies.insert(format!("{BASE}/SHA256SUMS.minisig"), sign_for(sums.as_bytes(), prehashed, "Mini v0.3.1").into_bytes());
         f.bodies.insert(format!("{BASE}/SHA256SUMS"), sums.into_bytes());
         f.bodies.insert(format!("{BASE}/{NAME}"), file.to_vec());
         f
@@ -422,8 +456,10 @@ mod tests {
         // Made by `minisign -G` and `minisign -S` (the release workflow's own tool).
         let pubfile = "untrusted comment: minisign public key 0F44D39AE1AFB51B\nRWQbta/hmtNED0iUsYWJOhrCJwWvloPP87NVnnzM/wDrrp1MKsVShdIc\n";
         let sig = "untrusted comment: signature from minisign secret key\nRUQbta/hmtNED61at8G5RvVlgU0TZOkBRJcnG62ilcXyRaxwVRap3g8AeUSw8zv7Si6UDzNZWioZzFy9nBn7I60ybYGZ7DOjnQQ=\ntrusted comment: timestamp:1796982568\tfile:m\thashed\nfS5TcO3OdAcRvdI0mxcewNn1GjC67SYszsBBwz0kLw8nk1B3B+i7WfhSHJWawcZtWFpcQ1eFNMC8sgjmQsrwAw==\n";
-        assert!(verify_minisign(pubfile, b"hi\n", sig).is_ok());
+        assert_eq!(verify_minisign(pubfile, b"hi\n", sig).unwrap(), "timestamp:1796982568\tfile:m\thashed");
         assert!(verify_minisign(pubfile, b"ho\n", sig).is_err());
+        let retitled = sig.replace("file:m", "file:x");
+        assert!(verify_minisign(pubfile, b"hi\n", &retitled).is_err(), "the trusted comment is signed");
     }
 
     #[test]
@@ -477,6 +513,31 @@ mod tests {
     }
 
     #[test]
+    fn a_list_signed_for_another_release_is_refused_even_though_the_signature_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut src = release(b"the app", b"the app", false);
+        let sums = format!("{}  {NAME}\n", hash(b"the app"));
+        src.bodies.insert(format!("{BASE}/SHA256SUMS.minisig"), sign_for(sums.as_bytes(), false, "Mini v0.2.0").into_bytes());
+        src.bodies.insert(format!("{BASE}/SHA256SUMS"), sums.into_bytes());
+        assert_eq!(fetch(dir.path(), &src, Some(&pubkey_line())).unwrap_err(), BAD_SIGNATURE);
+        assert!(!src.asked.borrow().iter().any(|u| u.ends_with(NAME)), "the file was never requested");
+    }
+
+    #[test]
+    fn an_empty_key_variable_is_no_key() {
+        assert_eq!(configured(Some("")), None);
+        assert_eq!(configured(Some("  \n")), None);
+        assert_eq!(configured(None), None);
+        assert_eq!(configured(Some(" RWQabc \n")), Some("RWQabc"));
+        let dir = tempfile::tempdir().unwrap();
+        let src = release(b"the app", b"the app", false);
+        assert_eq!(fetch(dir.path(), &src, Some("")).unwrap_err(), NO_KEY);
+        assert!(src.asked.borrow().is_empty(), "nothing was fetched");
+        let (_d, state, _) = host_with_newer();
+        assert_eq!(begin(&state, Some("  ")).unwrap_err().code, ErrorCode::InvalidInput);
+    }
+
+    #[test]
     fn a_build_without_the_release_key_fetches_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let src = release(b"the app", b"the app", false);
@@ -526,7 +587,7 @@ mod tests {
         let base = "https://github.com/acme/mini/releases/download/v99.0.0";
         let sums = format!("{}  {name}\n", hash(b"the app"));
         let mut f = Fake::default();
-        f.bodies.insert(format!("{base}/SHA256SUMS.minisig"), sign(sums.as_bytes(), true).into_bytes());
+        f.bodies.insert(format!("{base}/SHA256SUMS.minisig"), sign_for(sums.as_bytes(), true, "Mini v99.0.0").into_bytes());
         f.bodies.insert(format!("{base}/SHA256SUMS"), sums.into_bytes());
         f.bodies.insert(format!("{base}/{name}"), file.to_vec());
         f
@@ -592,5 +653,54 @@ mod tests {
         let status = app_update::status(&state);
         assert_eq!(status["stage"]["state"], "failed");
         assert!(status["stage"]["error"].as_str().unwrap().contains("closed"));
+    }
+
+    /// Nothing is fetched in these: the route's answers come from the state before any network.
+    struct Offline;
+    impl Source for Offline {
+        fn text(&self, _: &str, _: u64) -> Result<String, String> {
+            Err("offline".into())
+        }
+        fn file(&self, _: &str, _: &Path, _: u64) -> Result<(), String> {
+            Err("offline".into())
+        }
+    }
+    const KEY: &str = "RWQbta/hmtNED0iUsYWJOhrCJwWvloPP87NVnnzM/wDrrp1MKsVShdIc";
+
+    #[tokio::test]
+    async fn the_download_route_refuses_without_a_release_page_a_newer_version_or_while_one_runs() {
+        let (_d, state, available) = host_with_newer();
+        let no_page = download_with(&state, None, Some(KEY), Arc::new(Offline)).await.unwrap_err();
+        assert_eq!(no_page.code, ErrorCode::NotFound);
+        let no_key = download_with(&state, Some("acme/mini"), None, Arc::new(Offline)).await.unwrap_err();
+        assert_eq!(no_key.code, ErrorCode::InvalidInput);
+
+        let dir = tempfile::tempdir().unwrap();
+        let bare = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        let none = download_with(&bare, Some("acme/mini"), Some(KEY), Arc::new(Offline)).await.unwrap_err();
+        assert_eq!((none.code, none.message.as_str()), (ErrorCode::NotFound, "There is no newer Mini to download."));
+
+        record(&state, &available, Stage::Downloading, None, None);
+        let busy = download_with(&state, Some("acme/mini"), Some(KEY), Arc::new(Offline)).await.unwrap_err();
+        assert_eq!(busy.code, ErrorCode::Conflict);
+        assert_eq!(app_update::status(&state)["stage"]["state"], "downloading", "the running download is left alone");
+    }
+
+    #[tokio::test]
+    async fn the_download_route_answers_downloading_and_the_end_arrives_as_an_event() {
+        let (_d, state, _) = host_with_newer();
+        let mut rx = state.events.subscribe();
+        let out = download_with(&state, Some("acme/mini"), Some(KEY), Arc::new(Offline)).await.unwrap();
+        assert_eq!(out["stage"]["state"], "downloading");
+        let mut last = None;
+        while let Ok(Ok(e)) = tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            if e.kind == "app.update.stage" {
+                last = Some(e.payload["state"].clone());
+                if last.as_ref().is_some_and(|v| v == "failed") {
+                    break;
+                }
+            }
+        }
+        assert_eq!(last, Some(json!("failed")));
     }
 }
