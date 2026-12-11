@@ -46,6 +46,7 @@
 .pub-scopes .pub-card[aria-checked="true"] { border-color: var(--pub-card-line-on); background: var(--sel); }
 .pub-scopes .pub-card[aria-disabled="true"] { opacity: var(--op-disabled); }
 .pub-list { display: flex; flex-direction: column; gap: var(--sp-05); }
+.pub-trail { display: inline-flex; align-items: center; gap: var(--sp-2); }
 
 /* "Change it by pointing" opened this app's settings for a part (AppSettings.tsx lightAppSetting): the section or row lights up the
    way a Settings row found by search does (settingsUi.css .set-flash). */

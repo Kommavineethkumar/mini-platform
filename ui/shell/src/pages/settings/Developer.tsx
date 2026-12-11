@@ -1,11 +1,13 @@
 // Developer: install from file, link a dev app folder, host status and versions.
-import { useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Field, KV, Pill, Table, Toggle, textPx } from "@mini/kit";
 import { api, type ShellApp } from "../../api/client";
 import { apps as appsSignal, status as statusSignal } from "../../state";
-import { contexts } from "../../state/store";
+import { contexts, eventTaps } from "../../state/store";
+import { eventLine, logText, OWN_ECHO_MS, pressLine, pushLine, type ReloadLine } from "./devReloadLog";
 import { InstallFlow, type InstallTarget } from "../library/InstallFlow";
 import { validateFolderPath, validatePackagePath } from "../library/paths";
+import { rememberPackage } from "../library/recentPackages";
 import { PublishDialog } from "../library/PublishDialog";
 import { useContexts } from "../common/data";
 import { useAction, useLoad } from "../common/hooks";
@@ -52,24 +54,56 @@ export function Developer(props: PageProps) {
   const [fileErr, setFileErr] = useState<string | undefined>();
   const [dir, setDir] = useState("");
   const [dirErr, setDirErr] = useState<string | undefined>();
-  const [linked, setLinked] = useState<string | undefined>();
+  const [linked, setLinked] = useState<{ id: string; name: string; path: string } | undefined>();
+  const [log, setLog] = useState<ReloadLine[]>([]);
+  const ownUntil = useRef(0);
+  const linkedRef = useRef(linked);
+  linkedRef.current = linked;
+  // BLD-11: the host says when the linked folder was linked again (e.g. `mini app dev` after a save): that is a reload.
+  useEffect(() => {
+    const tap = (ev: { type?: unknown; appId?: unknown; change?: unknown }) => {
+      const app = linkedRef.current;
+      if (!app) return;
+      const now = Date.now();
+      const line = eventLine(ev, app, now, ownUntil.current);
+      if (line) setLog((l) => pushLine(l, { at: now, text: line }));
+    };
+    eventTaps.add(tap as never);
+    return () => { eventTaps.delete(tap as never); };
+  }, []);
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const [publish, setPublish] = useState(false);
   const link = useAction();
   const st = status.data ?? statusSignal.value ?? undefined;
   const apps = appsSignal.value;
 
+  // Link (or Reload: the same folder linked again). The line says how long the host took.
+  const linkFolder = async (path: string, again: boolean) => {
+    const started = Date.now();
+    ownUntil.current = Number.POSITIVE_INFINITY;
+    const r = await link.run(() => api.devLink(path));
+    const ended = Date.now();
+    ownUntil.current = ended + OWN_ECHO_MS;
+    if (r === undefined) return;
+    const app = (r as any)?.app ?? r;
+    const id = String(app?.id ?? path);
+    const name = String(app?.manifest?.name ?? app?.name ?? id);
+    const first = !again || linkedRef.current?.id !== id;
+    setLinked({ id, name, path });
+    setLog((l) => pushLine(first ? [] : l, { at: ended, text: pressLine(name, ended - started, first) }));
+    if (!again) props.toast("Dev app linked. Reload it here, or run mini app dev in its folder to reload on every save.");
+  };
   const doLink = async () => {
     const e = validateFolderPath(dir);
     setDirErr(e);
     if (e) return;
-    const r = await link.run(() => api.devLink(dir.trim()));
-    if (r !== undefined) { setLinked(String((r as any)?.app?.id ?? (r as any)?.id ?? dir.trim())); props.toast("Dev app linked. It reloads when its files change."); }
+    await linkFolder(dir.trim(), false);
   };
   const doFile = () => {
     const e = validatePackagePath(file);
     setFileErr(e);
     if (e) return;
+    rememberPackage(file);
     setFlow({ source: { kind: "file", path: file.trim() }, name: file.trim().split(/[\\/]/).pop()!.replace(/\.minipkg$/i, "") });
   };
 
@@ -86,12 +120,23 @@ export function Developer(props: PageProps) {
         </div>
       </SettingGroup>
       <SettingGroup id="link-group" title="Link a dev app">
-        <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It hot-reloads and shows a Dev pill. From a terminal: <span class="mono">mini app new my-app</span>, then <span class="mono">mini app dev</span> inside the folder.</>} />
+        <Setting id="link-dev-app" title="Link a dev app" sub="Point Mini at an app folder." help={<>It shows a Dev pill and a reload log. To reload on every save, run <span class="mono">mini app dev</span> inside the folder (start one with <span class="mono">mini app new my-app</span>).</>} />
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: "0 0 var(--sp-35)" }}>
           <div style={{ flex: 1 }}><Field value={dir} onInput={(v) => { setDir(v); setDirErr(undefined); }} placeholder="~/projects/my-app" mono error={dirErr} onEnter={doLink} /></div>
           <Button kind="primary" icon="link" onClick={doLink} disabled={link.busy}>{link.busy ? "Linking..." : "Link folder"}</Button>
         </div>
-        {linked && <div style={{ fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}><Pill kind="progress">Dev</Pill> <span class="muted">Linked {linked}.</span></div>}
+        {linked && (
+          <div data-testid="dev-linked" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", fontSize: textPx(12.5), padding: "0 0 var(--sp-3)" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+              <b style={{ fontWeight: "var(--fw-semibold)" }}>{linked.name} · linked</b><Pill kind="progress">Dev</Pill>
+              <span style={{ flex: 1 }} />
+              <Button size="sm" icon="refresh" onClick={() => void linkFolder(linked.path, true)} disabled={link.busy}>Reload</Button>
+            </div>
+            <span class="mono muted">{linked.path}</span>
+            <Code>{logText(log).join("\n")}</Code>
+            <span class="muted">The log shows each reload Mini knows about: Reload here, or the folder linked again by mini app dev after a save. Mini does not see which file changed.</span>
+          </div>
+        )}
         <ErrorNote error={link.error} />
       </SettingGroup>
       <SettingGroup id="host-status" title="Host" sub="The Mini process on this Mac">
