@@ -4251,3 +4251,38 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   sends them over the bridge). Invite your team ticks on being in a team workspace; who was invited is not readable.
   Finished items show ticked rather than collapsing, and Settings › General has no "bring the checklist back". Not looked
   at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows AGT-47, AGT-48 and AGT-49: the bot's Memory tab, the fleet's simple chips with Next run, bot mail tabs (`agent.html#flow=AGT-47`, `#flow=AGT-48`, `#flow=AGT-49`; on by default, no Labs entry)
+
+- What was there on main: the working memory inspector (edit, add, delete keys) was a card at the end of Bot Studio's
+  Behaviour tab; the Fleet listed every bot with a detailed state chip (Circuit open, Needs attention, Recovering,
+  Paused, On demand, Healthy) and a strip of counts, with no filter and no next run; the Mail page was one list per bot,
+  held mail had Start / Ignore and no Delete.
+- Built, AGT-47: a sixth Studio tab, Memory, after Activity, holding the same `MemoryInspector` with all its behaviour
+  (locked while a run is going, confirm before delete). Behaviour no longer has the card.
+- Built, AGT-48: a chip row Needs you / Idle / Scheduled with counts that filters the fleet list (press again to show
+  every bot; an empty filter says so, with Show every bot). Needs you: an open circuit, dead letters, a run waiting or
+  failed, or a session waiting. Scheduled: a switched-on schedule gives a next time. Idle: the rest (on demand, paused,
+  only woken by events). Each row keeps its detailed state chip and sub-line, and gains a "Next run" column read from the
+  bot's own schedule triggers (the roster's `nextRunAt`), or a dash. The counts strip is unchanged.
+- Built, AGT-49: the Mail page has Inbox / Answers / Held tabs with counts. Inbox is every mail and portal notice,
+  Answers the mail the bot answered, Held the mail waiting for the owner. Held mail has "Start it", Ignore (kept: it
+  records the mail as ignored and shows it so) and Delete. Delete marks the record deleted (it stays as a marker, so
+  the watcher never takes the message again, and it shows on no tab); an Undo line on the page puts it back to waiting
+  while it is still as the delete left it. Nothing is deleted on the portal.
+- On by default: all three work in the web UI, need nothing from the Rust host, send nothing new off the device and give
+  the agent and bots no new permission or tool.
+- Code: apps/agent/src/ui/uiState.ts (`BotStudioTab` "memory"), ui/BotStudio.tsx (`STUDIO_TABS`, `MemoryTab`);
+  ui/bots/Fleet.tsx (`fleetGroup`, `fleetNextRun`, `FLEET_GROUPS`, `FleetHome`), ui/bots/actions.ts (`loadFleet` returns
+  `FleetBot` with its triggers), ui/bots/bot-studio.css; core/mail.ts (`deleteBotMail`, `restoreBotMail`, `mailTabsOf`,
+  reason "deleted"), ui/controllerMail.ts (`remove`, `restore`), ui/controller.ts (`deleteMail`, `restoreMail`),
+  ui/MailView.tsx, ui/agent.css.
+- Tests: apps/agent/test/bot-flows-agentbots.test.tsx (groups, next run text, chips filter and keep row states, empty
+  filter; tabs per record, delete marker and undo in the store, Mail page tabs and counts, Start it / Ignore / Delete,
+  Undo and its failure, deleted mail on no tab), test/bot-mail-ui.test.tsx (delete held mail with the real controller,
+  not taken again on Check now, Undo holds it again), test/bot-studio-tabs.test.tsx (six tabs, Memory holds the
+  inspector, Behaviour no longer does), plus tab counts in ui-v2/ui-v3-bot-studio and bot-studio-words tests.
+- Left: the Answers tab lists the answered mail, not the answer texts (the record keeps only reply ids). Undo is on the
+  page only, not on a shell toast, and is lost when the page is left (the record can still be restored by code). The
+  vision's "Paused until you review" after an import is not built. Not looked at in a running Mini window. BUILD.md's
+  three rows still say Partial.

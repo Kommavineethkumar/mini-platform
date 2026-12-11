@@ -513,7 +513,7 @@ describe("where a bot is made", () => {
     await settle(60);
     expect(bots(c).map((b) => b.title)).toEqual(["Code Reviewer"]);
     expect(c.state.studioBotId).toBe(bots(c)[0]?.id);
-    expect(all('.bs-tabs [role="tab"]')).toHaveLength(5);
+    expect(all('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
 
   it("goes back to the fleet when a Studio draft is cancelled", async () => {

@@ -5242,6 +5242,16 @@ export class Controller {
     return this.withMail(false, (mail) => mail.decline(botId, messageId));
   }
 
+  /** Delete mail that waits for its owner (the Mail page's Delete): it never starts the bot and leaves the page. */
+  deleteMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.remove(botId, messageId));
+  }
+
+  /** Undo a delete on the Mail page: the mail waits for its owner again. */
+  restoreMail(botId: string, messageId: string) {
+    return this.withMail(false, (mail) => mail.restore(botId, messageId));
+  }
+
   /** A bot's "Also accept mail from" (Bot Studio): mail from these starts it without asking. Empty clears it. */
   setBotMailAllow(botId: string, allow: Address[]) {
     return this.patchConv(botId, { botMailAllow: allow });
