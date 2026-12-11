@@ -47,7 +47,8 @@ function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   const bad = (id: SignalId, key?: string) => hits.push(key === undefined ? { id, level: "bad" } : { id, level: "bad", key });
   const T = THRESHOLDS;
 
-  if (facts.status === "done" && !facts.hasFinalText && facts.toolSteps === 0 && !facts.hasChangeSet) bad("empty_answer");
+  // A quiet check (a bot found nothing to do) finishes on purpose with no answer: not an empty answer.
+  if (facts.status === "done" && facts.reason !== "quiet_check" && !facts.hasFinalText && facts.toolSteps === 0 && !facts.hasChangeSet) bad("empty_answer");
   for (const [tool, n] of Object.entries(facts.errorsByTool)) if (n >= T.repeatedToolError) bad("repeated_tool_error", tool);
   if (facts.attempts >= T.retryStorm) bad("retry_storm");
   if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) hits.push({ id: "high_tool_error_rate", level: "info" });
@@ -69,18 +70,37 @@ function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   return hits;
 }
 
+/** Stop reasons that mean the run went round without getting anywhere (loop.ts `no_progress`, goal.ts `stalled`). */
+const NO_PROGRESS_REASONS: readonly string[] = ["no_progress", "stalled"];
+
+/**
+ * A stopped run. A loop stop is a no-progress loop; a limit stop also runs the per-run rules (never the empty answer,
+ * which is a done-run rule, nor a clean finish). Anything else gives no signal: a person's stop, a goal paused,
+ * completed or blocked, and an unclassified reason. A `refusal` stop is left to the judged signals of a later stage.
+ */
+function stoppedHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
+  const reason = facts.reason;
+  if (reason !== undefined && NO_PROGRESS_REASONS.includes(reason)) {
+    return [facts.loopTool === undefined ? { id: "no_progress_loop", level: "bad" } : { id: "no_progress_loop", level: "bad", key: facts.loopTool }];
+  }
+  if (reason !== undefined && STOPPED_BY_LIMIT_REASONS.includes(reason)) {
+    return [{ id: "stopped_by_limit", level: "bad" }, ...perRunHits(facts, earlier)];
+  }
+  return [];
+}
+
 export function evaluateRules(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   const { status } = facts;
   if (status === "waiting" || status === "interrupted") return [];
-  if (status === "stopped") {
-    return facts.reason !== undefined && STOPPED_BY_LIMIT_REASONS.includes(facts.reason) ? [{ id: "stopped_by_limit", level: "bad" }] : [];
-  }
   if (status === "running") return [{ id: "unknown_outcome", level: "info" }];
 
   const hits: RuleHit[] = [];
-  if (status === "error") hits.push({ id: "run_failed", level: "bad", key: facts.errorClass ?? "unknown" });
-  hits.push(...perRunHits(facts, earlier));
-  if (status === "done" && !hits.some((h) => h.level === "bad")) hits.push({ id: "finished_clean", level: null });
+  if (status === "stopped") hits.push(...stoppedHits(facts, earlier));
+  else {
+    if (status === "error") hits.push({ id: "run_failed", level: "bad", key: facts.errorClass ?? "unknown" });
+    hits.push(...perRunHits(facts, earlier));
+    if (status === "done" && !hits.some((h) => h.level === "bad")) hits.push({ id: "finished_clean", level: null });
+  }
 
   const seen = new Set<string>();
   return hits

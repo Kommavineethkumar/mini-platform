@@ -1,5 +1,6 @@
 import type { Cost } from "./pricing";
 import type { Conversation, ErrorClass, Run, RunStatus, Step } from "./types";
+import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "./virtual-names";
 
 export type SignalId =
   | "run_failed" | "stopped_by_limit" | "empty_answer" | "repeated_tool_error" | "retry_storm"
@@ -13,7 +14,7 @@ export interface RunFacts {
   v: 1; runId: string; conversationId: string; subject: string;
   status: RunStatus; reason?: string; startedAt: number; endedAt?: number; durationMs?: number;
   steps: number; toolSteps: number; toolErrors: number;
-  /** Tool name -> error steps, top 8, name at most 64 characters. */
+  /** Declared tool id (or "unknown") -> error steps, top 8. */
   errorsByTool: Record<string, number>;
   /** Tool in a no-progress loop. */
   loopTool?: string;
@@ -41,8 +42,17 @@ export const THRESHOLDS = {
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
 const REASON_CODE = /^[a-z0-9_.-]{1,40}$/i;
-const TOOL_NAME_MAX = 64;
 const TOOLS_KEPT = 8;
+
+/**
+ * The only tool names a stamp keeps: an app's declared action id (`files.read.v1`, the contract's `<app>.<name>.v<n>`),
+ * an MCP tool id (`mcp.<server>.<tool>`, the host's own server and tool name rules) or one of the loop's own bare tools.
+ * A step's action can hold a name the model wrote (a call nothing resolved), so anything else counts as "unknown".
+ * Each is at most 106 characters.
+ */
+const DECLARED_ID = /^[a-z][a-z0-9_]{0,31}(?:\.[a-z0-9_]{1,32}){1,4}\.v[0-9]{1,3}$/;
+const MCP_ID = /^mcp\.[a-z0-9][a-z0-9_-]{0,31}\.[A-Za-z0-9_-]{1,64}$/;
+const LOOP_TOOLS: ReadonlySet<string> = new Set([ESCALATE_MODEL, DELEGATE_PARALLEL_TOOL]);
 
 export function subjectOf(conversation: Conversation | undefined): string {
   return conversation?.bot ? `bot:${conversation.id}` : "chats";
@@ -50,7 +60,8 @@ export function subjectOf(conversation: Conversation | undefined): string {
 
 function toolName(step: Step): string {
   // Never `step.title`: it is display text and can carry the person's words.
-  return typeof step.action === "string" && step.action !== "" ? step.action.slice(0, TOOL_NAME_MAX) : "unknown";
+  const id = typeof step.action === "string" ? step.action.trim() : "";
+  return DECLARED_ID.test(id) || MCP_ID.test(id) || LOOP_TOOLS.has(id) ? id : "unknown";
 }
 
 function errorsByTool(tools: Step[]): Record<string, number> {

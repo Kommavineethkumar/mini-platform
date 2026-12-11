@@ -2562,7 +2562,8 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
       const action = resolveTool(tools, tu.name);
-      const step: Step = { id: newId("step"), kind: "tool", action: action?.id ?? tu.name, toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
+      // No `action` unless a declared tool resolved: the model wrote `tu.name`, so it only ever reaches the title.
+      const step: Step = { id: newId("step"), kind: "tool", ...(action ? { action: action.id } : {}), toolUseId: tu.id, title: action?.title ?? tu.name, input: storable(tu.input, 4000), status: "error", error: content, startedAt: now(), endedAt: now() };
       run.steps.push(step);
       run.segments.push({ type: "step", stepId: step.id });
       await saveRun();
