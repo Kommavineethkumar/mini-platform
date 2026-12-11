@@ -90,7 +90,9 @@
 .wv-li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; border-bottom: .5px solid var(--wv-hair); }
 .wv-li:last-child { border-bottom: 0; }
 .wv-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 30px; padding: var(--sp-1) var(--sp-15); margin: 0 -6px; border: 0; border-radius: 9px; background: transparent; color: inherit; text-align: left; font: inherit; }
+button.wv-row { transition: background-color var(--dur-fast) var(--ease); }
 button.wv-row:hover { background: var(--hover); }
+button.wv-row:active:not(:disabled) { background-color: var(--press); }
 .wv-row:focus-visible, .wv-act:focus-visible, .wv-foot:focus-visible { outline: 2px solid var(--focus-ring, var(--accent)); outline-offset: -2px; }
 .wv-bullet { width: 13px; height: 13px; flex: none; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.4px color-mix(in srgb, var(--wv-ink-2) 80%, transparent); display: grid; place-items: center; color: #fff; }
 .wv-bullet[data-tint="ok"] { background: var(--ok); box-shadow: none; }
@@ -106,8 +108,10 @@ button.wv-row:hover { background: var(--hover); }
 .wv-when.wv-accent, .wv-li[data-now] .wv-when { color: var(--wg-accent, var(--accent)); font-weight: var(--fw-semibold); }
 .wv-badge { flex: none; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--wv-ink-2); padding: 1px 7px; border-radius: var(--r-pill); background: var(--fill2); }
 .wv-time { flex: none; font-size: var(--fs-meta); color: var(--wv-ink-2); }
-.wv-act { flex: none; min-height: var(--hit-sm, 26px); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-25); }
+.wv-act { flex: none; min-height: var(--hit-sm, 26px); border: 0; border-radius: var(--r-pill); background: var(--fill2); color: var(--wv-ink); font: inherit; font-size: calc(11.5px * var(--text-scale, 1)); font-weight: var(--fw-semibold); padding: var(--sp-05) var(--sp-25); transition: background-color var(--dur-fast) var(--ease); }
 .wv-act:hover:not(:disabled) { background: var(--sel); }
+/* Rest is --fill2 and hover --sel (about the same strength as --press), so the press is a step past the fill, as the icon button's is. */
+.wv-act:active:not(:disabled) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
 .wv-act-t { flex: none; font-size: 11.5px; color: var(--wv-ink-2); }
 .wv-agenda .wv-row { align-items: flex-start; min-height: 38px; padding-top: var(--sp-15); padding-bottom: var(--sp-15); }
 .wv-agenda .wv-ic { margin-top: 1px; }
@@ -183,7 +187,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-state.danger { background: var(--danger-wash); color: var(--danger-ink); }
 .wv-state.muted { background: var(--fill2); color: var(--wv-ink-2, var(--muted)); }
 .wv-state .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wv-state button { flex: none; min-height: 22px; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-bold); padding: 0 var(--sp-15); }
+.wv-state button { flex: none; min-height: 22px; border: 0; border-radius: var(--r-pill); background: transparent; color: inherit; font: inherit; font-weight: var(--fw-bold); padding: 0 var(--sp-15); transition: background-color var(--dur-fast) var(--ease); }
 .wv-state button:hover { background: var(--fill2); }
 .wv-skel { display: flex; flex-direction: column; gap: 9px; padding-top: var(--sp-1); }
 .wv-skel span { display: block; height: 9px; border-radius: 5px; background: linear-gradient(90deg, var(--fill2) 0%, var(--fill) 45%, var(--fill2) 90%); background-size: 220% 100%; animation: wv-shimmer 1.4s linear infinite; }

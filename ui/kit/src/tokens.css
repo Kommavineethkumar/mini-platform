@@ -415,6 +415,9 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .ib.mini-ib:disabled { opacity: .4; }
 .row:hover { background: var(--hover); }
 .tbl tbody tr:hover td { background: var(--hover); }
+.row:active { background-color: var(--press); }
+.tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
+.tbl tbody tr:active td { background-color: var(--press); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
 .inp:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
@@ -554,6 +557,11 @@ button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
 .mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
+/* The range thumb (controls.css) grows on hover; its press darkens the accent a step, as a checked box does. An invalid slider keeps its danger colour, and forced colours keep the system highlight. */
+@media (forced-colors: none) {
+  .mini-range:active:not(:disabled):not([aria-invalid="true"])::-webkit-slider-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
+  .mini-range:active:not(:disabled):not([aria-invalid="true"])::-moz-range-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
+}
 .row { transition: background-color var(--dur-fast) var(--ease); }
 
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)
@@ -633,9 +641,12 @@ button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
 .mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--fill2); flex: none; isolation: isolate; }
 .mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--r-sm); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
-  background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+  background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
-.mini-seg > button[aria-selected="true"] { color: var(--ink); }
+/* Press is a colour on the segment under the pointer, never on the selected one: the thumb slides under it and the segment it lands on
+   drops the pressed colour at once (colour only in its transition), so no fade is left over the arriving thumb. */
+.mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
+.mini-seg > button[aria-selected="true"] { color: var(--ink); transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
 /* biome-ignore lint/style/noDescendingSpecificity: the switch thumb above shares the .thumb name; the two parts never nest, so the order cannot change which rule applies */
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pill-shadow);
@@ -650,8 +661,10 @@ button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
-.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
+/* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
+.mini-tabs > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
@@ -905,7 +918,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-motion="reduced"] :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 :root[data-motion="reduced"] .mini-toast.leaving { transition-property: opacity !important; }
-:root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+:root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
 :root[data-motion="reduced"] .mk-rewind-tick { transition-property: background-color; }
 :root[data-motion="reduced"] :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -913,7 +926,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root:not([data-motion="full"]) :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   :root:not([data-motion="full"]) .mini-toast.leaving { transition-property: opacity !important; }
-  :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+  :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
   :root:not([data-motion="full"]) .mk-rewind-tick { transition-property: background-color; }
   :root:not([data-motion="full"]) :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
 }
