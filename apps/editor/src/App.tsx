@@ -145,6 +145,7 @@ export function App() {
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  const shownReview = useRef<{ review: Review; workspace?: string; project?: string } | null>(null);
   const reviews = useRef(new Reviews());
   const reviewChoice = useRef(0);
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
@@ -802,6 +803,7 @@ export function App() {
     if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
     if (reviewChoice.current !== choice) throw new ReviewLeft("You left that review before it opened.");
     const { duplicate } = reviews.current.add(r);
+    shownReview.current = { review: r, workspace: mini.context?.workspace, project };
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
     return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
@@ -1276,6 +1278,7 @@ export function App() {
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
+      shownReview.current = null;
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
@@ -1452,7 +1455,18 @@ export function App() {
                 : undefined} />
           </div>
         ) : <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>)}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => { reviewChoice.current++; setReview(null); }} /></div>}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => {
+          const current = () => {
+            const shown = shownReview.current;
+            return mounted.current && shown?.review === review && shown.workspace === mini.context?.workspace && shown.project === mini.context?.project;
+          };
+          if (current()) void openFile(review.path).catch(e => { if (current()) setError(String(e)); });
+        }} onClose={() => {
+          if (shownReview.current?.review !== review) return;
+          shownReview.current = null;
+          reviewChoice.current++;
+          setReview(null);
+        }} /></div>}
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
