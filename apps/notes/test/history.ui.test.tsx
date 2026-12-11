@@ -69,6 +69,44 @@ describe("Notes history", () => {
     expect(host.querySelector(".mk-rewind")).toBeNull();
   });
 
+  it.each(["close", "choose another version"] as const)("does not restore a stale Notes revision after %s", async action => {
+    apiMocks.list.mockResolvedValue([NOTE]);
+    apiMocks.revisions.mockResolvedValue(REVS);
+    apiMocks.restoreRevision.mockClear();
+    await act(() => render(<App />, host));
+    await tick();
+    const history = () => {
+      const toggle = button(/^History$/);
+      if (!toggle) throw new Error("Missing History");
+      return toggle;
+    };
+    const select = (key: string) => host.querySelector('.mk-rewind [role="slider"]')
+      ?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await act(() => history().click());
+    await tick();
+    await act(() => { select("Home"); });
+    expect(host.querySelector(".rev-preview")?.textContent).toBe(REVS[1]?.text);
+    const oldRestore = button(/^Restore$/);
+    if (!oldRestore) throw new Error("Missing Restore");
+    await act(async () => {
+      if (action === "close") history().click();
+      else select("ArrowRight");
+      oldRestore.click();
+    });
+    await tick();
+    expect(apiMocks.restoreRevision).not.toHaveBeenCalled();
+    if (action === "close") {
+      await act(() => history().click());
+      await tick();
+      await act(() => { select("Home"); });
+      await act(() => { select("ArrowRight"); });
+    }
+    expect(host.querySelector(".rev-preview")?.textContent).toBe(REVS[0]?.text);
+    await act(() => { button(/^Restore$/)?.click(); });
+    await tick();
+    expect(apiMocks.restoreRevision).toHaveBeenCalledExactlyOnceWith("n_1", "r_b", "local:ws_1");
+  });
+
   it("restores an earlier version only once and requires a fresh click after refusal", async () => {
     let refuse!: (error: Error) => void;
     const pending = new Promise<never>((_, reject) => { refuse = reject; });
