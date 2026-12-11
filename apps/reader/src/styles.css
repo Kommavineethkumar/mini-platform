@@ -106,7 +106,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .lg-body .grp { display: flex; align-items: center; gap: var(--sp-05); }
 .lg-body .grp:nth-child(2) { margin: 0 auto; }
 .lg-body .grp:last-child { margin-left: auto; }
-.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: 7px; background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color 120ms ease; }
+.tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-05); min-width: 32px; height: 30px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, 7px); background: transparent; color: var(--lg-ink); font: inherit; cursor: pointer; transition: background-color 120ms ease; }
 .tool:hover:not(:disabled) { background: var(--lg-hover); }
 .tool:active:not(:disabled) { background: var(--lg-active); }
 .tool.on { background: var(--lg-on); }
@@ -156,9 +156,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .mode.auto .swatch { background: linear-gradient(115deg, var(--sw-light-bg) 50%, var(--sw-dark-bg) 50%); }
 /* The Auto swatch is half light and half dark, so its letters are too: dark ink over the light half, light ink over the dark. */
 .mode.auto .swatch .aa { background: linear-gradient(115deg, var(--sw-light-ink) 50%, var(--sw-dark-ink) 50%); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.stepper, .segs { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: 7px; background: var(--lg-hover); }
+.stepper, .segs { display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--c-seg-r, 7px); background: var(--lg-hover); }
 .stepper output { min-width: 2.6ch; text-align: center; font-variant-numeric: tabular-nums; }
-.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: 5px; background: transparent; color: inherit; font: inherit; font-size: 11.5px; font-weight: var(--fw-medium); cursor: pointer; }
+.stepper button, .segs button { height: 24px; min-width: 28px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-thumb-r, 5px); background: transparent; color: inherit; font: inherit; font-size: 11.5px; font-weight: var(--fw-medium); cursor: pointer; }
 .stepper button:hover:not(:disabled), .segs button:hover { background: var(--lg-active); }
 .stepper button:disabled { opacity: .35; }
 .segs button.on { background: var(--lg-ink); color: var(--stage); }
