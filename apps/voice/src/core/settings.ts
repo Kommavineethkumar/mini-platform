@@ -1,7 +1,7 @@
 import { DEFAULT_SHORTCUT, readShortcut } from "@mini/sdk/shortcut";
 import type { VoiceSettings } from "./types";
 
-export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, speakProvider: "", voice: "", rate: 1, narrate: true, noiseGate: true };
+export const DEFAULTS: VoiceSettings = { shortcut: DEFAULT_SHORTCUT, wake: "listen", afterReply: "close", autoSend: true, inputDevice: "", provider: "", language: "", speakReplies: true, speakProvider: "", voice: "", rate: 1, narrate: true, narration: "line", labsNarrateSteps: false, noiseGate: true };
 
 const str = (v: unknown, d: string, max = 200) => (typeof v === "string" ? v.slice(0, max) : d);
 
@@ -23,9 +23,14 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): V
     voice: str(r.voice, DEFAULTS.voice),
     rate,
     narrate: typeof r.narrate === "boolean" ? r.narrate : DEFAULTS.narrate,
+    narration: r.narration === "steps" || r.narration === "line" ? r.narration : DEFAULTS.narration,
+    labsNarrateSteps: typeof r.labsNarrateSteps === "boolean" ? r.labsNarrateSteps : DEFAULTS.labsNarrateSteps,
     noiseGate: typeof r.noiseGate === "boolean" ? r.noiseGate : DEFAULTS.noiseGate,
   };
 }
+
+/** Per-step narration is on: the lab is on, the person chose it, and "Say what it is doing" is on (VOI-04). */
+export const narratesSteps = (s: VoiceSettings) => s.labsNarrateSteps && s.narration === "steps" && s.narrate;
 
 /** The language to listen for: the setting, else the browser's. */
 export const effectiveLanguage = (s: VoiceSettings, navLang?: string) => s.language || navLang || "en-US";

@@ -484,6 +484,7 @@ export class Controller {
     });
     mini.on("models.changed", () => { void this.loadModels(); });
     let wakeLater = readSettings(mini.settings).labsWakeLater;
+    let defaultModel = readSettings(mini.settings).model;
     let stainWas = stainOn(mini.settings);
     if (stainWas) void this.loadStain();
     mini.on("settings", (v) => {
@@ -502,6 +503,12 @@ export class Controller {
       this.set({ slots: { limit: this.slots.limit, running: this.slots.running, queued: this.slots.queued } });
       if (!this.anyRunning()) this.set({ mode: readSettings(v).mode });
       if (readSettings(v).fallbackModel !== this.state.fallbackModel) this.set({ fallbackModel: readSettings(v).fallbackModel });
+      // A new default model (Settings › Models › Agent harness, or this app's settings) is what the next chat starts on,
+      // here too while the app is open. The list is read again so a model of an agent just turned on is found.
+      if (readSettings(v).model !== defaultModel) {
+        defaultModel = readSettings(v).model;
+        if (defaultModel) { this.set({ model: defaultModel }); void this.loadModels(); }
+      }
     });
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
     // that in the Agent's own storage, so a run no Agent window starts (a schedule, a bot, another app's ask) keeps to the
@@ -2802,8 +2809,9 @@ export class Controller {
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
     // `fromDraft` is set only by the composer for its own box, and every other way of sending (templates, retries, recipes,
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
-    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`).
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
+    // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
+    // are the bot's work under its own role and limits, and are never counted.
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), snapshotInteractionMode: sendMode }, admit);
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
     // chips and draft version there), so it is that chat's now and is not a waiting new chat again.
     const to = convId ?? this.chatOf(sess);

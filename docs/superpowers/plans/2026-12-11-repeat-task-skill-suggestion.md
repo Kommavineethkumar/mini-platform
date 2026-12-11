@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-11-repeat-task-skill-suggestion-design.md`
 
-**Code anchors:** `/tmp/skill-sugg-facts.md` holds file:line anchors and quoted signatures on `main` for every edit point below, grouped by area (host, declare, agentCore, agentUi). Read your area before editing; re-read the code itself, since `main` moves.
+**Code anchors:** the file:line anchors used while this plan was carried out were scratch notes and are not kept. Find each edit point in the code itself, since `main` moves.
 
 ## Global Constraints
 
@@ -71,7 +71,7 @@
 - Modify: `sdk/js/test/capabilityTable.test.ts` (add to the sensitive list)
 - Modify: `apps/builder/src/core/capabilities.ts` (a `USES["skills.write"]` pattern like its neighbours)
 - Modify: `docs/CONTRACT.md` (capability table row; § 3.9 paragraph on saving), `developer/capabilities.md` (entry)
-- Modify: `apps/agent/manifest.json` (capability, setting, version `1.14.0` → `1.15.0`, or one minor above whatever it is)
+- Modify: `apps/agent/manifest.json` (capability, setting, version `1.14.0` → `1.15.0`, or one minor above whatever it is; it shipped as `1.16.0`)
 - Generated, do not hand-edit: `sdk/types/manifest.schema.json` via `UPDATE_SCHEMA=1 cargo test -p mini-contract schema`; `developer/manifest.md`, `developer/sdk-reference.md` via `node tools/build-dev-docs.mjs sync`
 
 **Interfaces:**

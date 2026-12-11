@@ -8,7 +8,7 @@ import { explain } from "../api/client";
 import { captureLayout, type SavedLayout } from "../state/savedLayouts";
 import { activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
 import {
-  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, listKits, previewKit, publishableLayouts, publishKit, skipKitUpdate,
+  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate,
   type KitSummary, type KitUpdate, type KitVersion,
 } from "../state/kitActions";
 import { kitBrowseOpen, kitPublishOpen, kitSlug, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
@@ -44,12 +44,21 @@ export function KitPublishDialog() {
   const [optional, setOptional] = useState<Set<string>>(new Set());
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  // The kits already published, to say which version this publish becomes (the same read the browse dialog makes).
+  const [published, setPublished] = useState<{ kits: KitSummary[] | null; failed: boolean }>({ kits: null, failed: false });
+  useEffect(() => {
+    if (!team?.admin) return;
+    let live = true;
+    listKits(team).then((kits) => { if (live) setPublished({ kits, failed: false }); }, () => { if (live) setPublished({ kits: null, failed: true }); });
+    return () => { live = false; };
+  }, [team?.account, team?.org, team?.admin]);
   const close = () => { kitPublishOpen.value = false; };
 
   const chosen: SavedLayout | null = source === CURRENT
     ? (open ? captureLayout(layout.value, maxPanes.value, { id: "kit-current", name: "This workspace", kind: "recipe", pinned: false, now: Date.now() }) : null)
     : recipes.find((r) => r.id === source) ?? null;
   const slug = kitSlug(name);
+  const version = kitVersionText(nextKitVersion(published.kits, slug), published.failed);
   // The payload exactly as it would be sent: what the person reads below is what the Portal receives.
   const x = chosen ? exportKit({ layout: chosen, optionalApps: [...optional], instructions: instructions.trim() || undefined }) : null;
   const kit = x?.kit ?? null;
@@ -78,6 +87,13 @@ export function KitPublishDialog() {
         : <div role="note" style={{ fontSize: "var(--fs-body)" }}>Open some apps in this workspace, or save a recipe, then publish it.</div>}
       <Field label="Kit name" value={name} onInput={setName} placeholder="design-review" autoFocus
         hint={slug ? `Published as “${slug}”. Using a name that exists adds its next version.` : "Letters, digits, - and _."} />
+      {slug && team?.admin && (
+        <section aria-label="Version" data-kit-version>
+          <div class="lbl">Version</div>
+          <div style={{ fontSize: "var(--fs-body)", fontWeight: "var(--fw-semibold)" }}>{version.value}</div>
+          <div class="hint">{version.note}</div>
+        </section>
+      )}
       <Field label="Description (optional)" value={description} onInput={setDescription} placeholder="Our starting workspace for reviewing designs" />
       <TextArea label="Team instructions (optional)" value={instructions} onInput={setInstructions} rows={3} maxLength={MAX_KIT_INSTRUCTIONS}
         hint="Shown to a teammate before they apply the kit; they can leave it out. Do not put secrets or paths here." />

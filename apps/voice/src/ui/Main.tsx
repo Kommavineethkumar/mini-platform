@@ -259,6 +259,7 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
               <span class="orb bad" aria-hidden="true"><Icon name="warn" size={20} /></span>
               <div class="grow"><div class="title">{s.status}</div><div class="sub">{s.error.message}</div></div>
             </div>
+            <ErrorSteps steps={s.error.steps} />
             <div class="btns">
               <Button size="sm" kind="primary" icon={s.error.kind === "mic_grant" ? "mic" : "refresh"} onClick={() => void v.call("retry")}>{s.error.kind === "mic_grant" ? "Allow Microphone" : "Try again"}</Button>
               {s.error.kind === "mic_missing" && <Button size="sm" icon="gear" onClick={() => { void v.call("end"); onSettings(); }}>Choose input device</Button>}
@@ -272,6 +273,12 @@ function Live({ v, cfg, platform, agentOk, bots, pictures, target, onTarget, onS
       <HistoryList s={s} call={v.call} pill={(agent) => <AgentPill status={agent} />} onOpenAgent={() => void openAgent()} />
     </div>
   );
+}
+
+/** VOI-05: the exact steps to allow or find the microphone, in order (Mini has no way to open the system's settings for the person). */
+export function ErrorSteps({ steps }: { steps?: readonly string[] }) {
+  if (!steps?.length) return null;
+  return <ol class="err-steps" aria-label="What to do">{steps.map((t) => <li key={t}>{t}</li>)}</ol>;
 }
 
 // ------------------------------------------------------------------ settings
@@ -385,6 +392,10 @@ function SettingsView({ v, host, cfg, save, err, focus, onDone }: { v: VoiceView
         <SettingRow title="Language" sub="Used for recognition and replies. Automatic lets the model detect it." control={<Select label="Language" width={210} value={cfg.language} options={LANGUAGES} onChange={(x) => save({ language: x })} />} />
         <SettingRow title="Ignore noise and echo" sub="Learn the room's noise and skip Mini's own voice, so a fan or the speakers do not count as you talking." control={<Toggle on={cfg.noiseGate} label="Ignore noise and echo" onChange={(x) => save({ noiseGate: x })} />} />
         <SettingRow title="Say what it is doing" sub="A short “On it.” while the agent works." control={<Toggle on={cfg.narrate} label="Say what it is doing" disabled={!canSpeak || !cfg.speakReplies} onChange={(x) => save({ narrate: x })} />} />
+        {cfg.labsNarrateSteps && (
+          <SettingRow title="How much to say" sub={ownVoice ? <>Labs. Each step's title is sent as text to {speaker.label} to be spoken.</> : "Labs. One line when your words go to the Agent, or a short line for each step it takes."}
+            control={<Select label="How much to say" width={150} value={cfg.narration} disabled={!canSpeak || !cfg.speakReplies || !cfg.narrate} options={[{ value: "line", label: "One line" }, { value: "steps", label: "Each step" }]} onChange={(x) => save({ narration: x === "steps" ? "steps" : "line" })} />} />
+        )}
         <SettingRow title="Spoken replies" sub={canSpeak ? "Read confirmations aloud." : <>This browser has no voice of its own. <LinkButton size="inline" onClick={openModels}>Add a text-to-speech model in Settings › Models</LinkButton></>} control={<Toggle on={cfg.speakReplies} label="Spoken replies" disabled={!canSpeak} onChange={(x) => save({ speakReplies: x })} />} />
         <SettingRow title="Speak with"
           sub={ownVoice ? <>Replies are sent as text to {speaker.label} and come back as audio.</> : "The browser's voice works offline. A provider with a text-to-speech model can speak instead."}
