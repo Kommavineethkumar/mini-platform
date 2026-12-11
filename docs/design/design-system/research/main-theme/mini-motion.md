@@ -1,6 +1,6 @@
 # Mini motion system map (MAIN checkout, read-only)
 
-Root: /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels. Paths below are relative to `ui/` unless they start with `docs/` or `tools/`.
+Root: $HOME/Documents/Vinny/projects/mini-platform-channels. Paths below are relative to `ui/` unless they start with `docs/` or `tools/`.
 Raw grep evidence: `scratchpad/out/raw_dur.txt` (199 lines) and `raw_ease.txt` (48 lines), same directory as this file.
 
 ## 1. Tokens (kit/src/tokens.css 308-323 unless noted)

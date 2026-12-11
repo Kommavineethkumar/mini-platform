@@ -1,6 +1,6 @@
 # Mini default-theme shell chrome (MAIN checkout)
 
-Root: /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels/ui
+Root: $HOME/Documents/Vinny/projects/mini-platform-channels/ui
 Abbrev: S = shell/src/styles.css, SB = shell/src/sidebar.css, T = kit/src/tokens.css, N = shell/src/frame/native.css, AC = shell/src/frame/approvalCard.css, KAC = kit/src/parts/approvalCard.css.
 "Default theme" = no pack / frame "classic" (frames/frames.css:1-3 says every frame rule is scoped `:not([data-frame="classic"])`). Light values shown first (T:24-), dark second (T:92-). Values are read from CSS, NOT measured in a browser (nothing was run).
 

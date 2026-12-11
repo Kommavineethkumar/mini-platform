@@ -1,6 +1,6 @@
 # Mini kit controls and overlays: visual spec, states, motion
 
-Root: /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels/ui/kit/src (abbrev. `K/`). Light theme values quoted (dark overrides exist at tokens.css ~L95-99; not audited).
+Root: $HOME/Documents/Vinny/projects/mini-platform-channels/ui/kit/src (abbrev. `K/`). Light theme values quoted (dark overrides exist at tokens.css ~L95-99; not audited).
 Most base control CSS lives in `K/tokens.css`, not controls.css (controls.css is only range/number/date/color/file/select baseline).
 
 ## 0. Tokens that drive everything (tokens.css)

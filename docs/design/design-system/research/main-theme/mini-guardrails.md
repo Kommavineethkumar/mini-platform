@@ -1,6 +1,6 @@
 # Mini guardrails for a main-theme visual/motion change
 
-Source: checkout `/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels` (HEAD `ff7927285`; one unrelated modified file `crates/mini-host/src/channels/bridge.rs`). All paths below are relative to it. Read-only exploration; the only command that ran code was `node tools/lint-style.mjs` (no `--update`, writes nothing).
+Source: checkout `$HOME/Documents/Vinny/projects/mini-platform-channels` (HEAD `ff7927285`; one unrelated modified file `crates/mini-host/src/channels/bridge.rs`). All paths below are relative to it. Read-only exploration; the only command that ran code was `node tools/lint-style.mjs` (no `--update`, writes nothing).
 
 "Main theme" = **Classic**: no pack, it is the kit tokens (`ui/shell/src/themes/packTextContrast.test.ts:1`, "Classic is the kit tokens and has no pack"). Ten themes in `tools/visual-gate/manifest.json:3` (classic + nine packs).
 

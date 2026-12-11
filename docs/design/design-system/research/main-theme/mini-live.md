@@ -1,7 +1,7 @@
 # Mini main theme: live review (phase "live")
 
-Checkout read: `/Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels` (HEAD `516300865`, branch `main`; its working tree already had unrelated uncommitted edits under `crates/mini-host/src/channels/`, which I did not touch).
-Screenshots: `/private/tmp/claude-502/-Users-vineeth-14679-t-Documents-Vinny-projects-mini-platform/f432747a-c18d-40bd-beee-6e782545a689/scratchpad/out/mini-shots/` (11 PNGs, 1280x800 CSS px, listed at the end).
+Checkout read: `$HOME/Documents/Vinny/projects/mini-platform-channels` (HEAD `516300865`, branch `main`; its working tree already had unrelated uncommitted edits under `crates/mini-host/src/channels/`, which I did not touch).
+Screenshots: `<scratch>/out/mini-shots/` (11 PNGs, 1280x800 CSS px, listed at the end).
 
 ## 1. How to render the shell without the Rust host (reusable)
 
@@ -10,7 +10,7 @@ Screenshots: `/private/tmp/claude-502/-Users-vineeth-14679-t-Documents-Vinny-pro
 Exact command used (run in the background, no install):
 
 ```
-cd /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-channels/ui/shell && NO_COLOR=1 node node_modules/vite/bin/vite.js --port 5183 --strictPort --host 127.0.0.1 --clearScreen false
+cd $HOME/Documents/Vinny/projects/mini-platform-channels/ui/shell && NO_COLOR=1 node node_modules/vite/bin/vite.js --port 5183 --strictPort --host 127.0.0.1 --clearScreen false
 ```
 
 Ready in about 0.9 s. Pages (base `http://127.0.0.1:5183`):
