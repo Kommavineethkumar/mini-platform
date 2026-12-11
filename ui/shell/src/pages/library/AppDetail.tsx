@@ -2,6 +2,7 @@
 // touch" on, the permissions are the same map the install review shows (portal.html#touch: "approvers read the same map
 // on a listing"), lit for what this version asks for, with an update's new and wider access marked. It only shows: a
 // listing grants nothing, and switching things off stays in the install or update review.
+import type { ComponentChildren } from "preact";
 import type { ContextsTree } from "@mini/types";
 import { Button, KV, Pill, Sheet, textPx } from "@mini/kit";
 import { api } from "../../api/client";
@@ -16,7 +17,7 @@ import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { askedCapabilities, entryByline, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
@@ -58,6 +59,7 @@ export function AppDetail(props: {
   // The host's catalogue gives what a listing asks for inside its manifest (an entry of its own `capabilities` is a
   // Portal's); without reading it there, the map would never be drawn for any app in a running Mini.
   const asked = askedCapabilities(e);
+  const homepage = homepageOf(e);
   const caps = asked ?? [];
   const lab = labTouch.value && Boolean(asked);
   // The installed copy's own asks, from the shell's app list, so an update can say what it no longer asks for.
@@ -104,6 +106,7 @@ export function AppDetail(props: {
         ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
         ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
+        ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
       {(rel.needs.length > 0 || rel.addOns.length > 0) && (
         <div data-testid="works-with">

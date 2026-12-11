@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { CatalogGrid } from "../library";
 import { AppDetail } from "../library/AppDetail";
 import { AppSettings } from "../library/AppSettings";
-import { askedCapabilities, canSummary, type RichEntry } from "../library/logic";
+import { askedCapabilities, canSummary, homepageOf, type RichEntry } from "../library/logic";
 import { api, normalizeReview } from "../../api/client";
 import { apps } from "../../state";
 
@@ -82,5 +82,29 @@ describe("normalizeReview", () => {
     expect(normalizeReview({ id: "r1", appId: "a", sha256: sha }).sha256).toBe(sha.toLowerCase());
     expect(normalizeReview({ id: "r1", appId: "a", sha256: "short" }).sha256).toBeUndefined();
     expect(normalizeReview({ id: "r1", appId: "a" }).sha256).toBeUndefined();
+  });
+});
+
+describe("the publisher's website", () => {
+  it("is an ordinary web address or nothing", () => {
+    expect(homepageOf({ listing: { homepage: "https://lantern.example/term" } })).toBe("https://lantern.example/term");
+    expect(homepageOf({ listing: { homepage: "javascript:alert(1)" } })).toBeUndefined();
+    expect(homepageOf({ listing: { homepage: "file:///etc/passwd" } })).toBeUndefined();
+    expect(homepageOf({ listing: { homepage: "not a url" } })).toBeUndefined();
+    expect(homepageOf({ listing: null })).toBeUndefined();
+  });
+  it("is a link on the detail sheet only when the listing has a safe one", async () => {
+    const open = async (homepage: string) => {
+      act(() => render(null, root));
+      act(() => render(h(AppDetail, { entry: entry({ listing: { homepage } }), tree: undefined, onClose() {}, onGet() {}, onUpdate() {}, onSettings() {} }), root));
+      await tick();
+    };
+    await open("https://lantern.example/term");
+    const link = q('[data-testid="listing-homepage"]') as HTMLAnchorElement | null;
+    expect(link?.getAttribute("href")).toBe("https://lantern.example/term");
+    expect(link?.rel).toContain("noopener");
+    expect(link?.textContent).toBe("lantern.example");
+    await open("javascript:alert(1)");
+    expect(q('[data-testid="listing-homepage"]')).toBeNull();
   });
 });

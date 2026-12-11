@@ -15,6 +15,8 @@ export type RichEntry = CatalogEntry & {
   extends?: Extends[] | null;
   summary?: string | null;
   keywords?: string[];
+  /** The publisher's own listing text, as the packer wrote it (`listing/listing.json`); only the web address is read here. */
+  listing?: { homepage?: string | null } | null;
   screenshots?: Screenshot[];
   whatsNew?: string | null;
   installedVersion?: string | null;
@@ -73,6 +75,18 @@ export function insideApp(m: Pick<Manifest, "views" | "actions"> & Partial<Manif
   if (m.settings?.length) out.push(`${m.settings.length} ${m.settings.length === 1 ? "setting" : "settings"}`);
   for (const r of m.extends ?? []) out.push(`Adds to ${r.app} (${r.point})`);
   return out;
+}
+
+/** The publisher's website, only when it is an ordinary web address: a listing is the publisher's text and must not become a script or file link. */
+export function homepageOf(e: { listing?: { homepage?: unknown } | null }): string | undefined {
+  const raw = e.listing?.homepage;
+  if (typeof raw !== "string") return undefined;
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** What a listing asks for: its own `capabilities` (a Portal's), else the ones declared inside its manifest (the host's catalogue). */
