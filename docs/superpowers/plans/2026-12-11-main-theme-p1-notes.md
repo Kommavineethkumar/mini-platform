@@ -4,19 +4,18 @@ Branch `feat/main-theme-refinement`, worktree `mini-platform-main-theme`, baseli
 
 ## Setup (run once per shell, from the worktree root)
 
-Every command below uses these variables, so one paste of this block makes every later block work. Run each `export` on its own line (a one-line `export SCRATCH=... P1=$SCRATCH/p1` expands `$SCRATCH` too early).
+Every command below uses these variables, so one paste of this block makes every later block work. Run each `export` on its own line.
 
 ```sh
 cd /Users/vineeth-14679-t/Documents/Vinny/projects/mini-platform-main-theme
-export SCRATCH=/private/tmp/claude-502/-Users-vineeth-14679-t-Documents-Vinny-projects-mini-platform/f432747a-c18d-40bd-beee-6e782545a689/scratchpad
-export P1=$SCRATCH/p1
-mkdir -p $P1   # the scratchpad can be wiped by a restart
+export P1=$HOME/.cache/mini-main-theme-p1
+mkdir -p $P1
 export TOOLS=docs/superpowers/plans/2026-12-11-main-theme-p1-tools
 # Chromium headless shell that Playwright installed (neither WebKit nor Chrome is installed here)
 export CHROME_PATH=/Users/vineeth-14679-t/Library/Caches/ms-playwright/chromium_headless_shell-1254/chrome-headless-shell-mac-arm64/chrome-headless-shell
 ```
 
-`$SCRATCH` is session scratch space and can be wiped by a restart (one was). The gate baselines in `$P1/gate-out` and `$P1/gate-out-phone`, the host profile in `$SCRATCH/p1-profile` and the logs live there. If they are gone: recreate the profile by starting the host (Host section), install the apps with `$TOOLS/install.mjs`, and re-run the baseline slices (Visual gate section) on the Task 1 commit before comparing anything.
+`$P1` is under `$HOME/.cache`, not a temp folder, because a reboot wiped the temp scratch folder on 2026-12-11 (baselines, host profile, logs and scripts all went). The gate baselines (`$P1/gate-out-t6`, `$P1/gate-out-phone-t6` are the current ones, see Host and Task 6 fix round 1), the two host profiles (`$P1/profile-gate`, `$P1/profile-shots`) and the logs live in `$P1`. If they are gone: start the gate host (Host section), install the apps with `$TOOLS/install.mjs`, and re-run the baseline slices (Visual gate section) on the current head before comparing anything.
 
 ## Baseline failures
 
@@ -42,41 +41,47 @@ Every later task: a failure is new only if it is not in this table. The lint rat
 
 ## Host
 
-**From Task 3 onward (this replaces the profile, start command and desktop baseline below; everything else in these sections still holds):**
+**From Task 6 fix round 1 onward (this replaces the profile, start command and baselines below; everything else in these sections still holds). Two hosts, two profiles, so a screenshot can never again change what the gate measures:**
 
-- A rebuilt binary has a new code identity, so macOS asks for Keychain approval for the old profile and the host never listens. Use the file keystore and the profile `$SCRATCH/p1-profile-t3` (apps installed with `install.mjs`):
-  `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$SCRATCH/p1-profile-t3" > $P1/host-t3.log 2>&1 & echo $! > $P1/host.pid`
-- Every `--rt` argument below becomes `$SCRATCH/p1-profile-t3/runtime.json`.
-- Desktop baseline for Tasks 4 onward: `$P1/gate-out-t3` (after Task 3, classic light and dark at 1440x900: light S2 9, S3 173, 129 records; dark S2 8, S3 168, 128 records). Compare with `node $TOOLS/compare.mjs $P1/gate-out-t3 $P1/gate-out-<task>`. The Task 1 folder `$P1/gate-out` was recorded on the old profile before its apps were installed and is not comparable (see "Task 3" below).
-- Phone baseline: unchanged counts on the new profile; compare with `$P1/gate-out-phone-t3`.
+- A rebuilt binary has a new code identity, so macOS asks for Keychain approval for an old keychain profile and the host never listens. Use the file keystore (`MINI_KEYSTORE=keyfile`). Apps are installed in each profile with `install.mjs`.
+- **Gate host**, port 7431, profile `$P1/profile-gate`. Only `tools/visual-gate/run.mjs` and `$TOOLS/install.mjs` ever talk to it:
+  `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate" > $P1/host-gate.log 2>&1 & echo $! > $P1/host-gate.pid`
+  then `node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard`. Every gate `--rt` argument is `$P1/profile-gate/runtime.json`.
+- **Shots host**, port 7432, profile `$P1/profile-shots`. `shots.mjs` and any hand probing use this one (clicks, `--press`, route changes all change profile state, which is why they stay off the gate host). Start it only when needed and stop it after:
+  `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7432 --profile "$P1/profile-shots" > $P1/host-shots.log 2>&1 & echo $! > $P1/host-shots.pid`
+  then the same `install.mjs` with `$P1/profile-shots/runtime.json`. Every `shots.mjs --rt` argument is `$P1/profile-shots/runtime.json`.
+- A host serves the UI embedded in the binary, so after a UI change rebuild (`scripts/build.sh --debug`, log under `$P1`), stop both and start them again.
+- Desktop baseline and phone baseline: see "Task 6, fix round 1" (`$P1/gate-out-t6`, `$P1/gate-out-phone-t6`). Compare with `node $TOOLS/compare.mjs $P1/gate-out-t6 $P1/gate-out-<task>`. Folders named `gate-out-t3` to `gate-out-t5` were lost in the reboot.
 
-Recorded in Task 1:
+History (Task 3, old scratch folder, gone): the profile was `p1-profile-t3`, start command as above on port 7431, desktop baseline after Task 3 light S2 9, S3 173, 129 records; dark S2 8, S3 168, 128 records.
+
+Recorded in Task 1 (the paths below are the old scratch ones, which the reboot removed; use the Host rules above):
 
 - URL: http://127.0.0.1:7431 (HTTP 200). Port was free.
-- Profile: `$SCRATCH/p1-profile`  (`runtime.json` there has the port and tokens; shell token at `/api/v1/dev/shell-token`).
+- Profile: `$P1/profile-gate`  (`runtime.json` there has the port and tokens; shell token at `/api/v1/dev/shell-token`).
 - Binary: `target/debug/mini`, built with `scripts/build.sh --debug` (3m52s for the Rust part; whole script about 4 min).
 - Start (from the worktree root):
-  `nohup target/debug/mini serve --dev --port 7431 --profile "$SCRATCH/p1-profile" > $P1/host.log 2>&1 & echo $! > $P1/host.pid`
+  `nohup target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate" > $P1/host.log 2>&1 & echo $! > $P1/host.pid`
 - Stop: `kill $(cat $P1/host.pid)`  (PID at the time of writing: 41716)
 - Rebuild the UI into the host after a UI change: `scripts/build.sh --debug` (it runs `pnpm build` then cargo; the UI is embedded in the binary), then stop and start the host.
-- The fresh profile has no apps installed. To get panes with running apps, three were installed through the API: `node $TOOLS/install.mjs "$SCRATCH/p1-profile/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard` (prints the catalog ids, then `<id> confirm installed` per app; safe to repeat).
+- The fresh profile has no apps installed. To get panes with running apps, three were installed through the API: `node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard` (prints the catalog ids, then `<id> confirm installed` per app; safe to repeat).
 - Screenshots (light and dark, two panes, Files/Dashboard on the left and Notes on the right, no "could not start" text on the page): `docs/superpowers/specs/shots/main-theme-p1/task-01/frame-light.png`, `frame-dark.png`. Script: `$TOOLS/shots.mjs` (committed; see "Host look: capture a named state" below).
 - Observed in the host: the sidebar shows "This Mac connecting..." (host reachable, the local environment row never settles in a headless browser).
 - The banner "Dashboard ran into a problem. It is still open, and what it already saved is kept. Reload it if something looks wrong." (with Reload and Dismiss) over the Dashboard pane is a known, harmless artefact. It is the shell's quiet fault notice (`faultNote` in `ui/shell/src/frame/appStopped.ts`, shown by `AppFrame.tsx` as `.mini-toast.frame-fault`, `role="status"`) and its hover title carries the cause: `ResizeObserver loop completed with undelivered notifications.`, a browser notice raised inside the Dashboard app frame while it lays out. Checked with four fresh page loads (light, light, dark, dark; probe script not committed): it appeared on every first load, in light and in dark, with that same message; after pressing Reload it did not return in any of the four. The host log (`$P1/host.log`) has nothing for it (the host is not involved); the page console shows only `404 /api/v1/actions/invoke` and aborted `setGuarded` / `widgets/watch` requests, which the gate also records as `console-http`. It is not fixed and not part of P1. Every later host look that opens Dashboard will see it, in both schemes. Do not read it as a regression; to get a clean Dashboard shot, press Reload in the banner (or open Files or Notes instead).
 
 ## Host look: capture a named state
 
-For the end-of-task host look (Phase Gate step 6). Both scripts are committed in `docs/superpowers/plans/2026-12-11-main-theme-p1-tools/` and take everything as arguments, so nothing depends on the scratchpad layout.
+For the end-of-task host look (Phase Gate step 6). **Shots run against the shots host (port 7432) only, never the gate host**, and `--press` never releases the mouse (releasing over the control clicks it). Both scripts are committed in `docs/superpowers/plans/2026-12-11-main-theme-p1-tools/` and take everything as arguments, so nothing depends on the scratchpad layout.
 
 ```sh
 # install apps into a fresh profile (host must be running)
-node $TOOLS/install.mjs "$SCRATCH/p1-profile/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
+node $TOOLS/install.mjs "$P1/profile-gate/runtime.json" dev.mini.notes dev.mini.files dev.mini.dashboard
 
 # the frame, light and dark: writes <out>/<name>-light.png and <out>/<name>-dark.png
-node $TOOLS/shots.mjs --rt "$SCRATCH/p1-profile/runtime.json" --out docs/superpowers/specs/shots/main-theme-p1/task-03 --name frame
+node $TOOLS/shots.mjs --rt "$P1/profile-shots/runtime.json" --out docs/superpowers/specs/shots/main-theme-p1/task-03 --name frame
 
 # one control in a named state (replace the selector with the control's)
-node $TOOLS/shots.mjs --rt "$SCRATCH/p1-profile/runtime.json" --out docs/superpowers/specs/shots/main-theme-p1/task-03 --name toolbar-button-hover --hover ".ib"
+node $TOOLS/shots.mjs --rt "$P1/profile-shots/runtime.json" --out docs/superpowers/specs/shots/main-theme-p1/task-03 --name toolbar-button-hover --hover ".ib"
 ```
 
 `shots.mjs` options: `--name` (required), `--apps a,b|none` (default `dev.mini.files,dev.mini.notes`), `--size WxH` (default 1440x900), and one or more of `--hover <css>`, `--press <css>` (holds the mouse down while shooting), `--focus <css>`, `--click <css>`, `--wait <ms>`, `--engine chromium|webkit`. `--rt` and `--out` can come from `MINI_RT` and `MINI_SHOTS_OUT` instead. It prints `light|dark could-not-start: false frames: N`; `true` means a pane failed to start. Use `--apps none` for chrome-only controls, which avoids the Dashboard banner above. Verified this round: the plain `frame` command (printed `could-not-start: false frames: 3` for light and dark, two PNGs written) and `--apps none --hover "button"` (two PNGs written). `--press button`, `--focus button` and `--click .ib` were each run once with `--apps none` and wrote their two PNGs without error.
@@ -102,11 +107,11 @@ Commands (from the worktree root, after the Setup block):
 
 ```sh
 # size of the full pass: 80 cells, 4301 base states
-node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $SCRATCH/p1-profile/runtime.json --out $P1/gate-out --plan
+node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $P1/profile-gate/runtime.json --out $P1/gate-out --plan
 # the baseline slice used here (classic, light and dark, 1440x900): 2 cells, 125 base states, about 13 minutes
-node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $SCRATCH/p1-profile/runtime.json --out $P1/gate-out --pack classic --scheme light,dark --size 1440x900
+node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $P1/profile-gate/runtime.json --out $P1/gate-out --pack classic --scheme light,dark --size 1440x900
 # phone-size slice (hover rules in Tasks 3 to 6): 2 cells, 51 base states each, about 4.5 minutes in total on an idle host
-node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $SCRATCH/p1-profile/runtime.json --out $P1/gate-out-phone --pack classic --scheme light,dark --size 390x800
+node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $P1/profile-gate/runtime.json --out $P1/gate-out-phone --pack classic --scheme light,dark --size 390x800
 # summarise one run: --out is the gate's --out folder (the one that holds default-grid/), NOT the chromium subfolder;
 # the report and a groups.json are written next to --report, so give each run its own report folder
 mkdir -p $P1/report-baseline && node tools/visual-gate/report.mjs --out $P1/gate-out --report $P1/report-baseline/REPORT.md
@@ -124,14 +129,14 @@ Correction to the first version of these notes: `report.mjs --out` must be the g
 Run the same slice into a new `--out`, then compare. `compare.mjs` (committed in the tools folder) reads the state records of two `--out` folders cell by cell and exits 1 when there is a regression:
 
 ```sh
-# 1. new run, same slice as the baseline (desktop slice shown; for the phone slice use --size 390x800 and compare with $P1/gate-out-phone)
-node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $SCRATCH/p1-profile/runtime.json --out $P1/gate-out-t3 --pack classic --scheme light,dark --size 1440x900
+# 1. new run, same slice as the baseline (desktop slice shown; for the phone slice use --size 390x800 and compare with $P1/gate-out-phone-t6)
+node tools/visual-gate/run.mjs --pass default-grid --engine chromium --rt $P1/profile-gate/runtime.json --out $P1/gate-out-<task> --pack classic --scheme light,dark --size 1440x900
 # 2. comparison against the baseline: per-cell S2/S3 counts, then every regression
-node $TOOLS/compare.mjs $P1/gate-out $P1/gate-out-t3
+node $TOOLS/compare.mjs $P1/gate-out-t6 $P1/gate-out-<task>
 # 3. look at one differing state: the violations, then the two PNGs side by side (same file name in both cells' folders)
-node tools/visual-gate/peek.mjs $P1/gate-out-t3/default-grid/chromium/classic-light-1440x900-default/<state>.json --max 30
+node tools/visual-gate/peek.mjs $P1/gate-out-<task>/default-grid/chromium/classic-light-1440x900-default/<state>.json --max 30
 # 4. optional, the de-duplicated report for the new run
-mkdir -p $P1/report-t3 && node tools/visual-gate/report.mjs --out $P1/gate-out-t3 --report $P1/report-t3/REPORT.md
+mkdir -p $P1/report-<task> && node tools/visual-gate/report.mjs --out $P1/gate-out-<task> --report $P1/report-<task>/REPORT.md
 ```
 
 Rule: **A regression is any violation signature not present in the baseline, any S2 or S3 count higher than the baseline for the same cell, or any state reached in the baseline and unreached now. Each one is either fixed or explained in the task's notes section.**
@@ -192,7 +197,7 @@ Gate (against the baselines above):
 - `pnpm lint:style`: fails only on `apps/agent/src/ui/look.css`; nothing from ui/kit or ui/shell.
 - `test:browser`: not run, cannot run on this machine.
 
-Host (finding): the host was stopped with the PID file and rebuilt with `scripts/build.sh --debug` (log `$P1/build-t3.log`, finished). Starting it again with the recorded command (`target/debug/mini serve --dev --port 7431 --profile "$SCRATCH/p1-profile"`, PID 12562) hung forever and never listened: `sample` shows the main thread in `SecKeychainItemCopyContent` from `mini_seal::osstore::macos::MacKeychainStore::read` (called from `DataProtection::open`). The rebuilt, unsigned debug binary has a new code identity, so macOS wants a person to approve Keychain access and this session cannot answer the dialog. The original profile therefore could not be reopened (the process was killed with `kill -9`). Workaround, documented in `crates/mini-host/src/protect.rs` (`MINI_KEYSTORE=keyfile`): a NEW profile `$SCRATCH/p1-profile-t3` with `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$SCRATCH/p1-profile-t3" > $P1/host-t3.log 2>&1 &` (PID 27618 at the time of writing, HTTP 200), with the same three apps installed through `$TOOLS/install.mjs`. The old profile `$SCRATCH/p1-profile` is untouched. Later tasks: start the host with that command and `--rt $SCRATCH/p1-profile-t3/runtime.json`, or approve the Keychain prompt once by hand and use the old profile.
+Host (finding): the host was stopped with the PID file and rebuilt with `scripts/build.sh --debug` (log `$P1/build-t3.log`, finished). Starting it again with the recorded command (`target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate"`, PID 12562) hung forever and never listened: `sample` shows the main thread in `SecKeychainItemCopyContent` from `mini_seal::osstore::macos::MacKeychainStore::read` (called from `DataProtection::open`). The rebuilt, unsigned debug binary has a new code identity, so macOS wants a person to approve Keychain access and this session cannot answer the dialog. The original profile therefore could not be reopened (the process was killed with `kill -9`). Workaround, documented in `crates/mini-host/src/protect.rs` (`MINI_KEYSTORE=keyfile`): a NEW profile `$P1/profile-gate` with `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$P1/profile-gate" > $P1/host-t3.log 2>&1 &` (PID 27618 at the time of writing, HTTP 200), with the same three apps installed through `$TOOLS/install.mjs`. The old profile `$P1/profile-gate` is untouched. Later tasks: start the host with that command and `--rt $P1/profile-gate/runtime.json`, or approve the Keychain prompt once by hand and use the old profile.
 
 Visual gate (new host and profile, so the comparison is confounded, see below). Runs: `$P1/gate-out-t3` (desktop 1440x900, 645 s) and `$P1/gate-out-phone-t3` (390x800, 260 s); comparisons in `$P1/cmp-t3.txt`, `$P1/cmp-phone-t3.txt`.
 - Phone: `no regressions`; light S2 14 -> 14, S3 8 -> 8, states 51 -> 51; dark S2 16 -> 16, S3 8 -> 8, states 51 -> 51.
@@ -360,3 +365,51 @@ Host look (http://127.0.0.1:7431, PID 1652): confirmed. The kit segmented contro
 Brief Step 3 list: clickable `Card` has no hover or press rule today (`.card` has a transition for `box-shadow` and `transform` and nothing sets them; a selected one is an inline ring), so it got nothing and is left. The range thumb has a hover (grows 1.12, unchanged) and got a colour press. `.wv-foot` (`button.wv-foot:hover` colour only) and the `.mini-num-steps` press were not in the brief and were left.
 
 Left: tab press fill hugs the label (the tab's own padding is `8px 1px`); the segment and tab hover has no fill by design; kit `SubNav` rows cannot show `.row` hover or press because of their inline background.
+
+Follow-ups (Task 11 list): `apps/capital/src/styles.css:266` `.cw-view .mini-seg > button:hover:not(:disabled)` outranks the new kit press, so the Capital app's segments show no press (apps are out of this plan's reach).
+
+## Task 6, fix round 1
+
+**What changed.** F1: the table-row press is `.tbl tbody tr:not(.sel):active td` (was `.tbl tbody tr:active td`, specificity 0,2,3, which beat `.tbl tr.sel td` at 0,2,2 and repainted a pressed selected row from `--sel` to `--press`). F2: `shots.mjs --press` no longer releases the mouse (the release over the control was a click and saved the theme to Dark in Task 6); the header comment says so. M1 and M2 are test-only. `rowStates.test.ts` is 33 tests (was 30). Commits are listed at the end.
+
+**Recovery after the reboot (2026-12-11).** The old scratch folder was wiped. `$P1` is now `$HOME/.cache/mini-main-theme-p1`; Setup and Host were rewritten (two hosts: gate 7431 on `$P1/profile-gate`, shots 7432 on `$P1/profile-shots`). Baseline taken from the existing Task 6 binary before any change, on the new gate profile (fresh, apps installed with `install.mjs`):
+
+| Cell | Old profile (Task 6 runs) | New profile (`$P1/gate-out-t6`, `$P1/gate-out-phone-t6`) |
+| --- | --- | --- |
+| desktop dark 1440x900 | S2 8, S3 172 (168 at Task 5), 128 states | S2 8, S3 168, 128 states |
+| desktop light 1440x900 | S2 9, S3 169, 129 states | S2 9, S3 169, 129 states |
+| phone dark 390x800 | S2 16, S3 8, 51 states | S2 14, S3 8, 51 states |
+| phone light 390x800 | S2 14, S3 8, 51 states | S2 14, S3 8, 51 states |
+
+No cell differs by more than 5 (the largest is phone dark S2, 2 fewer). Baselines for Task 7 on: `$P1/gate-out-t6`, `$P1/gate-out-phone-t6`.
+
+**`palette-none` (review point h).** `peek.mjs` on `palette-none.json` in both schemes shows one violation each (`target-under-24` on `sb-grip`) and no `actions/invoke` 404 entry, light or dark. The 404 pair (`console-http` `# POST http://host/api/v#/actions/invoke` and `console-error` `Failed to load resource: the server responded with a status of # (Not Found)`) is in other states in this baseline: 5 state records per scheme mention `actions/invoke` (dark cell: 12 `console-error`, 11 `console-http` in total). **Known unstable signature:** that pair, in whichever state is open when the page's background `actions/invoke` request fails; it moves between states from run to run (Task 6: 2 in `palette-none`, then 0 in two re-runs; round 1: baseline has it in `app-dashboard`, the round-1 run has it in `long-titles` (2 pairs) and `palette-scopes` (2 pairs) and 1 pair fewer in `app-dashboard`). A compare that shows only these lines (COUNT UP in S3, in steps of 2, and no new signature) is this, not a regression; re-run the named states alone (`--surface '^(name)$'`) to confirm.
+
+**F1 details.** Hover: `.tbl tbody tr:hover td { background: var(--hover) }` (0,2,3) also beats `.tbl tr.sel td` and did so before Task 6 (the rule is in `213c6884b`, the Task 5 head), so a hovered selected row already turned `--hover`; left as is (pre-existing). Pressed selected row now: `rgba(0,0,0,.035)` light and `rgba(255,255,255,.043)` dark, which is the hover fill, not `--press` (`.067` / `.075`).
+
+Selected variants of the controls Task 6 gave a press (grep of `ui/kit/src` and `ui/shell/src` CSS and TSX):
+
+| Element and selected variant | Selected fill | Which rule wins when pressed | Action |
+| --- | --- | --- | --- |
+| `.tbl tr.sel td` | `background: var(--sel)` | was kit `tr:active td` (`--press`); now the `:not(.sel)` press does not match, so hover (if held over it) or `--sel` | fixed (test) |
+| `.row[aria-current]` in kit `SubNav` (components.tsx:488), Vault list (Vault.tsx:71), Requests list (requests/index.tsx:105) | inline `background` (`--info-wash` / `--sel`) | the inline style beats kit `.row:active` (not important) | none needed |
+| `.set-layout > nav .row[aria-current]` (Settings nav) | inline `--info-wash` | shell `.set-layout > nav .row:active { background: var(--press) !important }` (styles.css:425) wins, so a pressed selected nav row shows `--press`. Pre-existing (commit `a5953d93e`), a shell rule, not the Task 6 kit rule | left, reported |
+| sheet frame `nav > div > .row[aria-current="page"]` | `background: var(--raised) !important` | important, wins every state | none |
+| `button.wv-row` | no selected variant (`.wv-li[data-now]` only recolours `.wv-when`) | n/a | none |
+| `.wv-act` | no selected variant | n/a | none |
+| `.mini-seg > button`, `.mini-tabs > button` selected (`aria-selected="true"`) | thumb / bar | press is `:active:not([aria-selected="true"])` | pinned by the existing test and by M1 |
+
+Tests: `rowStates.test.ts` red first, 1 failed (`table-row press selector: expected '.tbl tbody tr:active td' to contain ':not(.sel)'`), green after the CSS, 33 of 33. The helper that finds a press rule now compares without `:not(.sel)` so the PRESSES row for `.tbl tbody tr` still finds it. New "no press rule ... except through `:not()`" test reads every `:active` selector in `tokens.css` and `widgets.css` that names `.row`, `.tbl`, `button.wv-row`, `.wv-act`, `.mini-seg` or `.mini-tabs`.
+
+**M1.** The code already satisfied the new assertion, so it was proved to bite by adding `.mini-seg > button[aria-selected="true"]:active { background-color: var(--press); }` to `tokens.css`: red (`expected [ Array(1) ] to deeply equal []`), then restored. **M2.** New test: `select.inp`'s `background-image` has two `var(--select-chev)` and `select.inp:hover:not(:disabled)` sets `--select-chev`. Already true; proved by (a) turning the hover rule into `color: var(--ink)`: red (`expected 'color: var(--ink);' to match /--select-chev\s*:/`), and (b) replacing one gradient's `var(--select-chev)` with `var(--muted)`: red. Both restored.
+
+**F2 check.** Shots host (7432, fresh profile): `shots.mjs --apps none --route settings/appearance --press '.mini-seg > button:has-text("Dark")'`, light and dark, then the theme read back through `GET /api/v1/settings`: `{"theme":"system"}` before and after. The press is held through the shot and the context is closed with the button down, no click.
+
+**Gate (this round).** `pnpm typecheck` exit 0. Kit 63 files, 1083 tests pass. Shell: 8891 pass, 12 skipped, 2 failed: the baseline `handshake.ui.test.ts` "refuses a handoff it cannot save" and `importOrder.ui.test.ts`, which timed out at 120 s under load in the full run and passed alone (3 of 3). `shellMotion.test.ts` 3 of 3, `kitMotion` in the kit run; allowlists unchanged. `pnpm lint`: only the four baseline counts (noNonNullAssertion 10628 -> 10664, useTemplate 602 -> 604, useIterableCallbackReturn 242 -> 243, clippy chars_next_cmp 0 -> 1). `pnpm lint:style` fails only on `apps/agent/src/ui/look.css` (the only file named: color 0 -> 16, radius 0 -> 1, spacing 0 -> 1, shadow 0 -> 1, zIndex 0 -> 2). Outside tests: dashWrite 28, terminal theme 12, agent bot-studio 37, sdk/js 41, node tools 64 pass 0 fail. `test:browser`: cannot run here.
+
+**Visual gate vs the new baseline** (host rebuilt with `scripts/build.sh --debug`, `$P1/build-r1.log`; gate host restarted on `$P1/profile-gate`; `$P1/cmp-t6r1.txt`, `$P1/cmp-phone-t6r1.txt`). Phone: `no regressions`, dark S2 14 -> 14, S3 8 -> 8, 51 -> 51; light S2 14 -> 14, S3 8 -> 8, 51 -> 51. Desktop: dark S2 8 -> 8, S3 168 -> 168, 128 -> 128; light S2 9 -> 9, S3 169 -> 175, 129 -> 129, printed `COUNT UP: S3 169 -> 175` and `1 regression(s)`, no NEW SIGNATURE and no UNREACHED. Explanation (per-state diff): the six extra S3 are the unstable 404 pair above: `long-titles` +2 `console-http` +2 `console-error`, `palette-scopes` +2 +2, `app-dashboard` -1 -1 (4 + 4 - 2 = 6). Re-running `long-titles` and `palette-scopes` alone (`$P1/gate-recheck`) gave 1 and 2 violations, the baseline counts, with no console entries. Nothing in those states is a rendered control. Baselines for the next task: `$P1/gate-out-t6`, `$P1/gate-out-phone-t6` (the round-1 folders `gate-out-t6r1`, `gate-out-phone-t6r1` are equivalent).
+
+**Lab look** (`docs/superpowers/specs/shots/main-theme-p1/task-6/r1-table-sel-{rest,pressed}-{light,dark}.png`, 3x, real mouse; the lab's Table cell `kit-layout--table` already has a selected row, "Ink", so no class was added; script `$P1/r1-lab.mjs`). Computed `background-color` of the selected row's `td`: light rest `rgba(0, 0, 0, 0.06)`, pressed `rgba(0, 0, 0, 0.035)`; dark rest `rgba(255, 255, 255, 0.086)`, pressed `rgba(255, 255, 255, 0.043)`. They are not equal: the pressed value is the hover fill, because the pointer is over the row and the pre-existing hover rule (above) paints a hovered selected row `--hover`. The press no longer paints `--press` (`.067` / `.075`, measured on an unselected row). Making rest equal pressed needs the same `:not(.sel)` on `.tbl tbody tr:hover td`; the findings file says to leave hover, so it was left. **Open decision for the controller.**
+
+**Left running.** Gate host PID in `$P1/host-gate.pid` on 7431 (profile-gate); lab (vite) PID in `$P1/lab.pid` on 5183. The shots host (7432) was started for the F2 check, stopped before the rebuild and is not running.
+

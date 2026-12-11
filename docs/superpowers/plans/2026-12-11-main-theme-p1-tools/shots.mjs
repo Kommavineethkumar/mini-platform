@@ -7,7 +7,8 @@
 //   --apps   comma list of app ids to open, in order (default dev.mini.files,dev.mini.notes); "none" opens none
 //   --size   WxH (default 1440x900)
 //   --hover  CSS selector to hover before the shot
-//   --press  CSS selector to hold the mouse button down on (use with --hover semantics: moves there first)
+//   --press  CSS selector to hold the mouse button down on (moves there first). The button is never released: a release over the
+//            control is a click and would change the app's state (it once saved the theme). The context is closed with the button held, which fires no click.
 //   --focus  CSS selector to focus (keyboard focus ring: also sends no key)
 //   --click  CSS selector to click once
 //   --route  shell route to open before the state is set, e.g. settings/notifications (palette dispatch, as the visual gate does)
@@ -65,7 +66,6 @@ for (const scheme of ["light", "dark"]) {
   }
   await page.waitForTimeout(Number(a.wait ?? 300));
   await page.screenshot({ path: path.join(out, `${a.name}-${scheme}.png`) });
-  if (a.press) await page.mouse.up();
   const txt = await page.evaluate(() => document.body.textContent ?? "");
   console.log(scheme, "could-not-start:", /could not start/i.test(txt), "frames:", await page.locator("iframe, webview").count());
   await ctx.close();
