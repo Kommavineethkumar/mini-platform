@@ -25,7 +25,7 @@ import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { installedCells } from "./reviewCells";
-import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
+import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, sourceText, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
@@ -244,7 +244,8 @@ export function AppSettings(props: {
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
             <SettingRow first title="Stored on this Mac" sub={a.storageBytes === undefined ? "Size not reported" : `${bytes(a.storageBytes)} in its own space`} />
-            <SettingRow title="Installed for" sub={`${scopeLabel(a.scope, props.tree)} · ${a.source === "local" ? "built in" : a.source === "dev" ? "linked dev folder" : a.source === "file" ? "from a file" : "from a portal"}`} />
+            <SettingRow title="Installed for" sub={scopeLabel(a.scope, props.tree)} />
+            <SettingRow title="Comes from" sub={sourceText(a.source)} />
             <SettingRow title="Enabled" sub={a.enabled ? "Its views and actions are available." : "Turned off. Its data stays."}
               control={a.required ? <Locked text="Managed" /> : <Toggle label={`Enable ${m.name}`} on={a.enabled} disabled={toggle.busy} onChange={async (on) => { const ok = await toggle.run(() => api.enable(a.id, on)); if (ok !== undefined) void app.reload(); }} />} />
           </div>

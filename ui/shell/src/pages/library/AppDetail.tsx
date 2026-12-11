@@ -17,7 +17,7 @@ import { Screenshots } from "./Screenshots";
 import { AppWidgets } from "../widgets/Gallery";
 import { blockLine } from "./blockLine";
 import { BlockWords } from "./BlockWords";
-import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, worksWith, type RichEntry } from "./logic";
+import { askedCapabilities, entryByline, homepageOf, entryStatus, insideApp, kindLabel, sourceFrom, sourceText, worksWith, type RichEntry } from "./logic";
 import { AddOnWarningNote } from "./AddOnLoad";
 
 interface VersionRow { version: string; createdAt?: number; sha256?: string; blockedAt?: number }
@@ -104,7 +104,7 @@ export function AppDetail(props: {
       <KV keyWidth={110} rows={[
         ["Publisher", e.publisher],
         ["Category", e.category ? e.category[0].toUpperCase() + e.category.slice(1) : "Other"],
-        ["From", e.source === "local" ? "Built into Mini" : "A connected portal"],
+        ["From", sourceText(e.source)],
         ["Where", e.availability === "required" ? "Required here" : e.scopeKind === "public" ? "Everyone" : e.scopeKind],
         ...(homepage ? [["Website", <a data-testid="listing-homepage" href={homepage} target="_blank" rel="noopener noreferrer">{new URL(homepage).host}</a>] satisfies [string, ComponentChildren]] : []),
       ]} />
