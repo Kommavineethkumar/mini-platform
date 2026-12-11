@@ -12,8 +12,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .composer {
   padding: var(--sp-4);
   border-radius: var(--r-lg);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .composer > .actions:first-child {
   padding-bottom: var(--sp-3);
@@ -24,7 +24,7 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   border: 0;
   border-radius: var(--r-lg);
   padding: var(--sp-35) var(--sp-4);
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   box-shadow: 0 0 0 1px var(--hair);
   transition: box-shadow var(--dur-fast, 120ms) var(--ease, ease), background var(--dur-fast, 120ms) var(--ease, ease);
 }
@@ -44,8 +44,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
   gap: 7px;
   padding: 5px var(--sp-25);
   border-radius: var(--r-sm);
-  background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  background: var(--c-chip-c, var(--fill2));
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -54,8 +54,8 @@ h2 { font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing
 .signoff {
   padding: var(--sp-25) var(--sp-3);
   border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }

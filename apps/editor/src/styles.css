@@ -202,7 +202,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 28px;
   padding: 0 var(--sp-25);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   background: var(--fill2);
   box-shadow: inset 0 0 0 1px var(--hair2);
   color: var(--ink);
@@ -213,7 +213,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .ed .ed-btn:hover { background: var(--hover); }
 .ed .ed-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp 26px status bar */
@@ -256,7 +256,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
 .ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--r-sm); font-size: 12.5px; }
-.ed .qo .res[aria-selected="true"] { background: var(--sel); }
+.ed .qo .res[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
@@ -279,7 +279,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: var(--fw-semibold); }
-.ed .fif [aria-selected="true"] { background: var(--sel); }
+.ed .fif [aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 
 .ed .phead .mini-seg { flex: none; }
 
