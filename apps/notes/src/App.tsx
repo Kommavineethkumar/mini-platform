@@ -1451,7 +1451,9 @@ export function App() {
       const s: Sel = { kind: "note", id: r.id }; selRef.current = s; setSel(s);
       setMode((m) => (m === "preview" ? "write" : m));
       setTimeout(() => { const ta = taRef.current; if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } }, 0);
-    } catch (e) { setError(explain(e)); }
+    } catch (e) {
+      if (nav === navigation.current && ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+    }
   };
   const pickTag = useCallback((t: string) => mdActs.current.pickTag(t), []);
   // Kin (labs.kin, kinLinks.ts): with the lab on, a web link in a note that has a sidebar row opens in Mini's Browser naming

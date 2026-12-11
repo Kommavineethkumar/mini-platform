@@ -162,6 +162,35 @@ describe("tags and backlinks", () => {
     expect(sdk.did).toHaveBeenCalledExactlyOnceWith("notes.create.v1", { text: "Missing Note\n\n" });
   });
 
+  it("does not show a delayed linked note failure in the next workspace", async () => {
+    let refuse!: (error: Error) => void;
+    apiMocks.create.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject; }));
+    await mount();
+    const createLinked = async () => {
+      await click(tab("Preview"));
+      await click(host.querySelector(".md-wiki.missing") ?? undefined);
+      await click(buttons(/^Create note$/)[0]);
+    };
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenCalledExactlyOnceWith("Missing Note\n\n", false, "local:ws_1");
+
+    sdk.context.workspace = "local:ws_2";
+    await act(async () => { sdk.listeners.get("context")?.(sdk.context); });
+    await tick();
+    await act(async () => { refuse(new Error("Old workspace creation failed")); });
+    await tick();
+    expect(host.textContent).not.toContain("Old workspace creation failed");
+    expect(sdk.did).not.toHaveBeenCalled();
+
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { noteId: "n_1" } }); });
+    await tick();
+    apiMocks.create.mockRejectedValueOnce(new Error("Current workspace creation failed"));
+    await createLinked();
+    expect(apiMocks.create).toHaveBeenLastCalledWith("Missing Note\n\n", false, "local:ws_2");
+    expect(host.textContent).toContain("Current workspace creation failed");
+    expect(sdk.did).not.toHaveBeenCalled();
+  });
+
   it("does not create a linked note after Cancel retires its review", async () => {
     await mount();
     await click(tab("Preview"));
