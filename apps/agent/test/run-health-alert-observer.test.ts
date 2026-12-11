@@ -254,6 +254,23 @@ describe("the alert observer", () => {
       expect(notify).not.toHaveBeenCalled();
       expect((await readIssues(r.kv)).issues).toEqual([]);
     });
+
+    it("a dead-letter read that fails for a later bot loses nothing for the earlier ones: nothing is recorded, the next look sends it", async () => {
+      const r = rig();
+      const notify = vi.fn(async (text: string) => { r.notices.push(text); });
+      await observeBots(r.deps({ notify }), [{ bot: bot("b1") }, { bot: bot("b2") }]);
+      const before = JSON.stringify([...r.kv.data.entries()]);
+      const pendingDeadLetters = async (id: string): Promise<Dead[]> => { if (id === "b2") throw new Error("no"); return []; };
+      const looked = [{ bot: bot("b1", open(T0 + 5)) }, { bot: bot("b2") }];
+      r.state.now = T0 + 10;
+      await expect(observeBots(r.deps({ notify, pendingDeadLetters }), looked)).resolves.toBe("none");
+      expect(notify).not.toHaveBeenCalled();
+      expect(JSON.stringify([...r.kv.data.entries()])).toBe(before);
+      // The same look with a readable store: b1's opening was not marked as seen, so it is still news.
+      r.state.now = T0 + 20;
+      await expect(observeBots(r.deps({ notify }), looked)).resolves.toBe("sent");
+      expect(r.notices).toEqual(["Scout stopped itself after repeated failures."]);
+    });
   });
 
   it("11: the text is closed: a clipped title, never a run's error, a circuit's reason or the rest of a long title", async () => {

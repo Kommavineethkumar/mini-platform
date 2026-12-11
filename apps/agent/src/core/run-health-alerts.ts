@@ -174,11 +174,14 @@ export async function observeBots(deps: AlertDeps, items: readonly Observed[]): 
     if (!health) return "none";
     const now = deps.now();
     const candidates: AlertCandidate[] = [];
-    for (const o of items) {
+    // Every dead-letter read comes before any write: a read that fails is a store that cannot be trusted and ends the look with nothing recorded for any bot,
+    // so what an earlier bot would have sent is still news at the next look (a write for bot 1 followed by a lost notice would silence it for good).
+    const pendings: Awaited<ReturnType<AlertDeps["pendingDeadLetters"]>>[] = [];
+    for (const o of items) pendings.push(on.alerts ? await deps.pendingDeadLetters(o.bot.id) : []);
+    for (const [i, o] of items.entries()) {
       const h = o.bot.botHealth;
       const circuitAt = h?.circuitOpen === true && typeof h.circuitOpenedAt === "number" && Number.isFinite(h.circuitOpenedAt) ? h.circuitOpenedAt : undefined;
-      // Read before any write for this bot: a dead-letter read that fails is a store that cannot be trusted, and ends the look.
-      const pending = on.alerts ? await deps.pendingDeadLetters(o.bot.id) : [];
+      const pending = pendings[i] ?? [];
       if (circuitAt !== undefined) await recordCircuitOpened(deps.kv, o.bot.id, circuitAt, deps.now);
       else if (hasOpenCircuitIssue(health.book, o.bot.id, now)) await recordCircuitClosed(deps.kv, o.bot.id, deps.now);
       if (!on.alerts) continue;
