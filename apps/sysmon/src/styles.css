@@ -86,7 +86,7 @@ html[data-in-shell="true"] .page-h p { margin-top: 0; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 7px var(--sp-5); margin: 0; font-size: var(--fs-body); }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
-.report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-field-r, var(--r-md)), 16px); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); } /* style-ok: 16px clamp so a large field radius cannot make this textarea a stadium */
+.report { width: 100%; box-sizing: border-box; font-family: var(--mono); font-size: 11.5px; padding: var(--sp-2) var(--sp-25); border-radius: min(var(--c-field-r, var(--r-md)), 16px); box-shadow: var(--c-field-sh, none); border: 1px solid var(--hair2); background: var(--wash); color: var(--ink); } /* style-ok: 16px clamp so a large field radius cannot make this textarea a stadium */
 
 /* compact (sidebar panel) */
 body.compact-view { background: var(--side); }
