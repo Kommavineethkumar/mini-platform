@@ -176,6 +176,8 @@ export async function changeIssueState(kv: KvStore, fp: string, change: IssueCha
   try {
     let outcome: "changed" | "unchanged" | "failed" = "unchanged";
     await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
+      // A retried callback starts clean: an earlier attempt's "changed" must not outlive a lost swap.
+      outcome = "unchanged";
       if (isNewerValue(cur)) { outcome = "failed"; return undefined; }
       const book = bookOf(cur);
       const next = changeIssue(book, fp, change, now());

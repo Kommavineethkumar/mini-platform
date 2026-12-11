@@ -692,6 +692,22 @@ describe("changeIssueState", () => {
     expect(await changeIssueState(kv, issue.fp, { kind: "mute" }, () => 5000)).toBe("unchanged");
     expect(await changeIssueState(kv, "bot:b1|run_failed|", { kind: "resolve" }, () => 5000)).toBe("unchanged");
   });
+  it("says unchanged when a lost swap's retry finds nothing left to change", async () => {
+    class RacingKv extends MemoryKv {
+      onIssuesSwap: (() => Promise<void>) | undefined;
+      override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+        const hook = this.onIssuesSwap;
+        if (key === ISSUES_KEY && hook) { this.onIssuesSwap = undefined; await hook(); }
+        return super.compareExchange(key, expected, replacement);
+      }
+    }
+    const kv = new RacingKv();
+    const issue = issueRec();
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issue] });
+    // Another tab mutes the same Issue after our first attempt read the book but before its swap.
+    kv.onIssuesSwap = async () => { await kv.set(ISSUES_KEY, { v: 1, issues: [{ ...issue, state: "muted" }] }); };
+    expect(await changeIssueState(kv, issue.fp, { kind: "mute" }, () => 5000)).toBe("unchanged");
+  });
   it("fails, writing nothing, on a newer book and on a host without compare-and-swap", async () => {
     const { kv } = await setup();
     await kv.set(ISSUES_KEY, { v: 2, issues: [] });
