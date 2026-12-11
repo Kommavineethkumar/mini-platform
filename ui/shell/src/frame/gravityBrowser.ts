@@ -4,9 +4,16 @@
 // Pre-mended's word, premendedPortal.ts). With it on, the page's own right-click menu offers Pin this place and the other place
 // steps (apps/browser/src/core/pagePlace.ts), each only on the person's press and with Undo where it moves or forgets. Off, the
 // menu is as it was. Nothing the Agent may do changes.
+//
+// Notes hears the same word (apps/notes/src/gravityFront.ts): with it on, Notes posts `gravity.front` for the note open in its
+// pane (ids, its title and the pages its links point to), which the shell keeps in memory (state/gravityFront.ts) so the
+// sidebar can offer back sunk tabs related to the note in the focused pane, on a press, with Undo. A message from any other
+// app, or while the lab is off, is dropped; turning the lab off forgets every note.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
-import { broadcast, onFrameReady, post } from "./bridge";
+import { clearFrontNotes, noteFront } from "../state/gravityFront";
+import { FRONT_NOTES_APP } from "../state/gravityFrontMsg";
+import { broadcast, onFrameReady, post, tapFrameMessages } from "./bridge";
 
 /** The Browser app (its manifest id). */
 export const BROWSER_APP = "dev.mini.browser";
@@ -14,10 +21,13 @@ export const BROWSER_APP = "dev.mini.browser";
 /** The command the Browser listens for (apps/browser/src/gravity.ts `GRAVITY_COMMAND`). */
 export const GRAVITY_COMMAND = "labs.gravity";
 
+/** The apps told the switch: the Browser (its page menu) and Notes (the note in front). */
+const told = (appId: string) => appId === BROWSER_APP || appId === FRONT_NOTES_APP;
+
 const message = (on: boolean) => ({ type: "command", name: GRAVITY_COMMAND, args: { on } });
 
 let wired = false;
-/** Keep Browser frames told whether Gravity is on. Idempotent. */
+/** Keep Browser and Notes frames told whether Gravity is on, and read what Notes says is open. Idempotent. */
 export function wireGravityBrowser(): void {
   if (wired) return;
   wired = true;
@@ -28,8 +38,17 @@ export function wireGravityBrowser(): void {
     if (last === undefined && !on) { last = on; return; }
     if (on === last) return;
     last = on;
-    broadcast(message(on), (c) => c.appId === BROWSER_APP);
+    if (!on) clearFrontNotes();
+    broadcast(message(on), (c) => told(c.appId));
   });
-  // A new Browser document (first load or a reload) starts off; it hears only while the lab is on.
-  onFrameReady((ctx) => { if (ctx.appId === BROWSER_APP && labGravity.peek()) post(ctx, message(true)); });
+  // A new Browser or Notes document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
+  // pane has nothing open yet, so what it said before is forgotten until it says again.
+  onFrameReady((ctx) => {
+    if (ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, null);
+    if (told(ctx.appId) && labGravity.peek()) post(ctx, message(true));
+  });
+  tapFrameMessages((ctx, msg) => {
+    if (msg.type !== "gravity.front" || ctx.appId !== FRONT_NOTES_APP || !labGravity.peek()) return;
+    noteFront(ctx.itemId, msg.note);
+  });
 }
