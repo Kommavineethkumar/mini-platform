@@ -561,6 +561,30 @@ describe("share a review to the selected project", () => {
     await act(async () => { render(<ReviewPanel {...base} client={c} active={null} selection={() => ""} local={local} projects={listProjects} />, host); });
   };
 
+  it.each(["Close button", "Escape"])("cannot share from the old PDF form after %s", async (action) => {
+    const request = vi.fn(async (_account: string, method: string, _path: string, _body?: unknown) =>
+      method === "POST" ? view : list("alpha"));
+    await mount(request as unknown as PortalApi["request"]);
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    const form = must(host.querySelector<HTMLFormElement>("form.share"), "share form");
+    const close = must(host.querySelector<HTMLButtonElement>('[aria-label="Close review"]'), "close review");
+    const submitOld = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const writes = () => request.mock.calls.filter(call => call[1] === "POST");
+    await act(() => {
+      if (action === "Escape") form.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      else close.click();
+      submitOld(); submitOld();
+    });
+    expect(writes()).toEqual([]);
+    await act(() => render(null, host));
+    await mount(request as unknown as PortalApi["request"]);
+    await vi.waitFor(() => expect(select("share-target").textContent).toContain("alpha existing review"));
+    const fresh = must(host.querySelector<HTMLFormElement>("form.share"), "new share form");
+    await submit(fresh);
+    expect(writes()).toEqual([["fixture", "POST", "/projects/alpha/document-reviews",
+      expect.objectContaining({ title: "Review fixture" })]]);
+  });
+
   it("clears the selected revision immediately when the project changes", async () => {
     let resolveBeta = (value: unknown) => { void value; };
     const beta = new Promise((resolve) => { resolveBeta = resolve; });
