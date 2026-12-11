@@ -886,6 +886,43 @@ fn op_worktree_remove(repo: &Repo, call: &CapCall) -> MiniResult<Value> {
     Ok(json!({ "removed": true, "path": p.to_string_lossy(), "branch": w["branch"], "branchDeleted": deleted }))
 }
 
+/// Merge a local branch into the branch checked out in `repo`. A merge that conflicts is undone, so the checkout is left as it was
+/// and the error names the files that clash.
+fn op_merge(repo: &Repo, args: &Value) -> MiniResult<Value> {
+    repo.roots.require_write()?;
+    let branch = arg_str(args, "branch")?;
+    if !valid_branch(branch) {
+        return Err(MiniError::invalid("`branch` must be a plain branch name"));
+    }
+    let into = run_git(&repo.top, &[s("symbolic-ref"), s("--quiet"), s("--short"), s("HEAD")])?;
+    if into.code != Some(0) {
+        return Err(MiniError::invalid("this checkout is not on a branch, so there is nothing to merge into"));
+    }
+    let into = into.stdout.trim().to_string();
+    if into == branch {
+        return Err(MiniError::invalid("a branch cannot be merged into itself"));
+    }
+    if run_git(&repo.top, &[s("rev-parse"), s("--verify"), s("--quiet"), format!("refs/heads/{branch}")])?.code != Some(0) {
+        return Err(MiniError::not_found("that branch does not exist"));
+    }
+    let message = opt_str(args, "message").map(str::trim).filter(|m| !m.is_empty()).map(String::from).unwrap_or_else(|| format!("Merge {branch} into {into}"));
+    if message.len() > MAX_MESSAGE || message.contains('\0') {
+        return Err(MiniError::invalid("`message` must be a text under 64 KB"));
+    }
+    let out = run_git(&repo.top, &[s("merge"), s("--no-edit"), s("-m"), message, s("--"), s(branch)])?;
+    if out.code != Some(0) {
+        let clash = git_ok(&repo.top, &[s("diff"), s("--name-only"), s("--diff-filter=U"), s("-z")]).map(|o| split_z(&o.stdout).into_iter().map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+        git_ok(&repo.top, &[s("merge"), s("--abort")]).ok();
+        if clash.is_empty() {
+            let msg = out.stderr.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("git could not merge").trim_start_matches("fatal: ").trim_start_matches("error: ");
+            return Err(MiniError::new(ErrorCode::Conflict, format!("Could not merge {branch} into {into}: {msg}")));
+        }
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{branch} cannot be merged into {into}: it clashes in {}", clash.join(", "))).with_detail(json!({ "conflicts": clash })));
+    }
+    let head = git_ok(&repo.top, &[s("rev-parse"), s("HEAD")])?.stdout.trim().to_string();
+    Ok(json!({ "merged": branch, "into": into, "sha": head }))
+}
+
 fn op_stage(repo: &Repo, args: &Value, stage: bool) -> MiniResult<Value> {
     repo.roots.require_write()?;
     let paths = pathspecs(repo, args)?;
@@ -982,7 +1019,7 @@ impl Capability for GitCap {
         "host.git"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push"]
+        &["status", "diff", "branches", "worktrees", "worktreeAdd", "worktreeRemove", "merge", "stage", "unstage", "discard", "commit", "log", "stageHunk", "unstageHunk", "push"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
@@ -1006,6 +1043,7 @@ impl Capability for GitCap {
                     "worktrees" => Ok(json!({ "worktrees": list_worktrees(&repo)?, "repo": repo.top.to_string_lossy() })),
                     "worktreeAdd" => op_worktree_add(&repo, &call),
                     "worktreeRemove" => op_worktree_remove(&repo, &call),
+                    "merge" => op_merge(&repo, &call.args),
                     "stageHunk" => op_stage_hunk(&repo, &call.args, false),
                     "unstageHunk" => op_stage_hunk(&repo, &call.args, true),
                     "push" => op_push(&repo),
@@ -1517,6 +1555,42 @@ mod tests {
         assert_eq!(seeded(&w), vec![left("trees", "failed"), left("trees/one", "failed")]);
         let path = PathBuf::from(w["path"].as_str().unwrap());
         assert!(std::fs::symlink_metadata(path.join("trees")).is_err());
+    }
+
+    #[tokio::test]
+    async fn merge_brings_a_branch_in_and_undoes_a_conflicting_one() {
+        let (env, dir, _t) = repo();
+        sh(&dir, &["checkout", "-q", "-b", "side"]);
+        std::fs::write(dir.join("b.txt"), "side\n").unwrap();
+        sh(&dir, &["add", "b.txt"]);
+        sh(&dir, &["commit", "-qm", "side"]);
+        sh(&dir, &["checkout", "-q", "main"]);
+        let done = git(&env, "merge", json!({"branch": "side"})).await.unwrap();
+        assert_eq!(done["into"], "main");
+        assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "side\n");
+
+        sh(&dir, &["checkout", "-q", "-b", "clash"]);
+        std::fs::write(dir.join("a.txt"), "clash\ntwo\n").unwrap();
+        sh(&dir, &["commit", "-qam", "clash"]);
+        sh(&dir, &["checkout", "-q", "main"]);
+        std::fs::write(dir.join("a.txt"), "main\ntwo\n").unwrap();
+        sh(&dir, &["commit", "-qam", "main edit"]);
+        let err = git(&env, "merge", json!({"branch": "clash"})).await.unwrap_err();
+        assert!(err.message.contains("a.txt"), "{}", err.message);
+        // Left as it was: no merge in progress, the file is main's own, the tree is clean.
+        assert!(!dir.join(".git/MERGE_HEAD").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "main\ntwo\n");
+        assert_eq!(git(&env, "status", json!({})).await.unwrap()["files"].as_array().unwrap().len(), 0);
+    }
+
+    #[tokio::test]
+    async fn merge_refuses_an_unknown_branch_itself_and_a_read_only_grant() {
+        let (env, _dir, _t) = repo();
+        assert!(git(&env, "merge", json!({"branch": "nope"})).await.unwrap_err().message.contains("does not exist"));
+        assert!(git(&env, "merge", json!({"branch": "main"})).await.unwrap_err().message.contains("itself"));
+        assert!(git(&env, "merge", json!({"branch": "--upload-pack=x"})).await.is_err());
+        let ro = call_cap(&env, &GitCap, Some("dev.mini.agent"), "local:ws_1", "merge", json!({"branch": "main"}), json!({"roots": ["${workspace}"], "mode": "ro"})).await;
+        assert!(ro.is_err());
     }
 
     #[tokio::test]

@@ -78,5 +78,7 @@ describe("makeGit", () => {
     await git.unstageHunk(hunk);
     await git.push({repo: "/repo"});
     expect(calls.slice(-3)).toEqual([["host.git", "stageHunk", hunk], ["host.git", "unstageHunk", hunk], ["host.git", "push", {repo: "/repo"}]]);
+    await git.merge({ repo: "/repo", branch: "mini/x" });
+    expect(calls.at(-1)).toEqual(["host.git", "merge", { repo: "/repo", branch: "mini/x" }]);
   });
 });
