@@ -79,6 +79,7 @@ export function Members() {
   const inviteScopeRef = useRef({ key: inviteScope });
   if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
   const inviteGeneration = inviteScopeRef.current;
+  const revoking = useRef(new WeakMap<typeof inviteGeneration, Set<string>>());
   const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
   const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
   const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
@@ -149,14 +150,18 @@ export function Members() {
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
     const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
-    if (!canRevoke(review)) return;
+    const claimed = revoking.current.get(inviteGeneration) ?? new Set<string>();
+    revoking.current.set(inviteGeneration, claimed);
+    if (!canRevoke(review) || claimed.has(i.id)) return;
     inviteReview.current?.controller.abort();
     inviteReview.current = review;
     const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
     if (inviteReview.current !== review) return;
     inviteReview.current = null;
     if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
-    await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+    claimed.add(i.id);
+    const ok = await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+    if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
   return (
