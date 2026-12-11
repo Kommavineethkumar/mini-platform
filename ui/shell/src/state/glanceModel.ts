@@ -4,7 +4,7 @@
 // model it last published (`glanceAllows`) before doing anything. Pure: no signals, no host calls.
 import type { ApprovalRequest, RequestKind, Risk } from "@mini/types";
 import type { PresentedActivity } from "@mini/sdk/island";
-import { cardFor, hostCard, inPlace as cellsAllowInPlace, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
+import { cardFor, hostCard, inPlace as cellsAllowInPlace, requestStainHint, safeText, type ApprovalCard, type CardCell, type OfferId, type UndoState } from "./trustModel";
 
 export const GLANCE_VERSION = 1 as const;
 export const GLANCE_REQUESTS_MAX = 3;
@@ -45,6 +45,12 @@ export interface GlanceRequest {
    */
   inPlace: boolean;
   line?: GlanceLine;
+  /**
+   * Labs Stain: "Carries a value from shop.example" when the lab is on and the request carries values a page showed
+   * (`stainHint` in trustModel.ts). It names the site, never a value. Information only: it changes no offer and nothing
+   * about `inPlace` (a stained request is never decided in place anyway). Never while presenting.
+   */
+  stain?: string;
   /** Presenting: the row says only that something needs you. */
   hidden?: true;
 }
@@ -89,6 +95,8 @@ export interface GlanceInput {
    * refused offers Review only from then on.
    */
   refused?: Readonly<Record<string, readonly OfferId[]>>;
+  /** Labs Stain is on: a request that carries values a page showed says so on its row (`GlanceRequest.stain`). */
+  stainLab?: boolean;
 }
 
 /** `{ request }` opens that request's full card in Mini (the review dialog). */
@@ -165,10 +173,12 @@ function request(r: ApprovalRequest, input: GlanceInput, card: ApprovalCard | un
   if (input.audience === "presenting") return { id: r.id, appId: "", appName: "Mini", summary: GLANCE_HIDDEN, risk, inPlace: false, hidden: true };
   const appId = r.appId ?? "";
   const line = card ? lineOf(card) : undefined;
+  const stain = opt(requestStainHint(r, input.stainLab === true));
   return {
     id: r.id, appId, appName: appId ? cut(input.nameOf(appId)) : "Mini",
     summary: cut(card ? safeText(card.title) : r.summary), risk, inPlace: glanceInPlace(r, card, line, input.refused?.[r.id]),
     ...(line ? { line: { ...line, what: cut(line.what), where: cut(line.where), cost: cut(line.cost), undo: cut(line.undo) } } : {}),
+    ...(stain ? { stain } : {}),
   };
 }
 

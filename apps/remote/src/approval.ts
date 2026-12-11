@@ -23,6 +23,11 @@ export interface PhoneForm {
    * it never changes the offers. Never on the lock form.
    */
   agentId?: PhoneAgentId;
+  /**
+   * Labs Stain: the host's "Carries a value from shop.example" (`stainHint` on the request), so the person knows before they
+   * answer. Information only: it never changes the offers. Never on the lock form.
+   */
+  stain?: string;
 }
 export interface PhoneAgentId { text: string; agent: string; outside?: true }
 
@@ -52,6 +57,16 @@ export function agentIdOf(v: unknown): PhoneAgentId | undefined {
   return { text, agent, ...(v.outside === true ? { outside: true as const } : {}) };
 }
 
+/** The longest Stain hint the phone shows (the host's is shorter; this only bounds what arrives). */
+export const STAIN_HINT_MAX = 120;
+
+/** The request's Stain hint as the host sent it, on one line, or none. */
+export function stainHintOf(v: unknown): string | undefined {
+  if (typeof v !== "string") return undefined;
+  const t = v.replace(/\s+/g, " ").trim();
+  return t ? [...t].slice(0, STAIN_HINT_MAX).join("") : undefined;
+}
+
 /**
  * The phone's form of a pending action request. `details: false` is the lock screen with details off. A request without a
  * host card still gets four cells: its summary as What, and the rest not known (Undo as can't be undone).
@@ -67,11 +82,12 @@ export function phoneForm(req: RemotePendingRequest, opts: { details?: boolean }
     cell("Undo", card?.undo, CANT_UNDO),
   ];
   const agent = agentIdOf(card?.agentId);
-  const agentId = agent ? { agentId: agent } : {};
+  const stain = stainHintOf(req.stainHint);
+  const info = { ...(agent ? { agentId: agent } : {}), ...(stain ? { stain } : {}) };
   const blocked = typeof card?.blocked === "string" && card.blocked.trim() ? card.blocked.trim() : undefined;
-  if (blocked) return { form: "stacked", title, cells, offers: ["deny"], note: blocked, ...agentId };
+  if (blocked) return { form: "stacked", title, cells, offers: ["deny"], note: blocked, ...info };
   const note = typeof card?.note === "string" && card.note.trim() ? card.note.trim() : undefined;
-  return { form: "stacked", title, cells, offers: ["deny", "once"], ...(note ? { note } : {}), ...agentId };
+  return { form: "stacked", title, cells, offers: ["deny", "once"], ...(note ? { note } : {}), ...info };
 }
 
 /** Decisions a phone may send: Allow once, Don't allow and an answer to a question. Never a task or lasting yes. */

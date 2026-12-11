@@ -30,7 +30,9 @@ import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { glanceNotice, glanceRequest } from "../state/glanceSafe";
-import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
+import { stainLabOn } from "../state/stainLab";
+import { StainHint } from "../pages/common/StainHint";
+import { CLICK_GUARD_MS, KIND_TITLE, alwaysLimits, cardFor, cardKey, decideRefusal, inPlace, narrowForRefusal, ownAddressesOf, placeIsSite, requestStainHint, stainSwapsOf, swapRefusalText, swapsOnMiniCard, type DecideRefusal, type Offer } from "../state/trustModel";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, keyFor, shortcutOs } from "../state/shortcuts";
 import { ARRANGE_CHORDS, DEFAULT_KEYS, formatChord } from "../state/shortcutsModel";
@@ -95,6 +97,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
   // The Requests page already lists them: no toasts on top of it.
   if (layout.value.items.some((i) => i.appId === "core" && i.viewId === "requests")) return [];
   const snoozes = tide ? snoozedRequests.value : null;
+  const stainLab = stainLabOn.value;
   const pending = pendingRequests.value;
   const shown = pending
     .filter((r) => {
@@ -124,6 +127,9 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       const seen = glanceRequest({ summary: r.summary, actor: actorName(r.actor), kindLabel: KIND_LABEL[r.kind] ?? r.kind }, glanceAudience.value);
       // Tide: the four cells in the toast (never while someone else may be looking); a yes in place only beside them.
       const line = cells && !seen.reduced ? toastLine(card) : undefined;
+      // Labs Stain: a request that carries a value a page showed says so, by site, before its card is opened (never while
+      // someone else may be looking). Words only: it changes none of the toast's buttons.
+      const stain = !seen.reduced && r.kind !== "question" ? requestStainHint(r, stainLab) : undefined;
       const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line);
       // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
@@ -146,7 +152,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
         actions: tide ? [...snooze, ...answer] : answer,
-        ...(line ? { detail: <TideCells line={line} /> } : {}),
+        ...(line || stain ? { detail: <>{line && <TideCells line={line} />}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });

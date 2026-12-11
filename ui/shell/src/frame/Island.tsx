@@ -6,12 +6,16 @@ import type { JSX } from "preact";
 import { AppIcon, Breath, Button, Icon, IconButton, NeedsRing, ProgressLine, Shimmer, useExit, useFocusScope, textPx } from "@mini/kit";
 import { KIND_ICON, compactText, DEFAULT_VISIBLE } from "@mini/sdk/activities";
 import type { PresentedActivity } from "@mini/sdk/island";
+import type { ApprovalRequest } from "@mini/types";
 import { api } from "../api/client";
 import { ISLAND_LABEL } from "../state/island";
 import { activityNow, activityState, routeAct } from "../state/islandActivities";
 import { nameOf, presented } from "../state/islandPresented";
 import { audienceContext } from "../state/audience";
 import { glanceRequest } from "../state/glanceSafe";
+import { stainLabOn } from "../state/stainLab";
+import { requestStainHint } from "../state/trustModel";
+import { StainHint } from "../pages/common/StainHint";
 import { glanceAudience } from "../state/glanceSafeStore";
 import { presenter } from "../state/islandWire";
 import { appById, dismissedRequests, islandEntries, islandOpen, launchable, livePending, reviewRequestId, navigate } from "../state/store";
@@ -115,6 +119,10 @@ function Card() {
   const seenOf = (r: { summary: string; appId?: string | null; kind: string }) => glanceRequest({ summary: r.summary, actor: r.appId ? nameOf(r.appId) : "Mini", kindLabel: r.kind }, glanceAudience.value);
   /** Tide: how soon a request expires, once that is near, as the toast says it (it only shows; not while someone else may
    *  be looking, as in the toast). */
+  /** Labs Stain: "Carries a value from …" under a request that carries a value a page showed (never while someone else may
+   *  be looking, as the text above). It only shows; the row's buttons are the same. */
+  const stainLab = stainLabOn.value;
+  const stainOf = (r: ApprovalRequest) => (r.kind === "question" ? undefined : requestStainHint(r, stainLab));
   const soonText = (r: { expiresAt?: number | null }) => {
     const soon = labTide.value ? expiryText(Date.now(), r.expiresAt) : undefined;
     return soon ? <span class="muted"> · {soon}</span> : null;
@@ -131,16 +139,19 @@ function Card() {
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
         {rows.map((a) => <Row key={a.key} a={a} now={now} />)}
-        {pending.map((r) => (
+        {pending.map((r) => { const seen = seenOf(r), hint = seen.reduced ? undefined : stainOf(r); return (
           <div class="isl-need" key={r.id}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
-            <span class="s"><b>Needs you:</b> {seenOf(r).text}{!seenOf(r).reduced && soonText(r)}</span>
+            <span class="isl-need-body">
+              <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}</span>
+              {hint && <StainHint text={hint} class="isl-need-stain" />}
+            </span>
             {asks
               ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
             <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
           </div>
-        ))}
+        ); })}
         {more > 0 && <button type="button" class="btn ghost sm" onClick={openRequests} style={{ alignSelf: "flex-start", color: "var(--muted)" }}>{more} more waiting. Open requests</button>}
         {labIslandControls.value && (
           // One island as a controller (labs.islandcc): the visible way in, beside the hint that a press and hold opens it too.

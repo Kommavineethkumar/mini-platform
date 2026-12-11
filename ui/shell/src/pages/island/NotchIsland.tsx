@@ -7,7 +7,8 @@ import { Icon, type IconName } from "@mini/kit";
 import { requestIslandReady, setIslandExpanded } from "../../state/desktopBridge";
 import { glance, islandShape, sendGlanceAct } from "../../state/glancePresenter";
 import type { GlanceAct, GlanceActivity, GlanceModel, GlanceRequest } from "../../state/glanceModel";
-import { LineText, requestKey, useGrantGuard } from "../menubar/GlanceSections";
+import { LineText, requestKey, requestLabel, useGrantGuard } from "../menubar/GlanceSections";
+import { StainHint } from "../common/StainHint";
 import "./island.css";
 
 /** How long the pointer may be away before the card folds back. */
@@ -50,13 +51,16 @@ function Bar({ value }: { value: number | null | undefined }) {
  */
 function RequestRow({ r, run, busy }: { r: GlanceRequest; run: (act: GlanceAct) => void; busy: boolean }) {
   const armed = useGrantGuard(requestKey(r));
-  const label = r.hidden ? "a request" : `${r.appName}, ${r.summary}`;
+  const label = requestLabel(r);
   return (
     <div class="isl-req" data-risk={r.risk}>
       <span class="isl-req-text">
         {r.hidden ? <span class="isl-req-l1">{r.summary}</span> : r.line ? (
-          <><b>{r.appName}</b><LineText line={r.line} cls="isl-req" /></>
-        ) : <span class="isl-req-l1"><b>{r.appName}</b> {r.summary}</span>}
+          // Labs Stain: on the line form the hint sits beside the app's name, so the card keeps its height.
+          <><span class="isl-req-who"><b>{r.appName}</b>{r.stain && <StainHint text={r.stain} class="isl-req-stain" />}</span><LineText line={r.line} cls="isl-req" /></>
+        ) : (
+          <><span class="isl-req-l1"><b>{r.appName}</b> {r.summary}</span>{r.stain && <StainHint text={r.stain} class="isl-req-stain" />}</>
+        )}
       </span>
       <span class="isl-acts">
         {r.inPlace ? (
