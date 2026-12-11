@@ -85,7 +85,7 @@ export interface Connector {
   line?: Line;
   text?: string;
 }
-export type Shape = BoxShape | Connector;
+export type Shape = BoxShape | Connector | OpaqueShape;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
 /** A shape of a kind this build knows. */
 export type KnownShape = BoxShape | Connector;
@@ -412,7 +412,7 @@ export function frameAt(w: World, p: Pt, skip: ReadonlySet<ShapeId> = new Set())
   const { doc, tree } = w;
   for (let i = tree.order.length - 1; i >= 0; i--) {
     const id = tree.order[i]!, s = doc.get(id)!;
-    if (s.kind !== "frame" || skip.has(id)) continue;
+    if (!isBox(s) || s.kind !== "frame" || skip.has(id)) continue;
     const q = apply(invert(w.transform(id)!), p);
     if (q.x >= 0 && q.x <= s.w && q.y >= 0 && q.y <= s.h && inClips(w.clipOf(id), p)) return id;
   }
@@ -441,6 +441,12 @@ export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: 
       const at = shifted(s, by), from = end(at.from), to = end(at.to);
       const patch: Partial<Connector> = { ...(sameEnd(from, s.from) ? {} : { from }), ...(sameEnd(to, s.to) ? {} : { to }) };
       if (patch.from || patch.to) ops.push({ op: "update", id, patch });
+      continue;
+    }
+    if (isOpaque(s)) {
+      // A placeholder moves by its box and stays in the parent it was stored with: what its kind may sit in is not ours to say.
+      const at = shifted(s, by), x = Math.round(at.x as number), y = Math.round(at.y as number);
+      if (x !== s.x || y !== s.y) ops.push({ op: "update", id, patch: { x, y } });
       continue;
     }
     const moved = shifted(s, by);

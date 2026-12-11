@@ -2,9 +2,10 @@
 // selection, peers' selections, the marquee and the shape being drawn. Colours come from the theme's tokens.
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
 import { arrowhead, type ConnectorPath } from "./connector";
-import { FILLS, isConnector, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
+import { kindName } from "./kinds";
+import { FILLS, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type ShapeId } from "./model";
 import type { Guide } from "./snap";
-import { HEX_INSET, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { HEX_INSET, boxed, handlePoints, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_LABEL, LINE, wrapLines } from "./textLayout";
 import type { Viewport } from "./tools";
 import { isTranslation, type Mat, type Pt } from "./transform";
@@ -197,6 +198,34 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   g.restore();
 }
 
+/** How far inside its top-left corner a placeholder's label starts. */
+const PLACEHOLDER_PAD = 6;
+/** How long a placeholder's label may be before it is cut. */
+const PLACEHOLDER_LABEL_MAX = 40;
+/** The label on a placeholder: the kind as it was stored, on one line (white space and control characters become single spaces) and cut short. */
+export function placeholderLabel(kind: string): string {
+  const name = kindName(kind).replace(/[\s\p{Cc}]+/gu, " ").trim();
+  return name.length > PLACEHOLDER_LABEL_MAX ? `${name.slice(0, PLACEHOLDER_LABEL_MAX)}…` : name;
+}
+
+/**
+ * Draw an element of a kind this build does not know, by the one thing it can read of it: its box. A dashed outline in
+ * the muted colour with the kind's name inside, and no fill, text or style of its own: none of those fields are ours.
+ */
+function drawPlaceholder(g: CanvasRenderingContext2D, kind: string, w: number, h: number, m: Mat, pal: Palette, zoom: number) {
+  g.save();
+  g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+  g.beginPath(); g.rect(0, 0, w, h);
+  g.setLineDash(LINE_DASH);
+  g.lineWidth = 1 / zoom; g.strokeStyle = pal.muted; g.stroke();
+  g.clip();
+  g.fillStyle = pal.muted;
+  g.font = `${TEXT_SIZE}px ${pal.font}`;
+  g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText(placeholderLabel(kind), PLACEHOLDER_PAD, PLACEHOLDER_PAD);
+  g.restore();
+}
+
 function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: number, dashed: boolean) {
   g.save();
   g.strokeStyle = color;
@@ -274,7 +303,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const p = moved.get(id), s = p ? p.shape : doc.get(id)!;
     cutTo(p ? p.clips : layout.clipOf(id));
     if (isConnector(s)) { const line = lineOf(id); if (line) drawConnector(g, s, line, pal, zoom, id === scene.editing); continue; }
-    drawShape(g, s, p ? p.m : layout.transform(id)!, pal, zoom, id === scene.editing);
+    const m = p ? p.m : layout.transform(id)!;
+    if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, m, pal, zoom); continue; }
+    drawShape(g, s, m, pal, zoom, id === scene.editing);
   }
   cutTo(NO_CLIP);
 
@@ -299,9 +330,10 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       continue;
     }
-    const p = moved.get(id), s = p ? p.shape : doc.get(id), m = p ? p.m : layout.transform(id);
-    const resizable = scene.handles && scene.selection.length === 1;
-    if (s && m && !isConnector(s) && !isTranslation(m)) {
+    const p = moved.get(id), at = p ? p.shape : doc.get(id), s = boxed(at), m = p ? p.m : layout.transform(id);
+    // A placeholder is selected, moved and deleted, never resized: its size is its own build's to set.
+    const resizable = scene.handles && scene.selection.length === 1 && !isOpaque(at);
+    if (s && m && !isTranslation(m)) {
       // A turned shape (or one in a turned frame): its own outline and handles, turned with it, so each handle is on the side or corner it resizes.
       g.save();
       g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);

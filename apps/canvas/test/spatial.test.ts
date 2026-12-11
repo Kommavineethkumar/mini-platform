@@ -58,3 +58,14 @@ describe("hit testing", () => {
     expect(within(layout, { x: -1, y: -1, w: 120, h: 120 })).toEqual(["a:1"]);
   });
 });
+
+describe("an element of a kind this build does not know, with no box", () => {
+  it("is left out of the index: 2,000 boxes and one hidden element index 2,000 ids", () => {
+    const doc = new Map<ShapeId, unknown>();
+    for (let i = 0; i < 2000; i++) doc.set(`a:${i}`, shape({ x: (i % 50) * 200, y: Math.floor(i / 50) * 200 }));
+    doc.set("h:1", { kind: "sparkle", parent: { id: "root", pos: "Y" }, future: true });
+    const layout = new Layout(doc as unknown as Doc);
+    expect(layout.index.query({ x: -1e7, y: -1e7, w: 2e7, h: 2e7 }).size).toBe(2000);
+    expect(layout.doc.size).toBe(2001);
+  });
+});
