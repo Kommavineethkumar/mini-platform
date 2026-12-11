@@ -1659,8 +1659,8 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       // the numbered choice stays for a host without the Agent, and for `?firstrun=1`.
       const first = agent ?? launchable.value[0];
       const v = first?.manifest.views[0];
+      // The panes block below records the first run as seen once this pane is in the layout.
       if (agent) {
-        ls.set("mini.firstRunSeen", true);
         firstRunFocusAgent.value = true;
       } else if (trueFirst) {
         firstRunChoice.value = true;

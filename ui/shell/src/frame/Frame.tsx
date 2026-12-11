@@ -329,12 +329,16 @@ function SidebarScrim() {
 /** The shell's children a covering page leaves alone (see the effect in Frame). */
 const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-session";
 
+/** How long the first run waits for the Agent's frame to be drawn before it leaves focus alone. */
+const FIRST_RUN_FOCUS_MS = 5000;
+
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  // The first run opened the Agent: its message box takes keyboard focus once, so a new person can type straight away.
+  // The first run opened the Agent: its frame takes keyboard focus once (the Agent then moves it into its message box), so a new
+  // person can type straight away. A cold first load can take longer than a switch, so the wait is longer than the default.
   const focusAgent = firstRunFocusAgent.value;
-  useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(); } }, [focusAgent]);
+  useEffect(() => { if (focusAgent) { firstRunFocusAgent.value = false; focusFrontView(FIRST_RUN_FOCUS_MS); } }, [focusAgent]);
   // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
   useEffect(() => wireNarrowSheet(), []);
   useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
