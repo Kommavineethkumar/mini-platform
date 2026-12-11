@@ -55,8 +55,8 @@ it.each([true, false])("keeps the installed version on Keep current, grants noth
   expect(action("Accept and update")).toBeTruthy();
   expect(action("Update without new access")).toBeTruthy();
   if (lab) {
-    expect(root.querySelector('[data-testid="update-diff"]')!.textContent).toBe("1.1.0 adds Vault. 1.0.0 already asked for Terminal. It no longer asks for Git.");
-    expect(root.querySelector<HTMLElement>('[data-cap="host.git"]')!.hasAttribute("data-dropped")).toBe(true);
+    expect(root.querySelector('[data-testid="update-diff"]')?.textContent).toBe("1.1.0 adds Vault. 1.0.0 already asked for Terminal. It no longer asks for Git.");
+    expect(root.querySelector<HTMLElement>('[data-cap="host.git"]')?.hasAttribute("data-dropped")).toBe(true);
   }
   act(() => action("Keep current")!.click());
   await flush();

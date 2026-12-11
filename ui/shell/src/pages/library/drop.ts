@@ -58,7 +58,7 @@ export function readDrop(dt: DataLike | null | undefined): DropResult {
   if (current.value.kind === "remote" && carriesLocalFile(dt)) return { kind: "remote-unsupported" };
   const file = dt.files && dt.files.length ? dt.files[0] : undefined;
   const native = file && typeof (file as File & { path?: unknown }).path === "string" ? (file as File & { path: string }).path : "";
-  if (native) return { kind: "path", path: native, file: file! };
+  if (native && file) return { kind: "path", path: native, file };
   // The engine's File, when the drop carries one beside the path, gives the dialog the file's name and size (LIB-05).
   const withFile = (path: string): DropResult => (file && baseName(path) === file.name ? { kind: "path", path, file } : { kind: "path", path });
   const fromUri = pathFromUriList(safeGet(dt, "text/uri-list"));

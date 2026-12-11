@@ -23,7 +23,7 @@ describe("decisions", () => {
     expect(decisionsFor("agent_connect").map((d) => [d.decision, d.label])).toEqual([["deny", "Don't connect"], ["allow_once", "Connect"]]);
   });
   it("words the refusal Don't allow, as the approval card does (LIB-04)", () => {
-    for (const k of ["action", "capability", "credential", "install", "update"] as const) expect(decisionsFor(k)[0]!.label).toBe("Don't allow");
+    for (const k of ["action", "capability", "credential", "install", "update"] as const) expect(decisionsFor(k)[0]?.label).toBe("Don't allow");
     expect(decisionsFor("action").map((d) => d.label)).toEqual(["Don't allow", "Allow once", "Allow for this task", "Always allow"]);
   });
   it("builds limits only from what was chosen", () => {

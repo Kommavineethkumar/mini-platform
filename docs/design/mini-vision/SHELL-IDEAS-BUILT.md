@@ -4927,3 +4927,39 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   Turn off, only the two settings written).
 - Left: the vision's own rebinding of ⌘B and ⌘\ was not changed. An Island app that draws its own voice pill is not hidden by the
   Voice button row. Not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.
+
+## Flows LIB-04, LIB-05, LIB-08 and LIB-09: Don't allow on Requests, the Library ⋯ menu and Catalog sources, a dropped package's size, update progress and failure in words, the update review as the vision words it (`portal.html#flow=LIB-04`, `#flow=LIB-05`, `#flow=LIB-08`, `#flow=LIB-09`; on by default, no Labs entry)
+
+- Built, LIB-04: the Requests page's refusal button reads "Don't allow", as the approval card already does (`DONT_ALLOW` in
+  pages/requests/logic.ts); the limits note says so too. Words only: the same decisions, in the same order.
+- Built, LIB-05: the Library header's row of buttons became a ⋯ menu after Search: Install from file…, Publish…, Catalog sources,
+  then My listings and Developer settings. Catalog sources opens a dialog listing every source (built-in, each portal) with where it
+  stands, Try again on one that is offline, and Accounts… to connect a portal. A drop on Install from file that carries the file says
+  its name and size ("notes-1.0.0.minipkg · 2.0 KB"). The "publisher not verified" note, "(not verified)" beside the publisher and
+  Install anyway now show for every file install, not only with the "What it can touch" lab on: a file is not checked against a
+  signed catalogue, and the review carries no signature, so Mini can't say who made it.
+- Built, LIB-08: under an installed app's Library card and on its Updates row, a line says "Updating Terminal Buddy to 1.0.0…"
+  while the update runs, a visible "Update failed · Retry" pill with the reason and "You are still on 0.9.2." after a failed try
+  (Retry is the same one-click update as the icon), and an "Updated" mark with "0.9.2 → 1.0.0" for ten minutes after it worked,
+  whether it went by the icon, the Updates list or a review (`recentUpdates`, `noteUpdated` in state/updates.ts).
+- Built, LIB-09: an update that asks for more reads "Terminal Buddy 1.0.0 needs more", "Added access is marked", with Keep current
+  (which says "Still on 0.9.2. Nothing was installed. 1.0.0 stays in Updates until you accept it."), Update without new access and
+  Accept and update, and the update icon is marked Needs review, with the "What it can touch" lab off too. The lab still adds the
+  map, the diff in words and the four cells. Same three actions as before.
+- Not built: "Choose file…". Neither the SDK nor the host has a file picker that returns a path, and the engine's own file input
+  gives a name without one, so the path field stays. "Never offers Always for a push" and the "In ~/Projects/atlas · uses the
+  network to reach github.com" line (LIB-04) change what is offered and need data the request does not carry; the request toast's
+  Deny and Approve are the Trust lane's and were left. The "updated" badge and failure pill are not on the sidebar entry or the
+  launcher tile, where the 16px icon keeps its tip. The probation sentence after Accept and update is the existing Installed note
+  (LIB-10), not a new line in the dialog.
+- On by default: all of it is words and layout over what the host already returns; it needs nothing from the Rust host, sends
+  nothing new off the device and gives the agent nothing new.
+- Code: ui/shell/src/pages/library/LibraryMenu.tsx, CatalogSources.tsx (`CatalogSourcesDialog`), index.tsx, FileDialog.tsx,
+  drop.ts (`packageLine`, `baseName`, the File kept beside a path), UpdateStatus.tsx, UpdatesList.tsx, InstallFlow.tsx
+  (`ReviewDialog`), library.css; ui/shell/src/state/updatesModel.ts (`updateStatus`, `UPDATED_FOR_MS`), updates.ts;
+  frame/UpdateButton.tsx, frame/UpdateReview.tsx; pages/requests/logic.ts, index.tsx.
+- Tests: pages/tests/library.libreview.ui.test.ts (the menu and its rows, the page's bar, Catalog sources, the update line's three
+  states, Retry, the note from a review); pages/library/drop.test.ts and fileDialog.ui.test.ts (name and size);
+  frame/touchUpdate.ui.test.ts and pages/tests/library.installFlow.touch.ui.test.ts (the LIB-09 words and the file note with the lab
+  off); pages/tests/requests.test.ts and requestsRefusal.ui.test.ts (Don't allow).
+- Left: not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.

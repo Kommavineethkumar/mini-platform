@@ -148,7 +148,7 @@ it("shows no file warning for a catalogue install, and keeps it for a file with 
   act(() => render(null, root));
   labTouch.value = false;
   await openWith({ ...review, source: "file" });
-  expect(document.body.querySelector('[data-testid="file-warning"]')!.textContent).toContain("Mini can't check who made this file");
+  expect(document.body.querySelector('[data-testid="file-warning"]')?.textContent).toContain("Mini can't check who made this file");
   expect(document.body.textContent).toContain("From a file · publisher not verified");
   expect(button("Install anyway")).toBeTruthy();
 });

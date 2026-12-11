@@ -29,23 +29,26 @@ afterEach(() => {
 });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const button = (label: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === label || b.getAttribute("aria-label") === label) as HTMLButtonElement | undefined;
+/** The value, or a failed test naming what was missing. */
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+const press = (label: string) => act(() => { must(button(label), label).click(); });
 const items = () => [...document.querySelectorAll('[role="menuitem"]')].map((m) => m.textContent?.trim());
 
 describe("the Library's ⋯ menu (LIB-05)", () => {
   it("lists Install from file…, Publish… and Catalog sources first, and each row opens its own thing", () => {
     const acts = { installFile: vi.fn(), publish: vi.fn(), sources: vi.fn(), listings: vi.fn(), developer: vi.fn() };
     act(() => { render(h(LibraryMenu, acts), root); });
-    const more = button("More Library actions")!;
+    const more = must(button("More Library actions"));
     expect(more.getAttribute("aria-haspopup")).toBe("menu");
     expect(document.querySelector('[role="menu"]')).toBeNull();
     act(() => { more.click(); });
     expect(items()).toEqual(["Install from file…", "Publish…", "Catalog sources", "My listings", "Developer settings"]);
     expect(items()).toEqual(LIBRARY_MENU.map((i) => i.text));
-    act(() => { button("Catalog sources")!.click(); });
+    press("Catalog sources");
     expect(acts.sources).toHaveBeenCalledTimes(1);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     act(() => { more.click(); });
-    act(() => { button("Install from file…")!.click(); });
+    press("Install from file…");
     expect(acts.installFile).toHaveBeenCalledTimes(1);
     expect(acts.publish).not.toHaveBeenCalled();
   });
@@ -59,15 +62,15 @@ describe("the Library's ⋯ menu (LIB-05)", () => {
     expect(root.querySelector(".lib-bar [data-testid='library-menu']")).not.toBeNull();
     expect(button("Install from file...")).toBeUndefined();
     expect(button("Developer")).toBeUndefined();
-    act(() => { button("More Library actions")!.click(); });
-    act(() => { button("Install from file…")!.click(); });
+    press("More Library actions");
+    press("Install from file…");
     expect(document.querySelector('[data-testid="pkg-drop"]')).not.toBeNull();
-    act(() => { button("Cancel")!.click(); });
-    act(() => { button("More Library actions")!.click(); });
-    act(() => { button("Catalog sources")!.click(); });
-    const dlg = document.querySelector('[data-testid="catalog-sources-dialog"]')!;
+    press("Cancel");
+    press("More Library actions");
+    press("Catalog sources");
+    const dlg = must(document.querySelector('[data-testid="catalog-sources-dialog"]'));
     expect(dlg.querySelector('[data-source="local"]')?.textContent).toContain("Works offline");
-    act(() => { button("Accounts…")!.click(); });
+    press("Accounts…");
     expect(navigate).toHaveBeenCalledWith("settings", { section: "accounts" });
   });
 });
@@ -83,9 +86,9 @@ describe("Catalog sources (LIB-05)", () => {
     act(() => { render(h(CatalogSourcesDialog, { rows, onRetry: retry, onClose: vi.fn(), goAccounts: vi.fn() }), root); });
     const li = [...document.querySelectorAll('[data-testid="catalog-sources-dialog"] li')];
     expect(li.map((l) => l.getAttribute("data-state"))).toEqual(["builtin", "online", "none"]);
-    expect(li[1]!.textContent).toContain("Online");
-    expect(li[0]!.querySelector("button")).toBeNull();
-    act(() => { button("Try Lab again")!.click(); });
+    expect(li[1]?.textContent).toContain("Online");
+    expect(must(li[0]).querySelector("button")).toBeNull();
+    press("Try Lab again");
     expect(retry).toHaveBeenCalledTimes(1);
   });
 });
@@ -115,7 +118,7 @@ describe("what an update is doing, in words (LIB-08)", () => {
     expect(status()?.dataset.state).toBe("failed");
     expect(button("Update failed · Retry")).toBeTruthy();
     expect(status()?.textContent).toContain("The download could not be verified. You are still on 0.9.2.");
-    await act(async () => { button("Retry updating Terminal Buddy")!.click(); });
+    await act(async () => { must(button("Retry updating Terminal Buddy")).click(); });
     await flush();
     expect(update).toHaveBeenCalledWith("dev.buddy", { version: "1.0.0" });
     expect(updateFailures.value["dev.buddy"]).toBeUndefined();
