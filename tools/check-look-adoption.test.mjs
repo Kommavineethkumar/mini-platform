@@ -968,3 +968,28 @@ test("a hooked list radius that is not the merge-base's text fails the zero-chan
   const r = checkText({ file: "l.css", base: ".c { border-radius: var(--r-md) var(--r-lg); }", current: ".c { border-radius: var(--c-card-r, var(--r-lg) var(--r-lg)); }", slots, profile: "shell" });
   assert.match(r.join("\n"), /merge-base/);
 });
+
+// ---------------------------------------------------------------- a hook followed by an accent rail layer
+
+test("a card shadow hook may be followed by an inset accent rail or ring that stays literal", () => {
+  const base = ".c { box-shadow: var(--card-shadow), inset 2px 0 0 var(--agent-line); }";
+  assert.deepEqual(check(base, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); }"), []);
+  const ring = ".c { box-shadow: var(--card-shadow), inset 0 0 0 1px var(--agent-line); }";
+  assert.deepEqual(check(ring, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 0 0 0 1px var(--agent-line); }"), []);
+});
+
+test("a hook followed by a layer that is not a rail is still refused", () => {
+  const base = ".c { box-shadow: var(--card-shadow), 0 4px 8px #000; }";
+  assert.match(check(base, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), 0 4px 8px #000; }").join("\n"), /replaces only part of the value/);
+  const blur = ".c { box-shadow: var(--card-shadow), inset 2px 0 4px var(--agent-line); }";
+  assert.match(check(blur, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 4px var(--agent-line); }").join("\n"), /replaces only part of the value/);
+  const look = ".c { box-shadow: var(--card-shadow), inset 2px 0 0 var(--c-card-c); }";
+  assert.match(check(look, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--c-card-c); }").join("\n"), /--c-card-c|only part/);
+});
+
+test("a rail before the hook, or a rail that changes the no-look value, is refused", () => {
+  const base = ".c { box-shadow: inset 2px 0 0 var(--agent-line), var(--card-shadow); }";
+  assert.match(check(base, ".c { box-shadow: inset 2px 0 0 var(--agent-line), var(--c-card-sh, var(--card-shadow)); }").join("\n"), /replaces only part of the value/);
+  const same = ".c { box-shadow: var(--card-shadow), inset 2px 0 0 var(--agent-line); }";
+  assert.match(check(same, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 3px 0 0 var(--agent-line); }").join("\n"), /box-shadow/);
+});

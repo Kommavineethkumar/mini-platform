@@ -445,3 +445,11 @@ button.li-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 @keyframes dash-pasted-pulse { 50% { outline-offset: 4px; } }
 :root[data-motion="reduced"] .act-tile[data-pasted-hand] > button { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .act-tile[data-pasted-hand] > button { animation: none; } }
+
+/* Under a look the metric pill and the action rows sit on a tinted fill (tile, group), so a hover fill of --hover faded or equalled them; hover and selected take two steps of the same ink tint (8% and 15%), in the order rest, hover, selected. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .dash button.mk-metric-pill:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .acts button:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .acts button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+  :where(:root[data-look]:not([data-contrast="more"])) .pp button[aria-selected="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+}

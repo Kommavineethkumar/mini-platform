@@ -25,6 +25,8 @@ export const FILL_FALLBACKS = Object.freeze({
  */
 export const FILL_ALSO = Object.freeze({
   "tab-sel-c": ["var(--fill2)", "var(--fill)"],
+  "row-hov-c": ["var(--sel)", "var(--fill2)"],
+  "row-sel-c": ["var(--hover)"],
 });
 
 const PROPERTY_FAMILIES = {
@@ -221,6 +223,16 @@ export function shadowExcluded(text) {
 /** A hairline ring layer: `inset 0 0 0 1px var(--hair…)`. */
 export function isRingLayer(layer) {
   return /(^|\s)0(px)?\s+0(px)?\s+0(px)?\s+1px\s+var\(\s*--hair/i.test(layer);
+}
+
+/**
+ * An accent rail or ring: one inset layer with no blur, `inset 2px 0 0 var(--agent-line)` or `inset 0 0 0 1px var(--agent-line)`. A
+ * hook on the shadow of a card may keep such a layer after it, because a rail is not an elevation: the look replaces the elevation
+ * and must not take the rail with it. The colour must be a var() that is not a look variable (`--c-*`) and not a focus ring.
+ */
+export function isRailLayer(layer) {
+  const len = "-?(?:\\d+\\.?\\d*|\\.\\d+)(?:px)?";
+  return new RegExp(`^inset\\s+${len}\\s+${len}\\s+0(?:px)?\\s+(?:${len}\\s+)?var\\(\\s*--(?!c-)[a-z0-9-]+\\s*\\)$`, "i").test(layer.trim()) && !shadowExcluded(layer);
 }
 
 /**

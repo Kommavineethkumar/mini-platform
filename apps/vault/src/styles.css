@@ -597,3 +597,10 @@ h1, h2, h3, p { margin: 0; }
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
 }
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .use-generated:hover:not(:disabled) { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .inline-btn:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .secret-inline-actions .mk-swap:hover { background: var(--sel-strong); }
+}

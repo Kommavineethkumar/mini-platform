@@ -404,3 +404,8 @@ body {
   .focus > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
   .stage-card.dry-mark { outline-color: Highlight; }
 }
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .sec-btn:hover { background: var(--sel-strong); }
+}

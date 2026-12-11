@@ -739,3 +739,10 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .br-strip-edge > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .br-strip-edge-mark { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; border-radius: var(--r-round); color: var(--info-ink); background: var(--info-wash); }
 .br-strip-edge-n { font-variant-numeric: tabular-nums; }
+
+/* Under a look these controls rest on --fill2, which is a stronger tint than --hover, so their hover read as a fade; hover and checked take a stronger tint of the same ink, in the order rest, hover, checked. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .ask-mark:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .start-scope:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .start-scope[aria-checked="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
+}

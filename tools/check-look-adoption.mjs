@@ -34,7 +34,9 @@
 //        and its size is unknown, so it cannot be clamped. The one wrapper allowed is the CLAMP FORM below.
 //   -sh  box-shadow. FALLBACK is the shadow the rule has today, whole. Not `currentcolor`, `canvas`, `canvastext` or a focus ring (they are
 //        forced-colour or focus paint), and not a hairline ring (`inset 0 0 0 1px var(--hair)`) mixed with a second layer; a ring on its
-//        own is fine. A hook on a rule that has no box-shadow today may add `box-shadow: var(--c-NAME-sh, none)`, and only with `none`.
+//        own is fine. The hook may be followed by accent rail layers that stay literal (`box-shadow: var(--c-card-sh, var(--card-shadow)),
+//        inset 2px 0 0 var(--agent-line)`): each must be one inset layer with no blur and a plain var() colour (isRailLayer), and rule 4
+//        still proves the reduced list is the base's. A hook on a rule that has no box-shadow today may add `box-shadow: var(--c-NAME-sh, none)`, and only with `none`.
 //   -c   background or background-color. FALLBACK is the kit token in FILL_FALLBACKS (tools/look-adoption-fills.mjs), the "Today" column of
 //        spec 2.1: `--c-chip-c` falls back to `var(--fill2)`, `--c-row-sel-c` to `var(--sel)`, and so on, OR an alias of it the app
 //        declares (`var(--tb-pill)` where `--tb-pill: var(--pill)`): every declaration of the alias in the app must end in that token
@@ -92,6 +94,7 @@ import {
   isRadiusFallback,
   isRadiusList,
   localRadiusTokens,
+  isRailLayer,
   isRingLayer,
   PAIRS,
   propertyFits,
@@ -408,6 +411,18 @@ function growable(node) {
   return has("min-height") && !has("height") && !has("block-size");
 }
 
+/**
+ * `box-shadow: var(--c-card-sh, <today's elevation>), inset 2px 0 0 var(--agent-line)`: the hook replaces the elevation layers and the
+ * accent rail or ring layers after them stay, so a look that restyles the card keeps its rail. Only box-shadow, only the -sh slots, and
+ * only layers that isRailLayer accepts; rule 4 still proves that the reduced list is the merge-base's text.
+ */
+function keepsRails(prop, hook, bare) {
+  if (prop !== "box-shadow" || !hook.name.endsWith("-sh") || !bare.startsWith(hook.fallback)) return false;
+  if (!bare.slice(hook.fallback.length).trimStart().startsWith(",")) return false;
+  const layers = topLevel(bare.slice(hook.fallback.length).trimStart().slice(1));
+  return layers.length > 0 && layers.every(isRailLayer);
+}
+
 function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls, profile = "app" }) {
   const out = [];
   const name = hook.name;
@@ -482,7 +497,7 @@ export function checkText({ file, current, base, slots, structure = false, sibli
       for (const p of r.problems) fail(show(node), `declaration "${decl.prop}": ${p}`);
       const bare = stripImportant(r.text);
       for (const hook of r.hooks) {
-        const whole = bare === hook.fallback;
+        const whole = bare === hook.fallback || keepsRails(decl.prop, hook, bare);
         for (const m of checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls, profile })) fail(show(node), `declaration "${decl.prop}": ${m}`);
       }
       if (baseDecls && profile !== "shell") {

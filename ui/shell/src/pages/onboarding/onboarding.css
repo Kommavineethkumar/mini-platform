@@ -50,6 +50,7 @@
 .onb-mode-card { position: relative; border-radius: var(--c-card-r, var(--onb-r-outer)); padding: var(--onb-pad); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); display: flex; flex-direction: column; gap: var(--onb-pad); min-width: 0; }
 .onb-mode-card:hover { box-shadow: var(--c-card-sh, var(--hover-shadow, var(--card-shadow))); }
 .onb-mode-card::after, .onb-engine::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--sys-accent); opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+:root[data-look]:not([data-contrast="more"]) :is(.onb-mode-card:not(.on), .onb-engine:not([aria-checked="true"]):not([aria-disabled="true"])):hover::after { opacity: 0.4; } /* under a look the card shadow is the same at rest and on hover, so hover shows the accent ring part way; a selected card shows it in full; with no look nothing changes */
 .onb-mode-card.on::after, .onb-engine[aria-checked="true"]::after { opacity: 1; }
 .onb-mode-card.on { background: color-mix(in srgb, var(--sys-accent) 4%, var(--raised)); }
 .onb-mode-hit { flex: 1; }

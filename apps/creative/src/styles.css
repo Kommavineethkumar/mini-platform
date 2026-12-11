@@ -88,3 +88,8 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
   .creative-app .lane > ul, .creative-app .people { overflow: visible; }
 }
 @media (prefers-reduced-motion: reduce) { .creative-app .card-tools { transition: none; } }
+
+/* Under a look the one-token fallback var(--row, var(--sel)) read the row height as a colour, so these hovers drew no fill; they take the selection tint they were written to take. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .creative-app .session-open:hover { background: var(--sel); }
+}
