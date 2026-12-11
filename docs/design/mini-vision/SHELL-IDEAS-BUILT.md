@@ -4591,3 +4591,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   is shown. The vision's "This site works best in Chromium" question for a site with no rule (compatibility hints) is not built:
   nothing in the repo knows which sites need which engine. No "Undo for 30 days" (remove the rule instead). Settings' ENG-07
   list does not say which rules skip the question. Not looked at in a running Mini window. BUILD.md's two rows still say Partial.
+
+## Flows ACC-03, ACC-04, ACC-06 and ACC-11: the invite card, what joining did, suggested apps with Add or Skip, the team kit's version (`start.html#flow=ACC-03`, `#flow=ACC-04`, `#flow=ACC-06`, `#flow=ACC-11`; on by default, no Labs entry)
+- Found on main: The door (Labs, `labs.door`, off) already reads the portal's invite preview before Accept and shows a lobby
+  with the required apps after it. With the lab off there was no card before Join, no line for what the template installed,
+  the Managed step listed only Required apps, suggested apps were never offered (the host keeps them, `core:suggestions`,
+  and marks catalog entries `suggested`, but the shell never showed them), and Publish as a team kit had no version.
+- Built, ACC-03: in the connect form (Settings › Accounts › Connect a portal, and first run's account step) an invite shows
+  a "Your invite" card from the pasted text alone: the portal's host, marked "from the invite link" when it came from the
+  link. An invite link carries the portal and a one-time code only, so the organisation, the role and the inviter have no
+  row; the card says plainly that Mini shows them once you join. Nothing is fetched for it. With The door on, the door shows
+  instead. After joining, first run's Managed step says "You joined Acme as Member." (contexts tree) and what the template
+  installed, from the host's existing `catalog.changed` event `{workspace, installed, suggested}` (sent when it applies the
+  template on opening the workspace): "Your organisation's template installed Agent and Team board.", or that it installed
+  no new apps, after a short "Applying…" wait.
+- Built, ACC-04 and ACC-06: beside Required apps, "Suggested apps" lists the template's suggested apps not on this Mac
+  (catalog `suggested` mark, or the event's list), each with Skip (pressed by default) and Add. Add opens the existing
+  install flow (Library's `InstallFlow`: who it is for, then the permission review); closing it leaves the app skipped.
+  Under the list, "Sidebar updated: N apps added (…)" counts the template's installs and the apps added. Outside first run
+  (joined from Settings, then the workspace opened), the main window says the template line once per workspace in a toast,
+  with Review opening the same list in a dialog; the workspaces already told are kept on this device
+  (`mini.joinApps.offered.v1`).
+- Built, ACC-11: Portal's `POST /orgs/{org}/kits` takes no version (it numbers versions itself), so the publish dialog shows
+  the version Portal will assign, read-only, under the kit's name: latest + 1 for a name already published, 1 for a new
+  one, from the same kit list the browse dialog reads. It says why it cannot be typed, that an unchanged republish keeps
+  the old number, and that a retracted name continues its numbering. The request body is unchanged.
+- On by default: all four work fully in the shell, need nothing from the Rust host, send nothing new off the device (the
+  card fetches nothing; the catalog and kit list are reads the Library and the browse dialog already make; an app installs
+  only through the existing flow on the person's Add) and give the agent nothing new.
+- Code: ui/shell/src/state/orgJoin.ts (model), state/orgJoinStore.ts (event tap, offered memory), pages/common/JoinApps.tsx
+  (`JoinResult`, `SuggestedApps`, `JoinAppsDialog`, `JoinAppsMount`), pages/settings/Accounts.tsx (`InviteCardView`),
+  pages/onboarding/index.tsx (Managed step), frame/FrameOverlays.tsx; state/kitActions.ts (`nextKitVersion`,
+  `kitVersionText`), frame/KitDialogs.tsx.
+- Tests: ui/shell/src/state/orgJoin.test.ts, pages/common/JoinApps.ui.test.ts, frame/KitDialogs.ui.test.ts (version).
+- Left: the organisation, role and inviter before Accept by default (the link does not carry them; reading them is a new
+  request to the portal, which The door makes behind its lab); the order and copy of first run's org step (ACC-04's third
+  gap); a typed version for kits (needs a Portal API field). The template's installs are reported only when the host's
+  event arrives; a join whose template has nothing to install or suggest sends no event, and the line then says no apps
+  were installed. Not looked at in a running Mini window. BUILD.md's four rows still say Partial.
