@@ -4,7 +4,7 @@
 //! (`openai_compatible` providers: whisper.cpp's server, faster-whisper-server, LocalAI, …).
 //! The audio arrives base64-encoded in the call, is limited to 25 MB (OpenAI's own limit), and is
 //! sent as `multipart/form-data`. API keys are read from the vault in this process and never leave it.
-use super::{agent_for, route_of, Kind, Provider, MAX_ERROR_BODY};
+use super::{route_of, Kind, Provider, MAX_ERROR_BODY};
 use crate::util::*;
 use base64::Engine;
 use mini_contract::*;
@@ -266,8 +266,9 @@ pub fn parse_response(body: &str) -> MiniResult<String> {
     }
 }
 
-/// Send the request and return the transcript. Blocking: call it from `spawn_blocking`.
-pub fn run(plan: Plan) -> MiniResult<String> {
+/// Send the request with `agent` and return the transcript. Blocking: call it from `spawn_blocking`, and keep the
+/// agent's `Hangup` where the caller waits, so a caller that leaves closes the connection.
+pub fn run(agent: &ureq::Agent, plan: Plan) -> MiniResult<String> {
     let mut b = ureq::http::Request::builder()
         .method("POST")
         .uri(plan.url.as_str())
@@ -279,7 +280,7 @@ pub fn run(plan: Plan) -> MiniResult<String> {
     let req = b
         .body(plan.body)
         .map_err(|e| MiniError::invalid(format!("bad request: {e}")))?;
-    let mut resp = agent_for(&plan.url).run(req).map_err(|e| {
+    let mut resp = agent.run(req).map_err(|e| {
         let code = if matches!(e, ureq::Error::Timeout(_)) {
             ErrorCode::Timeout
         } else {

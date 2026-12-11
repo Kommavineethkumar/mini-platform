@@ -19,6 +19,10 @@ const radios = () => [...dialog().querySelectorAll<HTMLInputElement>('input[type
 const field = () => dialog().querySelector<HTMLInputElement>('input[aria-label="Page range"]')!;
 const buttons = () => [...dialog().querySelectorAll<HTMLButtonElement>(".df button")];
 const button = (name: string) => buttons().find((b) => b.textContent?.trim() === name);
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 const printBtn = () => button("Print")!;
 const type = (text: string) => act(async () => {
   const el = field();
@@ -315,9 +319,9 @@ describe("PrintDialog: not available and failed", () => {
 
   it("cannot save a copy from the old print fallback after Close", async () => {
     await show({ state: { phase: "unavailable" } });
-    const staleSave = button("Save a copy")!;
+    const staleSave = must(button("Save a copy"), "the Save a copy button");
     await act(() => {
-      button("Close")!.click();
+      must(button("Close"), "the Close button").click();
       staleSave.click();
     });
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -325,7 +329,7 @@ describe("PrintDialog: not available and failed", () => {
     await act(() => render(null, host));
     await show({ state: { phase: "unavailable" } });
     await act(() => {
-      const save = button("Save a copy")!;
+      const save = must(button("Save a copy"), "the Save a copy button");
       save.click();
       save.click();
     });

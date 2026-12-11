@@ -104,7 +104,7 @@ impl T {
         let s = json!({ "type": "string" });
         let list = json!({ "type": ["string", "array"] });
         // a pay action that declares where its amount is (TRUST-HOST.md spec 5.8); work.buy.v1 declares nothing
-        let mut pay = action("work.pay.v1", "Pay", "external", json!({ "amount": { "type": ["number", "string"] }, "currency": s, "url": s, "iban": s, "card": s }));
+        let mut pay = action("work.pay.v1", "Pay", "external", json!({ "amount": { "type": ["number", "string"] }, "currency": s, "url": s, "iban": s, "card": s, "routing": s, "sortCode": s }));
         pay["card"] = json!({ "cost": { "money": { "amountFrom": "amount", "currencyFrom": "currency" } } });
         t.install(json!({
             "schema": "mini.app/v1", "id": "dev.test.work", "name": "Work", "version": "1.0.0", "publisher": {"id": "test", "name": "Test"}, "icon": "icon.svg",
@@ -931,6 +931,80 @@ async fn the_host_stains_a_payment_with_a_card_number_the_run_read_on_a_page_by_
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();
     let r = t.invoke("work.pay.v1", pay("4242424242424242"), "run_c").await;
+    assert!(stain_of(r).await.is_null(), "lab off again");
+    t.host.stop().await.unwrap();
+}
+
+/// Labs Stain, bank routing numbers: a page shows a US routing number ("routing number 021000021") and a UK sort code; a
+/// payment that sends either in its routing or sort code field, however spaced, is stained by the host, and the approval
+/// card names it masked only; another routing number, another run, nine digits with no label and anything with the lab
+/// off are not. The index keeps a hash, never the digits, and a routing number can never be swapped (a swap is for an
+/// address).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_stains_a_payment_to_a_routing_number_the_run_read_on_a_page_by_itself() {
+    let t = T::start().await;
+    let page = json!({"url": "https://payroll-help.example/direct-deposit", "page": "Set up the deposit: routing number 021000021, account 4400 1234. UK staff: sort code 12-34-56. Order 011000015."});
+    let stain_of = |r: Value| {
+        let tr = &t;
+        async move {
+            let (_, req) = tr.sh("GET", &format!("/api/v1/requests/{}", r["request"].as_str().expect("a payment asks")), None).await;
+            req["detail"]["stain"].clone()
+        }
+    };
+    let pay = |routing: Value| {
+        let mut p = json!({"amount": 120, "currency": "USD", "url": "https://bank.example/ach"});
+        p.as_object_mut().unwrap().extend(routing.as_object().unwrap().clone());
+        p
+    };
+
+    // With the lab off the host keeps nothing and stains nothing.
+    t.host.set_stain_lab(false).unwrap();
+    t.runs("work.read.v1", page.clone(), "run_off").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_off").await;
+    assert!(stain_of(r).await.is_null(), "lab off");
+    assert!(t.host.stain_origins_dump().is_empty());
+
+    t.host.set_stain_lab(true).unwrap();
+    t.runs("work.read.v1", page.clone(), "run_c").await;
+    // A payment with the page's routing number, written with hyphens, is stained, to the site the payment reaches, and the
+    // value is listed masked, by its last three digits.
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021-000-021"})), "run_c").await;
+    assert_eq!(r["status"], "pending", "{r}");
+    let id = r["request"].as_str().unwrap().to_string();
+    assert_eq!(stain_of(r).await, json!({"from": ["payroll-help.example"], "to": "bank.example", "foundBy": "host", "values": [mark("routing", "•••••• 021", "routing", "payroll-help.example")]}));
+    let c = t.card(&id).await;
+    assert!(c["flags"].as_array().unwrap().contains(&json!("stained")), "{c}");
+    assert_eq!(offer_ids(&c), ["deny", "once"], "{c}");
+    t.refused(&id, json!({"decision": "allow_task"}), "stained").await;
+    let (_, req) = t.sh("GET", &format!("/api/v1/requests/{id}"), None).await;
+    assert!(!req["detail"]["stain"].to_string().contains("021000021"), "the stain never carries the digits: {req}");
+    // Neither the Agent's swap nor the person's takes a routing number: a swap is for an address.
+    let (st, out) = call("POST", format!("{}/api/v1/cap/actions.invoke/swap", t.host.url()), &t.agent, Some(json!({"request": id, "from": "021-000-021", "to": "ada@home.example"}))).await;
+    assert_eq!((st, out["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{out}");
+    let (st, out) = t.sh("POST", &format!("/api/v1/requests/{id}/stain-swap"), Some(json!({"from": "•••••• 021", "to": "ada@home.example"}))).await;
+    assert_eq!((st, out["error"]["detail"]["reason"].as_str()), (400, Some("bad_request")), "{out}");
+    // The sort code the page showed is stained too, listed by its last two pairs.
+    let r = t.invoke("work.pay.v1", pay(json!({"sortCode": "12 34 56"})), "run_c").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("routing", "••-34-56", "sortCode", "payroll-help.example")]));
+    // A routing number the page did not show is not stained, nor nine digits it showed with no label; another run did not
+    // read the page.
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "121000358"})), "run_c").await;
+    assert!(stain_of(r).await.is_null(), "another routing number");
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "011000015"})), "run_c").await;
+    assert!(stain_of(r).await.is_null(), "an order number is no routing number");
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_d").await;
+    assert!(stain_of(r).await.is_null(), "another run");
+    // The index keeps the routing number and the sort code as hashes only, never their digits or the page's text.
+    let dump = t.host.stain_origins_dump();
+    assert_eq!(dump.len(), 2, "{dump:?}");
+    for (_, tok, site) in &dump {
+        assert_eq!(site, "payroll-help.example");
+        assert!(tok.starts_with("routing:") && tok.len() == 72 && !tok.contains("021000021") && !tok.contains("123456"), "{tok}");
+    }
+
+    // Turning the lab off drops it, and the same payment is no longer stained.
+    t.host.set_stain_lab(false).unwrap();
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_c").await;
     assert!(stain_of(r).await.is_null(), "lab off again");
     t.host.stop().await.unwrap();
 }

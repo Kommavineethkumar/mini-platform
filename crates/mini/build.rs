@@ -14,6 +14,8 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=../../assets/brand/mini.ico");
     println!("cargo:rerun-if-changed=../../tools/templates");
+    // The built-in guides (`mini skills get`) are embedded the same way as the templates.
+    println!("cargo:rerun-if-changed=guides");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }

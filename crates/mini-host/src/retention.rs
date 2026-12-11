@@ -182,7 +182,7 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
         doc = json!({ "firstSeenAt": now });
         state.store.kv_set(NS, "preview", &doc)?;
     }
-    let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "heldBackTranscripts": 0 });
+    let mut report = json!({ "at": now, "transcripts": 0, "audit": 0, "requests": 0, "history": 0, "receipts": 0, "heldBackTranscripts": 0 });
     let eff = effective(state);
     let decls = declared(state);
     // Transcripts: the upgrade question and the "keep what exists" answer cover every transcript prefix, built in or declared.
@@ -237,7 +237,9 @@ pub fn sweep(state: &HostState, now: i64) -> MiniResult<Value> {
     } else if app_history > 0 {
         report["history"] = json!(app_history);
     }
-    let total: i64 = ["transcripts", "audit", "requests", "history"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
+    // Invoke receipts (receipts.rs) have their own fixed limits; a retry of a call this old runs as a new call.
+    report["receipts"] = json!(crate::receipts::prune(state, now)?);
+    let total: i64 = ["transcripts", "audit", "requests", "history", "receipts"].iter().map(|k| report[*k].as_i64().unwrap_or(0)).sum();
     if total > 0 {
         let _ = state.store.checkpoint();
     }

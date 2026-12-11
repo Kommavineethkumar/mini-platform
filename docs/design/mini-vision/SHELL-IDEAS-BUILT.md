@@ -3758,3 +3758,43 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   The message itself and the system prompt are not counted (the mock counts items only). The mock's last screen, "Running
   with 6 items…" in the thread once launched, is not added: the run's own live step shows instead. Not looked at in a
   running Mini window.
+
+## What needs you, first (sidebar attention order; core Labs `attention`, off by default)
+
+- Switch: Settings › Labs › What needs you, first (`labs.attention`, signal `labAttention` in state/labSignals.ts), off by
+  default. Shell only: no Rust host, SDK or CONTRACT change, no new capability, nothing sent anywhere and no model asked.
+  The Labs registry entry is the integrator's; until it lands the signal exists and the Lab is not listed.
+- What was there: the Tabs and Stacks lists order rows by recency (or by weight with Gravity), and "unread" is whatever the
+  app publishes in `state.unread`. The shell neither set nor cleared it, so an app could drop the mark while the person was
+  looking at another window, and a run waiting on an approval sat wherever its time put it.
+- Built: four classes per row, most demanding first. `needs`: a run that is not loading (the Agent's "Needs your approval"),
+  a tab whose permission card waits (the `asking` badge), a row a pending, unexpired approval request names, and the chat
+  above a run that waits. `unseen`: a row the shell latched because it finished working, or its app marked it unread, and
+  the person has not looked at it since. `working`: `state.agent`, or `state.loading` on a run, chat, session or task (a
+  plain tab that is loading a page is not work). `idle`: everything else, in the order it has today. Inside a class the
+  newest attention time comes first. Private and redacted rows are always idle and never recorded.
+- The unseen latch: a small ledger of row keys and times (never titles) in `localStorage` under `mini.sidebar.unseen.v1`,
+  one per device, shared by every window. A latched row keeps the existing Unread dot and the word "unread" in its label
+  after its app cleared the mark. It clears only when the row was really seen: the row is on screen (a visible column,
+  the dock or the sidebar panel), Mini's window is visible and focused, Mini is not locked, and the person pressed, typed,
+  scrolled or touched in the last two minutes. The window coming to the front on its own proves nothing. Keys are never
+  dropped because their row is missing (another workspace or a detached window's scope lists other rows); they leave by
+  being seen, by age (14 days unseen, 24 hours working) or by the 200-key cap.
+- Where it shows: the Thread layout's Tabs and Stacks lenses and the Stacks layout. Tabs: after Gravity's weight sort, so
+  attention tiers first and weight or recency inside the idle tier; a tab folded into Earlier today or sunk to Later comes
+  back onto the list while it calls for the person. Stacks: the pile holding the most demanding row first, and that row
+  first inside its pile and among the loose tabs. The Day lens is a timeline and keeps its order.
+- Never under the pointer: while the pointer is over the sidebar's list, the focus is inside it or a sidebar row is being
+  dragged, drawn rows keep the class they had; the order follows again 1.5 s after all three have left. Rows new to the
+  list take their class at once.
+- Locked or presenting: every row reads as idle, the order is today's, and nothing is counted as seen.
+- Known limits: "on screen" is read from the layout, so a row counts as seen when its app's pane is visible even if a
+  palette or sheet covers it or the message is scrolled out of view. Input inside an app frame reaches the shell only as a
+  window blur with the document still focused, which counts once as presence; someone typing in a pane for more than two
+  minutes without touching the shell reads as away, and a row finishing in another visible pane keeps its dot until the
+  next press in Mini's own chrome. It fails toward "still unread". The palette, the Island and the Inbox are not reordered.
+- Code: state/attention.ts (classes, the ledger step, the lifts; pure), state/attentionStore.ts (the ledger in storage,
+  scans, the seen gate, `attendedEntries`, `attentionLookup`), state/threadModel.ts (`onScreenKeys`),
+  frame/sidebar/attentionHold.ts (the hold), frame/sidebar/Thread.tsx and Stacks.tsx (the lifts), frame/Sidebar.tsx (wiring).
+  Tests: state/attention.test.ts, state/attentionStore.test.ts, state/threadModel.test.ts,
+  frame/sidebar/attention.ui.test.ts.

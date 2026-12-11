@@ -103,6 +103,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `description?` | `string` | One or two sentences for the Library. |
 | `icon?` | `string` | Path of an SVG in the package. |
 | `category?` | `string` | `browser`, `agent`, `developer`, `productivity`, `communication`, `data`, `admin`, `other`. |
+| `audience?` | `"any" \| "person"` |  |
 | `entry` | `{ ui?: string; worker?: string; }` | Package paths of the UI entry and the worker. |
 | `views` | `ViewDef[]` | The screens of the app; the first is the main view. |
 | `actions` | `ActionDef[]` | The typed functions the app offers. |
@@ -112,7 +113,7 @@ The Vite preset (`defineMiniApp`) validates the manifest at build time (id, vers
 | `needsComputer?` | `boolean` | The app needs a computer: a large screen and a keyboard. Leave it out (or `false`) unless the app plainly cannot work on a small screen. With the shell at phone widths (`labs.phoneshell`) on, its panes are left out of stepping there, with a line saying why and that a wider window shows them; at other widths, or with the lab off, it changes nothing. CONTRACT § 2. |
 | `minHost?` | `string` | The oldest Mini this app works with (semver, inclusive). An older Mini refuses the install. |
 | `maxHost?` | `string` | The newest Mini this app works with (semver, inclusive). A newer Mini refuses the install. |
-| `dataVersion?` | `number` | The shape of the stored data this version reads (whole number, default 0). See [Moving your data to a new shape](#moving-your-data-to-a-new-shape). |
+| `dataVersion?` | `number` | The shape of the app's `storage.kv` data this version reads, a whole number (default 0). Raising it makes the host call the worker's `migrateData` export with `{ from, to }` once per workspace before the new version opens; needs `entry.worker`. The data is shared by every place the app is installed, so it is migrated once per app. A version with a lower number than the data is in is refused, and an older install elsewhere does not open until updated. See developer/manifest.md § Moving your data to a new shape. |
 | `hostApi?` | `string` | Supported Mini versions (Rust semver requirement). |
 | `orgSettings?` | `OrgSettingDef[]` | Settings org admins configure for the app (org → workspace → project); see PORTAL_API § App configuration. |
 | `widgets?` | `WidgetDef[]` | Widgets for the Dashboard (CONTRACT § 3.7). |
@@ -226,11 +227,13 @@ the installed copy stays and the history says why.
 | `slots` | `Slot[]` | Where the view may live. |
 | `default?` | `Slot` | Where it opens by default. |
 | `keepAlive?` | `boolean` | New: never discard this view's frame while hidden. |
+| `outsideLinks?` | `boolean` | New: a `mini://open` link clicked outside Mini may open this view. Off when absent. |
 <!-- sdk:end -->
 
 - `slots` must come from `full-page`, `pane`, `dock`, `sidebar-panel`, `topbar-island`, `window`. An unknown slot is an install error.
 - The first view (`views[0]`) is the app's **main view**: the shell opens it when someone clicks the app, and it answers UI actions that name no view.
 - `keepAlive: true` (**New**) opts a view out of being discarded while hidden. The shell keeps up to `core.frames.keepAlive` (default 6) hidden frames and discards the least recently used one, after sending it `lifecycle {state: "discarding"}` and waiting 300 ms. Use it for views that cannot rebuild their state: a terminal session, a running recording. Most views should not.
+- `outsideLinks: true` (**New**) lets a `mini://open?app=<id>&view=<view>` link that someone clicked outside Mini (in a browser, a mail, a chat) open this view. Without it such a link opens nothing and the person is told why; the same link pasted into Mini's search still works. Opt in only a view that treats its link params as a place to show: a link from outside is text from a stranger, so the view must not write, send, delete, spend or reveal anything because of it, and must cope with ids that do not exist. Only the params listed for the app in the shell reach the view.
 - A view in `topbar-island` is a small card in the top band. Only `dev.mini.island` (and, until it is migrated away, `dev.mini.voice-island`) may take over the whole band.
 - `provides` and `consumes` (**New**, both optional) declare an interface between apps, each entry `{id, version, features?}` or `{id, range, optional?, features?}`; see `docs/INTEGRATION.md` (how Mini apps work together). A host that does not know them ignores them.
 
@@ -249,6 +252,8 @@ the installed copy stays and the history says why.
 | `timeoutMs?` | `number` | Per-call timeout for worker handlers (default 30000, at most 600000). |
 | `view?` | `string` | The view that answers a `handler: "ui"` action (a view id; CONTRACT § 5). The shell asks that view's frame first. |
 | `reads?` | `"sealed"` | `"sealed"`: returns the person's sealed content; CLI, MCP and cross-app callers need an approval (D7). |
+| `card?` | `ActionCardHint` | Hints for the approval card (TRUST-SPEC.md 5.8, TRUST-HOST.md Part 2). All optional; the host states the cells. |
+| `preview?` | `ActionPreviewText` | What the action would do, as one sentence with `{key}` placeholders from its input, drawn by the shell from what was typed (never by running the app). Optional; invalid ones are ignored. See `./actionPreview` and CONTRACT § 3 "Action previews". |
 <!-- sdk:end -->
 
 - `id` looks like `name.verb.v1`: at least three dot-separated parts, the last starting with `v`. Ids are unique across **all installed apps** (`conflict`, `action_id_taken`), so prefix them with something yours: `water.log.v1`, not `log.v1`. A breaking change gets a new version (`water.log.v2`); keep `v1` working for callers that still use it.
@@ -262,7 +267,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `CapabilityId` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -288,6 +293,7 @@ the installed copy stays and the history says why.
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
 | `browser.data` | none | First-party Browser app |
+| `host.desktop` | `apps`: 1 to 20 bundle ids of the programs it may read and press in (`"com.apple.Notes"`); no wildcard, and terminals, password managers and system sign-in windows are refused | Install review, the Labs switch "Hands on the desk", then a request on every use (macOS only) |
 
 Details and examples for each are in the [Capabilities guide](capabilities.md).
 
@@ -452,6 +458,8 @@ A value of the wrong type, or a key you did not declare, is refused. See [Storag
 | `view?` | `string` | Or open this own view with `params: {intent, data}`. |
 | `map?` | `Record<string, unknown>` | Input key → "$.path" into data, a template "{$.title}\n{$.url}", or a literal. |
 | `schemes?` | `string[]` | Only for data with a url: the URL schemes taken (["file"]). Empty: any. |
+| `types?` | `string[]` |  |
+| `extensions?` | `string[]` |  |
 <!-- sdk:end -->
 
 ```json

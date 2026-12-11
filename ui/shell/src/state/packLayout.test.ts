@@ -73,7 +73,7 @@ describe("a pack's layout", () => {
 
   it("is given by every built-in pack", () => {
     expect(Object.fromEntries(BUILTIN_PACKS.map((p) => [p.id, p.layout.sidebar]))).toEqual({
-      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "rail", pencil: "full", poster: "full", matte: "rail", tint: "full",
+      night: "rail", shapes: "full", spine: "rail", pearl: "rail", dial: "rail", pencil: "full", poster: "full", matte: "rail", tint: "full", mist: "full",
     });
   });
 });

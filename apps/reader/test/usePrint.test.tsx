@@ -6,7 +6,10 @@ import type { PdfDocument } from "../src/pdf";
 import { usePrint, type PrintInput, type PrintJob } from "../src/view/usePrint";
 import * as engine from "../src/view/print";
 
-vi.mock("../src/view/print", async (orig) => ({ ...(await orig<typeof import("../src/view/print")>()), clearPrint: vi.fn() }));
+vi.mock("../src/view/print", async (orig) => {
+  const actual = await orig<typeof import("../src/view/print")>();
+  return { ...actual, clearPrint: vi.fn(actual.clearPrint) };
+});
 
 type Result = "printed" | "cancelled" | "unavailable";
 interface Call {
@@ -120,6 +123,24 @@ describe("usePrint", () => {
     await run(() => out.cancel());
     expect(out.state).toEqual({ phase: "idle" });
     expect(calls[0].o.cancelled()).toBe(true);
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
+  it("Cancel removes print output and releases a pending PDF page read", async () => {
+    const getPage = vi.fn(() => new Promise(() => {}));
+    const doc = { getPage } as unknown as PdfDocument;
+    let finished = false;
+    const realPrint: typeof engine.printPages = (...args) => engine.printPages(...args).then((result) => {
+      finished = result === "cancelled";
+      return result;
+    });
+    await show({ doc, print: realPrint });
+    await run(() => out.start([1]));
+    expect(getPage).toHaveBeenCalledExactlyOnceWith(1);
+    expect(document.querySelector(".print-root")).not.toBeNull();
+    await run(() => out.cancel());
+    expect(document.querySelector(".print-root")).toBeNull();
+    await vi.waitFor(() => expect(finished).toBe(true));
     expect(onDone).not.toHaveBeenCalled();
   });
 

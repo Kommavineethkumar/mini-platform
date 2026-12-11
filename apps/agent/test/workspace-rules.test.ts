@@ -40,14 +40,14 @@ describe("workspace-wide permission rules", () => {
 
   it("gives a run its own rules, then the workspace's, each once", () => {
     const own = [rule("c1", "allow", "notes.*", "chat")];
-    expect(withWorkspaceRules(own, [rule("w1", "deny")])!.map((r) => r.id)).toEqual(["c1", "w1"]);
-    expect(withWorkspaceRules(withWorkspaceRules(own, [rule("w1", "deny")]), [rule("w1", "deny")])!.map((r) => r.id)).toEqual(["c1", "w1"]);
+    expect(withWorkspaceRules(own, [rule("w1", "deny")])?.map((r) => r.id)).toEqual(["c1", "w1"]);
+    expect(withWorkspaceRules(withWorkspaceRules(own, [rule("w1", "deny")]), [rule("w1", "deny")])?.map((r) => r.id)).toEqual(["c1", "w1"]);
     expect(withWorkspaceRules(undefined, [])).toBeUndefined();
     expect(withWorkspaceRules(own, [])).toEqual(own);
   });
 
   it("gives a narrowed run the workspace's ask and deny rules but not its allow rules", () => {
-    expect(withWorkspaceRules([], [rule("w1", "allow"), rule("w2", "ask"), rule("w3", "deny")], true)!.map((r) => r.id)).toEqual(["w2", "w3"]);
+    expect(withWorkspaceRules([], [rule("w1", "allow"), rule("w2", "ask"), rule("w3", "deny")], true)?.map((r) => r.id)).toEqual(["w2", "w3"]);
     expect(withWorkspaceRules(undefined, [rule("w1", "allow")], true)).toBeUndefined();
   });
 

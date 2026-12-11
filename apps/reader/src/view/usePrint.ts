@@ -49,7 +49,9 @@ export function usePrint(input: PrintInput): PrintJob {
 
   // start, cancel and reset keep one identity for the hook's life: they read only refs (the latest input) and setState.
   const cancel = useCallback(() => {
+    const wasPreparing = running.current !== null;
     halt();
+    if (wasPreparing) clearPrint();
     if (mounted.current) setState({ phase: "idle" });
   }, [halt]);
 
@@ -89,8 +91,8 @@ export function usePrint(input: PrintInput): PrintJob {
   const first = useRef(true);
   useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
+    if (!running.current) clearPrint();
     cancel();
-    clearPrint();
   }, [input.generation, input.doc === null]);
 
   useLayoutEffect(() => {

@@ -286,7 +286,7 @@ button, input, textarea, select {
 .mono, code, kbd, samp, pre { font-family: var(--mono); letter-spacing: 0; font-variant-numeric: tabular-nums; font-feature-settings: var(--mono-features); }
 .num, time, .tbl td, .kbd, progress, [role="progressbar"] { font-variant-numeric: tabular-nums; }
 .num { letter-spacing: -.01em; }
-.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--muted)}
+.cap{font-size:var(--fs-meta);line-height:calc(14px * var(--text-scale));letter-spacing:.06em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted)}
 .muted{color:var(--muted)}
 .faint{color:var(--faint)}
 .t-head{font-family:var(--font-display);font-size:var(--fs-head);font-weight:650;letter-spacing:var(--track-head);line-height:var(--lh-tight)}
@@ -354,27 +354,27 @@ button, input, textarea, select {
    size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
    field still works, and no size of text is clipped. */
 .ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
-.row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--r-sm);color:var(--ink);font-size:var(--fs-body)}
+.row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--c-row-r, var(--r-sm));color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sec{font-size:var(--fs-meta);font-weight:600;color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
+.sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
-.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:7px;border:0;background:var(--pill);box-shadow:var(--pill-shadow);font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, 7px);border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
-.btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
-.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--r-md)}
+.btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
+.btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
 .btn:disabled{opacity:.45}
-.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
+.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
-.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
-.dark .inp{box-shadow:0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25)}
+.inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
+.dark .inp{box-shadow:var(--c-field-sh, 0 0 0 1px var(--hair2),inset 0 1px 0 rgba(0,0,0,.25))}
 .inp::placeholder{color:var(--faint)}
 .lbl{font-size:var(--fs-sm);font-weight:600;color:var(--ink);display:block;margin-bottom:5px}
 .hint{font-size:var(--fs-sm);color:var(--muted);margin-top:4px}
-.card{background:var(--raised);border-radius:var(--r-xl);box-shadow:var(--card-shadow)}
+.card{background:var(--c-card-c, var(--raised));border-radius:var(--c-card-r, var(--r-xl));box-shadow:var(--c-card-sh, var(--card-shadow))}
 .tbl-fit{display:contents}
 .tbl-fit[data-wide]{display:block;max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
 .tbl-fit[data-more-x="end"]{-webkit-mask-image:linear-gradient(to right,black calc(100% - 28px),transparent);mask-image:linear-gradient(to right,black calc(100% - 28px),transparent)}
@@ -383,7 +383,7 @@ button, input, textarea, select {
 :root[data-contrast="more"] .tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}
 @media (forced-colors:active){.tbl-fit[data-more-x]{-webkit-mask-image:none;mask-image:none}}
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
-.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:600;color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
+.tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
@@ -398,7 +398,7 @@ button, input, textarea, select {
 a{color:var(--link)}a:hover{color:color-mix(in srgb,var(--link) 80%,var(--ink))}
 
 button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit; text-rendering: inherit; -webkit-font-smoothing: inherit; font-kerning: normal; font-feature-settings: var(--font-features); }
-.btn:hover:not(:disabled) { box-shadow: var(--hover-shadow); }
+.btn:hover:not(:disabled) { box-shadow: var(--c-btn-hov-sh, var(--hover-shadow)); }
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
@@ -412,7 +412,7 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .ib.mini-ib[data-active], .ib.mini-ib[data-active]:hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .ib.mini-ib[data-active]:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
 .ib.mini-ib:disabled { opacity: .4; }
-.row:hover { background: var(--hover); }
+.row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .tbl tbody tr:hover td { background: var(--hover); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
@@ -607,15 +607,16 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-sheet .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; }
 
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
-.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--r-md); background: var(--fill2); flex: none; isolation: isolate; }
-.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--r-sm); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
+.mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
+.mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
   background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
-.mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--pill-shadow);
+.mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
-.dark .mini-seg .thumb { background: #26262b; }
+.dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
+@media (forced-colors: active) { .dark .mini-seg .thumb { background: #26262b; /* style-ok: restores the dark thumb under forced colours */ } }
 .mini-seg:not(.ready) .thumb { transition: none; }
 /* The strip keeps one line however many tabs it holds: it scrolls sideways (no bar: the cut edge fades, see
    useScrollEdges) and a long label ends in an ellipsis. The hairline is an inset shadow with 1px of padding where the
@@ -776,6 +777,9 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    checkbox, radio and switch draw their own box, so the ring goes on the box their hidden input stands for. */
 .btn:focus-visible, .ib:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* The checkbox box: ring and ticked state as classes (theme format 2, K1), the values it used to carry inline. */
+.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-check > .box[data-checked] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-sheet:focus-visible, .mini-dialog:focus-visible { outline: none; }
 .mini-sheet .dh .tt:focus, .mini-dialog .dh .tt:focus { outline: none; }
@@ -1065,4 +1069,27 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .ns-orb { width: 36px; height: 36px; border-radius: 9px; background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); display: grid; place-items: center; color: var(--muted); flex: none; }
 @media (forced-colors: active) {
   .ns-glass-card, .ns-composer, .ns-pill, .ns-orb { border: 1px solid ButtonText; box-shadow: none; background: Canvas; color: CanvasText; }
+}
+
+/* Inline styles that became classes (theme format 2, K1): the same values as before, so a kit with no look draws as it did. */
+.mini-badge { border-radius: var(--c-badge-r, var(--r-sm)); }
+.mini-badge:not([data-kind]) { background: var(--c-badge-c, var(--fill2)); color: var(--muted); }
+.mini-tile { display: inline-flex; align-items: center; justify-content: center; color: var(--ink); background: var(--c-tile-c, var(--raised)); border-radius: var(--c-tile-r, 8px); box-shadow: var(--c-tile-sh, var(--pill-shadow)); }
+.mini-tile[data-tone="accent"] { color: var(--accent-text); background: var(--c-tilea-c, var(--fill2)); box-shadow: var(--c-tilea-sh, none); }
+.mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
+.mini-group { background: var(--c-group-c, var(--fill)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, none); }
+@media (forced-colors: active) { .mini-group { border: 1px solid ButtonText; } }
+
+/* The look's additive rules (spec 2.1 rows 1, 2, 29 to 31, 42; 2.2): gated by a mark, never under forced colours or more contrast.
+   They come last in the file, so nothing here outranks the forced-colours blocks above. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button { border-radius: var(--r-pill); padding: 8px 12px; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs .bar { display: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs { box-shadow: none; }
+  :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button[aria-selected="true"] { background: var(--c-tab-sel-c); font-weight: 600; }
+  :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
+  :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
+  :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }
 }

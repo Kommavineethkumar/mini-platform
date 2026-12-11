@@ -5,8 +5,8 @@
    a tone uses the status washes Pill uses, at full ink (the count and × are not dimmed on a wash: they would miss 4.5:1). */
 .chip.mini-chip {
   height: auto; min-height: var(--hit-sm); max-width: 100%; box-sizing: border-box; flex: none;
-  padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--r-sm);
-  background: var(--fill2); color: var(--ink);
+  padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--c-chip-r, var(--r-sm));
+  background: var(--c-chip-c, var(--fill2)); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body);
   vertical-align: middle;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
@@ -82,6 +82,12 @@ button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active,
 
 @media (prefers-reduced-motion: reduce) {
   .chip.mini-chip, .mini-chip-main, .mini-chip-x { transition: none; }
+}
+/* The look's chip rules (spec 2.1 rows 23 and 24): chips with no tone that are not pressed (the "on" test of the rules above), gated by
+   a mark, never under forced colours or more contrast. They sit before the forced-colours block below. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look~="chip-sh"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) { box-shadow: var(--c-chip-sh); }
+  :root[data-look~="chip-glyph"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) > svg, :root[data-look~="chip-glyph"]:not([data-contrast="more"]) .chip.mini-chip:not([data-tone]):not(:is([aria-pressed="true"], [data-pressed])) .mini-chip-body > svg { color: var(--c-chip-glyph-c); }
 }
 @media (forced-colors: active) {
   /* tokens.css borders .chip here; this file's `border: 0` is more specific, so the edge is restated. */

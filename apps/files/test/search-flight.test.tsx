@@ -7,7 +7,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { App } from "../src/App";
 
-type Res = { results: { path: string; kind: string; size: number }[] };
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+};
+
+type Res = { results: { path: string; kind: string; size: number }[]; truncated?: boolean };
 const pending: { query: string; ok: (r: Res) => void; fail: (e: Error) => void }[] = [];
 const apiMocks = vi.hoisted(() => ({
   list: vi.fn(async () => ({ path: "", entries: [{ path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false }] })),
@@ -121,4 +126,140 @@ it("does not offer the old file as a match while a new query is pending or fails
   await act(async () => { pending[2]?.ok({ results: [] }); await vi.advanceTimersByTimeAsync(0); });
   expect(host.textContent).toContain("No matches");
   expect(host.textContent).not.toContain("Fixture search unavailable");
+});
+
+it("retries a failed Files search without changing the query", async () => {
+  await type("draft");
+  await wait(300);
+  await act(async () => { pending[0]?.fail(new Error("Fixture scan failed")); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("Fixture scan failed");
+  const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
+  if (!retry) throw new Error("expected the Retry search button");
+  await act(() => { retry.click(); retry.click(); });
+  expect(input().value).toBe("draft");
+  expect(host.textContent).toContain("Searching files");
+  expect(host.textContent).not.toContain("Fixture scan failed");
+  await wait(300);
+  expect(apiMocks.search.mock.calls).toEqual([["draft", ""], ["draft", ""]]);
+  await act(async () => { pending[1]?.ok(hit("draft.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["draft.md"]);
+  expect(peak).toBe(1);
+});
+
+it("says when a Files search stopped before checking all possible matches", async () => {
+  await type("limited-empty");
+  await wait(300);
+  await act(async () => { pending[0]?.ok({ results: [], truncated: true }); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("No matches in the files checked");
+  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+
+  await type("limited-with-results");
+  await wait(300);
+  await act(async () => { pending[1]?.ok({ ...hit("one-match.md"), truncated: true }); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["one-match.md"]);
+  expect(host.textContent).toContain("Search was incomplete. Try searching a smaller folder.");
+
+  await type("complete-empty");
+  await wait(300);
+  await act(async () => { pending[2]?.ok({ results: [], truncated: false }); await vi.advanceTimersByTimeAsync(0); });
+  expect(host.textContent).toContain("No matches");
+  expect(host.textContent).not.toContain("in the files checked");
+  expect(host.textContent).not.toContain("Search was incomplete");
+});
+
+it("searches Files only after the input method commits the text", async () => {
+  const field = input();
+  const compose = (name: "compositionstart" | "compositionend") =>
+    act(() => { field.dispatchEvent(new CompositionEvent(name, { bubbles: true })); });
+  await compose("compositionstart");
+  await type("sh");
+  await wait(400);
+  expect(searched()).toEqual([]);
+  await type("資料");
+  await act(() => {
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true }));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", isComposing: true, bubbles: true }));
+  });
+  expect(field.value).toBe("資料");
+  await wait(400);
+  expect(searched()).toEqual([]);
+  await compose("compositionend");
+  await wait(300);
+  expect(searched()).toEqual(["資料"]);
+  await act(async () => { pending[0]?.ok(hit("資料.md")); await vi.advanceTimersByTimeAsync(0); });
+  expect(names()).toEqual(["資料.md"]);
+});
+
+it.each(["quick filter", "Escape"])("retires old Files search rows when clearing with %s", async action => {
+  await type("retired");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("retired.md")); });
+  const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'));
+  const filter = must([...host.querySelectorAll<HTMLButtonElement>(".quick-filters button")].find(b => b.textContent === "Files"));
+  expect(old.textContent).toContain("retired.md");
+  apiMocks.read.mockClear();
+  await act(() => {
+    if (action === "quick filter") filter.click();
+    else input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(input().value).toBe("");
+  expect(names()).toEqual(["README.md"]);
+  await type("current");
+  await wait(300);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => must(host.querySelector<HTMLButtonElement>('[role="option"]')).click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
+});
+
+it("requires a fresh Files result when the query changes away and back before repaint", async () => {
+  await type("same");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("previous.md")); });
+  const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'));
+  apiMocks.read.mockClear();
+  await act(() => {
+    for (const value of ["elsewhere", "same"]) {
+      input().value = value;
+      input().dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    old.click();
+  });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(names()).toEqual([]);
+  await wait(300);
+  expect(searched()).toEqual(["same", "same"]);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => must(host.querySelector<HTMLButtonElement>('[role="option"]')).click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
+});
+
+it("does not open an old folder's Files search result while navigating", async () => {
+  const folder = { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false };
+  apiMocks.list.mockResolvedValueOnce({ path: "", entries: [folder] });
+  await act(() => render(<App key="folder-search" />, host));
+  await wait(0);
+  apiMocks.list.mockResolvedValueOnce({ path: "docs", entries: [] });
+  await act(async () => must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result").click());
+  await type("target");
+  await wait(300);
+  await act(async () => { pending[0]?.ok(hit("docs/old.md")); });
+  const old = must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result");
+  expect(old.textContent).toContain("old.md");
+  let opened!: (value: { path: string; entries: typeof folder[] }) => void;
+  const opening = new Promise<{ path: string; entries: typeof folder[] }>(resolve => { opened = resolve; });
+  apiMocks.list.mockReturnValueOnce(opening);
+  apiMocks.read.mockClear();
+  const root = must(host.querySelector<HTMLButtonElement>('nav[aria-label="Breadcrumbs"] button'), "the root breadcrumb");
+  await act(() => { root.click(); old.click(); });
+  expect(apiMocks.read).not.toHaveBeenCalled();
+  expect(names()).not.toContain("old.md");
+  await act(async () => { opened({ path: "", entries: [folder] }); await opening; });
+  await wait(0);
+  await wait(300);
+  expect(apiMocks.search.mock.calls).toEqual([["target", "docs"], ["target", ""]]);
+  await act(async () => { pending[1]?.ok(hit("current.md")); });
+  await act(() => must(host.querySelector<HTMLButtonElement>('[role="option"]'), "a search result").click());
+  expect(apiMocks.read).toHaveBeenCalledExactlyOnceWith("current.md");
 });

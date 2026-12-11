@@ -124,6 +124,8 @@ export interface Settings {
   labsLens: boolean;
   /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
   labsExtHole: boolean;
+  /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
+  labsDesignPick: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -146,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
   labsLens: false,
   labsExtHole: false,
+  labsDesignPick: false,
 };
 
 export const KV = {

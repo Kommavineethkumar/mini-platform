@@ -56,7 +56,8 @@ import { calculate, type CalcResult } from "../state/calc";
 import { matchQuicklinks, parseQuicklinks, QUICKLINKS_KEY, type Quicklink, type QuicklinkMatch } from "../state/quicklinks";
 import { botPictures, clearBotPictures, loadBotPictures } from "../state/botPictures";
 import { CROSS_MIN_CHARS, botTriggerInput, checkHit, currentHits, failureNotice, hitTarget, matches, searchWorkspace, type CrossHit, type CrossKind, type CrossResult } from "../state/crossSearch";
-import { openUrl } from "../state/openUrl";
+import { openLink, openUrl } from "../state/openUrl";
+import { LINK_GROUP_KEY, LINK_GROUP_TITLE, LINK_MISS_ID, LINK_ROW_ID, linkRow } from "./palette/linkRow";
 import { readSetting } from "../state/store";
 import { entries as sidebarEntries } from "../state/sidebar";
 import { sidebarCommand } from "./sidebar/commands";
@@ -460,6 +461,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if (pastedAction) return { id: `${PASTED_ID}${pastedAction.id}`, kind: "action", title: `Run the pasted line: ${pastedAction.title}`, sub: pastedAction.appName ? `${pastedAction.id} · ${pastedAction.appName}` : pastedAction.id, icon: "term", data: pastedAction };
     return { id: PASTED_MISS_ID, kind: "view", title: pasted.error ?? `No app in Mini offers ${pasted.actionId}`, sub: "From a pasted line. Nothing runs.", icon: "term", data: {} };
   }, [pasted, pastedAction]);
+  // A Mini deep link in the field (`mini://open?app=…`, state/openLink.ts): one leading row that opens what it names,
+  // or says why Mini cannot use it. Not a lab: a link a teammate sent has to open.
+  const installedApps = appById.value;
+  const linkItem = useMemo<PaletteItem | null>(() => (locked ? null : linkRow(q, installedApps)), [locked, q, installedApps]);
   // In-window ⇧⌘K (lab on): the bar for the whole window, not a pane: window-centred, no app leads, the window dims as
   // today. Tab with nothing typed brings it down onto the focused pane.
   const wholeWindow = barOn && barWholeWindow.value;
@@ -698,14 +703,17 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     if ("sel" in ranked && ranked.sel?.length) lead.push({ kind: "agent", key: SELECTION_GROUP_KEY, title: "With the selected text", items: ranked.sel });
     if ("pinned" in ranked && ranked.pinned?.length) lead.push({ kind: ranked.pinned[0]!.kind, key: PINNED_GROUP_KEY, title: "Pinned", items: ranked.pinned });
     // A pasted call line leads everything: the field holds a command, not a search.
-    const pastedLead: PaletteGroup[] = pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
+    // So does a Mini link: the field holds a place to go.
+    const pastedLead: PaletteGroup[] = linkItem
+      ? [{ kind: linkItem.kind, key: LINK_GROUP_KEY, title: LINK_GROUP_TITLE, items: [linkItem] }]
+      : pastedRow ? [{ kind: pastedRow.kind, key: PASTED_GROUP_KEY, title: "From a pasted line", items: [pastedRow] }] : [];
     const at = gs.findIndex((g) => g.kind !== "calc" && g.kind !== "quicklink");
     const out = !lead.length ? [...pastedLead, ...gs] : [...pastedLead, ...(at < 0 ? [...gs, ...lead] : [...gs.slice(0, at), ...lead, ...gs.slice(at)])];
     // Opened from the toast's Undo: that undo leads, so it is the row the bar opens on.
     const asked = undoAsk !== null ? out.findIndex((g) => g.key === UNDO_GROUP_KEY && g.items[0]?.id === `${UNDO_PREFIX}${undoAsk}`) : -1;
     const first = asked > 0 ? out[asked] : undefined;
     return first ? [first, ...out.slice(0, asked), ...out.slice(asked + 1)] : out;
-  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, undoAsk]);
+  }, [ranked, q, ownLead, paneApp, usage, reelFocus, pastedRow, linkItem, undoAsk]);
 
   // Where the bar opens (lab on): over the focused pane, read from its box on screen; window-centred (null) without a
   // pane on screen or when the pane is too narrow (`BAR_MIN_PANE`). It follows focus, layout and window size.
@@ -1082,6 +1090,15 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // A pasted line Mini cannot use: nothing runs.
     if (item.id === PASTED_MISS_ID) { setSaid("Nothing runs from that line."); return; }
+    // A Mini link: open what it names (the main window does the opening), or nothing when Mini cannot use it.
+    if (item.id === LINK_MISS_ID) { setSaid("Nothing opens from that link."); return; }
+    if (item.id === LINK_ROW_ID) {
+      const url = (item.data as { url: string }).url;
+      close();
+      if (standalone) dispatchPalettePayload({ kind: "openUrl", url });
+      else openLink(url);
+      return;
+    }
     switch (item.kind) {
       case "action": {
         const a = item.data as ActionInfo;
@@ -1285,7 +1302,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       ? "copy"
       : barOn && undoOfItem(cur)
         ? "undo"
-      : cur?.id === PASTED_MISS_ID
+      : cur?.id === PASTED_MISS_ID || cur?.id === LINK_MISS_ID
         ? "do nothing"
         : isPastedRow(cur?.id)
           ? "check, then confirm"

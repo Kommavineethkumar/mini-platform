@@ -4,7 +4,7 @@ export type BgState = "running" | "exited" | "killed" | "timed_out" | "lost";
 export interface BgTask { taskId: string; runId: string; command: string; state: BgState; outputCursor: number; exitCode?: number; tail: string; notified?: boolean }
 export interface BgStatus { state: Exclude<BgState, "lost">; exitCode?: number; startedAt: number; endedAt?: number }
 export interface BgRead { data: string; cursor: number; truncatedBefore: boolean }
-export interface BgStart { command: string; args?: string[]; cwd?: string }
+export interface BgStart { command: string; args?: string[]; cwd?: string; timeoutMs?: number }
 export const BG_NAMES = new Set(["bash_background", "task_output", "task_wait", "task_kill"]);
 export const BG_SPECS: ToolSpec[] = [
   { name: "bash_background", description: "Start an allow-listed command in the background. Supply executable and arguments separately.", inputSchema: { type: "object", properties: { command: { type: "string", minLength: 1 }, args: { type: "array", items: { type: "string" } }, cwd: { type: "string" } }, required: ["command"] } },

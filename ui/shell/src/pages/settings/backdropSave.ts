@@ -3,7 +3,7 @@
 // person's own, with the new backdrop, and chooses it. Either way the file goes through every check a theme file meets
 // (state/themePack.ts), so the editor cannot write what an imported file could not.
 import { backdropFile, type PackBackdrop } from "../../state/backdrop";
-import { PACK_NAME_MAX, USER_PACKS_LS, addUserPack, allPacks, isUserPack, packFile, userPacks, type PackResult, type ThemePack } from "../../state/themePack";
+import { PACK_NAME_MAX, USER_PACKS_LS, USER_PACKS_V2_LS, addUserPack, allPacks, isUserPack, packFile, userPacks, type PackResult, type ThemePack } from "../../state/themePack";
 
 const ID_MAX = 31;
 
@@ -26,12 +26,15 @@ export function withBackdrop(pack: ThemePack, backdrop: PackBackdrop, rename?: {
   return { kind: "pack", theme };
 }
 
-/** Whether every pack of the person's own is in this device's storage now. Saving keeps a pack for this window even when storage refuses it (private mode, full disk). */
+/** Whether every pack of the person's own is in this device's storage now: format 1 packs under `USER_PACKS_LS`, format 2 packs under `USER_PACKS_V2_LS`. Saving keeps a pack for this window even when storage refuses it (private mode, full disk). */
 export function packsKept(): boolean {
   try {
-    const stored: unknown = JSON.parse(localStorage.getItem(USER_PACKS_LS) ?? "[]");
-    if (!Array.isArray(stored)) return false;
-    const ids = new Set(stored.map((f: unknown) => (f && typeof f === "object" ? ((f as { theme?: { id?: unknown } }).theme?.id) : undefined)));
+    const ids = new Set<unknown>();
+    for (const key of [USER_PACKS_LS, USER_PACKS_V2_LS]) {
+      const stored: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+      if (!Array.isArray(stored)) return false;
+      for (const f of stored) ids.add(f && typeof f === "object" ? ((f as { theme?: { id?: unknown } }).theme?.id) : undefined);
+    }
     return userPacks.value.every((p) => ids.has(p.id));
   } catch { return false; }
 }

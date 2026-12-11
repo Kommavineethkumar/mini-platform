@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { blendOver, clampLightness, contrastRatio, oklabLightness, parseColor, type Rgb } from "./contrast";
+import { stripHooks } from "./testing/lookHooks";
 
 /** Narrows a lookup the test has already established; throws rather than letting `null` flow on. */
 const present = <T,>(value: T): NonNullable<T> => {
@@ -406,7 +407,7 @@ describe("light surfaces and hairlines", () => {
 
   it("states .card once: the dark theme needs no copy of it", () => {
     expect(code).not.toMatch(/^\.dark \.card \{/m);
-    expect(code).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
+    expect(stripHooks(code)).toMatch(/^\.card\{background:var\(--raised\);[^}]*box-shadow:var\(--card-shadow\)/m);
   });
 });
 

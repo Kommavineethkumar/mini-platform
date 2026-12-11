@@ -92,7 +92,10 @@ export function App() {
   // or replaced document ends the presentation without a second state to keep in step.
   const [presentGen, setPresentGen] = useState<number | null>(null);
   const [settledFind, setQuery] = useState("");
-  const [popover, setPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const [popover, renderPopover] = useState<"" | "appearance" | "more" | "zoom" | "view">("");
+  const menuVisit = useRef(0);
+  const reviewedMenuVisit = menuVisit.current;
+  const setPopover = (next: typeof popover) => { menuVisit.current++; renderPopover(next); };
   // The bar's percent as PageScroller last measured it (box.scale / CSS_PER_PT), tagged with the document generation it was
   // measured in. Display only: the zoom itself lives in prefs.
   const [measuredZoom, setMeasuredZoom] = useState<{ gen: number; zoom: number } | null>(null);
@@ -546,8 +549,9 @@ export function App() {
   };
   const openByPath = async (path: string) => { setNotice(""); try { await session.openPath(path); } catch (e) { setNotice(explain(e)); } };
 
+  const currentMenuPage = () => menuVisit.current === reviewedMenuVisit && s.generation === session.state.generation && s.page === session.state.page;
   const sendToAgent = async () => {
-    if (!model || agentPending.current || s.generation !== session.state.generation) return;
+    if (!model || agentPending.current || !currentMenuPage()) return;
     const page = model.pages[s.page - 1];
     const sel = selectionText().trim();
     const text = sel || page?.text || "";
@@ -570,7 +574,7 @@ export function App() {
     }
   };
   const sendToNotes = async () => {
-    if (!model || notesPending.current || s.generation !== session.state.generation) return;
+    if (!model || notesPending.current || !currentMenuPage()) return;
     const sel = selectionText().trim();
     const c = citation(s.title, model, s.page, sel || undefined);
     const body = sel ? `${c.text}` : `${c.text}\n\n${(model.pages[s.page - 1]?.text ?? "").slice(0, 1500)}`;
@@ -595,7 +599,7 @@ export function App() {
   };
   const citationRequest = useRef(0);
   const copyCitation = async () => {
-    if (!model || s.generation !== session.state.generation || s.page !== session.state.page) return;
+    if (!model || !currentMenuPage()) return;
     const c = citation(s.title, model, s.page, selectionText().trim() || undefined);
     const request = ++citationRequest.current;
     const current = () => request === citationRequest.current && s.generation === session.state.generation && s.page === session.state.page;
@@ -790,7 +794,10 @@ export function App() {
           <button type="button" role="menuitem" disabled={copy.preparing !== null} onClick={saveACopy}><Icon name="download" size={14} />{copy.preparing !== null ? "Preparing copy…" : "Save a copy"}</button>
           <button type="button" role="menuitem" aria-keyshortcuts={ariaKeys("shortcuts")} onClick={openShortcuts}><Icon name="keyboard" size={14} />Keyboard shortcuts</button>
           <button type="button" role="menuitem" onClick={() => { setPopover(""); setReviewOpen(true); }}><Icon name="send" size={14} />{activeReview ? "Review comments" : "Share for review…"}</button>
-          <button type="button" role="menuitem" onClick={() => { setPopover(""); setReview(null); session.close(); }}><Icon name="x" size={14} />Close PDF</button>
+          <button type="button" role="menuitem" onClick={() => {
+            if (menuVisit.current !== reviewedMenuVisit || s.generation !== session.state.generation) return;
+            setPopover(""); setReview(null); session.close();
+          }}><Icon name="x" size={14} />Close PDF</button>
         </Menu>
       )}
       {ready && !presenting && sidebar && (

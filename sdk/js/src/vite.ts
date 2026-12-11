@@ -1,4 +1,5 @@
 /// <reference types="node" />
+/// <reference types="vitest/config" />
 // `@mini/sdk/vite` — one-line Vite config for a mini app:
 //
 //   // vite.config.ts
@@ -12,15 +13,17 @@
 // Headless kinds (services, plugins, packs, extensions; docs/design/app-kinds.md) pass `headless: true`: there is no index.html, no
 // UI build, only the worker. Files under `static/` (skills/, extension/, artifacts) are copied into dist/ as they are, in any mode.
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import preact from "@preact/preset-vite";
 import { build, mergeConfig, type Plugin, transformWithEsbuild, type UserConfig } from "vite";
-// Explicit .ts, and no import of the SDK's other files: Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
+// Explicit .ts, and no import of the SDK's other files but themeLook.ts (which imports nothing, for the boot script's names): Node loads this file itself when it reads a vite.config.ts, and does not guess extensions.
 // (The version-range grammar of extends[].range is left to `mini app check` and the host.)
 import { kindProblems } from "@mini/types/kinds.ts";
 import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
+import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
   /** The app folder (the one holding manifest.json). Pass `import.meta.dirname` (or `import.meta.url`). */
@@ -126,7 +129,12 @@ function miniSharedKitCss(): Plugin {
 export const BOOT_SCRIPT_FILE = "mini-boot.js";
 export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
 if(b.d===1)r.classList.add("dark");r.style.colorScheme=b.d===1?"dark":"light";var t=b.t;
-if(t&&typeof t==="object")for(var k in t){var v=t[k];if(/^[a-z][a-z0-9-]{0,40}$/.test(k)&&typeof v==="string"&&v.length<80&&/^[#a-zA-Z0-9(),.%\\s/+-]+$/.test(v))r.style.setProperty("--"+k,v)}}catch(e){}})();
+if(t&&typeof t==="object")for(var k in t){var v=t[k];if(/^[a-z][a-z0-9-]{0,40}$/.test(k)&&typeof v==="string"&&v.length<80&&/^[#a-zA-Z0-9(),.%\\s/+-]+$/.test(v))r.style.setProperty("--"+k,v)}
+if(b.c||b.m){var mm=typeof matchMedia==="function"?matchMedia("(prefers-contrast: more)"):null;
+if(mm&&!mm.matches&&(r.dataset||{}).contrast!=="more"){var N=${JSON.stringify(LOOK_PROPS.map((p) => p.slice("--c-".length)))},c=b.c,ok=0,ms=[],i,x;
+if(c&&typeof c==="object")for(var n in c){var w=c[n];if(N.indexOf(n)>=0&&typeof w==="string"&&w.length<80&&/^[#a-zA-Z0-9%\\s,-]+$/.test(w)){r.style.setProperty("--c-"+n,w);ok=1}}
+if(Array.isArray(b.m))for(i=0;i<b.m.length&&ms.length<12;i++){x=b.m[i];if(typeof x==="string"&&/^[a-z][a-z0-9-]{0,20}$/.test(x)&&ms.indexOf(x)<0)ms.push(x)}
+if((ok||ms.length)&&r.setAttribute)r.setAttribute("data-look",ms.join(" "))}}}catch(e){}})();
 `;
 function miniBootScript(): Plugin {
   return {
@@ -271,6 +279,10 @@ function miniPackage(root: string, outDir: string, uiOutDir: string, isolated: b
 }
 
 /** Vite config for a mini app. */
+/** Vitest setup files every mini app's tests run with: a working `localStorage` on every Node version
+ *  (`@mini/types/testStorage.ts`). Resolved from here, so an app need not depend on `@mini/types` itself. */
+export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolve("@mini/types/testStorage.ts")];
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
@@ -283,6 +295,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
+      test: { setupFiles: TEST_SETUP_FILES },
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
@@ -293,6 +306,7 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
+    test: { setupFiles: TEST_SETUP_FILES },
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

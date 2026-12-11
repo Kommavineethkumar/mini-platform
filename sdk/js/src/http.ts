@@ -63,7 +63,9 @@ export class HostClient {
     try {
       return await this.f(this.url(path), init);
     } catch (e) {
-      if ((e as Error)?.name === "AbortError") throw e;
+      // A caller's cancellation is not a host failure. `fetch` rejects with the signal's reason, which is an
+      // `AbortError` only when `abort()` was given none (`AbortSignal.timeout` gives a `TimeoutError`).
+      if (init.signal?.aborted || (e as Error)?.name === "AbortError") throw e;
       throw new MiniApiError("network_error", `Could not reach the Mini host at ${this.hostUrl}. ${(e as Error)?.message ?? ""}`.trim());
     }
   }

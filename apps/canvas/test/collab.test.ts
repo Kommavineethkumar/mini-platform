@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { conversion, readRoom, type Coords } from "../src/collab";
-import type { Shape } from "../src/model";
+import type { BoxShape as Shape } from "../src/model";
 
 const shape = (o: Partial<Shape> = {}): Shape => ({ kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 10, h: 10, rot: 0, fill: "accent", stroke: "accent", ...o });
 /** A room's entries as [id, value, seq], and its marker. */
@@ -22,7 +22,7 @@ describe("coordinates the first Canvas wrote", () => {
 
   it("without a marker every entry is in canvas coordinates; the app holds them relative to their frame", () => {
     const r = readRoom(room(legacy));
-    expect(Object.fromEntries([...r.doc].map(([id, s]) => [id, { x: s.x, y: s.y }]))).toEqual(want);
+    expect(Object.fromEntries([...r.doc].map(([id, s]) => [id, { x: (s as Shape).x, y: (s as Shape).y }]))).toEqual(want);
     expect([...r.stale.keys()]).toEqual(["f:2", "c:1", "c:2"]);
     expect(r.stale.get("c:1")).toMatchObject({ x: 130, y: 120 });
   });
@@ -30,7 +30,7 @@ describe("coordinates the first Canvas wrote", () => {
   it("reads a half-converted room right: entries written after the marker's seq are relative", () => {
     const half: [string, Shape, number][] = [legacy[0]!, ["f:2", shape({ kind: "frame", x: 50, y: 100, w: 200, h: 200, parent: { id: "f:1", pos: "V" } }), 6], legacy[2]!, ["c:2", inner({ x: 40, y: 30 }), 7]];
     const r = readRoom(room(half, { relativeAfter: 4 }));
-    expect(Object.fromEntries([...r.doc].map(([id, s]) => [id, { x: s.x, y: s.y }]))).toEqual(want);
+    expect(Object.fromEntries([...r.doc].map(([id, s]) => [id, { x: (s as Shape).x, y: (s as Shape).y }]))).toEqual(want);
     expect([...r.stale.keys()]).toEqual(["c:1"]);
   });
 

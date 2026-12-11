@@ -28,7 +28,7 @@ export const ENFORCEMENT: Record<string, Enforcer> = {
   "data.retention.history.maxDays": "host", "data.retention.history.minDays": "host",
   "models.allowedProviders": "host", "models.allowOwnKeys": "host", "models.defaultModel": "host", "models.maxTokensPerRun": "host",
   "devices.minVersion": "warn", "devices.blockAfterDays": "none", "devices.requireEncryption": "none", "devices.approval": "portal",
-  "devices.allowDeveloperMode": "host",
+  "devices.allowDeveloperMode": "host", "devices.allowDesktopControl": "host",
   "dashboard.startPage": "app", "dashboard.inlineApprovals": "app",
   "dashboard.audience.person": "host", "dashboard.audience.locked": "host", "dashboard.audience.presenting": "host", "dashboard.audience.team": "host",
   "dashboard.proactive": "host", "topbar.proactive": "host",
@@ -174,6 +174,7 @@ export const FIELDS: Record<PolicyArea, FieldSpec[]> = {
     { kind: "number", key: "blockAfterDays", title: "Block out-of-date devices after", min: 1, max: 365, unit: "days", default: 14 },
     { kind: "toggle", key: "requireEncryption", title: "Disk encryption", sub: "Required for organisation workspaces.", default: false },
     { kind: "toggle", key: "allowDeveloperMode", title: "Developer mode", sub: "Members may turn on developer mode (Inspect Element for web pages and for Mini's own app views). Off locks it off for everyone and refuses every inspector.", default: true },
+    { kind: "toggle", key: "allowDesktopControl", title: "Control of other programs", sub: "Members may let apps read a window of another program and press its buttons, asking each time. Off refuses it for everyone.", default: true },
     { kind: "select", key: "approval", title: "Approve new devices", sub: "Automatically: a new device signs in at once. If compliant: at once when it runs at least the minimum version above, otherwise an admin approves it. An admin approves each one: always.", options: [{ value: "auto", label: "Automatically" }, { value: "if_compliant", label: "If compliant" }, { value: "manual", label: "An admin approves each one" }], default: "if_compliant" },
   ],
   dashboard: [

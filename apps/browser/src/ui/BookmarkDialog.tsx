@@ -1,6 +1,6 @@
 // BRW-16: ⌘D (or the star) on a page that is not saved yet asks for a name and a folder before anything is saved.
 // Enter saves, Escape cancels; the toast says where the bookmark went.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Select } from "@mini/kit";
 import type { BookmarkFolder } from "../core/types";
 import { useOcclusion } from "../tabActions";
@@ -27,6 +27,7 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
   const close = () => {
     if (retired.current || saving.current || composing.current) return;
     retired.current = true;
@@ -41,12 +42,12 @@ export function BookmarkDialog(props: { title: string; folders: BookmarkFolder[]
     const title = name.trim() || props.title;
     try {
       const result = await props.onSave({ title, folder: folder === NO_FOLDER ? null : folder });
-      if (result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
+      if (!retired.current && result === "folder-missing") setError("That bookmark folder no longer exists. Choose a current folder.");
     } catch {
-      setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
+      if (!retired.current) setError("Could not confirm this bookmark. Check Bookmarks before trying again.");
     } finally {
       saving.current = false;
-      setBusy(false);
+      if (!retired.current) setBusy(false);
     }
   };
   return (

@@ -8,7 +8,7 @@ import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
 import { closeStrip, downloadsLandOn, landed, openShelf, settle, shelf, shelfOpen, takeOffShelf } from "../landing";
-import { openDownloadInReader } from "../live";
+import { openDownloadInReader, openingDownloads, reviewedDownload } from "../live";
 import { copyText } from "../tabActions";
 import { mini } from "../mini";
 
@@ -52,14 +52,17 @@ export function DownloadLanding() {
 function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
   const payload = dragPayload(d);
   const readable = canOpenInReader(d);
+  const opening = openingDownloads.value.includes(d.id);
   return (
     <div class={`dll-card${fresh ? " fresh" : ""}`} role="listitem" draggable={!!payload} data-download={d.id}
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
       onDragStart={(e) => {
         const dt = e.dataTransfer;
-        if (!payload || !dt) { e.preventDefault(); return; }
+        const current = reviewedDownload(d);
+        const transfer = current && dragPayload(current);
+        if (!transfer || !dt) { e.preventDefault(); return; }
         dt.effectAllowed = "copy";
-        for (const [type, value] of Object.entries(payload)) dt.setData(type, value);
+        for (const [type, value] of Object.entries(transfer)) dt.setData(type, value);
       }}
       onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && effect && effect !== "none") settle(d.id); }}>
       <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
@@ -68,8 +71,12 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
         <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
       </div>
       <div class="dll-acts">
-        {readable && <Button size="sm" kind="ghost" label={`Open ${d.name} in Reader`} onClick={() => void openDownloadInReader(d)}>Open</Button>}
-        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => { if (await copyText(d.path!)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location"); }} />}
+        {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => void openDownloadInReader(d)}>{opening ? "Opening…" : "Open"}</Button>}
+        {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => {
+          const path = reviewedDownload(d)?.path;
+          if (!path) return;
+          if (await copyText(path)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location");
+        }} />}
         {fresh
           ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
           : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}

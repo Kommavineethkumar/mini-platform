@@ -29,7 +29,7 @@
   color: inherit;
   background: var(--wash);
   border: 1px solid var(--hair2);
-  border-radius: var(--r-2xl);
+  border-radius: var(--c-card-r, var(--r-2xl));
   padding: var(--sp-4);
   text-align: left;
   cursor: pointer;
@@ -100,10 +100,16 @@
   color: inherit;
   background: transparent;
   border: 1px solid var(--hair2);
-  border-radius: 7px;
   padding: var(--sp-2);
   font-size: var(--fs-meta);
   cursor: pointer;
+}
+.block-grid button {
+  border-radius: var(--c-btn-r, 7px);
+}
+.studio-layer,
+.layer-tree button {
+  border-radius: var(--c-row-r, 7px);
 }
 .studio-layer { display: flex; align-items: center; gap: var(--sp-15); }
 .studio-layer > svg { color: var(--muted); }
@@ -118,7 +124,7 @@
   list-style: none;
 }
 .layer-tree button[aria-pressed="true"] {
-  background: var(--sel);
+  background: var(--c-row-sel-c, var(--sel));
 }
 .studio-center {
   min-width: 0;
@@ -206,7 +212,7 @@
   font-size: var(--fs-sm);
   line-height: 1;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--c-btn-r, var(--r-xs));
   background: var(--accent);
   color: var(--on-accent);
   cursor: pointer;
@@ -259,7 +265,7 @@
   display: grid;
   gap: var(--sp-25);
   border: 1px solid var(--hair2);
-  border-radius: var(--r-xl);
+  border-radius: var(--c-card-r, var(--r-xl));
   padding: var(--sp-5);
   background: var(--ground);
 }
@@ -325,7 +331,7 @@
 .ws-head { display: flex; gap: var(--sp-3); align-items: baseline; flex-wrap: wrap; }
 .ws-block { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ws-list, .ws-steps, .ws-caps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
-.ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--raised); border: 1px solid var(--hair); border-radius: var(--r-in); }
+.ws-list > li { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; padding: var(--sp-2) var(--sp-25); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); border: 1px solid var(--hair); border-radius: var(--r-in); }
 .ws-steps li { display: flex; gap: var(--sp-15); align-items: center; font-size: var(--fs-sm); }
 .ws-steps li.ok { color: var(--ok-ink); }
 .ws-steps li.bad { color: var(--danger-ink); }

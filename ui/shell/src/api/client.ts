@@ -204,6 +204,8 @@ export interface AcpStatus {
   authMethodsOffered: boolean;
   models: string[];
   usage: ProviderQuotaWindow[] | null;
+  /** When `usage` was read (ms). A check that got no quota answer keeps the last reading and this time. */
+  usageAt?: number;
   checkedAt: number;
 }
 export type AcpUsageSample =
@@ -216,6 +218,8 @@ export interface AcpRegistration {
   canSignIn: boolean;
   status: AcpStatus | null;
   history: AcpUsageSample[];
+  /** The last check failed: the agent is unreachable until one succeeds. */
+  checkError?: { reason: string; at: number } | null;
 }
 export interface ModelProvider { id: string; kind: "anthropic" | "openai" | "ollama" | "openai_compatible"; baseUrl?: string; apiKeyItem?: string; models: string[]; default?: string; speech?: { transcribe?: string; speak?: string; voice?: string } }
 
@@ -425,6 +429,33 @@ export type EnvironmentView = {
 
 export interface HostStatus { version: string; role: string; profile: string; uptimeMs: number; relaySession?: string | null; portals: { id: string; url: string; status: string }[] }
 
+/** An account on a chat platform that reached a channel's bot. `since` is RFC 3339. */
+export interface ChannelAccount { id: string; handle?: string; name?: string; state: "pending" | "connected"; since: string }
+/** One secret a chat platform needs from the owner. `help` is one plain line on where to find it, or empty. Never carries a value. */
+export interface ChannelCredentialField { key: string; label: string; help: string }
+/**
+ * A chat platform the agent can be reached from. No credential value is ever part of it. `hasToken` says nothing more has to
+ * be saved before it can be turned on: every field of `credentials` is stored, or the platform has none.
+ */
+export interface Channel {
+  id: string; name: string; state: "off" | "connecting" | "on" | "error"; error?: string; hasToken: boolean; enabled: boolean;
+  /** The secrets to ask for, in order. Empty for a platform that needs none. */
+  credentials: ChannelCredentialField[];
+  /** False when the platform cannot run on this computer; `unavailableReason` says why ("Needs macOS"). */
+  available: boolean; unavailableReason?: string;
+  /** Plain text on how to set the platform up, one step per line. May be empty. */
+  setupHelp: string;
+  /** What the platform calls an account's id ("Telegram ID"). */
+  accountLabel: string;
+  bot?: { handle: string }; accounts: ChannelAccount[];
+  /** A pairing code is live until `expiresAt` (RFC 3339). The code itself comes once, from `pairChannel`. */
+  pairing?: { expiresAt: string };
+  /** For a platform that delivers by webhook: what to paste into the platform's settings so messages reach Mini. */
+  webhook?: { url: string; verifyToken: string };
+}
+/** A one-time pairing code, returned only when it is made. `expiresAt` is RFC 3339. */
+export interface ChannelPairing { code: string; expiresAt: string }
+
 /**
  * `GET /api/v1/bootstrap`: what the shell reads for its first paint, in one round trip. Each part has the shape of its own
  * endpoint, for the active context (`requests` are the pending ones). Every part is optional here: the caller checks what
@@ -526,6 +557,14 @@ export const api = {
   forgetRelayDevice: (id: string) => req<{ forgotten: true }>("DELETE", `/api/v1/relay/devices/${encodeURIComponent(id)}`),
   relayLink: () => req<RelayLink>("GET", "/api/v1/relay/link"),
   setRelayLink: (body: { enabled: boolean; rotate?: boolean }) => req<RelayLink>("PUT", "/api/v1/relay/link", body),
+
+  // Channels: trusted shell controls; the bot token goes in and never comes back.
+  channels: () => req<{ channels: Channel[] }>("GET", "/api/v1/channels"),
+  setChannel: (id: string, body: { token?: string; credentials?: Record<string, string>; enabled?: boolean }) => req<Channel>("PUT", `/api/v1/channels/${encodeURIComponent(id)}`, body),
+  removeChannel: (id: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}`),
+  pairChannel: (id: string) => req<ChannelPairing>("POST", `/api/v1/channels/${encodeURIComponent(id)}/pair`, {}),
+  connectChannelAccount: (id: string, accountId: string) => req<unknown>("POST", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/connect`, {}),
+  disconnectChannelAccount: (id: string, accountId: string) => req<unknown>("DELETE", `/api/v1/channels/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}`),
 
   // apps and catalog
   apps: () => req<InstalledApp[]>("GET", "/api/v1/apps?context=current"),
@@ -765,11 +804,14 @@ export const api = {
   },
   background: () => req<unknown>("GET", "/api/v1/background"),
   backgroundResume: () => req("POST", "/api/v1/background/resume"),
+  /** The link clicked outside Mini that the host holds for the shell, given once (state/hostLinks.ts). */
+  linksTake: () => req<{ url: string | null }>("POST", "/api/v1/links/take", {}),
   notifications: () => req<unknown>("GET", "/api/v1/notifications"),
   notificationsTest: () => req("POST", "/api/v1/notifications/test"),
   acpRegistrations: () => req<AcpRegistration[]>("GET", "/api/v1/models/acp"),
   registerAcp: (body: { name: string; command: string; args: string[]; profile?: [string, string] }) => req<AcpRegistration>("POST", "/api/v1/models/acp", body),
-  checkAcp: (id: string) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check`),
+  /** `quiet`: a refresh nobody asked for. If it fails the host records nothing, so the agent is not marked unreachable. */
+  checkAcp: (id: string, opts?: { quiet?: boolean }) => req<AcpStatus>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/check${opts?.quiet ? "?quiet=1" : ""}`),
   setAcpTurns: (id: string, allowTurns: boolean) => req<AcpRegistration>("PATCH", `/api/v1/models/acp/${encodeURIComponent(id)}`, { allowTurns }),
   signInAcp: (id: string) => req<{ sessionId: string; instruction: string | null }>("POST", `/api/v1/models/acp/${encodeURIComponent(id)}/login`),
   acpRegistry: () => req<import("../pages/settings/AcpRegistry").AcpRegistryRow[]>("GET", "/api/v1/models/acp/registry"),

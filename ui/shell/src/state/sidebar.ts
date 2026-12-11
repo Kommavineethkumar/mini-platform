@@ -9,6 +9,7 @@ import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labKin } from "./labSignals";
 import { defaultLens, isLens, type Lens } from "./threadModel";
@@ -69,10 +70,33 @@ export function setDetachedSidebarScope(v: DetachedSidebarScope) {
   store.set(local, DETACHED_KEY, v);
   void api.saveCoreSettings({ "sidebar.detachedScope": v }).catch((e) => console.warn("[mini] could not save sidebar.detachedScope", e));
 }
+
+// ---------------------------------------------------------------- what a row shows
+
+const ROW_SHOW_KEY = "mini.sidebar.rowShow";
+/** Which properties rows draw (Settings › Appearance › Sidebar › Row details). One choice for every window and layout. */
+export const rowShow = signal<RowShow>(parseRowShow(store.get<unknown>(local, ROW_SHOW_KEY, null)));
+function saveRowShow(next: RowShow) {
+  if (sameRowShow(next, rowShow.value)) return;
+  rowShow.value = next;
+  store.set(local, ROW_SHOW_KEY, next);
+  void api.saveCoreSettings({ "sidebar.rowShow": next }).catch((e) => console.warn("[mini] could not save sidebar.rowShow", e));
+}
+/** Show or hide one row property. Nothing happens when it already is that way. */
+export function setRowShow(prop: RowProp, on: boolean) { saveRowShow({ ...rowShow.value, [prop]: on }); }
+/** Back to what rows show out of the box. */
+export function resetRowShow() { saveRowShow(DEFAULT_ROW_SHOW); }
+
 /** Take the sidebar preferences from the core settings (boot, and when they change in another window). */
 export function hydrateSidebarPrefs(core?: Record<string, unknown> | null) {
   const v = readSetting<unknown>(core, "sidebar.detachedScope", null);
   if (isScope(v) && v !== detachedSidebarScope.value) { detachedSidebarScope.value = v; store.set(local, DETACHED_KEY, v); }
+  // A missing or malformed value leaves the current choice alone; a stored object is completed with the defaults.
+  const stored = readSetting<unknown>(core, "sidebar.rowShow", null);
+  if (typeof stored === "object" && stored !== null && !Array.isArray(stored)) {
+    const next = parseRowShow(stored);
+    if (!sameRowShow(next, rowShow.value)) { rowShow.value = next; store.set(local, ROW_SHOW_KEY, next); }
+  }
 }
 /** Is the sidebar open in this detached window. Closed at first: a detached window looks like a standalone app. */
 export const runtimeSidebarOpen = signal(false);
@@ -250,7 +274,7 @@ export function wireSidebar() {
       if (!ws || ws === activeWorkspaceId.value) soon(80);
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
-      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope")) void readDefault();
+      if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
     } else if (ev.type === "events.lagged") soon(0);
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).

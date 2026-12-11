@@ -63,6 +63,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const [busy, setBusy] = useState(false);
   const [query, setQuery] = useState("");
   const queryRevision = useRef(0);
+  const latestJump = useRef(0);
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
   const updateQuery = (next: string) => { queryRevision.current++; setFailedJump(undefined); setQuery(next); };
@@ -73,19 +74,34 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const [active, setActive] = useState(0);
   const [focusLine, setFocusLine] = useState<number | undefined>();
   const alive = useRef(true);
+  const gone = useRef(false);
   const loaded = useRef({ text: "", remaining: 0 });
   const moreInFlight = useRef<Promise<number> | null>(null);
   const body = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => () => { alive.current = false; }, []);
+  const close = () => {
+    alive.current = false;
+    onClose();
+  };
+
+  const markGone = () => {
+    gone.current = true;
+    loaded.current = { text: "", remaining: 0 };
+    setText("");
+    setFound(undefined);
+    setSearchFailure(undefined);
+    setPageReadFailed(false);
+    setPage(null);
+  };
 
   /** Read the next page and add it to what is shown. Resolves to how much is left, or -1 when the output is gone. */
   const more = (): Promise<number> => {
     if (moreInFlight.current) return moreInFlight.current;
     const request = (async (): Promise<number> => {
       const r = await readStepOutput(store, outputRef, { offset: loaded.current.text.length, length: OUTPUT_PAGE_CHARS, reportReadError: true });
-      if (!alive.current) return 0;
+      if (!alive.current || gone.current) return 0;
       if (!r) {
-        setPage(null);
+        markGone();
         return -1;
       }
       loaded.current = { text: loaded.current.text + r.text, remaining: r.remaining };
@@ -99,6 +115,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     return request;
   };
   const loadMore = async () => {
+    if (!alive.current || gone.current) return;
     setBusy(true);
     setPageReadFailed(false);
     try { await more(); }
@@ -110,7 +127,7 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   // Search runs over everything that was kept, not only the pages on screen.
   useEffect(() => {
     const q = query.trim();
-    if (!q || composingText) {
+    if (!q || composingText || gone.current) {
       setFound(undefined);
       setSearchFailure(undefined);
       return;
@@ -118,13 +135,13 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
     setFound(undefined);
     setSearchFailure(undefined);
     let live = true;
-    const current = () => live && alive.current && !composing.current && searchInput.current?.value.trim() === q;
+    const current = () => live && alive.current && !gone.current && !composing.current && searchInput.current?.value.trim() === q;
     const t = setTimeout(() => {
       if (!current()) return;
       void readStepOutput(store, outputRef, { grep: q, length: OUTPUT_PAGE_CHARS, reportReadError: true }).then((r) => {
         if (!current()) return;
         if (!r) {
-          setSearchFailure(q);
+          markGone();
           return;
         }
         setFound({ query: q, matches: parseMatches(r?.text ?? ""), total: r?.matches ?? 0 });
@@ -151,19 +168,21 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
 
   /** Leave the search and show the output at one of its lines, reading further pages until that line is there. */
   const jump = async (line: number, matchedQuery: string) => {
-    if (!alive.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
+    if (!alive.current || gone.current || composing.current || searchInput.current?.value.trim() !== matchedQuery) return;
     const revision = queryRevision.current;
+    const jumpId = ++latestJump.current;
+    const current = () => alive.current && !gone.current && latestJump.current === jumpId && queryRevision.current === revision;
     setFailedJump(undefined);
     setBusy(true);
     try {
-      while (queryRevision.current === revision && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
+      while (current() && loaded.current.text.split("\n").length <= line && loaded.current.remaining > 0) if ((await more()) < 0) break;
     } catch {
-      if (alive.current && queryRevision.current === revision) setFailedJump(line);
+      if (current()) setFailedJump(line);
       return;
     } finally {
-      if (alive.current) setBusy(false);
+      if (alive.current && latestJump.current === jumpId) setBusy(false);
     }
-    if (!alive.current || queryRevision.current !== revision) return;
+    if (!current()) return;
     setQuery("");
     setFocusLine(line);
   };
@@ -178,16 +197,16 @@ function StepOutput({ store, outputRef, title, totalChars, onClose }: OutputView
   const lines = focusLine !== undefined ? text.split("\n") : [];
   const hit = focusLine !== undefined && focusLine <= lines.length ? focusLine - 1 : -1;
   return (
-    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={onClose} scrim
+    <Sheet title="Full output" sub={title} label={`Full output of ${title}`} width={640} onClose={close} scrim
       footer={<>
         <span class="muted num out-count" role="status" style={{ flex: 1, minWidth: 0, fontSize: "var(--fs-meta)" }}>{page === null ? "" : showing || (page ? `All ${num(total)} chars` : "")}</span>
-        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text)}>Copy</IconSwapButton>
-        <Button onClick={onClose}>Close</Button>
+        <IconSwapButton icon="copy" activeIcon="check" label={page?.remaining ? "Copy what is loaded" : "Copy output"} activeLabel="Copied" size={14} disabled={!text.length} onClick={() => copyText(text, () => alive.current && loaded.current.text === text)}>Copy</IconSwapButton>
+        <Button onClick={close}>Close</Button>
       </>}>
       <div class="out-viewer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", minWidth: 0 }}>
         <div class="out-search" role="search" style={{ display: "flex", alignItems: "center", gap: "var(--sp-15)" }}>
           <Icon name="search" size={13} color="var(--muted)" />
-          <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
+          <input ref={searchInput} class="inp" type="search" aria-label="Search the full output" placeholder="Search the full output" value={query} disabled={page === null} spellcheck={false} autoComplete="off" style={{ flex: 1, minWidth: 0 }}
             onInput={(e) => updateQuery(e.currentTarget.value)}
             onCompositionStart={() => { queryRevision.current++; composing.current = true; setComposingText(true); setFailedJump(undefined); }}
             onCompositionEnd={(e) => { composing.current = false; setComposingText(false); updateQuery(e.currentTarget.value); }}

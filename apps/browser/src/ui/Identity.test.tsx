@@ -129,7 +129,7 @@ describe("a project link with no profile here", () => {
     const onClose = vi.fn();
     const ask = { projectId: "prj_new", reason: "no_profile" as const };
     const view = () => h(LinkAskDialog, { ask, url: "https://project.test/doc", onClose });
-    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? "")) as HTMLButtonElement;
     await show(view());
     const cancel = button(/^Cancel$/), personal = button(/^Open in Personal$/), project = button(/^Make a profile/);
     await act(() => { cancel.click(); personal.click(); project.click(); cancel.click(); });
@@ -148,7 +148,7 @@ describe("a project link with no profile here", () => {
     ensureProfile.mockReturnValueOnce(waiting);
     const onClose = vi.fn();
     const ask = { projectId: "prj_new", reason: "no_profile" as const };
-    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? ""))!;
+    const button = (label: RegExp) => [...root.querySelectorAll("button")].find(b => label.test(b.textContent ?? "")) as HTMLButtonElement;
     await show(h(LinkAskDialog, { ask, url: "https://first.test/", onClose }));
     const make = button(/^Make a profile/), personal = button(/^Open in Personal$/), cancel = button(/^Cancel$/);
     await act(() => { make.click(); make.click(); personal.click(); cancel.click(); });

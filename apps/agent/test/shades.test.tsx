@@ -216,8 +216,8 @@ describe("Shades in the composer", () => {
       expect(root.querySelector(".ag-shade-now")).toBeNull();
       await act(() => { (root.querySelector('[aria-label="Dictate"]') as HTMLButtonElement).click(); });
       expect(root.querySelector(".ag-shade-listen")).not.toBeNull();
-      await act(() => { FakeRecognition.last!.say("hello"); });
-      expect(root.querySelector("textarea")!.value).toBe("hello");
+      await act(() => { FakeRecognition.last?.say("hello"); });
+      expect((root.querySelector("textarea") as HTMLTextAreaElement).value).toBe("hello");
     } finally {
       await act(() => { applyLook({}); });
     }
