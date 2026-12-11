@@ -80,8 +80,8 @@ describe("the shelf", () => {
     const pick = async (i: number, row: string) => {
       await act(() => { btn("Don't suggest", i).click(); });
       const item = rows().find((b) => b.textContent?.startsWith(row));
-      expect(item, row).toBeTruthy();
-      await act(() => { item!.click(); });
+      if (!item) throw new Error(`no menu row ${row}`);
+      await act(() => { item.click(); });
       expect(rows()).toHaveLength(0); // a pick closes the menu
     };
     btn("Add").click(); btn("Not now").click();

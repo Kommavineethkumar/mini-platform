@@ -32,8 +32,10 @@ const entry = (name: string, o: Partial<RichEntry> & { manifest?: unknown } = {}
   packageId: `dev.test.${name.toLowerCase()}`, version: "1.0.0", name, publisher: "Test", description: `${name} does one thing`, category: "productivity",
   scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o,
 } as RichEntry);
+/** The value, or the test fails here: what the next line reads must be on the page. */
+const must = <T,>(x: T | null | undefined, what = "element"): T => { if (x === null || x === undefined) throw new Error(`missing ${what}`); return x; };
 const buttons = (scope: ParentNode = document.body) => [...scope.querySelectorAll("button")];
-const press = (label: string, scope: ParentNode = document.body) => { const b = buttons(scope).find((x) => x.textContent === label); expect(b, label).toBeDefined(); act(() => { b!.click(); }); };
+const press = (label: string, scope: ParentNode = document.body) => { const b = buttons(scope).find((x) => x.textContent === label); act(() => { must(b, label).click(); }); };
 
 // ---------------------------------------------------------------- LIB-11
 
@@ -46,15 +48,15 @@ describe("Installed: how often each app was opened (LIB-11)", () => {
 
   it("says how many times in the counters' window, with a bar against the most-opened app", () => {
     mount(app("focus"));
-    const line = root.querySelector('[data-testid="installed-use"]')!;
+    const line = must(root.querySelector('[data-testid="installed-use"]'));
     expect(line.textContent).toBe("Opened 15× in the last 7 days");
-    expect((line.querySelector(".lib-use-bar i") as HTMLElement).style.width).toBe("50%");
+    expect((line.querySelector(".lib-use-fill") as HTMLElement).style.width).toBe("50%");
     expect(line.getAttribute("data-nudge")).toBeNull();
   });
   it("offers Remove… for an app not opened at all, which only asks for the usual confirmation", () => {
     const onRemove = mount(app("quick"));
     expect(root.textContent).toContain("Not opened in the last 7 days");
-    const rm = root.querySelector<HTMLButtonElement>('[aria-label="Remove QUICK…"]')!;
+    const rm = must(root.querySelector<HTMLButtonElement>('[aria-label="Remove QUICK…"]'));
     const outer = vi.fn();
     root.addEventListener("click", outer);
     act(() => { rm.click(); });
@@ -66,7 +68,7 @@ describe("Installed: how often each app was opened (LIB-11)", () => {
     expect(root.querySelector('[data-testid="installed-use"]')).toBeNull();
     mount(app("term", { manifest: { name: "T", views: [] } }));
     expect(root.querySelector('[data-testid="installed-use"]')).toBeNull();
-    usageInfo.value = { ...usageInfo.value!, enabled: false };
+    usageInfo.value = { ...must(usageInfo.value), enabled: false };
     mount(app("term"));
     expect(root.querySelector('[data-testid="installed-use"]')).toBeNull();
   });
@@ -99,7 +101,7 @@ describe("Add-ons: what they add to (LIB-14)", () => {
   });
   it("the details draw the host app with the parts the add-on fills, named by the host's own slots", () => {
     act(() => render(h(AppDetail, { entry: GITLENS, all: [GITLENS, EDITOR], tree: undefined, onClose: () => {}, onGet: () => {}, onUpdate: () => {}, onSettings: () => {} }), root));
-    const d = document.body.querySelector('[data-testid="addon-diagram"]')!;
+    const d = must(document.body.querySelector('[data-testid="addon-diagram"]'));
     expect(d.querySelector("figure")?.getAttribute("aria-label")).toBe("GitLens Lite adds to Editor");
     expect([...d.querySelectorAll(".lib-slot")].map((s) => s.textContent)).toEqual(["Panel · Blame", "Toolbar item · History", "Renderer · .diff files"]);
     expect(d.textContent).not.toContain("not installed");
@@ -135,11 +137,12 @@ describe("Themes in the Library (LIB-16)", () => {
     act(() => render(h(ThemeShelf, { entries: [DUSK, HARBOR, ENGINE], onGet, onDetails: () => {}, toast: () => {} }), root));
     const cards = [...root.querySelectorAll("[data-theme-pack]")];
     expect(cards.map((c) => c.getAttribute("data-theme-pack"))).toEqual(["dusk-test", "harbor-test"]);
-    const win = cards[0]!.querySelector<HTMLElement>('[data-testid="theme-preview"]')!;
+    const [dusk, harbor] = [must(cards[0]), must(cards[1])];
+    const win = must(dusk.querySelector<HTMLElement>('[data-testid="theme-preview"]'));
     expect(win.style.getPropertyValue("--tp-accent")).toBe("#0d6b63");
     expect(win.classList.contains("rail")).toBe(true);
-    expect(cards[0]!.textContent).toContain("Sidebar as a rail");
-    act(() => { (cards[1]!.querySelector('[aria-label="Get Harbor"]') as HTMLButtonElement).click(); });
+    expect(dusk.textContent).toContain("Sidebar as a rail");
+    act(() => { must(harbor.querySelector<HTMLButtonElement>('[aria-label="Get Harbor"]')).click(); });
     expect(onGet).toHaveBeenCalledWith(HARBOR);
   });
   it("'Use this theme' chooses an installed pack through Appearance's own path; the chosen one says In use", () => {
@@ -159,7 +162,7 @@ describe("Themes in the Library (LIB-16)", () => {
     const bad = entry("Broken", { kind: "pack", installed: true, manifest: { pack: { type: "theme", theme: { id: "x" } } } } as never);
     expect(entryPack(bad)).toBeNull();
     expect(themeOffer(bad, null, null, () => true)).toEqual({ kind: "none", why: "Mini can't read this pack's colours." });
-    const pack = entryPack(DUSK)!;
+    const pack = must(entryPack(DUSK));
     expect(themeOffer({ ...DUSK, installed: true }, pack, null, () => false).kind).toBe("none");
     expect(themeOffer({ ...DUSK, installed: true }, pack, null, () => true).kind).toBe("use");
   });
@@ -179,8 +182,8 @@ describe("Widget preview in Glass or Flat (LIB-20)", () => {
   } as unknown as GalleryWidget;
   it("a picker beside the size switches the preview between the glass and the flat look; Glass first", () => {
     act(() => render(h(GalleryGrid, { widgets: [W], tree: undefined, toast: () => {} }), root));
-    const group = root.querySelector('[role="radiogroup"][aria-label="Preview Recent notes as"]')!;
-    expect([...group.querySelectorAll('[role="radio"]')].map((b) => `${b.textContent}:${b.getAttribute("aria-checked")}`)).toEqual(["Glass:true", "Flat:false"]);
+    const group = must(root.querySelector('[aria-label="Preview Recent notes as"]'));
+    expect([...group.querySelectorAll("button")].map((b) => `${b.textContent}:${b.getAttribute("aria-selected")}`)).toEqual(["Glass:true", "Flat:false"]);
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("glass");
     act(() => { (group.querySelectorAll("button")[1] as HTMLButtonElement).click(); });
     expect(root.querySelector(".wg-pv")?.getAttribute("data-look")).toBe("flat");
@@ -196,19 +199,19 @@ describe("One 'Don't suggest' with a menu (LIB-21)", () => {
     const onPick = vi.fn();
     act(() => render(h(DontSuggest, { card: { source: "usage", appName: "Terminal" }, onPick }), root));
     expect(buttons(root).map((b) => b.textContent)).toEqual(["Don't suggest"]);
-    await act(async () => { buttons(root)[0]!.click(); });
+    await act(async () => { must(buttons(root)[0]).click(); });
     expect(rows().map((r) => r.querySelector(".t")?.firstChild?.textContent)).toEqual(["This one", "From my usage"]);
     expect(onPick).not.toHaveBeenCalled();
-    await act(async () => { rows()[1]!.click(); });
+    await act(async () => { must(rows()[1]).click(); });
     expect(onPick).toHaveBeenCalledWith("neverUsage");
     expect(rows()).toHaveLength(0);
   });
   it("an app's card asks: this one, or from that app", async () => {
     const onPick = vi.fn();
     act(() => render(h(DontSuggest, { card: { source: "app", appName: "Notes" }, onPick }), root));
-    await act(async () => { buttons(root)[0]!.click(); });
+    await act(async () => { must(buttons(root)[0]).click(); });
     expect(rows().map((r) => r.querySelector(".t")?.firstChild?.textContent)).toEqual(["This one", "From Notes"]);
-    await act(async () => { rows()[0]!.click(); });
+    await act(async () => { must(rows()[0]).click(); });
     expect(onPick).toHaveBeenCalledWith("neverThis");
   });
 });

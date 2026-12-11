@@ -279,7 +279,7 @@
 .tp-win.tp-none { display: grid; place-items: center; background: var(--wash); font-size: var(--fs-sm); }
 .tp-side { flex: none; width: 30%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); background: var(--tp-side); }
 .tp-win.rail .tp-side { width: var(--sp-8); }
-.tp-side i { display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--tp-muted); opacity: .45; }
+.tp-dot { display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--tp-muted); opacity: .45; }
 .tp-main { flex: 1; min-width: 0; padding: var(--sp-25); }
 .tp-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--tp-raised); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); font-size: var(--fs-sm); color: var(--tp-muted); }
 .tp-card b { color: var(--tp-ink); font-weight: var(--fw-semibold); }
@@ -289,4 +289,4 @@
 /* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
 .lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
 .lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
-.lib-use-bar i { display: block; height: 100%; background: var(--accent); }
+.lib-use-fill { display: block; height: 100%; background: var(--accent); }

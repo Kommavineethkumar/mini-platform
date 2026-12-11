@@ -9,7 +9,7 @@ export interface InstalledUse { opens: number; /** 0..1 against the most-opened 
 const DAY = 86_400_000;
 
 export function installedUse(app: { id: string; installedAt?: number; required?: boolean; manifest: { views?: readonly unknown[] } }, usage: UsageInfo | null | undefined, now = Date.now()): InstalledUse | null {
-  if (!usage || !usage.enabled || !(app.manifest.views?.length)) return null;
+  if (!usage?.enabled || !app.manifest.views?.length) return null;
   const days = usage.windowDays > 0 ? usage.windowDays : 7;
   const opens = usage.apps.find((a) => a.app === app.id)?.opens ?? 0;
   const max = Math.max(1, ...usage.apps.map((a) => a.opens));

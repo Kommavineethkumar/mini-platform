@@ -2,7 +2,7 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -97,8 +97,8 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
             {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
           </span>
         )}
-        <span class="wg-sizes wg-looks" role="radiogroup" aria-label={`Preview ${w.title} as`} title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
-          {PREVIEW_LOOKS.map((l) => <button type="button" role="radio" aria-checked={look === l.value} onClick={() => setLook(l.value)}>{l.label}</button>)}
+        <span title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+          <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
       </div>
       <div class="wg-actions">

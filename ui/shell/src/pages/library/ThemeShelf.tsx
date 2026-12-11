@@ -41,7 +41,7 @@ export function ThemePreview({ pack, mode }: { pack: ThemePack; mode: PackMode }
   const rail = pack.layout.sidebar === "rail";
   return (
     <div class={`tp-win${rail ? " rail" : ""}`} style={vars} role="img" aria-label={`${pack.name} preview, ${mode}`} data-testid="theme-preview" data-mode={mode}>
-      <div class="tp-side" aria-hidden="true"><i /><i /><i /></div>
+      <div class="tp-side" aria-hidden="true"><span class="tp-dot" /><span class="tp-dot" /><span class="tp-dot" /></div>
       <div class="tp-main" aria-hidden="true">
         <div class="tp-card"><b>{pack.name}</b><span>Quiet text</span><span class="tp-btn">Open</span></div>
       </div>

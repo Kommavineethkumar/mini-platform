@@ -9,7 +9,7 @@ export function InstalledUseLine({ app, onRemove }: { app: Parameters<typeof ins
   if (!u) return null;
   return (
     <span class="lib-use" data-testid="installed-use" data-nudge={u.nudge ? "1" : undefined}>
-      <span class="lib-use-bar" aria-hidden="true"><i style={{ width: `${Math.round(u.share * 100)}%` }} /></span>
+      <span class="lib-use-bar" aria-hidden="true"><span class="lib-use-fill" style={{ width: `${Math.round(u.share * 100)}%` }} /></span>
       <span class="muted">{u.text}</span>
       {u.nudge && <Button size="sm" kind="ghost" label={`Remove ${app.manifest.name}…`} onClick={(e) => { e.stopPropagation(); onRemove(app.id); }}>Remove…</Button>}
     </span>
