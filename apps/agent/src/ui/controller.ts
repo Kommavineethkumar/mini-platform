@@ -34,6 +34,7 @@ import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { noteFileChange, rewindFiles, type RewindFilesOptions } from "../core/rewind-files";
+import { tellTakeBack, toldSteps, type TellTakeBack } from "../core/replay-tell";
 import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
@@ -5368,6 +5369,7 @@ export class Controller {
     if (!r.scope.files.length) return { ok: false, reason: "Nothing this step changed can go back on its own." };
     const open = this.state.conv;
     const result = await takeBackStep(this.platform, open, r.scope);
+    await this.replayTell(open, { how: "back", where: { kind: "before", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed }));
     return { ok: true, scope: r.scope, result };
   }
@@ -5378,7 +5380,9 @@ export class Controller {
     const gone = this.replayStepUndoneAlready("step", scope.step.id);
     if (gone) return { changed: [], skipped: [], errors: [gone] };
     await this.replayDropStepUndo("step", scope.step.id);
-    return undoTakeBack(this.platform, conv, scope, changed);
+    const res = await undoTakeBack(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -5412,6 +5416,7 @@ export class Controller {
       ? await rewindToStep(this.platform, open, r.scope)
       : { checkpointId: `replay-to-step:${stepId}`, plan: [], restored: 0, deleted: 0, skipped: 0, conflicts: [], errors: [], changed: [] };
     const ran = apps.length ? await runAppTakeBacks(this.platform, open, apps, () => this.replayStopReason(open.id)) : undefined;
+    await this.replayTell(open, { how: "back", where: { kind: "after", title: r.scope.step.title, turn: r.scope.step.turn }, files: result.changed, steps: toldSteps(ran?.done) });
     await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "to-step", stepId, title: r.scope.step.title, turn: r.scope.step.turn, files: r.scope.files, changed: result.changed, ...(ran ? { apps: ran.done } : {}) }));
     return { ok: true, scope: r.scope, result, ...(ran ? { apps: ran } : {}) };
   }
@@ -5430,7 +5435,9 @@ export class Controller {
     if (twice) return { undone: [], left: [], stopped: { id: twice.id, title: twice.title, turn: twice.turn, why: "refused", reason: "That was already undone from the note under the chat." } };
     const r = this.state.conv?.replayStepUndo;
     if (r?.kind === "to-step" && r.apps?.some((a) => done.some((d) => d.id === a.id))) await this.replayDropStepUndo("to-step", r.stepId);
-    return undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    const res = await undoAppTakeBacks(this.platform, conv, done, () => this.replayStopReason(conv.id));
+    await this.replayTell(conv, { how: "again", steps: res.undone });
+    return res;
   }
 
   /** Undo a rewind to a step: the files it put back (`changed`) are written again as the chat left them, if still untouched. */
@@ -5440,7 +5447,9 @@ export class Controller {
     const gone = this.replayStepUndoneAlready("to-step", scope.step.id);
     if (gone) return { changed: [], skipped: [], errors: [gone] };
     await this.replayDropStepUndo("to-step", scope.step.id);
-    return undoRewindToStep(this.platform, conv, scope, changed);
+    const res = await undoRewindToStep(this.platform, conv, scope, changed);
+    await this.replayTell(conv, { how: "again", files: res.changed });
+    return res;
   }
 
   /**
@@ -5464,6 +5473,7 @@ export class Controller {
     if (!r.ok) return r;
     const open = this.state.conv;
     const outcome = await runInverse(this.platform, open, r.scope, r.scope.hint, "take-back");
+    if (outcome.status === "done" && !outcome.unchanged) await this.replayTell(open, { how: "back", steps: [{ title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName }] });
     if (outcome.status === "done") await this.replayKeepStepUndo(open, stepUndoRecord(open, { kind: "inverse", stepId, title: r.scope.step.title, turn: r.scope.step.turn, appName: r.scope.appName, from: r.scope.hint.action, again: outcome.again }));
     return { ok: true, scope: r.scope, outcome };
   }
@@ -5477,7 +5487,23 @@ export class Controller {
     await this.replayDropStepUndo("inverse", scope.step.id);
     const ok = await wayBack(this.platform, scope.hint.action, again, scope.appName);
     if (!ok.ok) return { status: "refused", reason: ok.reason };
-    return runInverse(this.platform, conv, scope, again, "undo");
+    const out = await runInverse(this.platform, conv, scope, again, "undo");
+    if (out.status === "done" && !out.unchanged) await this.replayTell(conv, { how: "again", steps: [{ title: scope.step.title, turn: scope.step.turn, appName: scope.appName }] });
+    return out;
+  }
+
+  /**
+   * Tell the agent, with the next message, what a step take-back or its Undo changed (core/replay-tell.ts): the chat is not
+   * cut by these, so without a word the agent would go on from files and notes that are no longer as it left them.
+   */
+  private async replayTell(conv: Conversation, what: TellTakeBack): Promise<void> {
+    if (!what.files?.length && !what.steps?.length) return;
+    if (this.state.conv?.id !== conv.id) return;
+    try {
+      await this.editConv((c) => { tellTakeBack(c, what); });
+    } catch {
+      // A run started meanwhile; the person still sees what changed, and the agent reads the files when it needs them.
+    }
   }
 
   /** Step take-backs whose Undo already ran from the note under the chat (by kind and step), so a panel's Undo can't run it twice. */
@@ -5543,7 +5569,10 @@ export class Controller {
     for (const a of r.apps ?? []) this.replayStepUndone.add(`app:${a.id}`);
     const open = this.state.conv ?? conv;
     try {
-      return stepUndoneLine(await runStepUndo(this.platform, open, r, () => this.replayStopReason(open.id)));
+      const done = await runStepUndo(this.platform, open, r, () => this.replayStopReason(open.id));
+      const inverse = done.inverse?.status === "done" && !done.inverse.unchanged && r.inverse ? [{ title: r.title, turn: r.turn, appName: r.inverse.appName }] : [];
+      await this.replayTell(open, { how: "again", files: done.files?.changed, steps: [...(done.apps?.undone ?? []), ...inverse] });
+      return stepUndoneLine(done);
     } catch (e) {
       return stepUndoneLine({ error: errMessage(e) });
     }

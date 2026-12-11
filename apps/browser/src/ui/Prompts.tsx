@@ -7,7 +7,7 @@ import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, p
 import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
-import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
+import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
@@ -26,7 +26,7 @@ const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
 export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -208,7 +208,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: AnchoredAsk
  * Round twenty-nine: on the person's own tab the veil also holds the page's pointer input while the request waits, with what asked
  * left clear and the wheel let through (core/askAnchor.ts ASK_HOLD_KEY), and the Where cell says so. Never on a tab a run drives.
  */
-export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+export function AskWhere({ prompt, extra, tab, privateTab = false, profile, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; profile?: string; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
@@ -237,6 +237,8 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
     // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
     if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
+    // Round fifty: a no leaves the same mark, grey and struck through, for as long as that no is the answer on this page.
+    else noteNo(prompt.requestId, { tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab, ...(profile ? { profile } : {}) });
     // Where it asked from goes with the answer, so site information can say it later (round eighteen). Only what the card showed.
     const from = fromRef.current;
     if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny", Date.now(), from);

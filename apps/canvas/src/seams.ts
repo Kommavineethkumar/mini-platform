@@ -6,9 +6,21 @@ import { mini, type SeamPlace, type SeamUi } from "@mini/sdk";
 import type { SeamQuote } from "@mini/types/seam";
 import { MAX_TEXT, type Doc, type ShapeId } from "./model";
 import { LINE, wrapLines } from "./textLayout";
+import { wordsLanding } from "./seamWords";
 
 export function watchSeams(seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
-  return seam?.watch?.() ?? (() => {});
+  // A paste or drop into the words of the shape being edited gets a landing token (seamWords.ts), for the ledger's Undo.
+  return seam?.watch?.(undefined, { landing: wordsLanding }) ?? (() => {});
+}
+
+/** Name what a copy or drag lifts (`mini.seam.source`); returns a function that stops it. */
+export function sourceSeams(name: (how: "copy" | "cut" | "drag") => string | null, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): () => void {
+  return seam?.source?.(name) ?? (() => {});
+}
+
+/** Say that the passage behind `token` changed here (`seam.changed`), the token only. */
+export function sourceChangedSeam(token: string, seam: Partial<SeamUi> | undefined = (mini as { seam?: SeamUi }).seam): void {
+  seam?.changed?.(token);
 }
 
 // ---------------------------------------------------------------- where a copy comes from (round sixteen)

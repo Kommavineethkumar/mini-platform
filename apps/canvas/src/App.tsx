@@ -16,7 +16,7 @@ import { byFrame, compareProposal, compareVersion, frameLabel, lineage, roundCom
 import { placeVersion, useNextVersion, useVersionsRoom } from "./useVersions";
 import { CANVAS_ROOM, ROOM_MAX, capacity, conversion, coordsOf, fullMessage, isAbsolute, liveDrag, liveOf, readRoom, roomOps, type CanvasRoom, type Coords, type LiveDrag } from "./collab";
 import {
-  DEFAULT_FILL, KIND_NAME, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
+  DEFAULT_FILL, KIND_NAME, MAX_TEXT, center, edgePos, emptyHistory, frameAt, isBox, isConnector, moveOps, newClientId, record, removeOps, reorder, shifted, stepHistory, toLocal,
   topLevel, transact, validShape, type BoxKind, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId, type Tree,
 } from "./model";
 import { connectorPath } from "./connector";
@@ -35,7 +35,8 @@ import { boardPicture } from "./boardPicture";
 import { ExportMenu } from "./ExportMenu";
 import { COLLAB_LIMITS } from "@mini/types";
 import { boardOf as copyBoardOf, makeCanvasDuplicate, type DuplicateDeps } from "./duplicate";
-import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
+import { createQuoteLandings, parseSeamQuote, placeSeams, quoteCorner, quoteRefusal, quoteStickyHeight, quoteStickyText, quoteUndoRefusal, seamShape, sourceChangedSeam, sourceSeams, SEAM_QUOTE, SEAM_UNDO, type QuoteBoardState } from "./seams";
+import { createWordsFollow, landWords, wordsRefusal, wordsSwap, SEAM_SOURCE, SEAM_TAKE_MAX, SEAM_UPDATE, type WordsBoardNow, type WordsFollow } from "./seamWords";
 import { useMermaid } from "./mermaid";
 import { useDiagram } from "./diagram";
 import { diagramOn } from "./diagramAsk";
@@ -159,13 +160,20 @@ export function App() {
   type SeamAnswer = { ok: boolean; reason?: string; landing?: string };
   const seamQuoteActs = useRef<(input: unknown) => Promise<SeamAnswer>>(async () => ({ ok: false }));
   const seamUndoActs = useRef<(input: unknown) => Promise<SeamAnswer>>(async () => ({ ok: false }));
+  /** Living seams (labs): the passage a copy lifted out of a shape's words, and a change swapped into them (seamWords.ts). */
+  const seamSourceActs = useRef<(input: unknown) => Promise<{ ok: boolean; reason?: string; text?: string }>>(async () => ({ ok: false }));
+  const seamUpdateActs = useRef<(input: unknown) => Promise<SeamAnswer>>(async () => ({ ok: false }));
   const quoteLandings = useRef(createQuoteLandings());
+  const wordsFollow = useRef<WordsFollow | null>(null);
+  wordsFollow.current ??= createWordsFollow((token) => sourceChangedSeam(token));
   useEffect(() => {
     const handle = (() => { try { return (mini as { handle?: typeof mini.handle }).handle?.bind(mini); } catch { return undefined; /* not hosted yet */ } })();
     if (!handle) return;
     const offQuote = handle(SEAM_QUOTE, (input: unknown) => seamQuoteActs.current(input));
     const offUndo = handle(SEAM_UNDO, (input: unknown) => seamUndoActs.current(input));
-    return () => { offQuote(); offUndo(); };
+    const offSource = handle(SEAM_SOURCE, (input: unknown) => seamSourceActs.current(input));
+    const offUpdate = handle(SEAM_UPDATE, (input: unknown) => seamUpdateActs.current(input));
+    return () => { offQuote(); offUndo(); offSource(); offUpdate(); };
   }, []);
   /** One surface (labs): show the sticky a view param names (set below, once the board helpers exist). */
   const surfaceShow = useRef<(params: unknown) => void>(() => {});
@@ -1264,6 +1272,7 @@ export function App() {
   };
   seamUndoActs.current = async (input) => {
     const token = (input as { landing?: unknown } | null | undefined)?.landing;
+    if (wordsFollow.current?.landing(token)) return swapWords(token, null);
     const l = quoteLandings.current.get(token);
     if (!l || typeof token !== "string") return { ok: false, reason: "Canvas no longer knows where that went." };
     const r = roomRef.current;
@@ -1274,6 +1283,93 @@ export function App() {
     setSelection(selRef.current.filter((x) => x !== l.id));
     say("Took the quote back off the board.");
     return { ok: true };
+  };
+
+  // The words of a shape on both sides of a seam (seamWords.ts, labs). A paste or drop the field of the shape being edited
+  // takes gets a landing token, and a copy or drag of one selection out of it (not a cut) a source token; both are followed
+  // through every change to that shape's words this pane sees. Only the tokens reach the shell. Undo and Take the change
+  // run only on the person's press in the seam's ledger, change the words in the field while the shape is being edited (and
+  // on the board as one step of its Undo when the field closes), or as one step of the board's Undo otherwise, and only
+  // while what landed is still there as it landed.
+  const wordsField = (id: string): HTMLTextAreaElement | null => {
+    const m = mode.current;
+    return m.kind === "editingText" && m.id === id ? document.querySelector<HTMLTextAreaElement>("textarea.text-edit") : null;
+  };
+  /** The words of shape `id` now: in its field while it is being edited, else on the board; undefined when it is not there. */
+  const wordsNow = (id: string): string | undefined => {
+    const field = wordsField(id);
+    if (field) return field.value;
+    const s = store.current.doc.get(id as ShapeId) as { text?: string } | undefined;
+    return s ? s.text ?? "" : undefined;
+  };
+  const openBoard = (): string | null => {
+    const r = roomRef.current;
+    return r && r.status !== "loading" && r.status !== "closed" ? boardKey(r) : null;
+  };
+  useEffect(() => landWords((e) => {
+    const field = e.target instanceof HTMLTextAreaElement && e.target.classList.contains("text-edit") ? e.target : null;
+    const m = mode.current, r = roomRef.current, board = openBoard();
+    if (!field || m.kind !== "editingText" || !r || r.readOnly || !board) return null;
+    const id = m.id, before = field.value;
+    return () => {
+      const now = mode.current;
+      if (!field.isConnected || now.kind !== "editingText" || now.id !== id || openBoard() !== board) return null;
+      return wordsFollow.current?.land(board, id, before, field.value) ?? null;
+    };
+  }), [copyBoard]);
+  useEffect(() => sourceSeams((how) => {
+    const m = mode.current, field = document.activeElement, board = openBoard();
+    if (how === "cut" || m.kind !== "editingText" || !board || !(field instanceof HTMLTextAreaElement) || !field.classList.contains("text-edit")) return null;
+    return wordsFollow.current?.source(board, m.id, field.value, field.selectionStart, field.selectionEnd) ?? null;
+  }), [copyBoard]);
+  // Follow every change to a followed shape's words: typing in its field, a commit, the board's Undo, a collaborator's edit.
+  useEffect(() => {
+    const f = wordsFollow.current, board = openBoard();
+    if (!f || !board) return;
+    for (const id of f.shapes(board)) { const now = wordsNow(id); if (now !== undefined) f.sync(board, id, now); }
+  }, [rs.entries, draft, editing, room]);
+  /** Put `text` as the words of shape `id`, which is not being edited, as one step of the board's Undo, the way finishing typing does. */
+  const putWords = (id: ShapeId, text: string): boolean => {
+    const s = store.current.doc.get(id);
+    if (!s) return false;
+    const mindOps = mind.text(id, text);
+    if (mindOps) return mindOps.length ? commit(mindOps) : true;
+    if (s.kind === "text" && !text.trim()) return commit(removeOps(store.current.doc, store.current.tree, [id]));
+    const lines = text.split("\n").length;
+    return commit([{ op: "update", id, patch: s.kind === "text" ? { text, h: Math.max(s.h, Math.ceil(lines * TEXT_SIZE * 1.3) + 8) } : { text } }]);
+  };
+  /** Take landing `token` back out (`put` null) or swap it for `put`, on the person's press in the seam's ledger. */
+  const swapWords = async (token: unknown, put: string | null): Promise<SeamAnswer> => {
+    const f = wordsFollow.current, l = f?.landing(token);
+    if (!f || !l || typeof token !== "string") return { ok: false, reason: "Canvas no longer knows where that went." };
+    const r = roomRef.current, board = openBoard();
+    const words = board === l.board ? wordsNow(l.id) : undefined;
+    if (board === l.board && words !== undefined) f.sync(l.board, l.id, words);
+    const now: WordsBoardNow = { board, team: !!r && r.scope.kind !== "personal", readOnly: !r || r.readOnly, past: past.open, words };
+    const no = wordsRefusal(l, now, put !== null);
+    if (no || words === undefined) return { ok: false, reason: no ?? "That shape is no longer on the board." };
+    const next = wordsSwap(l, words, put ?? l.replaced);
+    if (next === null) return { ok: false, reason: "It was changed since, so Canvas left it as it is." };
+    if (next.length > MAX_TEXT) return { ok: false, reason: "That change is longer than a shape holds." };
+    const field = wordsField(l.id);
+    if (field) { field.value = next; setDraft(next); }
+    else if (!putWords(l.id as ShapeId, next)) return { ok: false, reason: "The board did not take it." };
+    if (put === null) { f.dropLanding(token); f.sync(l.board, l.id, next); }
+    else f.swapped(token, next, put);
+    say(put === null ? "Took that back out of the shape." : "Took the change into the shape.");
+    return { ok: true };
+  };
+  seamUpdateActs.current = async (input) => {
+    const { landing, text } = (input ?? {}) as { landing?: unknown; text?: unknown };
+    if (!wordsFollow.current?.landing(landing)) return { ok: false, reason: "Canvas no longer knows where that went." };
+    if (typeof text !== "string" || !text.trim() || text.length > SEAM_TAKE_MAX) return { ok: false, reason: "Canvas could not take that change." };
+    return swapWords(landing, text);
+  };
+  seamSourceActs.current = async (input) => {
+    const token = (input as { source?: unknown } | null | undefined)?.source;
+    const f = wordsFollow.current, s = f?.sourceOf(token), board = openBoard();
+    if (!f || !s) return { ok: false, reason: "Canvas no longer knows where that came from." };
+    return f.take(token, board, board === s.board ? wordsNow(s.id) : undefined);
   };
 
   const draftNextVersion = (frame: ShapeId) => {
