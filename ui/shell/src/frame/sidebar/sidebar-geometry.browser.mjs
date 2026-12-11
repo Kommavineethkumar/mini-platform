@@ -1,9 +1,9 @@
-// Run from the repository root: node ui/shell/src/frame/sidebar/sidebar-geometry.browser.mjs
+// Run from anywhere: node ui/shell/src/frame/sidebar/sidebar-geometry.browser.mjs (the stylesheets are read relative to this file).
 import { readFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright-core';
 
-const css = await Promise.all(['ui/kit/src/tokens.css', 'ui/shell/src/sidebar.css'].map(p => readFile(p, 'utf8')));
+const css = await Promise.all(['../../../../kit/src/tokens.css', '../../sidebar.css'].map(p => readFile(new URL(p, import.meta.url), 'utf8')));
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' });
 try {
   const page = await browser.newPage({ reducedMotion: 'reduce' });
@@ -32,10 +32,18 @@ try {
     await page.mouse.up();
     await page.mouse.move(500, 500);
     await page.locator('#selected .sb-r').focus();
+    // ee970b321: the row's Close stays in the tab order while unseen (opacity, not display: none), so Shift+Tab from the next row lands on it,
+    // draws it, and one more Shift+Tab reaches the row's own button.
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.evaluate(() => document.activeElement.className), 'sb-x');
+    assert.equal(await get('#row .sb-hov', 'display'), 'flex');
+    assert.equal(await get('#row .sb-hov', 'opacity'), '1');
+    assert.equal(await get('#row .sb-hov', 'pointerEvents'), 'auto');
     await page.keyboard.press('Shift+Tab');
     assert.equal(await page.evaluate(() => document.activeElement.className), 'sb-r');
     assert.equal(await get('#row .sb-r', 'outlineStyle'), 'solid');
     assert.equal(await get('#row .sb-hov', 'display'), 'flex');
+    assert.equal(await get('#row .sb-hov', 'opacity'), '1');
     await row.evaluate(e => e.dataset.drop = 'into');
     assert.notEqual(await get('#row', 'boxShadow'), 'none');
     await row.evaluate(e => delete e.dataset.drop);

@@ -133,6 +133,17 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [41, ".cap", "font-weight", "label-wt", "600"],
   [41, ".sec", "font-weight", "label-wt", "600"],
   [41, ".tbl th", "font-weight", "label-wt", "600"],
+  [43, ".mini-menu", "background", "pop-c", "var(--menu-bg)"],
+  [43, ".collab-pop", "background", "pop-c", "var(--menu-bg)"],
+  [43, ".mk-metric-pop", "background", "pop-c", "var(--pop)"],
+  [44, ".mini-menu", "border-radius", "pop-r", "var(--r-md)"],
+  [44, ".collab-pop", "border-radius", "pop-r", "var(--r-md)"],
+  [44, ".mk-metric-pop", "border-radius", "pop-r", "var(--r-xl)"],
+  [45, ".mk-metric-pop", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [45, ".mini-dialog", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [45, ".mini-sheet", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [46, ".mini-dialog", "border-radius", "dlg-r", "var(--r-2xl)"],
+  [46, ".mini-sheet", "border-radius", "dlg-r", "var(--r-xl)"],
 ];
 
 describe("the hooked rows of spec 2.1", () => {
@@ -144,6 +155,20 @@ describe("the hooked rows of spec 2.1", () => {
       for (const r of rules) expect(tight(r.decls.get(prop) ?? ""), `${selector} in ${r.file}`).toBe(want);
     });
   }
+
+  it("row 45: a menu and a collab popover keep the material rim and hook only the elevation after it", () => {
+    for (const selector of [".mini-menu", ".collab-pop"]) {
+      const rules = RULES.filter((r) => r.media === null && r.selector === selector && r.decls.has("box-shadow"));
+      expect(rules.length, `no top-level rule ${selector} declares box-shadow`).toBeGreaterThan(0);
+      for (const r of rules) expect(tight(r.decls.get("box-shadow") ?? ""), `${selector} in ${r.file}`).toBe("var(--mat-rim),var(--c-pop-sh,var(--menu-shadow))");
+    }
+  });
+
+  it("hooks the toolbar surface, the toast and the tooltip on none of the popover variables (their material or size is their own)", () => {
+    for (const r of RULES) {
+      if (/^\.mini-toolbar\[data-surface\]|^\.mini-toast\b|^\.mini-tip|tooltip/.test(r.selector)) expect([...r.decls.values()].join(";"), r.selector).not.toMatch(/--c-(pop|dlg)-/);
+    }
+  });
 
   it("hooks the .inp rule only, not textarea.inp (the gated clamp of K4 is the one exception)", () => {
     for (const r of RULES) {

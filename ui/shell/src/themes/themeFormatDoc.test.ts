@@ -34,7 +34,7 @@ describe("THEME-FORMAT.md slot table", () => {
   it("lists the slots of LOOK_SLOTS, in order, by component, state, slot and kind", () => {
     const rows = tableRows();
     expect(rows.map((r) => r.slice(0, 4))).toEqual(LOOK_SLOTS.map((s) => [s.component, s.state, s.slot, s.kind]));
-    expect(rows).toHaveLength(42);
+    expect(rows).toHaveLength(46);
   });
 
   it("gives every row a one-line meaning", () => {

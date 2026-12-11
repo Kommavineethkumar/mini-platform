@@ -357,6 +357,10 @@ One row per slot: the component, its state, the slot, the kind of value, and wha
 | `group` | `rest` | `elevation` | `elevation` | A group's shadow. Only through the kit's `Group`. |
 | `label` | `rest` | `weight` | `weight` | The weight of small labels, 400 to 700 in steps of 50. |
 | `label` | `rest` | `case` | `enum:plain` | Small labels are written in plain case, not capitals (the mark `label-plain`). |
+| `popover` | `rest` | `fill` | `fill` | The background of a floating panel anchored to a control: a menu, popover, dropdown, picker panel or context menu. Tooltips, toasts and scrims are not popovers. |
+| `popover` | `rest` | `radius` | `radius` | A floating panel's corners. A tall, narrow or tiny panel keeps its own limit, so it never turns into a pill. |
+| `popover` | `rest` | `elevation` | `elevation` | A floating panel's shadow, and the shadow of a dialog. |
+| `dialog` | `rest` | `radius` | `radius` | The corners of a modal or side panel (a dialog or a sheet). Its shadow is the popover elevation. |
 
 #### What format 2 cannot set
 

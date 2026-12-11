@@ -17,16 +17,20 @@ export const FILL_FALLBACKS = Object.freeze({
   "card-c": "var(--raised)",
   "group-c": "var(--fill)",
   "tab-sel-c": "var(--sel)",
+  "pop-c": "var(--pop)",
 });
 
 /**
  * Other kit fill tokens a slot may also fall back to, because the tab slot is read by tabs that draw their selected pill in several of the
- * kit's fills (`--sel` in the shell, `--fill2` in a sidebar's tab strip). Rule 4 still proves the fallback is the fill the rule has today.
+ * kit's fills (`--sel` in the shell, `--fill2` in a sidebar's tab strip). The popover slot is read by floating panels that draw the kit's
+ * overlay surfaces (`--pop`, `--sheet`, `--raised`, and the menu and glass materials). Rule 4 still proves the fallback is the fill the
+ * rule has today.
  */
 export const FILL_ALSO = Object.freeze({
   "tab-sel-c": ["var(--fill2)", "var(--fill)"],
   "row-hov-c": ["var(--sel)", "var(--fill2)"],
   "row-sel-c": ["var(--hover)"],
+  "pop-c": ["var(--raised)", "var(--sheet)", "var(--menu-bg)", "var(--mat-thin)", "var(--mat-regular)"],
 });
 
 const PROPERTY_FAMILIES = {
@@ -212,8 +216,10 @@ export const CLAMP_LIMIT_PX = 16;
  * The slots that may be written in the clamp form `min(var(--c-NAME, X), LIMIT)`, and the one limit each has, in px. The field clamp keeps a
  * textarea from becoming a stadium. The card clamp (10px) is for a card that scrolls (`overflow: auto` with a `max-height` and little
  * padding): at the card radius of a look (16px under a look with large cards) its first and last scrolled lines would run into the rounded corners.
+ * The popover clamp (12px) is for a floating panel under about 32px on its smaller side (a one-row menu, a small hover card), where the popover
+ * radius of a look (16px) would exceed half the side and turn it into a stadium, or run into the rows inside.
  */
-export const CLAMP_LIMITS = Object.freeze({ "field-r": CLAMP_LIMIT_PX, "card-r": 10 });
+export const CLAMP_LIMITS = Object.freeze({ "field-r": CLAMP_LIMIT_PX, "card-r": 10, "pop-r": 12 });
 
 /** The spec 7.2 exclusions for a shadow fallback: forced-colour or focus-ring paint stays a literal. */
 export function shadowExcluded(text) {
@@ -255,6 +261,9 @@ export const PAIRS = Object.freeze([
   { control: "segmented thumb", reads: ["thumb-c"], needs: ["thumb-r", "thumb-sh"], strict: true },
   { control: "badge", reads: ["badge-c"], needs: ["badge-r"], strict: true },
   { control: "chip", reads: ["chip-c"], needs: ["chip-r"], strict: true },
+  // A popover that reads the look's elevation must read its radius: the ring and drop shadow follow the corners. A popover that reads only the radius
+  // (or the fill) need not read the elevation: a compound shadow list (`var(--mat-rim), var(--pop-shadow)`) stays literal.
+  { control: "popover", reads: ["pop-sh"], needs: ["pop-r"], strict: true },
 ]);
 
 /**

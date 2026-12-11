@@ -584,21 +584,21 @@ test("the default run reads the real shell stylesheets too, in their own report 
 
 const slotVariables = [...new Set(slots)];
 
-test("LOOK_SLOTS has 37 distinct variables", () => {
-  assert.equal(slots.size, 37);
+test("LOOK_SLOTS has 41 distinct variables", () => {
+  assert.equal(slots.size, 41);
 });
 
 test("FILL_FALLBACKS keys are a subset of the variable column of LOOK_SLOTS", () => {
   for (const key of Object.keys(FILL_FALLBACKS)) assert.ok(slots.has(key), key);
 });
 
-test("the 37 names in ui/kit/src/testing/lookHooks.ts equal the variable column of LOOK_SLOTS exactly", () => {
+test("the 41 names in ui/kit/src/testing/lookHooks.ts equal the variable column of LOOK_SLOTS exactly", () => {
   const text = fs.readFileSync(path.join(root, "ui/kit/src/testing/lookHooks.ts"), "utf8");
   const start = text.indexOf("LOOK_VARIABLES");
   const open = text.indexOf("= [", start);
   const body = text.slice(open, text.indexOf("]", open));
   const names = [...body.matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
-  assert.equal(names.length, 37);
+  assert.equal(names.length, 41);
   assert.deepEqual([...names].sort(), [...slotVariables].sort());
 });
 
@@ -1059,4 +1059,88 @@ test("gated hover rule: another fallback, another state or another element still
   assert.notDeepEqual(rowHover(".ag-list .row:active { background: var(--c-row-hov-c, var(--hover)); }"), []);
   assert.notDeepEqual(rowHover(".ag-list .other:hover { background: var(--c-row-hov-c, var(--hover)); }"), []);
   assert.notDeepEqual(rowHover(".ag-list .row:hover { box-shadow: var(--c-row-hov-c, var(--hover)); }"), []);
+});
+
+// ---------------------------------------------------------------- the popover and dialog slots (spec 2.1 rows 43 to 46)
+
+const POP_BASE = ".pop { background: var(--pop); border-radius: 8px; box-shadow: var(--pop-shadow); }";
+const POP_DONE = ".pop { background: var(--c-pop-c, var(--pop)); border-radius: var(--c-pop-r, 8px); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }";
+
+test("popover: the whole panel hooked on fill, radius and elevation passes, in both modes of the check", () => {
+  for (const structure of [false, true]) assert.deepEqual(checkText({ file: "a.css", base: POP_BASE, current: POP_DONE, slots, structure }), []);
+});
+
+test("popover: --c-pop-c falls back to the declaration's own overlay surface, and to nothing else", () => {
+  for (const token of ["var(--pop)", "var(--raised)", "var(--sheet)", "var(--menu-bg)", "var(--mat-thin)", "var(--mat-regular)"]) {
+    const base = `.pop { background: ${token}; }`;
+    assert.deepEqual(check(base, `.pop { background: var(--c-pop-c, ${token}); }`), [], token);
+  }
+  for (const token of ["var(--ink)", "var(--fill2)", "#fff", "transparent"]) {
+    const base = `.pop { background: ${token}; }`;
+    assert.match(check(base, `.pop { background: var(--c-pop-c, ${token}); }`).join("\n"), /must be exactly var\(--pop\) or var\(--raised\)/, token);
+  }
+  // rule 4 still holds: the fallback must be the value the rule has today
+  assert.match(check(".pop { background: var(--sheet); }", ".pop { background: var(--c-pop-c, var(--raised)); }").join("\n"), /background: var\(--raised\)/);
+});
+
+test("popover: --c-pop-c is a fill, --c-pop-r a radius and --c-pop-sh a shadow, and no other property may read them", () => {
+  assert.match(check(".pop { border-radius: 8px; }", ".pop { border-radius: var(--c-pop-c, 8px); }").join("\n"), /may not be read by "border-radius"/);
+  assert.match(check(".pop { background: var(--pop); }", ".pop { background: var(--c-pop-r, var(--pop)); }").join("\n"), /may not be read by "background"/);
+  assert.match(check(".pop { border-radius: 8px; }", ".pop { border-radius: var(--c-pop-sh, 8px); }").join("\n"), /may not be read by "border-radius"/);
+  assert.match(check(".d { box-shadow: none; }", ".d { box-shadow: var(--c-dlg-r, none); }").join("\n"), /may not be read by "box-shadow"/);
+});
+
+test("popover: a popover that reads the elevation must read the radius; one that reads the radius or the fill alone need not read the elevation", () => {
+  const noRadius = ".pop { background: var(--pop); border-radius: 8px; box-shadow: var(--c-pop-sh, var(--pop-shadow)); }";
+  for (const structure of [false, true]) {
+    const errors = checkText({ file: "a.css", base: POP_BASE, current: noRadius, slots, structure });
+    assert.equal(errors.length, 1, errors.join("\n"));
+    assert.match(errors[0], /hooks --c-pop-sh but its popover ".pop" does not hook --c-pop-r:/);
+    assert.deepEqual(checkText({ file: "a.css", base: POP_BASE, current: ".pop { background: var(--pop); border-radius: var(--c-pop-r, 8px); box-shadow: var(--pop-shadow); }", slots, structure }), []);
+    assert.deepEqual(checkText({ file: "a.css", base: POP_BASE, current: ".pop { background: var(--c-pop-c, var(--pop)); border-radius: 8px; box-shadow: var(--pop-shadow); }", slots, structure }), []);
+  }
+  const pair = PAIRS.find((p) => p.control === "popover");
+  assert.deepEqual([pair.reads, pair.needs, pair.strict], [["pop-sh"], ["pop-r"], true]);
+});
+
+test("popover: a compound shadow list stays literal, and a hook on part of it fails", () => {
+  const base = ".m { box-shadow: var(--mat-rim), var(--pop-shadow); }";
+  assert.deepEqual(check(base, base), []);
+  assert.match(check(base, ".m { box-shadow: var(--mat-rim), var(--c-pop-sh, var(--pop-shadow)); }").join("\n"), /only part of the value/);
+});
+
+test("popover: the radius fallback is one length, one kit radius token, a local token or a list, as for every radius", () => {
+  assert.deepEqual(check(".pop { border-radius: var(--r-md); }", ".pop { border-radius: var(--c-pop-r, var(--r-md)); }"), []);
+  assert.match(check(".pop { border-radius: 50%; }", ".pop { border-radius: var(--c-pop-r, 50%); }").join("\n"), /is not one literal length/);
+  assert.match(check(".pop { border-radius: 8px; }", ".pop { border-radius: var(--c-pop-r, 9px); }").join("\n"), /border-radius: 9px/);
+});
+
+test("popover: a small popover may clamp its radius, min(var(--c-pop-r, X), 12px), with exactly that limit and a fallback up to 12px", () => {
+  const clamp = (decls) => check(`.pop { ${decls.replace(/min\(var\(--c-pop-r, ([^)]*\)?)\), (\d+)px\)/, "$1")} }`, `.pop { ${decls} }`);
+  assert.deepEqual(clamp("border-radius: min(var(--c-pop-r, var(--r-md)), 12px);"), []);
+  assert.deepEqual(clamp("border-radius: min(var(--c-pop-r, 12px), 12px);"), []);
+  assert.match(clamp("border-radius: min(var(--c-pop-r, var(--r-md)), 16px);").join("\n"), /in a clamp/);
+  assert.match(clamp("border-radius: min(var(--c-pop-r, var(--r-md)), 10px);").join("\n"), /in a clamp/);
+  assert.match(clamp("border-radius: min(var(--c-pop-r, var(--r-3xl)), 12px);").join("\n"), /in a clamp/);
+  assert.match(clamp("border-radius: min(var(--c-dlg-r, 8px), 12px);").join("\n"), /in a clamp/);
+  assert.equal(parseClamp("min(var(--c-pop-r, 8px), 12px)")?.limit, 12);
+  // the clamp names the popover form in its message
+  assert.match(clamp("border-radius: min(var(--c-pop-r, var(--r-md)), 16px);").join("\n"), /min\(var\(--c-pop-r, <up to 12px>\), 12px\)/);
+});
+
+test("dialog: --c-dlg-r hooks a radius and nothing else, with a radius fallback", () => {
+  assert.deepEqual(check(".dlg { border-radius: var(--r-xl); }", ".dlg { border-radius: var(--c-dlg-r, var(--r-xl)); }"), []);
+  assert.deepEqual(check(".dlg { border-radius: 14px; }", ".dlg { border-radius: var(--c-dlg-r, 14px); }"), []);
+  assert.match(check(".dlg { border-radius: 14px; }", ".dlg { border-radius: var(--c-dlg-r, 15px); }").join("\n"), /border-radius: 15px/);
+  assert.match(check(".dlg { background: var(--sheet); }", ".dlg { background: var(--c-dlg-r, var(--sheet)); }").join("\n"), /may not be read by "background"/);
+});
+
+test("dialog and popover: a dialog's shadow is the popover elevation, hooked with the dialog's own radius", () => {
+  const base = ".dlg { border-radius: var(--r-xl); box-shadow: var(--pop-shadow); }";
+  assert.deepEqual(check(base, ".dlg { border-radius: var(--c-dlg-r, var(--r-xl)); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }"), []);
+});
+
+test("popover: the report counts an unhooked overlay fill, radius and shadow like any other, and a hooked one as done", () => {
+  assert.deepEqual(reportText(POP_BASE), { radius: 1, shadow: 1, fill: 1, half: 0 });
+  assert.deepEqual(reportText(POP_DONE), { radius: 0, shadow: 0, fill: 0, half: 0 });
 });
