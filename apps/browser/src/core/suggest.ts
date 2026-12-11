@@ -2,12 +2,12 @@
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
 import { displayUrl, hostOf, parseInput, searchUrl, urlKey } from "./url";
 
-export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search";
+export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
   kind: SuggestKind;
   title: string;
   url: string;
-  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search the web", "Go" */
+  /** Right-aligned label: "Open tab", "History", "Bookmark", "Search the web", "Go", "Ask Mini" */
   label: string;
   /** Secondary text after the title (host, folder, time) */
   sub?: string;
@@ -169,6 +169,24 @@ export function historyPages(list: readonly HistoryEntry[]): Page[] {
 /** The same grouping from scratch, for tests that compare it with the patched one. */
 export const historyPagesFresh = (list: readonly HistoryEntry[]): Page[] => [...buildIndex(list).byKey.values()].reverse();
 
+/** Words a question to Mini usually opens with (BRW-02). Lower case, matched as a whole first word. */
+const QUESTION_WORDS = new Set(["why", "how", "what", "what's", "whats", "when", "where", "who", "whom", "whose", "which", "is", "are", "was", "were", "can", "could", "should", "would", "will", "does", "do", "did", "has", "have", "explain", "compare", "summarise", "summarize"]);
+
+/**
+ * BRW-02: whether words typed in the address field read as a question for Mini rather than a web search: they end in "?", or open
+ * with a question word and run to three words or more. A web address never does (`parseInput` decides that first).
+ */
+export function looksLikeQuestion(text: string): boolean {
+  const q = text.trim();
+  if (!q || !/\s/.test(q)) return false;
+  if (q.endsWith("?")) return true;
+  const words = q.toLowerCase().split(/\s+/);
+  return words.length >= 3 && QUESTION_WORDS.has(words[0]!);
+}
+
+/** The "Ask Mini: …" row (BRW-02): pressing it, or Enter while it leads the list, asks the Agent instead of searching. */
+export const askRow = (q: string): Suggestion => ({ kind: "ask", title: `Ask Mini: ${q.trim()}`, url: "", label: "Ask Mini", score: 2000 });
+
 export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const q = query.trim();
   const now = inp.now ?? Date.now();
@@ -227,6 +245,8 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const knownFirst = !!rows[0] && !!typedKey && urlKey(rows[0].url).startsWith(typedKey.replace(/\/$/, ""));
   const out = knownFirst ? [rows[0]!, ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
+  // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.
+  if (parsed.kind === "search" && looksLikeQuestion(q)) out.unshift(askRow(q));
   return out;
 }
 

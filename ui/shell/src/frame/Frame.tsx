@@ -1,4 +1,5 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
+import { browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
 import { CircleIt } from "./CircleIt";
@@ -211,32 +212,6 @@ function arrangeKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
-  if (e.key === "F12") return "browser.inspect";
-  if (!mod) return null;
-  const code = e.code || `Key${e.key.toUpperCase()}`;
-  if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
-  if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
-  const k = e.key.toLowerCase();
-  if (k === "r" && e.altKey) return "browser.reader";
-  if (e.altKey) return null;
-  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
-    return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
-  }
-  if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
-  if (k === "t") return "browser.newTab";
-  if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
-  if (k === "l") return "browser.focusAddress";
-  if (k === "f" && !e.shiftKey) return "browser.find";
-  if (k === "r") return "browser.reload";
-  if (k === "d") return "browser.bookmark";
-  if (e.key === "[") return "browser.back";
-  if (e.key === "]") return "browser.forward";
-  if (e.key === "=" || e.key === "+") return "browser.zoomIn";
-  if (e.key === "-") return "browser.zoomOut";
-  if (e.key === "0") return "browser.zoomReset";
-  return null;
-}
 
 function useGlobalKeys() {
   useEffect(() => {

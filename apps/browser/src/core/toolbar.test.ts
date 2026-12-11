@@ -89,10 +89,11 @@ describe("toolbarState", () => {
 
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
-  it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
+  it("puts Bookmark and Reader (BRW-07) in the band and Downloads and Engine in the menu by default; Reader's key is ⇧⌘R", () => {
     const it = byId(base);
-    expect(it.bookmark?.default).toBe("band");
-    expect([it.reader?.default, it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu", "menu"]);
+    expect([it.bookmark?.default, it.reader?.default]).toEqual(["band", "band"]);
+    expect([it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu"]);
+    expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
