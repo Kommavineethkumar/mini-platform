@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { STORAGE_KEY, setupSurprise } from "../public/palette-ui.js";
+import { packPalette, readPacks } from "./packs.mjs";
 import { MIN_CONTRAST, PALETTE_VARS, contrast, hslToHex, parsePalette, randomPalette } from "../public/palette.js";
 
 // A small deterministic generator so failures reproduce.
@@ -46,6 +47,7 @@ test("different random draws give different palettes", () => {
 test("the homepage ships the button and loads the module", () => {
   const html = readFileSync(fileURLToPath(new URL("../public/index.html", import.meta.url)), "utf8");
   assert.match(html, /id="surprise"[^>]*>Surprise me</);
+  assert.match(html, /id="surprise-pack"[^>]*>Mini themes</);
   assert.match(html, /<script type="module" src="\/surprise\.js"><\/script>/);
 });
 
@@ -73,7 +75,7 @@ test("a stored palette whose text is unreadable on any surface is ignored", () =
 });
 
 /** Stub page, storage and buttons for the apply / remember / reset flow. */
-function stage(initial = null) {
+function stage(initial = null, loadPacks = async () => []) {
   const store = new Map(initial === null ? [] : [[STORAGE_KEY, initial]]);
   const props = new Map();
   const button = (hidden) => {
@@ -82,13 +84,13 @@ function stage(initial = null) {
     el.focus = () => { el.focused = true; };
     return el;
   };
-  const els = { surprise: button(true), "surprise-reset": button(true), "surprise-status": button(false) };
+  const els = { surprise: button(true), "surprise-reset": button(true), "surprise-pack": button(true), "surprise-status": button(false) };
   const doc = {
     getElementById: (id) => els[id],
     documentElement: { style: { setProperty: (k, v) => props.set(k, v), removeProperty: (k) => props.delete(k) } },
   };
   const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
-  setupSurprise({ doc, reducedMotion: () => true, storage: () => storage, random: () => randomPalette(seeded(3)) });
+  setupSurprise({ doc, reducedMotion: () => true, storage: () => storage, random: () => randomPalette(seeded(3)), loadPacks });
   return { els, props, store };
 }
 
@@ -142,4 +144,71 @@ test("the early script reads the same storage key and runs before first paint", 
 test("page chrome colours follow the palette tokens instead of fixed greys", () => {
   const css = readFileSync(fileURLToPath(new URL("../public/site.css", import.meta.url)), "utf8");
   for (const grey of ["color: #e6e6e8", "#d4d5d8", "#c9cace", "#1a1b1e", "rgba(18,19,20"]) assert.ok(!css.includes(grey), `${grey} is still hard-coded`);
+});
+
+const themesDir = fileURLToPath(new URL("../../../ui/shell/src/themes", import.meta.url));
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("every shipped pack maps to a readable palette, and the ones left out are named", () => {
+  const { packs, skipped } = readPacks(themesDir);
+  assert.ok(packs.length >= 6, `only ${packs.length} packs map`);
+  for (const pack of packs) assert.deepEqual(parsePalette(JSON.stringify(pack.palette)), pack.palette, pack.id);
+  assert.deepEqual(new Set(packs.map((p) => p.id)).size, packs.length);
+  assert.ok(!packs.some((p) => skipped.includes(p.id)));
+});
+
+test("a pack whose text is too faint, or that has no dark tokens, is left out", () => {
+  const dark = { ground: "#101010", raised: "#181818", field: "#202020", hair: "#ffffff20", ink: "#f0f0f0", muted: "#b0b0b0", faint: "#909090", accent: "#ffaa44" };
+  assert.ok(packPalette({ tokens: { dark } }));
+  assert.equal(packPalette({ tokens: { dark: { ...dark, muted: "#202020" } } }), null);
+  assert.equal(packPalette({ tokens: {} }), null);
+  assert.equal(packPalette({ tokens: { dark: { ...dark, ground: "red" } } }), null);
+});
+
+test("a translucent hairline is laid over the pack's ground", () => {
+  const dark = { ground: "#000000", raised: "#181818", field: "#202020", hair: "#ffffff80", ink: "#f0f0f0", muted: "#b0b0b0", faint: "#909090", accent: "#ffaa44" };
+  assert.equal(packPalette({ tokens: { dark } })["--hair"], "#808080");
+});
+
+test("the checked-in packs.js is what sync-assets would write", async () => {
+  const { default: written } = await import("../public/vendor/packs.js");
+  assert.deepEqual(written, readPacks(themesDir).packs);
+});
+
+test("Mini themes stays hidden until packs load, and hidden when none or loading fails", async () => {
+  const none = stage();
+  await flush();
+  assert.equal(none.els["surprise-pack"].hidden, true);
+  const failed = stage(null, async () => { throw new Error("offline"); });
+  await flush();
+  assert.equal(failed.els["surprise-pack"].hidden, true);
+  const { packs } = readPacks(themesDir);
+  const ok = stage(null, async () => packs);
+  assert.equal(ok.els["surprise-pack"].hidden, true);
+  await flush();
+  assert.equal(ok.els["surprise-pack"].hidden, false);
+});
+
+test("Mini themes cycles through the packs, remembers each and wraps around", async () => {
+  const { packs } = readPacks(themesDir);
+  const { els, props, store } = stage(null, async () => packs);
+  await flush();
+  for (const round of [...packs, packs[0]]) {
+    els["surprise-pack"].handlers.click();
+    assert.deepEqual(Object.fromEntries(props), round.palette);
+    assert.deepEqual(JSON.parse(store.get(STORAGE_KEY)), round.palette);
+    assert.equal(els["surprise-status"].textContent, `${round.name} theme colors applied.`);
+    assert.equal(els["surprise-reset"].hidden, false);
+  }
+  els["surprise-reset"].handlers.click();
+  assert.equal(props.size, 0);
+  assert.equal(store.has(STORAGE_KEY), false);
+});
+
+test("a pack entry that no longer passes the contrast check is not offered", async () => {
+  const { packs } = readPacks(themesDir);
+  const broken = { ...packs[0], palette: { ...packs[0].palette, "--silver": packs[0].palette["--ink"] } };
+  const { els } = stage(null, async () => [broken]);
+  await flush();
+  assert.equal(els["surprise-pack"].hidden, true);
 });

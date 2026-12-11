@@ -6,13 +6,16 @@ export const STORAGE_KEY = "mini-site-palette";
 /**
  * Wires the "Surprise me" and "Reset colors" buttons. The environment is passed in so tests can supply stubs:
  * `doc` is the document, `reducedMotion()` says whether the visitor asked for less motion, and `storage()` returns
- * sessionStorage (it may throw when storage is blocked, and then the choice is simply not kept).
+ * sessionStorage (it may throw when storage is blocked, and then the choice is simply not kept). `loadPacks()`
+ * resolves to Mini's real theme packs as `{ id, name, palette }`; the "Mini themes" button cycles through them and
+ * stays hidden when there are none. A pack is stored like a random palette, so reload and Reset treat both alike.
  */
-export function setupSurprise({ doc, reducedMotion, storage, random = randomPalette }) {
+export function setupSurprise({ doc, reducedMotion, storage, random = randomPalette, loadPacks = async () => [] }) {
   const surprise = doc.getElementById("surprise");
+  const themes = doc.getElementById("surprise-pack");
   const reset = doc.getElementById("surprise-reset");
   const status = doc.getElementById("surprise-status");
-  if (!surprise || !reset || !status) return;
+  if (!surprise || !themes || !reset || !status) return;
   const style = doc.documentElement.style;
 
   // The browser cross-fades the change; with reduced motion, or no support, it is applied at once.
@@ -35,12 +38,25 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
 
   surprise.hidden = false;
   reset.hidden = !saved;
-  surprise.addEventListener("click", () => {
-    const palette = random();
+  const show = (palette, message) => {
     apply(() => paint(palette));
     remember(palette);
     reset.hidden = false;
-    status.textContent = "New colors applied.";
+    status.textContent = message;
+  };
+  surprise.addEventListener("click", () => show(random(), "New colors applied."));
+
+  // Only packs that still read well are offered, however the file was produced.
+  let packs = [];
+  let next = 0;
+  loadPacks().then((list) => {
+    packs = list.map((pack) => ({ name: pack.name, palette: parsePalette(JSON.stringify(pack.palette)) })).filter((pack) => pack.palette);
+    themes.hidden = packs.length === 0;
+  }, () => {});
+  themes.addEventListener("click", () => {
+    const pack = packs[next % packs.length];
+    next += 1;
+    show(pack.palette, `${pack.name} theme colors applied.`);
   });
   reset.addEventListener("click", () => {
     apply(clear);
