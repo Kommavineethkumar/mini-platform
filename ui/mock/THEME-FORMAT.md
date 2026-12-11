@@ -273,7 +273,7 @@ A theme says `"format": 2` to describe how the kit's controls look, not only wha
 | Key | What it does |
 |---|---|
 | `format` | `1` (the default when absent) or `2`. `scales` and `components` need `2`. Anything else is an error: `theme.format must be 1 or 2`. A format 2 theme must have `"material": "solid"`. |
-| `scales` | Names for values a theme uses more than once. `radii`: a name to a whole number 0 to 40, or `"round"`. `shadows`: a name to 1 to 3 layers `{ x, y, blur, spread, color, inset }`, where `color` is `$token` or `$token@N`. At most 16 radii and 12 shadows; a name is lowercase, up to 21 characters. |
+| `scales` | Names for values a theme uses more than once. `radii`: a name to a whole number 0 to 40, or `"round"`. `shadows`: a name to 1 to 3 layers `{ x, y, blur, spread, color, inset }`, where `color` is `$token` or `$token@N`. At most 16 radii and 12 shadows. A name is a lowercase letter, then lowercase letters, digits or hyphens, 21 characters at most. The limits of a layer are listed under "Scales in detail". |
 | `components` | Component, then state, then slot, then a value. The names are the closed set in the table below; anything else is an error. |
 
 A value is one of five kinds, and each slot takes exactly one:
@@ -286,6 +286,16 @@ A value is one of five kinds, and each slot takes exactly one:
 - A few slots are a single word that switches something on (`enum:pill` and the like). Those are the marks.
 
 `$token` names the theme's own colours for the mode being drawn: the seven surfaces, `ink`, `ink2`, `muted`, `faint`, `accent`, `on-accent`, `hair`, `find`, `on-find` and every `x-` token. `$accent` means the person's accent, so a look follows the accent they choose.
+
+**Scales in detail.** The file is refused, with the path of the value, when any of these is broken:
+
+- A scale name matches `^[a-z][a-z0-9-]{0,20}$`: a lowercase letter first, then lowercase letters, digits or hyphens, 21 characters at most.
+- A shadow has 1 to 3 layers. A layer may only have the keys `x`, `y`, `blur`, `spread`, `color` and `inset`; any other key is an error.
+- `x`, `y` and `spread` are whole numbers from -40 to 40. `blur` is a whole number from 0 to 80. `inset` is `true` or `false`, nothing else.
+- An omitted `x`, `y`, `blur` or `spread` is 0, and an omitted `inset` is `false`. `color` has no default and is required.
+- `color` is `$token` or `$token@N` (N is 1 to 99), as for a `fill`, and `$accent` is allowed. A token that already carries transparency cannot take `@N`.
+- A shadow, written out as CSS, is at most 79 characters. The count is the whole value: every layer is written with all four lengths (an omitted one as `0px`), `inset ` where it applies, and `, ` between layers. A colour counts as hex: 7 characters (`#rrggbb`), or 9 with `@N` (`#rrggbbaa`), `$accent` included. Three layers with long numbers do not fit.
+- `"round"` is a value only in `scales.radii`. A component's `radius` takes `$name` or a whole number 0 to 40, so a literal `"round"` there is an error; write `$name` for a radius scale entry that is `"round"`.
 
 **The marks.** Ten slots set no colour or size; they switch a shape on. They are `tab-pill`, `row-sel-ink`, `row-sel-tile`, `row-sel-badge`, `chip-sh`, `chip-glyph`, `check-circle`, `check-dashed`, `ph-accent` and `label-plain`, written on the root as `data-look`. The CSS behind a mark is off under forced colours, `prefers-contrast: more` and Increase contrast, so a person who needs the kit's own plain look gets it, and a look adds no transition or animation.
 
@@ -346,3 +356,19 @@ One row per slot: the component, its state, the slot, the kind of value, and wha
 | `group` | `rest` | `elevation` | `elevation` | A group's shadow. Only through the kit's `Group`. |
 | `label` | `rest` | `weight` | `weight` | The weight of small labels, 400 to 700 in steps of 50. |
 | `label` | `rest` | `case` | `enum:plain` | Small labels are written in plain case, not capitals (the mark `label-plain`). |
+
+#### What format 2 cannot set
+
+The slot table is a closed set. A format 2 theme cannot set:
+
+- The segmented control's track elevation or ring (`seg` has a fill and corners only).
+- A tab's background at rest or on hover, or a tab's corners (a tab has `shape` and a selected fill only).
+- The ink of a tile or a badge.
+- A button's ink, or button variants such as primary and danger (a button has one fill, one corner radius and two elevations).
+- A chip's fill on hover or press.
+- A link's colour (links are not themeable; the kit leaves the underline as it is).
+- A divider's weight (the colour of a divider is the `hair` token).
+- A heading's size, weight or letter-spacing (only the weight and case of small labels are slots).
+- The font family.
+
+Anything beyond this list is a change to the kit, made once, and then available to every theme.
