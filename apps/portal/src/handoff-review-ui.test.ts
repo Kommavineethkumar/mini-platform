@@ -103,6 +103,22 @@ it("retires an old Portal handoff decision while refreshing its status", async (
   expect(posts()).toHaveLength(1);
 });
 
+it.each(["Accept handoff", "Withdraw offer"] as const)("does not post %s after a visible offer expires between clock ticks", async label => {
+  if (label === "Withdraw offer") fx.user = "sender";
+  await open();
+  if (fx.user === "sender") await click("Sent");
+  await choose("Release notes");
+  expect(button(label)?.disabled).toBe(false);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(offer.expiresAt);
+  try {
+    await click(label);
+    expect(posts()).toEqual([]);
+    expect(root.textContent).toContain("Expired");
+    expect(button(label)).toBeUndefined();
+    expect(fx.openView).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});
+
 it("can decline but cannot accept or see the title of evidence it cannot open", async () => {
   offer = { ...offer, evidence: [{ snapshotId: "hidden", title: "Private title", accessible: false }] };
   await open(); await choose("Release notes");
