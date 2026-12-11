@@ -9,6 +9,10 @@
 // runs through the palette's own path (the same `runAction` as Run, as the person, with the host's usual approvals). Once it
 // answered ok, the ring and note of PastedHand.tsx say where it ran.
 //
+// A pinned tile on the Dashboard counts too when the Dashboard named it as sending exactly this call (pastedDash.ts): the hand
+// moves to the tile in the Dashboard's frame and the Dashboard only draws the marks; the run is still the palette's, never the
+// Dashboard's.
+//
 // Stopping is easy and runs nothing: Stop, Escape (here or in an app's frame), any press elsewhere, the control going away or
 // being switched off, the switch going off. Nothing here runs anything without that confirm press, and never a call other than
 // the one the confirm step showed: a control that sends other values never gets the hand.
@@ -19,7 +23,7 @@ import { Button, Icon, Portal, reducedMotion, useOverlayHold, useOverlayReady } 
 import { labCopyCall } from "../state/labSignals";
 import { announce } from "../state/announce";
 import { toast } from "../state/store";
-import { findControl, holdFrameDismiss, showPastedHand, usable, type PastedRun } from "./PastedHand";
+import { findControl, holdFrameDismiss, showPastedHand, type PastedRun } from "./PastedHand";
 
 /** How long the hand takes to reach the control. */
 export const TRAVEL_MS = 600;
@@ -75,21 +79,20 @@ function PerformHand({ p }: { p: Perform }) {
       toast(why, { icon: "info" }); // the toast is said to screen readers too
     };
     if (!found?.match.exact) { stop("The button is no longer on screen, so the pasted line did not run."); return; }
-    const { el } = found;
-    el.setAttribute("data-pasted-perform", "");
+    found.mark("perform", "");
     announce(`Mini's hand will press ${found.match.title} to run the pasted line. Press Escape to stop it.`);
     const raf = requestAnimationFrame(() => setArrived(true));
     const press = setTimeout(() => {
       if (pressed) return;
-      if (!usable(el) || !labCopyCall.peek()) { stop("The button went away, so the pasted line did not run."); return; }
+      if (!found.alive() || !labCopyCall.peek()) { stop("The button went away, so the pasted line did not run."); return; }
       pressed = true;
-      el.setAttribute("data-pasted-press", "");
-      setTimeout(() => el.removeAttribute("data-pasted-press"), PRESS_MS);
+      found.mark("press", "");
+      setTimeout(() => found.mark("press", null), PRESS_MS);
       clear();
       const run: PastedRun = { appId: p.appId, actionId: p.actionId, title: p.title, input: p.input };
       void p.go().then((status) => { if (status === "ok") showPastedHand(run); });
     }, PERFORM_MS);
-    const watch = setInterval(() => { if (!usable(el)) stop("The button went away, so the pasted line did not run."); }, GONE_CHECK_MS);
+    const watch = setInterval(() => { if (!found.alive()) stop("The button went away, so the pasted line did not run."); }, GONE_CHECK_MS);
     const stopped = () => stop("Stopped. The pasted line did not run.");
     stopRef.current = stopped;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); stopped(); } };
@@ -107,11 +110,11 @@ function PerformHand({ p }: { p: Perform }) {
       clearInterval(watch);
       window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("pointerdown", onDown, true);
-      el.removeAttribute("data-pasted-perform");
+      found.mark("perform", null);
     };
   }, []);
   if (!found?.match.exact) return null;
-  const r = found.el.getBoundingClientRect();
+  const r = found.box();
   const to = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   return <HandAndNote title={found.match.title} anchor={r} from={p.from ?? to} to={to} arrived={arrived}
     onStop={() => stopRef.current()} />;

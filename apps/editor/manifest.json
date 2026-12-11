@@ -47,7 +47,7 @@
           },
           "review": {
             "type": "object",
-            "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+            "description": "A proposed change to show read-only (nothing is applied), or with kind rewind what an Agent Replay rewind would do to the file. Refused for another workspace or project; the same id twice shows once.",
             "properties": {
               "id": { "type": "string" },
               "stepId": { "type": "string", "description": "Optional Agent step identifier" },
@@ -57,7 +57,9 @@
               "sourceUrl": { "type": "string" },
               "excerpt": { "type": "string" },
               "project": { "type": "string" },
-              "workspace": { "type": "string" }
+              "workspace": { "type": "string" },
+              "kind": { "type": "string", "enum": ["rewind"], "description": "rewind: what a Replay rewind in Agent would do to the file, not a change waiting for approval" },
+              "where": { "type": "string", "description": "For a rewind, the point it goes back to (after turn 2)" }
             },
             "required": ["id", "runId", "path", "diff"]
           }

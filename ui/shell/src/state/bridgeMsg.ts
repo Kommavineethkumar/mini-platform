@@ -60,6 +60,9 @@ export type AppMessage =
   | { type: "calls.show"; show: boolean }
   // Copy as call (labs.copycall): the Agent asks to put a `mini call` line it shows in ⌘K's bar (frame/callOpen.ts). Runs nothing.
   | { type: "calls.open"; line: string }
+  // Copy as call (labs.copycall): the Dashboard says where a pinned tile the shell marked for a pasted line is now, or that it is
+  // gone (null); in its frame's own viewport, read only from the frame the shell asked (frame/pastedDash.ts). Runs nothing.
+  | { type: "calls.tile"; tile: string; rect: { x: number; y: number; w: number; h: number } | null }
   // Chrome on demand (labs.chromeond): typing or reading in the frame, or a way back to the band pressed there; the kind only (@mini/types/shellKeys).
   | { type: "shell.busy"; act: ChromeAct }
   // A pane or room swipe over the frame while the phone or tablet shell asked (`shell.swipes {watch: true}`); the direction only (@mini/types/swipes).
@@ -293,6 +296,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return typeof d.show === "boolean" ? { type: "calls.show", show: d.show } : null;
     case "calls.open": // the same limit as the palette's MAX_CALL_LINE; read only with the lab on, from the Agent with the keyboard
       return typeof d.line === "string" && d.line.length <= 16_384 && d.line.trim() ? { type: "calls.open", line: d.line } : null;
+    case "calls.tile": {
+      if (typeof d.tile !== "string" || !d.tile || d.tile.length > 100) return null;
+      if (d.rect === null) return { type: "calls.tile", tile: d.tile, rect: null };
+      const r = d.rect as Record<string, unknown> | undefined;
+      const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 100_000;
+      if (!r || typeof r !== "object" || !num(r.x) || !num(r.y) || !num(r.w) || !num(r.h) || (r.w as number) < 0 || (r.h as number) < 0) return null;
+      return { type: "calls.tile", tile: d.tile, rect: { x: r.x as number, y: r.y as number, w: r.w as number, h: r.h as number } };
+    }
     case "shell.busy":
       return isChromeAct(d.act) ? { type: "shell.busy", act: d.act } : null;
     case "shell.swipe": // read only while the phone or tablet shell is on and from a pane on screen (frame/frameSwipes.ts)

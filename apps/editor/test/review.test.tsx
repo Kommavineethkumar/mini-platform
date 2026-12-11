@@ -178,3 +178,24 @@ describe("editor.open.v1 with a review", () => {
     expect(mini.fs.write).not.toHaveBeenCalled();
   });
 });
+
+describe("a Replay rewind shown beside the chat (kind rewind)", () => {
+  it("parses the kind and the point, and ignores any other kind", () => {
+    expect(parseReview(review({ kind: "rewind", where: "after turn 2" }))).toMatchObject({ review: { kind: "rewind", where: "after turn 2" } });
+    expect(parseReview(review({ kind: "apply", where: "after turn 2" }))).not.toHaveProperty("review.kind");
+    expect(parseReview(review({ kind: "apply", where: "after turn 2" }))).not.toHaveProperty("review.where");
+  });
+
+  it("says it is what a rewind would do, read only, and writes nothing", async () => {
+    await act(() => render(<App />, root));
+    const out = await invoke({ path: "notes.md", review: review({ id: "rewind:c1:abc", kind: "rewind", where: "after turn 2", sourceUrl: undefined, excerpt: undefined }) });
+    expect(out).toMatchObject({ opened: true, review: "shown" });
+    expect(panels()[0]?.getAttribute("aria-label")).toBe("What a rewind would do to notes.md");
+    const text = root.textContent ?? "";
+    expect(text).toContain("back to how it was after turn 2");
+    expect(text).toContain("rewinding stays in Agent's Replay");
+    expect(text).toContain("Nothing is applied here");
+    expect(text).not.toContain("approve or deny");
+    expect(mini.fs.write).not.toHaveBeenCalled();
+  });
+});

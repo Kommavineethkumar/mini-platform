@@ -29,6 +29,8 @@ export interface CarriedCounts {
   notes: number;
   /** Workspace files that stayed at the border (round thirty-eight); only what stayed out counts files, so it may be absent. */
   files?: number;
+  /** Browser tabs the person put in another Room that stayed at the border (round forty-two); only what stayed out counts them. */
+  tabs?: number;
   results: number;
   replies: number;
   messages: number;
@@ -59,7 +61,7 @@ export interface Carrying {
 export const MAX_CARRIED_ROOMS = 8;
 
 const NONE = (): CarriedCounts => ({ notes: 0, results: 0, replies: 0, messages: 0 });
-const total = (c: CarriedCounts): number => c.notes + (c.files ?? 0) + c.results + c.replies + c.messages;
+const total = (c: CarriedCounts): number => c.notes + (c.files ?? 0) + (c.tabs ?? 0) + c.results + c.replies + c.messages;
 const tagOf = (b: unknown): ResultRoom => b as ResultRoom;
 
 /**
@@ -190,6 +192,8 @@ export function keptOut(stops: readonly unknown[]): CarriedFrom[] {
       f.messages += s.messages ?? 0;
     } else if (s.kind === "notes") f.notes += s.count ?? 1;
     else if (s.kind === "files") f.files = (f.files ?? 0) + (s.count ?? 1);
+    else if (s.kind === "panes" && s.itemId === "tab") f.tabs = (f.tabs ?? 0) + (s.count ?? 1);
+    else if (s.kind === "panes") f.notes += s.count ?? 1;
     else f.notes++;
   }
   return [...out.values()].filter((f) => total(f) > 0);
@@ -200,6 +204,7 @@ export function carriedWords(c: CarriedCounts): string {
   const parts = [
     c.notes ? (c.notes === 1 ? "1 note" : `${c.notes} notes`) : "",
     c.files ? (c.files === 1 ? "1 workspace file" : `${c.files} workspace files`) : "",
+    c.tabs ? (c.tabs === 1 ? "1 tab" : `${c.tabs} tabs`) : "",
     c.results ? (c.results === 1 ? "1 tool result" : `${c.results} tool results`) : "",
     c.replies ? (c.replies === 1 ? "1 reply" : `${c.replies} replies`) : "",
     c.messages ? `${c.messages} of your messages` : "",

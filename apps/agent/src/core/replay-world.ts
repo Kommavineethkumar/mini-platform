@@ -81,6 +81,8 @@ export interface WorldFile {
   summary: string;
   /** The app that holds it, by its action's prefix (`editor`, `notes`). */
   app: string;
+  /** Its workspace path, for a file kept by path (not a note kept by id): Replay can ghost a rewind of it onto the Editor. */
+  path?: string;
 }
 
 /**
@@ -331,7 +333,7 @@ export async function worldAt(
       diff = computeUnifiedDiff(label, then, now, DIFF_OPTS);
     }
     const f: Omit<WorldFile, "summary"> = {
-      label, app: appOf(first.snap.action), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
+      label, app: appOf(first.snap.action), ...(first.snap.path ? { path: first.snap.path } : {}), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
       ...(then !== undefined ? { then } : {}), ...(now !== undefined ? { now } : {}), ...(diff ? { diff } : {}),
     };
     files.push({ ...f, summary: summarise(f) });
