@@ -138,6 +138,46 @@ describe("native webview placement", () => {
     await S.dispatch({ type: "activate", id: "a", now: Date.now() });
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
   });
+
+  it("BRW-29: a tab that slept wakes where it was scrolled and says so once its page has loaded", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    wv.eval.mockImplementation(async (_id: string, script: string) => (script.includes("scrollY") ? [0, 640] : {}));
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      await open("b", "https://b.example/");
+      await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+      await P.sleepTab("a");
+      expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
+      await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+      expect(wv.eval).not.toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)");
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)"));
+      expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · back where you left it");
+      // Said once: a later load of the same page is an ordinary load.
+      L.toasts.value = [];
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await flush();
+      expect(L.toasts.value).toEqual([]);
+    } finally { wv.eval.mockImplementation(async () => ({})); }
+  });
+
+  it("BRW-29: a tab woken from the top of its page restores nothing and says only that it woke", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+    await P.sleepTab("a");
+    await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+    emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+    await vi.waitFor(() => expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · the page loaded again"));
+    expect(wv.eval.mock.calls.some(([, script]) => String(script).startsWith("window.scrollTo"))).toBe(false);
+  });
 });
 
 describe("webview events", () => {

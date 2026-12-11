@@ -25,6 +25,7 @@ import { startAskArm } from "./askArm";
 import { startAskEarly } from "./askEarly";
 import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
+import { startPdfLinks } from "./pdfLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchGravity } from "./gravity";
@@ -99,6 +100,7 @@ async function start() {
     startAskEarly({ run: (tabId, script) => evalIn(tabId, script), engine: (tabId, a) => anchorIn(tabId, a), urlOf: (tabId) => tabs.peek().tabs.find((t) => t.id === tabId)?.url });
     startHighlightsLive();
     startDuplicate();
+    startPdfLinks();
   } catch (e) {
     render(<div style={{ padding: "var(--sp-4)" }}><ErrorNote error={e instanceof MiniApiError ? e : { message: (e as Error).message }} /></div>, root);
   }
