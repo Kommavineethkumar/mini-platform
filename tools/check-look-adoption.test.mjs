@@ -993,3 +993,70 @@ test("a rail before the hook, or a rail that changes the no-look value, is refus
   const same = ".c { box-shadow: var(--card-shadow), inset 2px 0 0 var(--agent-line); }";
   assert.match(check(same, ".c { box-shadow: var(--c-card-sh, var(--card-shadow)), inset 3px 0 0 var(--agent-line); }").join("\n"), /box-shadow/);
 });
+
+// ---------------------------------------------------------------- a gated additive rule that keeps the element's own state fill
+
+const KIT_GATE = '@media not ((forced-colors: active) or (prefers-contrast: more))';
+const LOOK_MARK = ':where(:root[data-look]:not([data-contrast="more"]))';
+const TAB_BASE = `.sections button { background: transparent; }
+.sections button:hover:not(:disabled) { background: var(--hover); }
+.sections button[aria-current] { background: var(--c-thumb-c, var(--raised)); }`;
+const gatedCss = (rule, mark = LOOK_MARK, media = KIT_GATE) => `${TAB_BASE}\n${media} { ${mark} ${rule} }`;
+const SEL_HOVER = ".sections button[aria-current]:hover:not(:disabled)";
+
+test("gated additive rule: reading the element's own hook with its own fallback inside the kit gate is accepted", () => {
+  const base = TAB_BASE;
+  assert.deepEqual(check(base, gatedCss(`${SEL_HOVER} { background: var(--c-thumb-c, var(--raised)); }`)), []);
+  assert.deepEqual(check(base, gatedCss(`${SEL_HOVER} { background: var(--c-thumb-c, var(--raised)); }`, ':root[data-look]:not([data-contrast="more"])')), []);
+  assert.deepEqual(check(base, gatedCss(`${SEL_HOVER} { background: var(--c-thumb-c, var(--raised)); }`, ':root[data-look~="tab-pill"]:not([data-contrast="more"])')), []);
+});
+
+test("gated additive rule: a changed fallback, another property or another element still fails", () => {
+  const base = TAB_BASE;
+  for (const fallback of ["var(--sel)", "#fff", "var(--hover)"]) {
+    assert.notDeepEqual(check(base, gatedCss(`${SEL_HOVER} { background: var(--c-thumb-c, ${fallback}); }`)), [], fallback);
+  }
+  assert.match(check(base, gatedCss(`${SEL_HOVER} { background: var(--c-thumb-c, var(--sel)); }`)).join("\n"), /fallback/);
+  assert.notDeepEqual(check(base, gatedCss(`${SEL_HOVER} { box-shadow: var(--c-thumb-sh, 0 0 0 1px var(--hair)); }`)), []);
+  assert.notDeepEqual(check(base, gatedCss(`.sections button:hover:not(:disabled) { background: var(--c-thumb-c, var(--raised)); }`)), []);
+  assert.notDeepEqual(check(base, gatedCss(`.other[aria-current]:hover { background: var(--c-thumb-c, var(--raised)); }`)), []);
+});
+
+test("gated additive rule: only the exact kit gate lifts the forced-colors exclusion", () => {
+  const rule = `${SEL_HOVER} { background: var(--c-thumb-c, var(--raised)); }`;
+  const base = TAB_BASE;
+  // no media gate, or the wrong one, or no mark gate: refused
+  assert.match(check(base, `${TAB_BASE}\n${LOOK_MARK} ${rule}`).join("\n"), /not in the merge-base version/);
+  assert.match(check(base, gatedCss(rule, LOOK_MARK, "@media (forced-colors: active)")).join("\n"), /forced-colors block/);
+  assert.match(check(base, gatedCss(rule, LOOK_MARK, "@media not (prefers-color-scheme: dark) and (forced-colors: active)")).join("\n"), /forced-colors block/);
+  assert.match(check(base, gatedCss(rule, LOOK_MARK, "@media not (forced-colors: active)")).join("\n"), /forced-colors block/);
+  assert.match(check(base, gatedCss(rule, "")).join("\n"), /forced-colors block/);
+  assert.match(check(base, gatedCss(rule, ":root:not([data-contrast=\"more\"])")).join("\n"), /forced-colors block/);
+  // one selector of the list without the mark gate makes the whole rule ordinary
+  assert.match(check(base, `${TAB_BASE}\n${KIT_GATE} { ${LOOK_MARK} ${SEL_HOVER}, .sections button[aria-current]:hover { background: var(--c-thumb-c, var(--raised)); } }`).join("\n"), /forced-colors block/);
+  // nested inside another at-rule
+  assert.match(check(base, `${TAB_BASE}\n@media (min-width: 1px) { ${KIT_GATE} { ${LOOK_MARK} ${rule} } }`).join("\n"), /forced-colors block/);
+});
+
+test("gated additive rule: a focus selector is still excluded", () => {
+  const rule = ".sections button[aria-current]:focus-visible { background: var(--c-thumb-c, var(--raised)); }";
+  assert.match(check(TAB_BASE, gatedCss(rule)).join("\n"), /focus rule/);
+});
+
+// ---------------------------------------------------------------- a gated hover rule that restates the kit's own hover fill
+
+const KIT_ROW = ".row { background: var(--c-row-c, transparent); }\n.row:hover { background: var(--c-row-hov-c, var(--hover)); }";
+const ROW_BASE = ".ag-list .row { background: transparent; }";
+const rowHover = (rule, base = ROW_BASE) => checkText({ file: "a.css", base, current: `${base}\n${KIT_GATE} { ${LOOK_MARK} ${rule} }`, slots, kit: KIT_ROW });
+
+test("gated hover rule: restating the kit's own hover fill for the element is accepted", () => {
+  assert.deepEqual(rowHover(".ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }"), []);
+  assert.deepEqual(rowHover(".ag-list .row:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }"), []);
+});
+
+test("gated hover rule: another fallback, another state or another element still fails", () => {
+  assert.notDeepEqual(rowHover(".ag-list .row:hover { background: var(--c-row-hov-c, var(--sel)); }"), []);
+  assert.notDeepEqual(rowHover(".ag-list .row:active { background: var(--c-row-hov-c, var(--hover)); }"), []);
+  assert.notDeepEqual(rowHover(".ag-list .other:hover { background: var(--c-row-hov-c, var(--hover)); }"), []);
+  assert.notDeepEqual(rowHover(".ag-list .row:hover { box-shadow: var(--c-row-hov-c, var(--hover)); }"), []);
+});

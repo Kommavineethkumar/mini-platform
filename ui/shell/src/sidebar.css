@@ -565,6 +565,10 @@ html.mini-inactive .sidebar :is(.sb-pin.sel, .sb-pin[aria-pressed="true"], .sb-p
 }
 /* The selected row reads the look's fill; the shared rule above keeps the pins and layout buttons on --sb-sel. Same specificity (0,4,1). */
 html.mini-inactive .sidebar .sb-item.sel { background: var(--c-row-sel-c, color-mix(in srgb, var(--sb-sel) var(--inactive-sel, 55%), transparent)) }
+/* White on the dark theme's red is 3.4:1 at 10px; under a look the badge fill deepens to 5:1 (no look: the shared red). */
+@media not (forced-colors: active) {
+  :root[data-look].dark .sb-badge { background: color-mix(in srgb, var(--sb-red) 78%, #000); }
+}
 html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--inactive-chrome-text, .7); }
 @media (forced-colors: active) { html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: 1; } }
 /* Picked with Cmd- or Ctrl-click for "Make a stack…" (flow TAB-05): an outline, so it never reads as the open row. */

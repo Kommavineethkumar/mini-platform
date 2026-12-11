@@ -6,6 +6,10 @@ body { background: var(--ground); overflow: hidden; }
 .ag-shell { flex: 1; min-height: 0; display: flex; position: relative; }
 .ag-list { width: 232px; flex: none; border-right: 1px solid var(--hair); display: flex; flex-direction: column; background: var(--side); }
 .ag-list .row { margin: 0 var(--sp-15); border: 0; background: transparent; width: calc(100% - 12px); text-align: left; }
+/* The kit's row hover loses to the transparent rule above; under a look the hover wash is put back so hover differs from rest. It sits before the selected rule, so a selected row keeps its own fill. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .ag-list .row:hover { background: var(--c-row-hov-c, var(--hover)); }
+}
 .ag-list .row[aria-current="page"] { background: var(--c-row-sel-c, var(--sel)); font-weight: var(--fw-semibold); }
 .ag-list .status { font-size: 11.5px; color: var(--muted); flex: none; }
 .ag-list .status.needs { color: var(--agent-ink); }
@@ -475,6 +479,10 @@ button.bot-working-open:hover { background: var(--wash); }
 /* ---------------------------------------------------------------- Ensemble (2×2 verify) */
 .pick.ensemble.on { background: var(--agent-wash); color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .pick:disabled { opacity: .5; }
+/* A chip rests on --fill2 and hovers to --sel, which is one alpha step apart; under a look the hover takes the stronger tint so it can be told from rest. The pressed and ensemble-on washes stay as they are. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .pick:hover:not(:disabled):not([aria-pressed="true"]):not(.on):not(.hero-ib) { background: var(--sel-strong); }
+}
 .ensemble-badge { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--c-badge-r, var(--r-lg)); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-sm); line-height: 1.4; }
 .ensemble-badge > span { flex: 1; min-width: 0; color: var(--ink2); }
 .ensemble-badge b { color: var(--agent-ink); }

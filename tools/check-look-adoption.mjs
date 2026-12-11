@@ -53,7 +53,9 @@
 // THE RULES. Each failure names the stylesheet, the rule and the declaration.
 //   1. Slots: every `--c-*` is a slot the SDK can emit, read by a property its suffix allows. A stylesheet never declares `--c-*` (only the
 //      shell does), and never writes `var(--c-x)` without a fallback.
-//   2. Exclusions (spec 7.2): no hook in a `:focus` rule, inside `@keyframes`, or inside a forced-colors block.
+//   2. Exclusions (spec 7.2): no hook in a `:focus` rule, inside `@keyframes`, or inside a forced-colors block. (One
+//      exception: a gated additive rule, see gatedElements, which is the kit's own `@media not (forced-colors...)` form and may read the hook its
+//      element's own rule reads, with the same fallback.)
 //   3. Twins: the rules that share a stem (the same selector without `:hover`, `.dark` and `[data-theme]`) are hooked together, property by
 //      property, or none of them is. Two exemptions, neither for a `.dark` or `[data-theme]` form (it would hide the hooked fill in that
 //      theme). A rest `background` that is only a reset (`transparent`, `none` or `inherit`) has no slot to hook. And when the hooked
@@ -310,6 +312,19 @@ function indexBase(base) {
 function zeroChange(baseValues, node, prop, text, isShadowHook, kitValues = null) {
   const values = baseValues.get(keyOf(node, prop));
   if (values?.has(text)) return null;
+  // A gated additive rule (see gatedElements) has no merge-base counterpart by construction and applies only under a look. The hook it
+  // reads must be one the element's own rule (the same selector without the gate and the state) already has at the merge-base, with this
+  // fallback: a selected tab keeps its selected fill on hover. A different fallback, or a property the element never had, still fails.
+  const elements = gatedElements(node);
+  if (elements?.length && elements.every((el) => baseValues.get(`part\n\n${el}\n${prop}`)?.has(text))) return null;
+  // A gated additive hover rule that puts back what the kit's own hover rule draws for the element: the kit's `.row:hover` reads
+  // `var(--c-row-hov-c, var(--hover))`, an app rule of equal specificity (`.ag-list .row { background: transparent }`) hides it, and the gated
+  // rule restates it with the kit's own text. Only `:hover` (and `:not(:disabled)`) selectors, and only a value the kit's rule for that last
+  // compound has; it applies under a look only, so nothing changes without one.
+  if (elements?.length && kitValues && topLevel(node.selector).map(collapse).every((part) => {
+    const el = part.slice(ADDITIVE_MARK.exec(part)[0].length).replace(/(?::not\(:disabled\))+$/, "");
+    return /:hover$/.test(el) && kitValues.get(`\n${lastCompound(el)}\n${prop}`)?.has(text);
+  })) return null;
   // A rule with no counterpart at the merge-base that restates what the kit draws for the element it names (`.lead-tile > .mini-tile`
   // restating the kit's `.mini-tile`) changes nothing with no look: its fallback is the kit's own declaration, at the merge-base.
   if (!values && kitValues && node.kind === "rule" && node.atStack.length === 0 && topLevel(node.selector).every((part) => kitValues.get(`\n${lastCompound(part)}\n${prop}`)?.has(text))) return null;
@@ -341,6 +356,26 @@ function parseMemo(text) {
 const FOCUS = /:focus/;
 const KEYFRAMES = /^@(-[a-z]+-)?keyframes\b/i;
 const FORCED = /forced-colors/i;
+/** The one at-rule the kit gates its additive rules with: it applies in neither forced colours nor more contrast. */
+const ADDITIVE_MEDIA = "@media not ((forced-colors: active) or (prefers-contrast: more))";
+/** The mark gate that opens each selector of an additive rule (`:where(...)` or not): a look is active and contrast is not "more". */
+const ADDITIVE_MARK = /^(?::where\(:root\[data-look(?:~="[a-z0-9-]+")?\]:not\(\[data-contrast="more"\]\)\)|:root\[data-look(?:~="[a-z0-9-]+")?\]:not\(\[data-contrast="more"\]\))\s+/;
+/**
+ * A gated additive rule (kit style, spec 2.1): the only at-rule is `ADDITIVE_MEDIA`, no nesting, and every selector of the list opens with
+ * the mark gate. Returns the element each selector names, the gate and the trailing state pseudo-classes (`:hover`, `:active`,
+ * `:not(:disabled)`) stripped (`... .sections button[aria-current]:hover:not(:disabled)` -> `.sections button[aria-current]`); null for any
+ * other rule. Such a rule never applies without a look, so it may read a hook the same element's own rule already reads.
+ */
+function gatedElements(node) {
+  if (node.kind !== "rule" || node.ancestors.length || node.atStack.length !== 1 || collapse(node.atStack[0]) !== ADDITIVE_MEDIA) return null;
+  const elements = [];
+  for (const part of topLevel(node.selector).map(collapse)) {
+    const gate = ADDITIVE_MARK.exec(part);
+    if (!gate) return null;
+    elements.push(part.slice(gate[0].length).replace(/(?::hover|:active|:not\(:disabled\))+$/, ""));
+  }
+  return elements;
+}
 /** The fill variables of a slot that has no rest fill: only a hover or a selected fill (`row-hov-c`, `row-sel-c`). */
 const STATE_ONLY_FILL = /^row-(hov|sel)-c$/;
 
@@ -447,7 +482,7 @@ function checkHook({ hook, node, decl, whole, clamp, slots, locals, customDecls,
     out.push(`--c-${name} is inside a focus rule: the focus ring is excluded (spec 7.2)`);
   }
   if (node.atStack.some((a) => KEYFRAMES.test(a))) out.push(`--c-${name} is inside @keyframes: animated values are excluded (spec 7.2)`);
-  if (node.atStack.some((a) => FORCED.test(a))) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
+  if (node.atStack.some((a) => FORCED.test(a)) && !gatedElements(node)) out.push(`--c-${name} is inside a forced-colors block: forced-colour paint is excluded (spec 7.2)`);
   if (suffix === "r" && !isRadiusFallback(hook.fallback, locals) && !isPillFallback(name, hook.fallback) && !(isRadiusList(hook.fallback) && !clamp)) {
     out.push(`--c-${name} fallback "${hook.fallback}" is not one literal length, one kit radius token (--r-2xs to --r-3xl), one radius token this stylesheet declares or a list of two to four literal lengths: a radius hook replaces the whole radius, and a list holds only literal lengths (spec 7.1)`);
   }

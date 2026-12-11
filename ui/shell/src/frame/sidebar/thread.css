@@ -17,6 +17,12 @@
 .th-lens [role="radio"] { flex: 1; min-width: 0; min-height: var(--hit-sm, 24px); display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 var(--sp-15); border: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: transparent; color: var(--sb-label2); font-size: calc(12px * var(--text-scale, 1)); font-weight: var(--fw-medium); transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .th-lens .th-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .th-lens [role="radio"]:hover { color: var(--sb-label); }
+/* Under a look the off segment also gets a soft tint on hover, so rest and hover differ by more than ink (no look: unchanged).
+   On the dark track 7% reaches the selected thumb's fill; 4% keeps hover between rest and selected. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look]:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 7%, transparent); }
+  :root[data-look].dark:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 4%, transparent); }
+}
 .th-lens [role="radio"][aria-checked="true"] { background: var(--c-thumb-c, var(--sb-sel)); color: var(--sb-label); box-shadow: var(--c-thumb-sh, var(--sb-selshadow)); }
 .th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
 .th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
