@@ -88,7 +88,22 @@ export interface PtyApi {
   update(id: string, meta: { cwd?: string; title?: string; agentPatterns?: PtyAgentPattern[] }): Promise<PtySession>;
   /** Recent scrollback as plain text (ANSI stripped), for export or search. */
   snapshot(id: string, maxBytes?: number): Promise<PtySnapshot>;
+  /** Whether shells outlive Mini quitting, per profile. */
+  keep(): Promise<PtyKeep>;
+  /** Change it for shells opened from now on: `off` ends them with Mini, `on` keeps them running in the background,
+   * `ask` keeps them and asks at each quit. An agent cannot change it (the call is refused). Fails where there is no
+   * terminal host (Windows, or a build without one). */
+  setKeep(mode: PtyKeepMode): Promise<PtyKeep>;
   connect(id: string): PtyConnection;
+}
+
+export type PtyKeepMode = "off" | "ask" | "on";
+export interface PtyKeep {
+  mode: PtyKeepMode;
+  /** This build can start a terminal host (`on` and `ask` can work). */
+  available: boolean;
+  /** `MINI_KEEP_SHELLS=1` is set for this run: the mode reads `on` whatever was saved. */
+  forcedByEnvironment: boolean;
 }
 
 export interface PtyDeps extends CapCaller {
@@ -113,6 +128,8 @@ export function makePty(d: PtyDeps): PtyApi {
     rename: (id, name) => d.cap<PtySession>("host.pty", "rename", { id, name: name || null }),
     update: (id, meta) => d.cap<PtySession>("host.pty", "update", { id, ...meta }),
     snapshot: (id, maxBytes) => d.cap<PtySnapshot>("host.pty", "snapshot", maxBytes ? { id, maxBytes } : { id }),
+    keep: () => d.cap<PtyKeep>("host.pty", "keep", {}),
+    setKeep: (mode) => d.cap<PtyKeep>("host.pty", "setKeep", { mode }),
     connect(id) { return connectPty(d.wsUrl(`/api/v1/ws/pty/${encodeURIComponent(id)}`), (u) => d.openSocket(u)); },
   };
 }

@@ -31,13 +31,20 @@ pub struct Build {
 pub struct Stopper {
     child: Arc<Mutex<Child>>,
     pid: u32,
+    /// Set by the waiter, under the child lock, in the same step that reaps the shell. From then on the pid is free for the system to
+    /// reuse, so the group is never signalled again.
+    reaped: Arc<AtomicBool>,
 }
 
 impl Stopper {
     /// Kill the command and every process it started. Safe to call more than once.
     pub fn stop(&self) {
-        kill_tree(self.pid);
-        let _ = self.child.lock().unwrap_or_else(|e| e.into_inner()).kill();
+        // Holding the lock keeps the waiter from reaping between the check and the signal.
+        let mut child = self.child.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.reaped.load(Ordering::SeqCst) {
+            kill_tree(self.pid);
+            let _ = child.kill();
+        }
     }
 }
 
@@ -83,15 +90,22 @@ impl Build {
         let pid = child.id();
         let child = Arc::new(Mutex::new(child));
         let waiting = Arc::clone(&child);
+        let reaped = Arc::new(AtomicBool::new(false));
+        let reaped_by_waiter = Arc::clone(&reaped);
         thread::spawn(move || {
             // Polled, never waited on while holding the lock, so a stop can always take it. The readers are not waited for
             // first: a process the command left behind can hold the pipes open long after the command has exited.
             let code = loop {
-                match waiting.lock().unwrap_or_else(|e| e.into_inner()).try_wait() {
-                    Ok(Some(status)) => break status.code(),
+                let mut guard = waiting.lock().unwrap_or_else(|e| e.into_inner());
+                match guard.try_wait() {
+                    Ok(Some(status)) => {
+                        reaped_by_waiter.store(true, Ordering::SeqCst);
+                        break status.code();
+                    }
                     Ok(None) => {}
                     Err(_) => break None,
                 }
+                drop(guard);
                 thread::sleep(Duration::from_millis(50));
             };
             let deadline = Instant::now() + DRAIN;
@@ -107,7 +121,7 @@ impl Build {
             });
         });
         Ok(Build {
-            stopper: Stopper { child, pid },
+            stopper: Stopper { child, pid, reaped },
         })
     }
 
@@ -331,7 +345,10 @@ mod tests {
             }
         }
         assert!(ended, "no end event while the pipes were held open");
+        // The shell is reaped, so its pid may be reused: dropping must not signal the group. Clean the leftover up by hand.
         drop(build);
+        assert!(alive(pid), "the group was signalled after the shell was reaped");
+        unsafe { libc::kill(pid, libc::SIGKILL) };
         wait_until_gone(pid);
     }
 

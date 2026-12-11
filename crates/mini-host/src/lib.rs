@@ -83,6 +83,7 @@ pub mod card; // Trust: the approval card the host builds for a request (TRUST-S
 pub mod sidebar;
 pub mod skills;
 pub mod state;
+pub mod terminals_quit; // the quit prompt's host half: keep the running terminals or end them
 pub mod surfaces; // AK7: the person's surface picker, status data, surface tokens
 pub mod guest; // Trust: guests, external agents over MCP (TRUST-HOST.md Part 5)
 pub mod trust; // Trust ledger: read model, revoke and restore (TRUST-HOST.md)

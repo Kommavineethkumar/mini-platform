@@ -2493,6 +2493,7 @@ dependencies = [
  "lexopt",
  "libc",
  "log",
+ "mini-caps",
  "mini-contract",
  "mini-desktop",
  "mini-host",

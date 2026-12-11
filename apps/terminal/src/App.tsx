@@ -22,6 +22,7 @@ import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { textLines } from "./barPreview";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
+import { syncKeepShells } from "./keepShells";
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
@@ -903,6 +904,9 @@ export function App() {
     followPack();
     const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
+    // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
+    const syncKeep = (mode: TermSettings["keepShells"]) => void syncKeepShells(mini.pty, mode).then((r) => { if (!r.ok) mini.ui.toastError(r.error); });
+    syncKeep(settingsRef.current.keepShells);
     const offSettings = mini.on("settings", () => {
       const next = readSettings(mini.settings);
       const prev = settingsRef.current;
@@ -911,6 +915,7 @@ export function App() {
       if (next.fontFamily !== prev.fontFamily) void fontsReady(fontStack(next.fontFamily, OS), next.fontSize).then(() => live.current.forEach((s) => s.apply(next)));
       if (prev.persistHistory && !next.persistHistory) void kvDelete(HISTORY_KEY);
       if (!prev.persistHistory && next.persistHistory) void kvSet(HISTORY_KEY, history.toJSON());
+      if (prev.keepShells !== next.keepShells) syncKeep(next.keepShells);
       // Recognition turned on or off: read the sessions again so agents appear or go at once.
       if (prev.agentDetect !== next.agentDetect) { agentEvents.current.clear(); void refresh(); }
     });

@@ -216,9 +216,26 @@ fn run() -> Result<()> {
             "portal" => portal(p),
             "mcp" => mcp(p),
             "logs" => logs(p),
+            // Not for people: the detached terminal host a desktop Mini starts from itself (docs/ARCHITECTURE.md).
+            name if name == mini_host::terminals_quit::PTY_HOST_SUBCOMMAND => pty_host(p),
             other => bail!("unknown command {other}\n\n{USAGE}"),
         },
         other => Err(other.unexpected().into()),
+    }
+}
+
+/// `mini pty-host <folder>`: the process that keeps terminals running after Mini quits. No logging, no profile.
+fn pty_host(mut p: lexopt::Parser) -> Result<()> {
+    let dir: PathBuf = p.value()?.into();
+    #[cfg(unix)]
+    {
+        mini_host::terminals_quit::run_pty_host(&dir)?;
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = dir;
+        bail!("the detached terminal host is not available on this platform")
     }
 }
 

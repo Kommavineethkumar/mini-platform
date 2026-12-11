@@ -40,6 +40,8 @@ export interface TermSettings {
   agentNotifyWaiting: boolean;
   /** Alert when an agent finishes or fails. */
   agentNotifyDone: boolean;
+  /** Do shells outlive Mini quitting: `off` ends them with it, `on` keeps them running, `ask` asks at each quit. */
+  keepShells: "off" | "ask" | "on";
 }
 
 export const FONT_MIN = 9;
@@ -70,6 +72,7 @@ export const DEFAULTS: TermSettings = {
   agentDetect: true,
   agentNotifyWaiting: true,
   agentNotifyDone: true,
+  keepShells: "off",
 };
 
 export function osOf(platform = "", userAgent = ""): OsKind {
@@ -162,6 +165,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
     agentNotifyDone: typeof r.agentNotifyDone === "boolean" ? r.agentNotifyDone : DEFAULTS.agentNotifyDone,
+    keepShells: pick(r.keepShells, ["off", "ask", "on"] as const, DEFAULTS.keepShells),
   };
 }
 

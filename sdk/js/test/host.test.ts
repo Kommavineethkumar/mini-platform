@@ -235,6 +235,13 @@ describe("capStream", () => {
 });
 
 describe("pty", () => {
+  it("keep and setKeep call host.pty", async () => {
+    const { mini, calls } = await readyMini(() => ({ json: { mode: "ask", available: true, forcedByEnvironment: false } }));
+    expect(await mini.pty.keep()).toMatchObject({ mode: "ask" });
+    await mini.pty.setKeep("on");
+    expect(calls.map((c) => [c.url.split("/cap/")[1], c.body])).toEqual([["host.pty/keep", {}], ["host.pty/setKeep", { mode: "on" }]]);
+  });
+
   it("spawn/list/kill/resize call host.pty and connect opens the token websocket", async () => {
     FakeWS.instances.length = 0;
     const { mini, calls } = await readyMini((c) => c.url.endsWith("/spawn") ? { json: { id: "pty_1", pid: 42 } } : c.url.endsWith("/list") ? { json: { sessions: [{ id: "pty_1" }] } } : { json: {} }, { WebSocket: FakeWS as any });
