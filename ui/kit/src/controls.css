@@ -30,7 +30,7 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 
 /* Field states shared by every .inp control: hover, disabled and invalid. Focus is tokens.css (`.inp:focus`). */
 .inp:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { box-shadow: 0 0 0 1px var(--hair3); }
-.inp:disabled { opacity: .55; cursor: not-allowed; }
+.inp:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .inp[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
@@ -66,7 +66,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
 .mini-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4.5px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-range:disabled { opacity: .45; }
+.mini-range:disabled { opacity: var(--op-disabled); }
 .mini-range[aria-invalid="true"]::-webkit-slider-thumb { background: var(--danger); }
 .mini-range[aria-invalid="true"]::-moz-range-thumb { background: var(--danger); }
 
@@ -83,7 +83,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-num-steps button { width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; cursor: default; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .mini-num-steps button:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .mini-num-steps button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.mini-num-steps button:disabled { opacity: .35; }
+.mini-num-steps button:disabled { opacity: var(--op-disabled); }
 
 /* ---------------------------------------------------------------- date and time fields (any native date-ish input with .inp) */
 .inp[type="date"], .inp[type="time"], .inp[type="datetime-local"], .inp[type="month"], .inp[type="week"] {
@@ -140,7 +140,7 @@ textarea.inp::-webkit-resizer { background: linear-gradient(135deg, transparent 
 .mini-color::-moz-color-swatch { border: 0; border-radius: calc(var(--r-md) - 3px); box-shadow: inset 0 0 0 1px rgba(0,0,0,.18); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 .mini-color:hover:not(:disabled) { box-shadow: 0 0 0 1px var(--ink); }
 .mini-color:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
-.mini-color:disabled { opacity: .45; cursor: not-allowed; }
+.mini-color:disabled { opacity: var(--op-disabled); cursor: not-allowed; }
 .mini-color[aria-invalid="true"] { box-shadow: 0 0 0 1.5px var(--danger); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
 /* ---------------------------------------------------------------- FilePicker */

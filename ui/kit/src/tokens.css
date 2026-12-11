@@ -367,7 +367,7 @@ button, input, textarea, select {
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--r-md)}
-.btn:disabled{opacity:.45}
+.btn:disabled{opacity: var(--op-disabled)}
 .chip{--chip-fill:var(--fill2);--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
@@ -415,7 +415,7 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .ib.mini-ib[data-active] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .ib.mini-ib[data-active]:hover:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); color: var(--ink); }
 .ib.mini-ib[data-active]:active:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
-.ib.mini-ib:disabled { opacity: .4; }
+.ib.mini-ib:disabled { opacity: var(--op-disabled); }
 .row:hover { background: var(--hover); }
 .row:active { background-color: var(--press); }
 .tbl tbody tr:not(.sel):hover td { background: var(--hover); }
@@ -604,11 +604,11 @@ button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
-.mi:disabled { opacity: .4; }
+.mi:disabled { opacity: var(--op-disabled); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
-.mini-listbox:disabled { opacity: .55; }
+.mini-listbox:disabled { opacity: var(--op-disabled); }
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
 .mini-opt-lead { display: flex; flex: none; }

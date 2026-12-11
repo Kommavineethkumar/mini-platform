@@ -36,7 +36,7 @@
 .code-ok { display: flex; align-items: center; gap: var(--sp-2); margin-top: var(--sp-2); color: var(--ok-ink); font-size: var(--fs-meta); }
 .code-help { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
 .conn-pill .conn-note { color: var(--muted); font-weight: var(--fw-regular); }
-.code-cell:disabled { opacity: .55; }
+.code-cell:disabled { opacity: var(--op-disabled); }
 .code-input[data-shake] .code-cells { animation: code-shake var(--dur-layout) var(--ease-in-out); }
 .code-err { display: flex; align-items: flex-start; gap: var(--sp-2); color: var(--danger-ink); font-size: var(--fs-meta); line-height: var(--lh); }
 @keyframes code-shake { 0%, 100% { transform: none } 20% { transform: translateX(-4px) } 40% { transform: translateX(4px) } 60% { transform: translateX(-3px) } 80% { transform: translateX(3px) } }
