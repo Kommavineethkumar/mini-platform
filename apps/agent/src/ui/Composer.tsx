@@ -13,7 +13,9 @@ import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
-import { TodoList, attIcon, kTokens, openModelSettings, openView } from "./common";
+import { TodoList, attIcon, kTokens, openModelSettings, openView, toast } from "./common";
+import { SLASH_FILTERS, attachedLine, hasTeamSkills, lastRunTitle, savableLastRun, saveRunMessage, skillSource, slashSkillFilter, type SlashFilter } from "./composerAdd";
+import { TOKEN_NOTE } from "./contextSummary";
 import type { AttachSource, BotCancelState, Controller, UiState } from "./controller";
 import { ProjectDraftChoice } from "./ProjectDraftChoice";
 import { HeroOrb } from "./DitherBackdrop";
@@ -240,27 +242,52 @@ export function BudgetCard({ c, s }: { c: Controller; s: UiState }) {
 const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
 const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { command: "layers", template: "doc", skill: "wand" };
 
-/** The `/` menu: commands, prompt templates and skills, each under its own heading. `active` is the row Enter and Tab take. */
-function SlashMenu({ items, active, onPick }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void }) {
+/** The `/` list's "Save last run as skill…" row: the run it saves and what pressing it does. */
+interface SaveLastRow { title: string; onSave: () => void }
+
+/**
+ * The `/` menu: commands, prompt templates and skills, each under its own heading, each skill with where it comes from.
+ * With team skills about, All / Mine / Team chips over it (AGT-30); with a finished last run in this chat, a "Save last
+ * run as skill…" row under it. `active` is the row Enter and Tab take; the save row is the one after the last item.
+ */
+function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { items: SlashSuggestion[]; active: number; onPick: (name: string) => void; skills: readonly SkillInfo[]; filter?: SlashFilter; onFilter?: (f: SlashFilter) => void; save?: SaveLastRow }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
     <div ref={ref} class="slash" role="listbox" aria-label="Skills and commands" style={{ maxHeight: 300, overflowY: "auto" }}>
+      {filter && onFilter && (
+        <fieldset class="ag-slash-filter" style={{ display: "flex", border: "none", margin: 0, gap: "var(--sp-1)", padding: "var(--sp-1) var(--sp-15)" }}>
+          <legend class="visually-hidden">Show skills</legend>
+          {SLASH_FILTERS.map(([f, label]) => (
+            <button type="button" class="pick" aria-pressed={filter === f} onMouseDown={(e) => { e.preventDefault(); onFilter(f); }}>{label}</button>
+          ))}
+        </fieldset>
+      )}
+      {filter && filter !== "all" && !items.length && <div class="menu-head" role="status">{filter === "team" ? "No team skills match" : "None of your skills match"}</div>}
       {SLASH_GROUPS.map(([kind, title]) => {
         const rows = items.filter((it) => it.kind === kind);
         if (!rows.length) return null;
         return (
           <div class="ag-slash-group" role="group" aria-label={title}>
             <div class="menu-head" aria-hidden="true">{title}</div>
-            {rows.map((it) => (
-              <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
-                {it.description && <span class="s">{it.description}</span>}
-              </button>
-            ))}
+            {rows.map((it) => {
+              const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
+              return (
+                <button type="button" role="option" aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
+                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={12} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                  {sub && <span class="s">{sub}</span>}
+                </button>
+              );
+            })}
           </div>
         );
       })}
+      {save && (
+        <button type="button" role="option" aria-selected={active === items.length} class="mrow ag-slash-save" onMouseDown={(e) => { e.preventDefault(); save.onSave(); }}>
+          <span class="l"><Icon name="wand" size={12} />Save last run as skill…</span>
+          <span class="s">Keeps “{save.title}” in Recipes, as Save as recipe in its run does</span>
+        </button>
+      )}
     </div>
   );
 }
@@ -336,50 +363,81 @@ export function InteractionModeSeg({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
-/** "+ Add": an image or screenshot from disk, and the context the installed apps can read (this page, the terminal, a file, a Browser screenshot). */
+type AddView = "main" | "files" | "context" | "image";
+
+/**
+ * "+ Add", headed "Add to this message" (AGT-03): three rows, each opening what it holds.
+ * - Attach files…: a file by its path, when an installed app can read files.
+ * - Add context: what the installed apps can read now (this page, the terminal), and a mention or a "/" command.
+ * - Add an image: from disk (or paste or drop one), or a Browser screenshot when Browser can take one.
+ */
 function AttachPicker({ c, s, sources, onPickImages, onInsert, hero }: { c: Controller; s: UiState; sources: AttachSource[]; onPickImages: () => void; onInsert?: (text: string) => void; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const [path, setPath] = useState("");
-  const [askPath, setAskPath] = useState<AttachSource | null>(null);
+  const [view, setView] = useState<AddView>("main");
+  const body = useRef<HTMLDivElement>(null);
+  const fileSrc = sources.find((x) => x.needsPath);
+  const shots = sources.filter((x) => x.kind === "image" && !x.needsPath);
+  const context = sources.filter((x) => x !== fileSrc && !shots.includes(x));
+  const close = () => { setOpen(false); setView("main"); setPath(""); };
+  // A row that opens more moves the focus onto what it opened, as the menu does when it first opens.
+  useEffect(() => { if (open && view !== "main") body.current?.querySelector<HTMLElement>("input, button:not([data-back])")?.focus(); }, [view]);
+  const contextSub = [...context.map((x) => x.label.toLowerCase()), ...(onInsert ? ["a mention or a command"] : [])].join(", ");
+  const row = (icon: string, label: string, sub: string, onClick: () => void) => (
+    <button type="button" role="menuitem" class="mrow" onClick={onClick}>
+      <span class="l"><Icon name={icon} size={13} />{label}</span>
+      <span class="s">{sub}</span>
+    </button>
+  );
+  const back = <button type="button" role="menuitem" class="mrow" data-back onClick={() => setView("main")}><span class="l"><Icon name="left" size={13} />Back</span></button>;
   return (
     <span style={{ position: "relative" }}>
-      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add an image or context" : undefined} onClick={() => setOpen(!open)} disabled={!!s.attaching}>
+      <button type="button" class={`pick${hero ? " hero-ib" : ""}`} aria-haspopup="menu" aria-expanded={open} title={hero ? "Add to this message" : undefined} onClick={() => (open ? close() : setOpen(true))} disabled={!!s.attaching}>
         {s.attaching ? <Spinner size={hero ? 14 : 10} /> : <Icon name="plus" size={hero ? 20 : 12} stroke={hero ? 1.3 : undefined} />}{hero ? <span class="visually-hidden">Add</span> : "Add"}
       </button>
       {open && (
-        <Menu label="Add context" onClose={() => { setOpen(false); setAskPath(null); }} width={260} below={hero}>
-          <div class="menu-head">Add context</div>
-          {askPath ? (
-            <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(askPath, path.trim()); setOpen(false); setAskPath(null); setPath(""); } }}>
-              <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} autoFocus />
-              <Button type="submit" size="sm" kind="primary">Add</Button>
-            </form>
-          ) : (
-            <>
-              <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onPickImages(); }}>
-                <span class="l"><Icon name="upload" size={13} />Image or screenshot…</span>
-                <span class="s">PNG, JPEG, WebP or GIF; or paste or drop one</span>
-              </button>
-              {sources.map((src) => (
-                <button type="button" role="menuitem" class="mrow" onClick={() => { if (src.needsPath) setAskPath(src); else { void c.attach(src); setOpen(false); } }}>
-                  <span class="l"><Icon name={src.icon} size={13} />{src.label}</span>
-                  <span class="s">{src.action}</span>
-                </button>
-              ))}
-              {onInsert && (
-                <>
-                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("@"); }}>
-                    <span class="l"><Icon name="agent" size={13} />Mention a bot or skill</span>
-                    <span class="s">Type @ to hand the message to a bot, or attach a skill or memory</span>
-                  </button>
-                  <button type="button" role="menuitem" class="mrow" onClick={() => { setOpen(false); onInsert("/"); }}>
-                    <span class="l"><Icon name="layers" size={13} />Commands and templates</span>
-                    <span class="s">Type / for commands, prompt templates and skills</span>
-                  </button>
-                </>
-              )}
-            </>
-          )}
+        <Menu label="Add to this message" onClose={close} width={260} below={hero}>
+          <div class="menu-head">{view === "files" ? "Attach files" : view === "context" ? "Add context" : view === "image" ? "Add an image" : "Add to this message"}</div>
+          <div ref={body} style={{ display: "contents" }}>
+            {view === "main" && (
+              <>
+                {fileSrc && row("file", "Attach files…", "A file from your computer, by its path", () => setView("files"))}
+                {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
+                {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, WebP or GIF; or paste or drop one", () => {
+                  if (shots.length) setView("image");
+                  else { close(); onPickImages(); }
+                })}
+              </>
+            )}
+            {view === "files" && fileSrc && (
+              <>
+                {back}
+                <form style={{ display: "flex", gap: "var(--sp-15)", padding: "var(--sp-15)" }} onSubmit={(e) => { e.preventDefault(); if (path.trim()) { void c.attach(fileSrc, path.trim()); close(); } }}>
+                  <input class="inp" aria-label="File path" placeholder="~/project/README.md" value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
+                  <Button type="submit" size="sm" kind="primary">Add</Button>
+                </form>
+              </>
+            )}
+            {view === "context" && (
+              <>
+                {back}
+                {context.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+                {onInsert && (
+                  <>
+                    {row("agent", "Mention a bot or skill", "Type @ to hand the message to a bot, or attach a skill or memory", () => { close(); onInsert("@"); })}
+                    {row("layers", "Commands and templates", "Type / for commands, prompt templates and skills", () => { close(); onInsert("/"); })}
+                  </>
+                )}
+              </>
+            )}
+            {view === "image" && (
+              <>
+                {back}
+                {row("upload", "Image or screenshot…", "PNG, JPEG, WebP or GIF; or paste or drop one", () => { close(); onPickImages(); })}
+                {shots.map((src) => row(src.icon, src.label, src.action, () => { void c.attach(src); close(); }))}
+              </>
+            )}
+          </div>
         </Menu>
       )}
     </span>
@@ -570,6 +628,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0);
   const [sel, setSel] = useState(0);
+  const [slashFilter, setSlashFilter] = useState<SlashFilter>("all");
   const [mentionOff, setMentionOff] = useState(-1);
   const [drag, setDrag] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
@@ -813,13 +872,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     return false;
   };
   const sources = c.attachSources();
-  const slash = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
-  const at = slash.length || !text.includes("@") ? undefined : mentionAt(text, caret);
+  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40);
+  // AGT-30: All / Mine / Team over the list when team skills are about, and "Save last run as skill…" under it.
+  const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
+  const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
+  const query = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1]?.toLowerCase();
+  const lastRun = query !== undefined && "save".startsWith(query) ? savableLastRun(s) : undefined;
+  const slashOpen = slashAll.length > 0 || !!lastRun;
+  const saveAt = lastRun ? slash.length : -1;
+  const at = slashOpen || !text.includes("@") ? undefined : mentionAt(text, caret);
   const mentions = at && at.start !== mentionOff ? mentionItems(s, text, at, sources) : [];
-  const menuLen = slash.length || mentions.length;
-  const unknown = unknownSlash(text, s.skills ?? [], s.templates ?? []);
+  const menuLen = slashOpen ? slash.length + (lastRun ? 1 : 0) : mentions.length;
+  const unknown = slashOpen ? undefined : unknownSlash(text, s.skills ?? [], s.templates ?? []);
   const active = Math.min(sel, Math.max(0, menuLen - 1));
-  useEffect(() => setSel(0), [text]);
+  useEffect(() => setSel(0), [text, slashFilter]);
+  useEffect(() => { if (!text.startsWith("/")) setSlashFilter("all"); }, [text]);
   const pickMention = (it: MentionItem) => {
     if (!at) return;
     const rest = `${text.slice(0, at.start)}${text.slice(at.end)}`.replace(/[ \t]{2,}/g, " ");
@@ -856,6 +923,22 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     ta.current?.focus();
   };
   const pick = (name: string) => fill(`/${name} `);
+  /** "Save last run as skill…": the run view's Save as recipe, for this chat's last run. The "/" only opened the list. */
+  const savingLast = useRef(false);
+  const saveLast = async () => {
+    if (!lastRun || savingLast.current) return;
+    savingLast.current = true;
+    fill("");
+    try {
+      toast(c, saveRunMessage(await c.saveRecipe(lastRun)));
+    } catch (e) {
+      c.set({ error: `Could not save the recipe: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      savingLast.current = false;
+    }
+  };
+  /** Enter or Tab on the `/` list: the highlighted name, or the save row. */
+  const takeSlash = () => (active === saveAt ? void saveLast() : pick(slash[active]!.name));
   /** A hero chip's text to finish: in front of an unsent draft, never in place of it. What another chip left untouched
    *  (a bare `/name `, or a starter's own words) is not a draft, so the new chip replaces it. */
   const offer = (prefix: string) => {
@@ -1009,7 +1092,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               {compact && <AttachPicker c={c} s={s} sources={sources} onPickImages={pickImages} onInsert={insert} />}
             </div>
           )}
-          {slash.length > 0 && <SlashMenu items={slash} active={active} onPick={pick} />}
+          {slashOpen && <SlashMenu items={slash} active={active} onPick={pick} skills={s.skills ?? []} {...(teamChips ? { filter: slashFilter, onFilter: setSlashFilter } : {})} {...(lastRun ? { save: { title: lastRunTitle(lastRun), onSave: () => void saveLast() } } : {})} />}
           {mentions.length > 0 && <MentionMenu s={s} items={mentions} active={active} onPick={pickMention} />}
           {unknown && (
             <div class="ag-slash-unknown" role="status">
@@ -1069,13 +1152,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               } else if (mentions.length && !e.shiftKey && (e.key === "Tab" || e.key === "Enter")) {
                 e.preventDefault();
                 pickMention(mentions[active]!);
-              } else if (e.key === "Tab" && slash.length && !e.shiftKey) {
+              } else if (e.key === "Tab" && menuLen && slashOpen && !e.shiftKey) {
                 e.preventDefault();
-                pick(slash[active]!.name);
+                takeSlash();
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (slash.length && text.trim() !== `/${slash[active]!.name}`) pick(slash[active]!.name);
+                if (menuLen && slashOpen && (active === saveAt || text.trim() !== `/${slash[active]!.name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}
@@ -1111,6 +1194,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </button>
           </div>
         </div>
+        {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">

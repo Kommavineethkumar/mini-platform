@@ -174,7 +174,7 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
       scope: { ...scope },
       bytes: encoder.encode(r.body).byteLength,
       redactions: sent.count,
-      tokens: r.size ? estimateTokens([{ role: "user", content: r.size }]) : estimateTokens([], sent.text),
+      tokens: r.size ? sizeTokens(r.size) : estimateTokens([], sent.text),
     };
   }));
 }
@@ -182,6 +182,18 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
 /** Longest attachment text a message carries (as `userContent` cuts it). */
 const ATTACHMENT_TEXT_CHARS = 40_000;
 const SKILL_TEXT_CHARS = 60_000;
+
+function sizeTokens(size: ContentBlock[]): number {
+  return estimateTokens([{ role: "user", content: size }]);
+}
+
+/**
+ * About how many tokens an attachment adds to the message: the same estimate the run's context review gives it
+ * (`contextItems`), so the composer's "N attached · about X tokens" line and the review agree.
+ */
+export function attachmentTokens(a: ContextAttachment): number {
+  return sizeTokens(attachmentSize(a));
+}
 
 /** What an attachment puts in the message, for its size: its text as cut and, for a picture, the picture itself. */
 function attachmentSize(a: ContextAttachment): ContentBlock[] {

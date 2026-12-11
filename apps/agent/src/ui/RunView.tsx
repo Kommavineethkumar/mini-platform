@@ -16,6 +16,7 @@ import { HaltedCard } from "./HaltedCard";
 import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
+import { saveRunMessage } from "./composerAdd";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
 import { marksFor } from "./trustMark";
@@ -126,7 +127,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
       const r = await c.saveRecipe(run);
       if (!active.current) return;
       setSaved(r);
-      toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
+      toast(c, saveRunMessage(r));
     } catch (e) {
       if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
