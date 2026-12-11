@@ -78,6 +78,23 @@ describe("Checkbox and Radio", () => {
       `${c}:not(.disabled):hover .box[data-checked]`, `${c}:not(.disabled):active .box[data-checked]`])
       expect(body(s)).toMatch(/box-shadow|background-color/);
   });
+  it.each([".mini-check", ".mini-radio"])("%s unchecked: hover darkens the ring, press adds the press fill", (c) => {
+    const hover = body(`${c}:not(.disabled):hover .box`);
+    const press = body(`${c}:not(.disabled):active .box`);
+    expect(hover).toMatch(/box-shadow:\s*inset 0 0 0 1\.5px var\(--muted\)/);
+    expect(hover).not.toMatch(/background-color/);
+    expect(press).toMatch(/box-shadow:\s*inset 0 0 0 1\.5px var\(--muted\)/);
+    expect(press).toMatch(/background-color:\s*var\(--press\)/);
+    expect(press).not.toBe(hover);
+  });
+  it("checked: the press is a deeper mix than the hover (8 then 16 percent), for the box and for the dot", () => {
+    const check = [body(".mini-check:not(.disabled):hover .box[data-checked]"), body(".mini-check:not(.disabled):active .box[data-checked]")];
+    expect(check[0]).toMatch(/background-color:\s*color-mix\(in srgb, var\(--accent-fill\), #000 8%\)/);
+    expect(check[1]).toMatch(/background-color:\s*color-mix\(in srgb, var\(--accent-fill\), #000 16%\)/);
+    const radio = [body(".mini-radio:not(.disabled):hover .box[data-checked]"), body(".mini-radio:not(.disabled):active .box[data-checked]")];
+    expect(radio[0]).toMatch(/box-shadow:\s*inset 0 0 0 5px color-mix\(in srgb, var\(--accent\), #000 8%\)/);
+    expect(radio[1]).toMatch(/box-shadow:\s*inset 0 0 0 5px color-mix\(in srgb, var\(--accent\), #000 16%\)/);
+  });
   it("the box eases its colour at the kit's durations", () => {
     expect(body(".mini-check > .box")).toMatch(/transition:[^;]*background-color var\(--dur-fast\)[^;]*box-shadow var\(--dur-fast\)/);
     expect(body(".mini-radio > .box")).toMatch(/transition:[^;]*box-shadow var\(--dur-base\)/);
@@ -86,7 +103,7 @@ describe("Checkbox and Radio", () => {
     for (const r of rules) expect(r.body, r.sel).not.toMatch(/background-image|filter\s*:|!important/);
   });
   it("checked and unchecked still differ under forced colours", () => {
-    expect(forcedColorsBlock()).toMatch(/\.mini-check \.box\[data-checked\]/);
-    expect(forcedColorsBlock()).toMatch(/\.mini-radio \.box\[data-checked\]/);
+    expect(forcedColorsBlock()).toMatch(/\.mini-check \.box\[data-checked\]\s*\{[^}]*background:\s*Highlight\b[^}]*color:\s*HighlightText\b/);
+    expect(forcedColorsBlock()).toMatch(/\.mini-radio \.box\[data-checked\]\s*\{[^}]*box-shadow:\s*inset 0 0 0 5px Highlight\b/);
   });
 });

@@ -35,8 +35,25 @@ function withoutNot(sel: string): string {
 // plus two classes that stand for it: `.is-unavailable` (a model the selector cannot use, tactile.tsx) and `.ed-num.off` (a number field
 // the inspector turns off, Inspector.tsx).
 const DISABLED = /:disabled|\[disabled|\[aria-disabled|\[data-disabled|\.disabled(?![\w-])|\.is-disabled(?![\w-])|\.is-unavailable(?![\w-])|\.ed-num\.off(?![\w-])/;
-// `1` and `initial` take a dimming away (forced colours, a "this is the current one" state); they do not dim.
+// `1` and `initial` take a dimming away (forced colours, a "this is the current one" state); they do not dim. Accepted only on these
+// rules (`file: selector`): the selected theme's "in use" button is a disabled button that is not dimmed; a list row in forced
+// colours takes the system's own grey instead; the model chip inside a disabled effort control is dimmed once by its parent.
 const UNDIM = new Set(["1", "initial", "unset", "revert"]);
+const UNDIM_RULES = [
+  "shell/pages/themes/themes.css: .th-use:disabled",
+  'kit/parts/listRow.css: .mini-lr:disabled, .mini-lr[aria-disabled="true"], .mini-lr-main:disabled, .mini-lr-main[aria-disabled="true"]',
+  "kit/tactile.css: .mk-effort.is-disabled .mk-effort-model.is-unavailable",
+];
+// Rows that must exist: the control and its rule that declares `opacity: var(--op-disabled)` (one of the rule's selectors).
+const REQUIRED = [".btn:disabled", ".ib.mini-ib:disabled", ".mini-switch:disabled", ".inp:disabled", ".mini-check.disabled"];
+/** The required selectors no rule declares `opacity: var(--op-disabled)` for. */
+function missingRows(records: { f: string; text: string }[]): string[] {
+  const have = new Set<string>();
+  for (const { text } of records)
+    for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g))
+      if (/(^|;)\s*opacity:\s*var\(--op-disabled\)\s*(;|$)/.test(m[2] ?? "")) for (const p of norm(m[1] ?? "").split(",")) have.add(p.trim());
+  return REQUIRED.filter((r) => !have.has(r));
+}
 
 /** `file: selector` for every disabled rule (outside the packs) whose `opacity` is neither the token nor an undim value. */
 function cssOffenders(records: { f: string; text: string }[]): string[] {
@@ -49,7 +66,7 @@ function cssOffenders(records: { f: string; text: string }[]): string[] {
       for (const decl of (m[2] ?? "").split(";")) {
         const [prop, ...rest] = decl.split(":");
         const value = norm(rest.join(":"));
-        if (norm(prop ?? "") === "opacity" && value !== "var(--op-disabled)" && !UNDIM.has(value)) out.push(`${f}: ${sel} { opacity: ${value} }`);
+        if (norm(prop ?? "") === "opacity" && value !== "var(--op-disabled)" && !(UNDIM.has(value) && UNDIM_RULES.includes(`${f}: ${sel}`))) out.push(`${f}: ${sel} { opacity: ${value} }`);
       }
     }
   }
@@ -118,7 +135,10 @@ describe("one disabled opacity", () => {
     expect(run("@media (min-width: 1px) { .x:disabled { opacity: .5; } }")).toHaveLength(1);
     expect(run(".x:disabled { opacity: var(--op-disabled); }")).toEqual([]);
     expect(run(".x:not(:disabled):hover { opacity: .8; }")).toEqual([]);
-    expect(run(".x:disabled { opacity: initial; }")).toEqual([]);
+    expect(run(".x:disabled { opacity: initial; }")).toHaveLength(1);
+    expect(run(".x:disabled { opacity: 1; }")).toHaveLength(1);
+    expect(run(".th-use:disabled { opacity: 1; }")).toHaveLength(1);
+    expect(cssOffenders([{ f: "shell/pages/themes/themes.css", text: ".th-use:disabled { opacity: 1; }" }])).toEqual([]);
     expect(run(".x:disabled { color: red; }")).toEqual([]);
     expect(run(".x.disabledish { opacity: .5; }")).toEqual([]);
     expect(cssOffenders([{ f: `${PACK_DIR}p/p.css`, text: ".x:disabled { opacity: .5; }" }])).toEqual([]);
@@ -132,6 +152,19 @@ describe("one disabled opacity", () => {
     expect(inline('<i style={{ opacity: props.disabled ? "var(--op-disabled)" : 1 }} />')).toEqual([]);
     expect(inline("<i style={{ opacity: 0 }} disabled={d} />")).toEqual([]);
     expect(inline("<i style={{ opacity: grey ? 0.62 : 1 }} />")).toEqual([]);
+  });
+
+  it("the rows that dim a disabled control are all there: deleting one fails", () => {
+    expect(missingRows(css)).toEqual([]);
+    const without = css.map((c) => (c.f === "kit/tokens.css" ? { ...c, text: c.text.replace(/\.btn:disabled\s*\{[^}]*\}/, "") } : c));
+    expect(missingRows(without)).toEqual([".btn:disabled"]);
+    expect(missingRows([])).toHaveLength(REQUIRED.length);
+  });
+
+  it("opacity 1 or initial on a disabled selector is accepted on the three rules named, and nowhere else", () => {
+    expect(UNDIM_RULES).toHaveLength(3);
+    const undimmed = css.flatMap(({ f, text }) => [...text.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => UNDIM_RULES.includes(`${f}: ${norm(m[1] ?? "")}`) && /opacity:\s*(1|initial)\s*(;|$)/.test(m[2] ?? "")).map((m) => norm(m[1] ?? "")));
+    expect(undimmed).toHaveLength(3);
   });
 
   it("reads the kit, the shell and the packs, and KEEPS holds only what is not a control", () => {

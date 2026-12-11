@@ -38,6 +38,24 @@ function offenders(records: { f: string; text: string }[]): string[] {
   return out.sort();
 }
 
+// Rules that must exist: a control whose press has to scale. A guard that only flags wrong values passes when the rule is deleted.
+const REQUIRED = [".btn", ".ib", ".sb-pin"];
+/** The required controls with no `:active` rule (outside the packs) that scales by the token. */
+function missingPress(records: { f: string; text: string }[]): string[] {
+  const have = new Set<string>();
+  for (const { f, text } of records) {
+    if (f.startsWith(PACK_DIR)) continue;
+    for (const m of text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/(^|[;\s])(scale:\s*var\(--press-scale\)|transform:\s*scale\(var\(--press-scale\)\))/.test(m[2] ?? "")) continue;
+      for (const p of norm(m[1] ?? "").split(",")) {
+        const c = /^(\.[\w-]+):active(?::not\(:disabled\))?(?::where\(:not\(\[aria-disabled="true"\]\)\))?$/.exec(p.trim());
+        if (c?.[1]) have.add(c[1]);
+      }
+    }
+  }
+  return REQUIRED.filter((r) => !have.has(r));
+}
+
 describe("one press scale", () => {
   it("--press-scale is .97 on :root", () => {
     const tokens = readFileSync(join(kit, "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
@@ -65,6 +83,14 @@ describe("one press scale", () => {
     expect(run(".x:active { scale: var(--press-scale); }")).toEqual([]);
     expect(run(".x:active { transform: scale(var(--press-scale)); }")).toEqual([]);
     expect(run("@keyframes k { 50% { transform: scale(.9); } }")).toEqual([]);
+  });
+
+  it("the controls that must press have a rule that scales by the token: deleting one fails", () => {
+    expect(missingPress(files)).toEqual([]);
+    const without = files.map((c) => (c.f === "shell/sidebar.css" ? { ...c, text: c.text.replace(/\.sb-pin:active\s*\{[^}]*\}/, "") } : c));
+    expect(missingPress(without)).toEqual([".sb-pin"]);
+    expect(missingPress([{ f: "kit/x.css", text: ".btn:active:not(:disabled) { transform: scale(.9); }" }])).toEqual([".btn", ".ib", ".sb-pin"]);
+    expect(missingPress([{ f: "kit/x.css", text: ".btn:active { scale: var(--press-scale); }" }])).toEqual([".ib", ".sb-pin"]);
   });
 
   it("reads the kit and the shell, and the one known icon is the only thing allowed", () => {
