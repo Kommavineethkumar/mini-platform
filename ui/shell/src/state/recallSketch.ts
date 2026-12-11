@@ -420,13 +420,37 @@ export function loosenSketchClue(s: Sketch, key: string): Sketch {
   return clearCell(s, cell);
 }
 
-/** A loosening: a sure clue made a maybe, a placed kept thing widened to any view of its app ("app"), or a clue taken off. */
-export interface SketchLoosening { key: string; to: "maybe" | "app" | "drop"; sketch: Sketch; back: number }
-const LOOSER: Record<SketchLoosening["to"], number> = { maybe: 0, app: 1, drop: 2 };
+/** The sketch with one word taken out of the name ("budget q4" becomes "budget"); how sure the name was is kept. */
+export function dropNameWord(s: Sketch, word: string): Sketch {
+  return setName(s, (s.name ?? []).filter((w) => w !== word));
+}
+
+/**
+ * The one word of a name of two words or more whose taking out brings the most things back, keeping the rest of the name
+ * at its level (a sure name stays sure of the words left). On a tie, the word typed last. Null when no single word does.
+ */
+export function nameWordLoosening(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): { word: string; sketch: Sketch; back: number } | null {
+  const words = s.name ?? [];
+  if (words.length < 2) return null;
+  let best: { word: string; sketch: Sketch; back: number } | null = null;
+  for (const word of words) {
+    const sketch = dropNameWord(s, word);
+    const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
+    if (back && (!best || back >= best.back)) best = { word, sketch, back };
+  }
+  return best;
+}
+
+/**
+ * A loosening: one word taken out of a name of several words ("word", the rest kept at its level), a sure clue made a
+ * maybe, a placed kept thing widened to any view of its app ("app"), or a clue taken off.
+ */
+export interface SketchLoosening { key: string; to: "word" | "maybe" | "app" | "drop"; sketch: Sketch; back: number; word?: string }
+const LOOSER: Record<SketchLoosening["to"], number> = { word: 0, maybe: 0, app: 1, drop: 2 };
 /**
  * When nothing is left (every result said "Not it", or the sure clues leave nothing): the one clue whose loosening brings
- * the most things back, a sure clue made a maybe before a placed thing is widened to its app, and either before any clue
- * is taken off. Null when no single loosening brings any back.
+ * the most things back, one word out of a name of several or a sure clue made a maybe before a placed thing is widened to
+ * its app, and any of these before a clue is taken off. Null when no single loosening brings any back.
  */
 export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): SketchLoosening | null {
   let best: SketchLoosening | null = null;
@@ -435,14 +459,24 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
     // A placed kept thing can first be widened to any view of its app, keeping its side.
     const cell = key.startsWith("near:") ? (Number(key.slice("near:".length)) as SketchCell) : undefined;
     const placed = cell !== undefined && s.near.some((n) => n.cell === cell && n.place);
-    const tries: SketchLoosening["to"][] = [...(sketchLevel(s, key) === "sure" ? ["maybe" as const] : []), ...(placed ? ["app" as const] : []), "drop"];
+    // A name of several words first loses only the one word that brings the most back, the rest kept as sure as it was:
+    // one word misremembered should not cost the words the person is sure of.
+    const several = key === sketchKey.name && (s.name?.length ?? 0) > 1;
+    const tries: SketchLoosening["to"][] = [...(several ? ["word" as const] : []), ...(sketchLevel(s, key) === "sure" ? ["maybe" as const] : []), ...(placed ? ["app" as const] : []), "drop"];
     for (const to of tries) {
-      const sketch = to === "maybe" ? setSketchLevel(s, key, "maybe")
-        : to === "app" && cell !== undefined ? widenNear(setSketchLevel(s, key, "maybe"), cell)
-        : loosenSketchClue(setSketchLevel(s, key, "maybe"), key);
-      const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
-      if (!back) continue;
-      if (!best || LOOSER[to] < LOOSER[best.to] || (best.to === to && back > best.back)) best = { key, to, sketch, back };
+      let found: SketchLoosening | null = null;
+      if (to === "word") {
+        const w = nameWordLoosening(r, s, now, o);
+        if (w) found = { key, to, sketch: w.sketch, back: w.back, word: w.word };
+      } else {
+        const sketch = to === "maybe" ? setSketchLevel(s, key, "maybe")
+          : to === "app" && cell !== undefined ? widenNear(setSketchLevel(s, key, "maybe"), cell)
+          : loosenSketchClue(setSketchLevel(s, key, "maybe"), key);
+        const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
+        if (back) found = { key, to, sketch, back };
+      }
+      if (!found) continue;
+      if (!best || LOOSER[to] < LOOSER[best.to] || (LOOSER[to] === LOOSER[best.to] && found.back > best.back)) best = found;
       break;
     }
   }
