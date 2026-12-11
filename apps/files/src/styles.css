@@ -178,7 +178,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   padding: 0 var(--sp-2);
   margin: 1px 0;
   text-align: left;
-  background-color: transparent;
+  background: transparent;
   color: var(--ink);
   cursor: pointer;
 }

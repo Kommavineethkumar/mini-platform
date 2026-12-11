@@ -164,7 +164,7 @@ button.pill:hover { background: var(--hover); }
 .dock .row { height: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 4px; border-radius: var(--c-row-r, var(--r-md)); transition: background 120ms linear; }
 .dock .row:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row[data-stale] { opacity: .6; }
-.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background-color: transparent; padding: 6px; border-radius: var(--c-row-r, var(--r-sm)); text-align: left; color: inherit; font: inherit; cursor: default; }
+.row-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 6px; border-radius: var(--c-row-r, var(--r-sm)); text-align: left; color: inherit; font: inherit; cursor: default; }
 .row-main:hover { background: var(--c-row-hov-c, var(--hover)); }
 .row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .row-app { font-size: 11px; color: var(--muted); }
