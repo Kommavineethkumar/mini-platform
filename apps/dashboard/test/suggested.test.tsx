@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // AK10 in the Dashboard: the Suggested shelf draws the shell's cards (names and a reason, never data), takes away what is already
 // here, draws nothing while locked or Presenting, and only ever sends messages: nothing is added by drawing.
+import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import type { AudienceContext, SuggestionCard } from "@mini/types";
@@ -60,7 +61,7 @@ describe("the shelf", () => {
   const store = { doc: { value: null } } as never;
   const draw = () => { wireSuggestions(bridge as never); push([card(), card({ id: "usage:build:dev.mini.terminal/x", kind: "build", source: "usage", app: "dev.mini.terminal", appName: "Terminal", action: "terminal.run.v1", actionTitle: "Run", widget: undefined, widgetTitle: undefined, reason: 'You use "Run" often' })]); render(<Suggested store={store} />, root); return root; };
 
-  it("draws names and a reason, with Add / Not now / Don't suggest this, and Build one for a usage card", () => {
+  it("draws names and a reason, with Add / Not now / one Don't suggest, and Build one for a usage card", () => {
     const r = draw();
     expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2);
     const text = r.textContent ?? "";
@@ -68,16 +69,29 @@ describe("the shelf", () => {
     expect(text).toContain("Pinned notes at a glance");
     expect(text).toContain("Build a widget for this?");
     const labels = [...r.querySelectorAll("button")].map((b) => b.textContent);
-    expect(labels).toEqual(["Add", "Not now", "Don't suggest this", "Build one", "Not now", "Don't suggest from my usage"]);
+    expect(labels).toEqual(["Add", "Not now", "Don't suggest", "Build one", "Not now", "Don't suggest"]);
   });
-  it("sends the press to the shell and changes nothing itself", () => {
+  it("sends the press to the shell and changes nothing itself", async () => {
     sent.length = 0;
     const r = draw();
     const btn = (t: string, i = 0) => [...r.querySelectorAll("button")].filter((b) => b.textContent === t)[i] as HTMLButtonElement;
-    btn("Add").click(); btn("Not now").click(); btn("Don't suggest this").click(); btn("Build one").click(); btn("Don't suggest from my usage").click();
+    // The one "Don't suggest" button opens a menu; the menu's row is what sends.
+    const rows = () => [...document.querySelectorAll<HTMLButtonElement>("[role=menuitem]")];
+    const pick = async (i: number, row: string) => {
+      await act(() => { btn("Don't suggest", i).click(); });
+      const item = rows().find((b) => b.textContent?.startsWith(row));
+      expect(item, row).toBeTruthy();
+      await act(() => { item!.click(); });
+      expect(rows()).toHaveLength(0); // a pick closes the menu
+    };
+    btn("Add").click(); btn("Not now").click();
+    await act(() => { btn("Don't suggest").click(); });
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["This one", "From Notes"]);
+    expect(sent.map((s) => s.payload.op)).toEqual(["add", "notNow"]); // opening the menu sends nothing
+    await pick(0, "From Notes"); btn("Build one").click(); await pick(1, "From my usage"); await pick(0, "This one");
     expect(sent.map((s) => s.payload)).toEqual([
       { card: "app:dev.mini.notes/recent", op: "add" }, { card: "app:dev.mini.notes/recent", op: "notNow" }, { card: "app:dev.mini.notes/recent", op: "neverApp" },
-      { card: "usage:build:dev.mini.terminal/x", op: "build" }, { card: "usage:build:dev.mini.terminal/x", op: "neverUsage" },
+      { card: "usage:build:dev.mini.terminal/x", op: "build" }, { card: "usage:build:dev.mini.terminal/x", op: "neverUsage" }, { card: "app:dev.mini.notes/recent", op: "neverThis" },
     ]);
     expect(sent.every((s) => s.type === "suggestion.act")).toBe(true);
     expect(r.querySelectorAll("[data-suggestion]")).toHaveLength(2); // the shell sends the new list
@@ -92,7 +106,7 @@ describe("the shelf", () => {
     expect(el.textContent).toContain("Build a small app for this?");
     expect(el.textContent).toContain("Search notes · New event · Start timer");
     expect(el.textContent).toContain("You use these 3 actions often");
-    expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Build one", "Not now", "Don't suggest from my usage"]);
+    expect([...el.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Build one", "Not now", "Don't suggest"]);
     (el.querySelector("button") as HTMLButtonElement).click();
     expect(sent).toEqual([{ type: "suggestion.act", payload: { card: "usage:app:1x2y3z", op: "build" } }]);
   });

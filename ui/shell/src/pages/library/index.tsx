@@ -37,6 +37,9 @@ import { MyListings } from "./MyListings";
 import type { PublishOutcome } from "./publish";
 import { blockLine, installedBlockNote } from "./blockLine";
 import { BlockWords } from "./BlockWords";
+import { AddsToFoot } from "./AddOnParts";
+import { ThemeShelf } from "./ThemeShelf";
+import { InstalledUseLine } from "./InstalledUseLine";
 import { KIND_CHIPS, kindCounts, catalogKey, entryByline, entryStatus, filterCatalog, installedNote, installedOffLine, installedStatus, installSource, kindLabel, appHue, noticesOf, scopeFilterOptions, slotsOf, type KindFilter, type LibTab, type RichEntry } from "./logic";
 
 type GrowView = "garden" | "list";
@@ -68,7 +71,8 @@ export function LibraryPage(props: PageProps) {
   const [streetMode, setStreetModeState] = useState<StreetMode>(readStreetView);
   const setStreetMode = (v: StreetMode) => { setStreetModeState(v); saveStreetView(v); };
   // Apps that grow reads the host's own app counters too (opens in its last few days), to size a tile it has not seen opened yet.
-  useEffect(() => { if (growOn && tab === "installed") void loadUsage(); }, [growOn, tab]);
+  // Library › Installed reads them too, for each row's "Opened N× in the last 7 days" (LIB-11).
+  useEffect(() => { if (tab === "installed") void loadUsage(); }, [tab]);
 
   const appId = typeof p.appId === "string" ? p.appId : sub.startsWith("app/") ? sub.slice(4) : undefined;
   const refresh = () => { void catalog.reload(); void apps.reload(); };
@@ -161,7 +165,7 @@ export function LibraryPage(props: PageProps) {
             empty={installedEmpty}
             onRowClick={(e) => openSettings(e.id)}
             columns={[
-              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}</span></span> },
+              { key: "app", title: "App", render: ({ app: a }) => <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-25)" }}><AppIcon appId={a.id} name={a.manifest.name} category={a.manifest.category} size={28} /><span><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.manifest.name}</b><span class="muted" style={{ display: "block", fontSize: textPx(11.5) }}>{a.manifest.publisher.name}</span>{noteOf(a) && <span class="muted" data-installed-note style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{noteOf(a)!.line}</span>}{installedOffLine(a) && !noteOf(a) && <span class="muted" data-installed-off style={{ display: "block", fontSize: textPx(11.5), whiteSpace: "normal" }}>{installedOffLine(a)}</span>}<InstalledUseLine app={a} onRemove={(id) => props.navigate("library", { appId: id, ask: "uninstall", at: Date.now() })} /></span></span> },
               { key: "scope", title: "Installed for", render: (e) => <span style={{ display: "inline-flex", gap: "var(--sp-15)", flexWrap: "wrap" }}>{e.installs.map((i) => {
                 const blocked = i.active && !!blockedHostNotice(e.app);
                 return <span title={blocked ? "Selected, but incompatible with this Mini version" : e.installs.length > 1 ? (i.active && i.enabled ? "This one runs here" : "Installed, but not running here") : undefined}>
@@ -192,10 +196,12 @@ export function LibraryPage(props: PageProps) {
     if (tab === "updates") {
       return <UpdatesList entries={shown} tree={tree.data} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onDone={refresh} toast={props.toast} />;
     }
+    // LIB-16: the Themes chip shows the theme packs as a shelf with previews in their own colours.
+    if (tab === "apps" && kind === "theme") return <ThemeShelf entries={shown} onGet={get} onDetails={(e) => setSelected(catalogKey(e))} toast={props.toast} />;
     if (streetOn && tab === "apps" && streetMode === "street") {
       return <StreetView entries={shown} tree={tree.data} onGet={get} onUpdate={update} onDetails={(e) => setSelected(catalogKey(e))} onSettings={openSettings} />;
     }
-    return <CatalogGrid entries={shown} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
+    return <CatalogGrid entries={shown} all={entries} sources={sources} tree={tree.data} apps={apps.data} selected={selected} onOpen={(e) => setSelected(catalogKey(e))} onGet={get} onUpdate={update} />;
   };
 
   return (
@@ -268,7 +274,9 @@ export function LibraryPage(props: PageProps) {
  * grid reflows with the window), Home and End go to a row's ends (the grid's with Ctrl or ⌘), Enter or Space opens a card's
  * details. Tab from the focused card reaches its own Get or Update button, then leaves the grid.
  */
-export function CatalogGrid({ entries, sources, tree, apps, selected, onOpen, onGet, onUpdate }: {
+export function CatalogGrid({ entries, all, sources, tree, apps, selected, onOpen, onGet, onUpdate }: {
+  /** Every entry, filters aside: an add-on's foot names its host app from them (LIB-14). */
+  all?: RichEntry[];
   entries: RichEntry[]; sources?: Map<string, string[]>; tree: ContextsTree | undefined; apps?: ShellApp[]; selected?: string;
   onOpen: (e: RichEntry) => void; onGet: (e: RichEntry) => void; onUpdate: (e: RichEntry) => void;
 }) {
@@ -276,7 +284,7 @@ export function CatalogGrid({ entries, sources, tree, apps, selected, onOpen, on
   return (
     <div {...grid.props} class="lib-grid" role="list" aria-label="Apps">
       {entries.map((e, i) => (
-        <CatalogCard key={catalogKey(e)} entry={e} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
+        <CatalogCard key={catalogKey(e)} entry={e} all={all ?? entries} sources={sources ? cardSources(e, sources) : [e.source]} tree={tree} installedApp={apps?.find((a) => a.id === e.packageId)} selected={catalogKey(e) === selected}
           tabIndex={grid.tabIndex(i)} onOpen={() => onOpen(e)} onGet={() => onGet(e)} onUpdate={() => onUpdate(e)} />
       ))}
     </div>
@@ -284,8 +292,8 @@ export function CatalogGrid({ entries, sources, tree, apps, selected, onOpen, on
 }
 
 /** One card: its name is the button that opens the details, stretched over the card (styles.css `.lib-open`), so a press anywhere opens it; Get and Update sit above. */
-function CatalogCard({ entry: e, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
-  entry: WithSaved<RichEntry>; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
+function CatalogCard({ entry: e, all, sources, tree, installedApp, onOpen, onGet, onUpdate, selected, tabIndex }: {
+  entry: WithSaved<RichEntry>; all: RichEntry[]; sources: string[]; tree: ContextsTree | undefined; installedApp?: ShellApp; onOpen: () => void; onGet: () => void; onUpdate: () => void; selected: boolean; tabIndex: 0 | -1;
 }) {
   const status = entryStatus(e, tree);
   const dev = installedApp?.source === "dev";
@@ -323,6 +331,7 @@ function CatalogCard({ entry: e, sources, tree, installedApp, onOpen, onGet, onU
         {sources.map((s) => <span key={s} class="lib-src" data-source={s} title={s === e.source ? (e.savedAt ? `Saved from ${sourceLabel(s, tree)}` : `From ${sourceLabel(s, tree)}`) : `Also offered by ${sourceLabel(s, tree)}`}><Pill>{sourceLabel(s, tree)}</Pill></span>)}
         {e.slots && e.slots.length > 0 && <Chips items={e.slots} />}
       </div>
+      <AddsToFoot entry={e} all={all} />
     </div>
   );
 }

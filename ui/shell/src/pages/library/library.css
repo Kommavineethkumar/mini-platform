@@ -258,3 +258,35 @@
 .lib-sources li { display: flex; align-items: center; gap: var(--sp-25); flex-wrap: wrap; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); background: var(--fill); font-size: var(--fs-sm); }
 .lib-sources li[data-state="saved"], .lib-sources li[data-state="none"] { background: var(--warn-wash); }
 .lib-sources b { font-weight: var(--fw-semibold); }
+
+/* LIB-14: an add-on card's foot ("Adds to Editor") and the details' diagram of the host app with the parts the add-on fills. */
+.lib-adds { font-size: var(--fs-sm); color: var(--muted); padding-top: var(--sp-15); border-top: 1px solid var(--hair); }
+.lib-host { margin: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.lib-host-h { font-size: var(--fs-sm); }
+.lib-host-box { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-lg); background: var(--wash); box-shadow: inset 0 0 0 1px var(--hair); }
+.lib-host-slots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.lib-slot { font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--accent); }
+.lib-host-body { min-height: var(--sp-10); display: grid; place-items: center; font-size: var(--fs-sm); border-radius: var(--r-md); background: var(--raised); }
+
+/* LIB-16: the Themes shelf. Each preview is drawn in its pack's own colours (the --tp-* values are set from the pack's data). */
+.tp-shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-4); }
+.tp-item { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-3); }
+.tp-txt { display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-sm); }
+.tp-txt b { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.tp-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
+.tp-why { font-size: var(--fs-sm); }
+.tp-win { display: flex; height: 112px; border-radius: var(--r-lg); overflow: hidden; background: var(--tp-ground); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); }
+.tp-win.tp-none { display: grid; place-items: center; background: var(--wash); font-size: var(--fs-sm); }
+.tp-side { flex: none; width: 30%; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); background: var(--tp-side); }
+.tp-win.rail .tp-side { width: var(--sp-8); }
+.tp-side i { display: block; height: var(--sp-15); border-radius: var(--r-pill); background: var(--tp-muted); opacity: .45; }
+.tp-main { flex: 1; min-width: 0; padding: var(--sp-25); }
+.tp-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); padding: var(--sp-2); border-radius: var(--r-md); background: var(--tp-raised); box-shadow: inset 0 0 0 1px var(--tp-hair, var(--hair)); font-size: var(--fs-sm); color: var(--tp-muted); }
+.tp-card b { color: var(--tp-ink); font-weight: var(--fw-semibold); }
+.tp-btn { padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--tp-accent); color: var(--tp-on-accent); font-weight: var(--fw-semibold); }
+.tp-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
+
+/* LIB-11: Installed › how often each app was opened (Mini's own local counters), with Remove… when it was not opened at all. */
+.lib-use { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-meta); white-space: normal; }
+.lib-use-bar { flex: none; width: var(--sp-12); height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.lib-use-bar i { display: block; height: 100%; background: var(--accent); }
