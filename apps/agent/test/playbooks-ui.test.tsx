@@ -1322,6 +1322,29 @@ describe("Prompt 42 screens: a teammate runs the playbook", () => {
     expect(r.textContent).toContain("Compare two project briefs");
   });
 
+  it("keeps a failed local Playbooks read distinct from a confirmed empty library", async () => {
+    const { kv } = await seeded();
+    const { c, started } = host({ role: "member", kv });
+    const entries = await c.playbooks.list();
+    let release!: () => void;
+    const held = new Promise<typeof entries>(resolve => { release = () => resolve(entries); });
+    const list = vi.spyOn(c.playbooks, "list").mockRejectedValueOnce(new Error("Fixture storage unavailable")).mockReturnValueOnce(held);
+    const r = await mount(<PlaybooksPage c={c} />);
+    expect(r.textContent).toContain("Fixture storage unavailable");
+    expect(r.textContent).not.toContain("No playbooks yet");
+    const retry = button(r, "Retry playbooks");
+    if (!retry) throw new Error("Missing local Playbooks retry");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(r.textContent).not.toContain("No playbooks yet");
+    expect(r.textContent).not.toContain("Fixture storage unavailable");
+    await act(async () => { release(); });
+    await flush();
+    expect(r.textContent).toContain(entries[0]?.title);
+    expect(started).toHaveLength(0);
+  });
+
   it("offers a retry when the playbook actions fail to load", async () => {
     const { c } = host({ role: "member", kv: new MemoryKv() });
     const loadPlaybooks = vi.fn(async () => c.playbooks).mockRejectedValueOnce(new Error("Chunk unavailable"));
