@@ -23,6 +23,7 @@ import {
   evaluateBotHandoffs,
   isBotLockExpired,
   listDeadLetters,
+  MAX_DEAD_LETTERS,
   MAX_IDEMPOTENCY_KEY,
   parseTriggerPayload,
   previewScheduleRuns,
@@ -86,6 +87,8 @@ import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
 import { THRESHOLDS } from "./core/run-health";
+import { observeBots, type AlertDeps, type Observed } from "./core/run-health-alerts";
+import { boundedHook } from "./core/hooks";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
@@ -675,6 +678,7 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
         healthWarning = "Bot health could not be confirmed saved; the bot stays held until it is checked in Bot Studio, where releasing it counts the run.";
         ctx.log("bot health update failed after run", bot.id, r.run.id, errMessage(lastError));
       }
+      if (recordSaved) await boundedLook(ctx, THRESHOLDS.alertBudgetMs, () => observeBots(alertDeps(ctx, platform.store), [{ bot: saved ?? bot, run: r.run }]));
       // Handoffs run while this bot's claim is held (a chain never comes back to a bot in it, `evaluateBotHandoffs`).
       const handed = await runHandoffs(ctx, saved ?? bot, r, handoffDepth, [...(o.handoffChain ?? []), bot.id], o.payload, o.trust);
       handoffs.push(...handed.outcomes);
@@ -1420,6 +1424,41 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
   return { ...out, fired: fired > 0, conversationId: "" };
 }
 
+/** Alerts are one island activity each time: the host drops an activity whose key it has already seen, so a reused id would silence every alert after the first. */
+let alertSeq = 0;
+
+function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
+  return {
+    kv,
+    now: () => Date.now(),
+    enabled: async () => {
+      const s = readSettings(ctx.settings);
+      return { health: s.runHealth, alerts: s.failureAlerts };
+    },
+    // `high` is skipped by the host's do-not-disturb only for `urgent`; the host reports nothing back, so there is no fallback.
+    notify: async (text) => {
+      alertSeq = (alertSeq + 1) % 1_679_616;
+      const id = `rh-alert-${Date.now().toString(36)}-${alertSeq.toString(36)}`;
+      await ctx.cap("notify", "activity", { op: "start", id, kind: "agent", title: text, priority: "high", tint: "warn" });
+      await ctx.cap("notify", "activity", { op: "end", id, final: { title: text }, dismissAfterMs: THRESHOLDS.alertShowMs }).catch(() => undefined);
+    },
+    pendingDeadLetters: async (botId) => {
+      const [pending, retrying] = await Promise.all([
+        listDeadLetters(kv, { conversationId: botId, status: "pending", limit: MAX_DEAD_LETTERS }),
+        listDeadLetters(kv, { conversationId: botId, status: "retrying", limit: MAX_DEAD_LETTERS }),
+      ]);
+      return [...pending, ...retrying];
+    },
+  };
+}
+
+/** A look at run health never delays or breaks what it watches: it is time-limited (and gives way to the run's own deadline) and never throws. */
+async function boundedLook(ctx: WorkerCtx, ms: number, look: () => Promise<unknown>): Promise<void> {
+  const room = ctx.deadlineAt === undefined ? ms : Math.min(ms, ctx.deadlineAt - Date.now());
+  if (room <= 0) return;
+  try { await boundedHook(look, undefined, room); } catch { /* a look that fails or runs out of time changes nothing; the next sweep looks again */ }
+}
+
 /** The Agent's own host schedule firing: stamp what nobody stamped, one bounded pass. With the switch off it writes nothing and removes its own entry. */
 async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fireBotTrigger>> & { stamped?: number; more?: true }> {
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
@@ -1431,7 +1470,12 @@ async function healthSweep(ctx: WorkerCtx): Promise<Awaited<ReturnType<typeof fi
     return { fired: false, conversationId: "", reason: "run_health_off" };
   }
   const p = createWorkerPlatform(ctx);
-  const out = await backfillStamps(new AgentStore(p.store), p.store, { batch: THRESHOLDS.sweepBatch });
+  const store = new AgentStore(p.store);
+  const out = await backfillStamps(store, p.store, { batch: THRESHOLDS.sweepBatch });
+  await boundedLook(ctx, THRESHOLDS.alertSweepBudgetMs, async () => {
+    const looked: Observed[] = (await allBots(store)).map((bot) => ({ bot }));
+    return observeBots(alertDeps(ctx, p.store), looked);
+  });
   return { fired: false, conversationId: "", stamped: out.stamped, ...(out.more ? { more: true as const } : {}) };
 }
 
