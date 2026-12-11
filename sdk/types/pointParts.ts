@@ -196,3 +196,24 @@ export function parsePointHoldMessage(d: unknown): PointHoldMessage | null {
 export function parsePointHeld(d: unknown): { seq: number } | null {
   return parsePointList(d);
 }
+
+// "Change this…" (round forty-four): the hub's palette command for the part the person is working in, by the keyboard, so the panel
+// is reachable without a pointer. When the keyboard was in an app frame, the shell asks that frame which named part holds focus:
+// shell → app `point.focus {seq}`; an app that named its parts answers app → shell `point.focused {seq, part}` with the named part
+// that holds (or contains) the focused element, exactly as in `point.part`, or `null` for none. Nothing about the focused element
+// itself leaves the frame, only the part the app already names to `point.at`. Optional both ways: a frame that answers nothing is
+// the pane, as before. The answer only decides which panel opens; nothing is changed by it.
+
+/** App → shell `point.focused`: the named part that holds keyboard focus in this frame now, or null. */
+export interface PointFocusedMessage { type: "point.focused"; seq: number; part: PointPart | null }
+
+/** Check a `point.focused` message. Null (the message is dropped) when `seq` or a non-null `part` is malformed. */
+export function parsePointFocusedMessage(d: unknown): PointFocusedMessage | null {
+  const m = parsePointPartMessage(d);
+  return m ? { type: "point.focused", seq: m.seq, part: m.part } : null;
+}
+
+/** Shell → app `point.focus`: which named part holds focus? Null when malformed. */
+export function parsePointFocus(d: unknown): { seq: number } | null {
+  return parsePointList(d);
+}

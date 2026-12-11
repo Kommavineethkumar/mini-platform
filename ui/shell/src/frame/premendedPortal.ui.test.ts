@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { labPremended } from "../state/labSignals";
 import { markReady, registerFrame } from "./bridge";
-import { BROWSER_APP, EDITOR_APP, PORTAL_APP, PREMENDED_COMMAND, wirePremendedPortal } from "./premendedPortal";
+import { BROWSER_APP, EDITOR_APP, NOTES_APP, PORTAL_APP, PREMENDED_COMMAND, wirePremendedPortal } from "./premendedPortal";
 
 const HOST = "http://127.0.0.1:7410";
 const regs: { unregister(): void }[] = [];
@@ -42,7 +42,7 @@ describe("the shell tells the Portal", () => {
     expect(late.calls()).toEqual([{ on: true }]);
     markReady(late.ctx); // a reload: the new document hears again
     expect(late.calls()).toEqual([{ on: true }, { on: true }]);
-    expect(recorder("dev.mini.notes").calls()).toEqual([]);
+    expect(recorder("dev.mini.canvas").calls()).toEqual([]);
   });
 
   it("the Browser hears the same word, on a change and on a new document, for its page-failed card (STA-02, STA-03)", () => {
@@ -65,6 +65,18 @@ describe("the shell tells the Portal", () => {
     labPremended.value = false;
     expect(editor.calls()).toEqual([{ on: true }, { on: false }]);
     expect(late.calls()).toEqual([{ on: true }, { on: false }]);
-    expect(recorder("dev.mini.notes", "n-off").calls()).toEqual([]);
+    expect(recorder("dev.mini.canvas", "c-off").calls()).toEqual([]);
+  });
+
+  it("Notes hears the same word, on a change and on a new document, for its failed-save card (STA-17)", () => {
+    const notes = recorder(NOTES_APP);
+    labPremended.value = true;
+    expect(notes.calls()).toEqual([{ on: true }]);
+    const late = recorder(NOTES_APP, "n-late");
+    expect(late.calls()).toEqual([{ on: true }]);
+    labPremended.value = false;
+    expect(notes.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(late.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(recorder("dev.mini.agent", "a-late").calls()).toEqual([]);
   });
 });
