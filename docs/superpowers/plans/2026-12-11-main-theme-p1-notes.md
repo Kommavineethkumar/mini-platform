@@ -42,6 +42,16 @@ Every later task: a failure is new only if it is not in this table. The lint rat
 
 ## Host
 
+**From Task 3 onward (this replaces the profile, start command and desktop baseline below; everything else in these sections still holds):**
+
+- A rebuilt binary has a new code identity, so macOS asks for Keychain approval for the old profile and the host never listens. Use the file keystore and the profile `$SCRATCH/p1-profile-t3` (apps installed with `install.mjs`):
+  `MINI_KEYSTORE=keyfile nohup target/debug/mini serve --dev --port 7431 --profile "$SCRATCH/p1-profile-t3" > $P1/host-t3.log 2>&1 & echo $! > $P1/host.pid`
+- Every `--rt` argument below becomes `$SCRATCH/p1-profile-t3/runtime.json`.
+- Desktop baseline for Tasks 4 onward: `$P1/gate-out-t3` (after Task 3, classic light and dark at 1440x900: light S2 9, S3 173, 129 records; dark S2 8, S3 168, 128 records). Compare with `node $TOOLS/compare.mjs $P1/gate-out-t3 $P1/gate-out-<task>`. The Task 1 folder `$P1/gate-out` was recorded on the old profile before its apps were installed and is not comparable (see "Task 3" below).
+- Phone baseline: unchanged counts on the new profile; compare with `$P1/gate-out-phone-t3`.
+
+Recorded in Task 1:
+
 - URL: http://127.0.0.1:7431 (HTTP 200). Port was free.
 - Profile: `$SCRATCH/p1-profile`  (`runtime.json` there has the port and tokens; shell token at `/api/v1/dev/shell-token`).
 - Binary: `target/debug/mini`, built with `scripts/build.sh --debug` (3m52s for the Rust part; whole script about 4 min).
@@ -193,3 +203,5 @@ Lab look (`/lab/kit/index.html?theme=light|dark`, the "Toggle" cell `kit-toggle-
 Host look (new host, real Settings switches, `$TOOLS/shots.mjs ... --apps none --route settings/general`, `--route` is a new option of shots.mjs): `host-switch-rest`, `host-switch-hover-off`, `host-switch-hover-on`, each `-light.png` and `-dark.png`. A probe of Settings > Notifications confirmed the real buttons have no `style` attribute, an on thumb at `translateX(12px)` and disabled ones at opacity 0.4.
 
 Left: the control run for the desktop visual gate; the sheet-frame `!important` on-switch fill; checkbox, radio, chips, segments and rows follow in later tasks with this pattern.
+
+Desktop comparison, checked afterwards (controller): the 31 regression lines come from the profile, not from the switch. The Task 1 baseline ran on `p1-profile` before its apps were installed; the Task 3 run used `p1-profile-t3` with the apps installed. On the 114 light surfaces both runs reached, the signatures that rose are the sidebar "All apps" button (0 -> 113), the Dashboard fault toast's Reload and Dismiss buttons, and the empty-slot app buttons; all 19 UNREACHED lines are pop-up states (the new "All apps" pop-up takes a place in each surface's pop-up list, which is why `settings-appearance~popup-accent-color-system` and the per-app pop-ups are listed). No line in `cmp-t3.txt` names a switch, and every `button.mini-switch[role=switch]` signature has the same count in both runs. No control run on the old UI with the new profile was made; `$P1/gate-out-t3` is the desktop baseline from here on (see "Host").
