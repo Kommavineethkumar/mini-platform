@@ -22,6 +22,9 @@ const button = (label: string) => [...root.querySelectorAll("button")].find((b) 
 const field = (label: string) => (root.querySelector(`[aria-label="${label}"]`) ?? document.getElementById([...root.querySelectorAll("label")].find((l) => l.textContent === label)!.htmlFor)) as HTMLInputElement;
 const input = async (label: string, value: string) => { await act(() => { const el = field(label); el.value = value; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); }); await settle(); };
 const click = async (label: string) => { await act(() => button(label).click()); await settle(); };
+/** The connection cards (SYN-01): a radio group named "Tunnel mode". */
+const kinds = () => [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Tunnel mode"] [role="radio"]')];
+const pickKind = async (mode: "quick" | "named") => { await act(() => kinds().find((b) => b.dataset.name === mode)!.click()); await settle(); };
 
 beforeEach(() => {
   current = snapshot(); sessions = []; toast.mockReset();
@@ -63,7 +66,7 @@ describe("Mini Relay controls", () => {
   });
 
   it("finds the new rows from Settings search", () => {
-    for (const q of ["Follow host apps", "Remembered devices", "Tunnel details"]) expect(searchSettings([{ value: "relay", label: "Mini Relay", icon: "link" }], q)[0]?.value).toBe("relay");
+    for (const q of ["Follow host apps", "Remembered devices", "Tunnel details", "Named tunnel", "Quick tunnel"]) expect(searchSettings([{ value: "relay", label: "Mini Relay", icon: "link" }], q)[0]?.value).toBe("relay");
   });
 
   it("saves before starting and lets a starting tunnel be stopped", async () => {
@@ -71,7 +74,7 @@ describe("Mini Relay controls", () => {
     expect(api.saveRelay).toHaveBeenCalledWith(current.config);
     expect(vi.mocked(api.saveRelay).mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(api.startRelay).mock.invocationCallOrder[0]!);
     expect(root.textContent).toContain("Starting…");
-    expect(field("Tunnel mode").disabled).toBe(false);
+    expect(kinds().every((b) => !b.disabled)).toBe(true);
     await click("Stop tunnel");
     expect(api.stopRelay).toHaveBeenCalledOnce();
     expect(root.textContent).toContain("Stopped");
@@ -124,7 +127,7 @@ describe("Mini Relay controls", () => {
     expect(api.saveRelay).toHaveBeenLastCalledWith(expect.not.objectContaining({ tunnelToken: expect.anything() }));
   });
   it("keeps drafts through live refreshes and reports remote errors", async () => {
-    await mount(); await input("Tunnel mode", "named"); await input("Public hostname", "draft.example.com");
+    await mount(); await pickKind("named"); await input("Public hostname", "draft.example.com");
     current.status.error = "Tunnel connection failed";
     await new Promise((r) => setTimeout(r, 2050)); await settle();
     expect(api.relay).toHaveBeenCalledTimes(2);
@@ -137,7 +140,7 @@ describe("Mini Relay controls", () => {
   });
   it("reports failed saves without starting or discarding the input", async () => {
     vi.mocked(api.saveRelay).mockRejectedValue(new Error("Cannot save Relay"));
-    await mount(); await input("Tunnel mode", "named"); await input("Public hostname", "mini.example.com"); await input("Tunnel token", "keep-me");
+    await mount(); await pickKind("named"); await input("Public hostname", "mini.example.com"); await input("Tunnel token", "keep-me");
     await click("Start tunnel");
     expect(api.startRelay).not.toHaveBeenCalled();
     expect(root.textContent).toContain("Cannot save Relay");
@@ -319,6 +322,51 @@ describe("Mini Relay controls", () => {
     await click("Test WARP endpoint");
     expect(root.textContent).toContain("Probe unavailable");
     expect(root.textContent).not.toContain("HTTPS: Transport reachable");
+  });
+});
+
+describe("Choose your connection (SYN-01)", () => {
+  it("offers the connection as cards, quick and named, and leaves out the local-network choice the host cannot serve", async () => {
+    await mount();
+    expect(kinds().map((b) => b.dataset.name)).toEqual(["quick", "named"]);
+    expect(kinds().map((b) => b.getAttribute("aria-checked"))).toEqual(["true", "false"]);
+    expect(root.textContent).not.toContain("This network only");
+    expect(root.textContent).toContain("Server-Sent Events");
+    // The named tunnel's fields show only with the named card chosen.
+    expect(root.querySelector('[aria-label="Public hostname"]') ?? [...root.querySelectorAll("label")].find((l) => l.textContent === "Public hostname")).toBeFalsy();
+    await pickKind("named");
+    expect(kinds().map((b) => b.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    expect(field("Public hostname")).toBeTruthy();
+    expect(root.textContent).toContain("You have unsaved changes.");
+  });
+
+  it("saves the card that was chosen, and the token field clears when the card changes", async () => {
+    await mount(); await pickKind("named");
+    await input("Public hostname", "mini.example.com"); await input("Tunnel token", "secret");
+    await pickKind("quick"); await pickKind("named");
+    expect(field("Tunnel token").value).toBe("");
+    await input("Tunnel token", "secret");
+    await click("Save settings");
+    expect(api.saveRelay).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "named", publicHostname: "mini.example.com", tunnelToken: "secret" }));
+  });
+
+  it("moves between the cards with the arrow keys", async () => {
+    await mount();
+    const group = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Tunnel mode"]')!;
+    await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
+    expect(kinds().find((b) => b.getAttribute("aria-checked") === "true")?.dataset.name).toBe("named");
+    await act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })); }); await settle();
+    expect(kinds().find((b) => b.getAttribute("aria-checked") === "true")?.dataset.name).toBe("quick");
+    expect(api.saveRelay).not.toHaveBeenCalled();
+  });
+
+  it("locks the cards while a change is being saved", async () => {
+    let finish!: () => void;
+    vi.mocked(api.saveRelay).mockImplementation(() => new Promise((ok) => { finish = () => ok({}); }));
+    await mount(); await pickKind("named"); await input("Public hostname", "mini.example.com"); await input("Tunnel token", "t");
+    await act(() => button("Save settings").click());
+    expect(kinds().every((b) => b.disabled)).toBe(true);
+    await act(() => finish()); await settle();
   });
 });
 

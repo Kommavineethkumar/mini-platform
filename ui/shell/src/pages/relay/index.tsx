@@ -4,8 +4,8 @@ import { api } from "../../api/client";
 import { useAction } from "../common/hooks";
 import type { PageProps } from "../common/shell";
 import { Body, Code, ErrorState, Loading, Page } from "../common/ui";
-import { SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
-import { DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
+import { Choice, SectionHead, Setting, SettingGroup } from "../settings/SettingsUi";
+import { CONNECTION_KINDS, DNS_OPTIONS, TUNNEL_OPTIONS, relayBody, tunnelReadout, validateRelay, type RelayConfig, type RelayTest, type RelayWarpTest } from "./model";
 import { deriveRelayProgress } from "./progressModel";
 import { RelayPairing } from "./Pairing";
 import { RelayPersistentLink } from "./PersistentLink";
@@ -77,6 +77,31 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
       <Setting id="relay-full" title="Full Mini" sub="Your whole workspace, as it is on this computer." control={<Button onClick={() => props.navigate("library")}>Open Full Mini</Button>} />
       <Setting id="relay-remote" title="Remote Control" sub="A focused deck of controls for another device." control={<Button onClick={() => openView({ appId: "dev.mini.remote", viewId: "main" })}>Remote Control</Button>} />
     </SettingGroup>
+    <SettingGroup id="relay-kind" title="How devices reach this computer" sub="Nothing is reachable until the tunnel runs, and a device still needs a pairing code.">
+      <div role="radiogroup" aria-label="Tunnel mode" onKeyDown={(e) => {
+        // Arrow keys move between the cards, as in any radio group; the choice is a draft until Save or Start.
+        const step = e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : e.key === "ArrowUp" || e.key === "ArrowLeft" ? -1 : 0;
+        if (!step || blocked) return;
+        e.preventDefault();
+        const group = e.currentTarget as HTMLElement;
+        const at = CONNECTION_KINDS.findIndex((k) => k.value === config.mode);
+        const next = CONNECTION_KINDS[(at + step + CONNECTION_KINDS.length) % CONNECTION_KINDS.length]!;
+        if (next.value !== config.mode) { change({ mode: next.value }); setToken(""); }
+        requestAnimationFrame(() => group.querySelector<HTMLElement>(`[data-name="${next.value}"]`)?.focus());
+      }} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "var(--sp-25)", padding: "var(--sp-2) 0 var(--sp-3)" }}>
+        {CONNECTION_KINDS.map((k) => (
+          <Choice name={k.value} selected={config.mode === k.value} title={k.title} sub={k.sub} disabled={blocked}
+            onClick={() => { if (config.mode !== k.value) { change({ mode: k.value }); setToken(""); } }} />
+        ))}
+      </div>
+      {config.mode === "named" && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
+        <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in Cloudflare for the named tunnel." />
+        <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
+          hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />
+        <div class="hint">In the Cloudflare dashboard, set this hostname's service to the Mini gateway below. Named tunnel ingress is controlled by Cloudflare.</div>
+        <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
+      </div>}
+    </SettingGroup>
     <SettingGroup id="relay-connection" title="Connection">
       <Setting id="relay-status" title="Tunnel" sub={statusText}
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap", justifyContent: "flex-end" }}>
@@ -141,18 +166,7 @@ export function RelayPanel(props: PageProps & { dedicated?: boolean }) {
     <details class="set-disc">
       <summary>Advanced connection settings · DNS, WARP and tunnel token</summary>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
-        <SettingGroup id="relay-tunnel" title="Tunnel" sub="Quick tunnels use a temporary address. Named tunnels use your Cloudflare hostname.">
-          <Setting id="relay-mode" title="Tunnel mode"
-            sub={config.mode === "quick" ? "Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work. A named tunnel provides a fixed hostname and supports SSE." : "A fixed hostname you set up in Cloudflare."}
-            control={<Select ariaLabel="Tunnel mode" width={200} value={config.mode} disabled={blocked} options={[{ value: "quick", label: "Quick tunnel" }, { value: "named", label: "Named tunnel" }]}
-              onChange={(mode) => { change({ mode }); setToken(""); }} />} />
-          {config.mode === "named" && <div class="set-row" style={{ flexDirection: "column", alignItems: "stretch" }}>
-            <Field label="Public hostname" value={config.publicHostname} disabled={blocked} onInput={(publicHostname) => change({ publicHostname })} placeholder="mini.example.com" hint="Configure this hostname in Cloudflare for the named tunnel." />
-            <Field label="Tunnel token" type="password" value={token} disabled={blocked} onInput={setToken} placeholder={status.tokenConfigured ? "Token set — leave blank to keep it" : "Paste your Cloudflare tunnel token"}
-              hint="Stored securely on this computer for future starts. Mini never returns the saved token; leave this field blank to keep it. This field clears after saving." />
-            <div class="hint">In the Cloudflare dashboard, set this hostname's service to the Mini gateway below. Named tunnel ingress is controlled by Cloudflare.</div>
-            <Code>{status.originPort || config.originPort ? `http://127.0.0.1:${status.originPort || config.originPort}` : "Refresh status to get the Mini gateway port."}</Code>
-          </div>}
+        <SettingGroup id="relay-tunnel" title="Tunnel" sub="How the tunnel carries traffic. Choose a quick or named tunnel above.">
           <Setting id="relay-transport" title="Tunnel transport" sub="QUIC and HTTP/2 are tunnel transports. The DNS transport is set separately below."
             control={<Select ariaLabel="Tunnel transport" width={200} value={config.tunnelProtocol} options={tunnelOptions} disabled={blocked} onChange={(tunnelProtocol) => change({ tunnelProtocol })} />} />
         </SettingGroup>
