@@ -155,3 +155,23 @@ export function openErrorText(code: string, fallback: string): string {
     default: return fallback;
   }
 }
+
+/** One reply the partner wrote back in the share's direct message (PTL-22). */
+export interface PartnerReply { id: string; at: number; body: string }
+
+/**
+ * The partner's own messages in the share's direct message since it was shared, newest last, at most `max` (PTL-22).
+ * The sender's own messages, waiting sends and the portal's notices are never counted as the partner's.
+ */
+export function partnerReplies(messages: readonly unknown[], recipient: string, since: number, max = 10): PartnerReply[] {
+  const out: PartnerReply[] = [];
+  for (const raw of messages) {
+    const m = (raw ?? {}) as { id?: unknown; from?: unknown; at?: unknown; body?: unknown; pending?: unknown; notice?: unknown };
+    if (m.pending || m.notice || m.from !== recipient || typeof m.id !== "string") continue;
+    const at = typeof m.at === "number" && Number.isFinite(m.at) ? m.at : 0;
+    if (at < since) continue;
+    out.push({ id: m.id, at, body: typeof m.body === "string" ? m.body : "" });
+  }
+  out.sort((a, b) => a.at - b.at);
+  return out.slice(-max);
+}

@@ -105,3 +105,9 @@ button.msg-mention:focus-visible { outline: 2px solid var(--focus-ring); outline
 .msg-body { width: fit-content; max-width: 100%; box-sizing: border-box; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-card-r, var(--r-xl)); background: var(--fill2); }
 .msg-item[data-mine] .msg-body { margin-left: auto; background: var(--accent); color: var(--on-accent); }
 .msg-item[data-mine] .msg-body .msg-mention { color: inherit; background: var(--wash); }
+
+/* Sending outside the organisation (PTL-03): the warn pill and how the message travels. */
+.msg-outside { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--warn-wash); }
+.msg-route { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); font-size: var(--fs-sm); }
+.msg-route i { color: var(--muted); font-style: normal; }
+.msg-route-stop { padding: 1px var(--sp-15); border-radius: var(--r-pill); background: var(--c-card-c, var(--raised)); border: 1px solid var(--hair2); overflow-wrap: anywhere; }

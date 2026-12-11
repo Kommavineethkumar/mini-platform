@@ -63,7 +63,11 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
 
 /** The one draft this device is waiting on or holding. Discard drops whatever an older ask brings back. */
 export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>) {
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, paintDraft] = useState<Draft | null>(null);
+  const activeDraft = useRef<Draft | null>(null);
+  const setDraft = (value: Draft | null) => { activeDraft.current = value; paintDraft(value); };
+  const [placing, setPlacing] = useState(false);
+  const inPlacement = useRef(false);
   const ask = useRef<object | null>(null);
   const start = (brief: Brief, read: () => Doc) => {
     if (ask.current) return;
@@ -77,7 +81,21 @@ export function useNextVersion(call: (action: string, input: unknown) => Promise
     });
   };
   const discard = () => { ask.current = null; setDraft(null); };
-  return { draft, start, discard };
+  const place = async (review: Draft, run: () => ReturnType<typeof placeVersion>) => {
+    if (review.status !== "ready" || activeDraft.current !== review || inPlacement.current) return;
+    inPlacement.current = true;
+    setPlacing(true);
+    try {
+      const result = await run();
+      if (activeDraft.current !== review) return;
+      if ("frame" in result) discard();
+      return result;
+    } finally {
+      inPlacement.current = false;
+      setPlacing(false);
+    }
+  };
+  return { draft, start, discard, place, placing };
 }
 
 export interface PlaceDeps {

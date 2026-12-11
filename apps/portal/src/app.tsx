@@ -11,6 +11,7 @@ import { LiveUpdated } from "./LiveUpdated";
 import { ConfirmHost, ErrorState, LoadingRows, ToastHost, useWidth } from "./kitx";
 import { usePremended } from "./premended";
 import { PremendedSectionFailed } from "./premendedCard";
+import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
@@ -126,38 +127,43 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
     ...(allowed.some((x) => x.group === "operator") ? [{ group: "Operator" }, ...allowed.filter((x) => x.group === "operator").map((x) => ({ value: x.id, label: x.label, icon: x.icon }))] : []),
   ];
 
-  // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width: a native section
-  // picker on top replaces it. Native <select> gives the platform's own picker on touch.
+  // Under 640 px (a narrow pane, a phone, iPad split view) the side nav would take most of the width. It becomes a
+  // drill-down instead (PTL-46): the open section fills the pane under a bar whose Back button shows the section list.
   const [rootRef, width] = useWidth<HTMLDivElement>();
   const narrow = width > 0 && width < NARROW_PX;
+  const [picking, setPicking] = useState(false);
+  // Opening a section by any route (the list, a link inside a section, `portal.open.v1`) leaves the list.
+  useEffect(() => setPicking(false), [s.nav.section, JSON.stringify(s.nav.params)]);
   const groups = [
     { label: s.org.name, items: allowed.filter((x) => x.group === "org") },
     { label: "Admin", items: allowed.filter((x) => x.group === "admin") },
     { label: "Operator", items: allowed.filter((x) => x.group === "operator") },
   ].filter((g) => g.items.length);
+  const openFromList = (id: SectionId) => { setPicking(false); if (id !== section) s.go(id); };
 
   return (
     <div ref={rootRef} class="portal-shell" style={{ height: "100%", display: "flex", flexDirection: narrow ? "column" : "row", minWidth: 0 }}>
-      {narrow ? (
+      {narrow && picking ? (
         <header class="portal-topbar">
           <OrgMark s={s} size={26} />
-          <label class="portal-navselect">
-            <span class="sr-only" style={SR_ONLY}>Section</span>
-            <select class="inp" value={section} onChange={(e) => s.go((e.target as HTMLSelectElement).value as SectionId)} aria-label={`${s.org.name} portal section`}>
-              {groups.map((g) => (
-                <optgroup key={g.label} label={g.label}>
-                  {g.items.map((x) => { const b = badge(x.id); return <option key={x.id} value={x.id}>{b ? `${x.label} (${b})` : x.label}</option>; })}
-                </optgroup>
-              ))}
-            </select>
-          </label>
+          <h1 class="portal-drill-title ell">{s.org.name}</h1>
           {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
         </header>
+      ) : narrow ? (
+        <NarrowSectionBar title={sectionLabel} onBack={() => setPicking(true)}>
+          {s.me.orgs.length > 1 && <OrgHeader s={s} compact />}
+        </NarrowSectionBar>
       ) : (
         <SubNav<SectionId> items={items as any} value={section} onChange={(v) => s.go(v)} header={<OrgHeader s={s} />}
           footer={<div class="muted" style={{ padding: "var(--sp-2) var(--sp-35) var(--sp-1)", fontSize: 11.5, display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><Icon name="server" size={12} /><span class="ell" style={{ flex: 1, minWidth: 0 }}>{s.portalHost || "Portal"}</span>{s.liveOn && <span title="Changes from your team appear as they happen" style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-1)" }}><span key={s.liveAt} class="portal-live-dot" aria-hidden="true" style={{ width: 6, height: 6, borderRadius: 3, background: "var(--ok)" }} />Live</span>}{s.liveOn && <LiveUpdated at={s.liveAt} />}</div>} />
       )}
-      <main style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
+      {narrow && picking && (
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "auto" }}>
+          <NarrowSectionList groups={groups} current={section} badge={badge} onOpen={openFromList} />
+        </div>
+      )}
+      {/* The open section stays mounted behind the list, so Back and reopening it keeps its place. */}
+      <main hidden={narrow && picking} style={{ flex: 1, minWidth: 0, minHeight: 0, position: "relative", overflow: "auto", containerType: "inline-size" }} aria-label={def?.label}>
         <SectionView key={section} id={section} />
       </main>
     </div>
@@ -165,7 +171,6 @@ export function Shell({ session: s, pendingSection, clearPending, answer }: { se
 }
 
 const NARROW_PX = 640;
-const SR_ONLY = { position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" } as const;
 
 // ---------------------------------------------------------------- sections load on demand
 

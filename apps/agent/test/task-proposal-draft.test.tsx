@@ -105,6 +105,30 @@ it("shares only the final task proposal fields explicitly kept before repaint", 
   ]);
 });
 
+it.each(["confirmed", "reply lost"] as const)("does not repeat an Agent proposal share after a fast %s", async result => {
+  const f = fixture();
+  f.request.mockImplementation(async (_account, method) => {
+    if (method === "GET") return { task, reviewedRevision: rev };
+    if (result === "reply lost") throw new Error("Fixture share reply missing");
+    return { proposal: { id: "s1", projectId: "p1" } };
+  });
+  await show(f.mini);
+  await draft();
+  const share = await vi.waitFor(() => need(button("Share reviewed proposal"), "share proposal"));
+  const oldDraft = need(button("Draft edits"), "draft edits");
+  await act(async () => {
+    share.click();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    share.click();
+    for (let i = 0; i < 8; i++) await Promise.resolve();
+    oldDraft.click();
+  });
+  expect(f.request.mock.calls.filter(call => call[1] === "POST")).toHaveLength(1);
+  expect(f.complete).toHaveBeenCalledTimes(1);
+  if (result === "confirmed") expect(root.textContent).toContain("Proposal shared");
+  else expect(root.textContent).toContain("Check the task’s proposals before reopening this view.");
+});
+
 it("rejects unexpected model fields, and stops a draft on a changed project", async () => {
   const f = fixture('{"title":"Draft","assignee":"someone"}');
   await show(f.mini);

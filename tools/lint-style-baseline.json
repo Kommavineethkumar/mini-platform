@@ -48,7 +48,7 @@
     "apps/agent/src/ui/agent.css": {
       "color": 35,
       "fontSize": 51,
-      "radius": 9,
+      "radius": 8,
       "spacing": 74,
       "shadow": 28,
       "zIndex": 16,
@@ -125,7 +125,7 @@
     "apps/browser/src/ui/styles.css": {
       "color": 12,
       "fontSize": 17,
-      "radius": 5,
+      "radius": 4,
       "spacing": 28,
       "shadow": 11,
       "zIndex": 6,
@@ -212,7 +212,7 @@
     "apps/island/src/styles.css": {
       "color": 42,
       "fontSize": 24,
-      "radius": 9,
+      "radius": 7,
       "spacing": 32,
       "shadow": 5,
       "duration": 13
@@ -462,10 +462,10 @@
     "apps/teamboard/src/styles.css": {
       "color": 1,
       "fontSize": 24,
-      "radius": 4,
-      "spacing": 42,
+      "radius": 7,
+      "spacing": 83,
       "shadow": 15,
-      "zIndex": 8,
+      "zIndex": 9,
       "duration": 6
     },
     "apps/terminal/src/App.tsx": {
@@ -545,7 +545,7 @@
       "duration": 1
     },
     "ui/shell/src/frame/AutoLook.css": {
-      "radius": 2,
+      "radius": 1,
       "spacing": 2
     },
     "ui/shell/src/frame/Island.tsx": {
@@ -695,13 +695,13 @@
     "ui/shell/src/frame/layoutEdit/layoutEdit.css": {
       "color": 19,
       "fontSize": 21,
-      "radius": 22,
+      "radius": 21,
       "spacing": 22,
       "shadow": 12,
       "zIndex": 5
     },
     "ui/shell/src/frame/layoutPicker.css": {
-      "radius": 2,
+      "radius": 1,
       "spacing": 5
     },
     "ui/shell/src/frame/liquid.css": {
@@ -714,7 +714,7 @@
     },
     "ui/shell/src/frame/magnet.css": {
       "fontSize": 3,
-      "radius": 6,
+      "radius": 4,
       "spacing": 5,
       "shadow": 9,
       "zIndex": 11,
@@ -739,7 +739,7 @@
     },
     "ui/shell/src/frame/quickStyle.css": {
       "color": 18,
-      "radius": 4,
+      "radius": 3,
       "spacing": 5,
       "shadow": 6,
       "zIndex": 1
@@ -752,7 +752,6 @@
     },
     "ui/shell/src/frame/shareLayout.css": {
       "color": 1,
-      "radius": 2,
       "spacing": 1,
       "shadow": 1
     },
@@ -799,7 +798,7 @@
     },
     "ui/shell/src/frame/widgetView.css": {
       "fontSize": 7,
-      "radius": 7,
+      "radius": 6,
       "spacing": 6,
       "shadow": 2
     },
@@ -940,7 +939,7 @@
     "ui/shell/src/styles.css": {
       "color": 42,
       "fontSize": 12,
-      "radius": 4,
+      "radius": 3,
       "spacing": 18,
       "shadow": 10,
       "zIndex": 16,
@@ -1061,6 +1060,14 @@
         "ui/shell/src/pages/themes/themes.css duration: 0 -> 5",
         "ui/shell/src/sidebar.css duration: 0 -> 6",
         "ui/shell/src/styles.css duration: 0 -> 2"
+      ]
+    },
+    {
+      "reason": "Vinny's own Board personal portal feature (093cdc6d5) on main; leaving its CSS as he wrote it",
+      "changes": [
+        "apps/teamboard/src/styles.css radius: 4 -> 7",
+        "apps/teamboard/src/styles.css spacing: 42 -> 83",
+        "apps/teamboard/src/styles.css zIndex: 8 -> 9"
       ]
     }
   ]

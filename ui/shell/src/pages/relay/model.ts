@@ -97,6 +97,16 @@ export const TUNNEL_OPTIONS: { value: RelayConfig["tunnelProtocol"]; label: stri
   { value: "auto", label: "Automatic" }, { value: "quic", label: "QUIC" }, { value: "http2", label: "HTTP/2" },
 ];
 
+/**
+ * How a phone or browser reaches this computer (SYN-01), drawn as cards in Relay's settings. The vision's third card, "This
+ * network only" (no tunnel, phones on the same Wi-Fi), needs the host to serve Relay on the local network, which it does not, so
+ * it is not offered.
+ */
+export const CONNECTION_KINDS: readonly { value: RelayConfig["mode"]; title: string; sub: string }[] = [
+  { value: "quick", title: "Quick tunnel", sub: "A temporary address and no Cloudflare account. The address changes when Relay restarts. Quick tunnels do not support Server-Sent Events (SSE), so live streaming features may not work." },
+  { value: "named", title: "Named tunnel", sub: "Your own hostname on Cloudflare. It stays the same and supports live streaming." },
+];
+
 /** Empty means keep the stored token. Never copy a token from a read response into a draft. */
 export function relayBody(config: RelayConfig, tunnelToken: string): RelayConfig & { tunnelToken?: string } {
   return { ...config, publicHostname: config.publicHostname.trim(), ...(config.mode === "named" && tunnelToken.trim() ? { tunnelToken: tunnelToken.trim() } : {}) };
