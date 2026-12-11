@@ -1,12 +1,12 @@
 /* Chip (parts/chip.tsx). Builds on tokens.css `.chip` (cursor, user-select, tap highlight, focus ring, forced-colours border)
-   and takes every value from a token. Every interactive chip, sm included, and the × of a removable one are at least --hit-sm,
-   so density (compact) and a coarse pointer resize them through the same token as Button sm; sm is smaller in type and
+   and takes every value from a token (--chip-fill and --chip-wash, the fill and the ink a hover mixes into it, are declared there).
+   Every interactive chip, sm included, and the × of a removable one are at least --hit-sm, so density (compact) and a coarse pointer resize them through the same token as Button sm; sm is smaller in type and
    padding only. A static chip is as tall as its text. The material (light, dark, liquid) arrives through the colour tokens;
    a tone uses the status washes Pill uses, at full ink (the count and × are not dimmed on a wash: they would miss 4.5:1). */
 .chip.mini-chip {
   height: auto; min-height: var(--hit-sm); max-width: 100%; box-sizing: border-box; flex: none;
   padding: 0 var(--sp-2); gap: var(--sp-1); border: 0; border-radius: var(--r-sm);
-  background: var(--fill2); color: var(--ink);
+  background: var(--chip-fill); color: var(--ink);
   font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); line-height: var(--lh-tight); letter-spacing: var(--track-body);
   vertical-align: middle;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), opacity var(--dur-fast) var(--ease);
@@ -21,28 +21,30 @@
 .mini-chip-v { display: contents; }
 
 /* Tones: the status washes and inks (the same pairs as Pill). The count takes the full ink, kept apart by its figures. */
-.chip.mini-chip[data-tone="ok"] { background: var(--ok-wash); color: var(--ok-ink); }
-.chip.mini-chip[data-tone="agent"] { background: var(--agent-wash); color: var(--agent-ink); }
-.chip.mini-chip[data-tone="warn"] { background: var(--warn-wash); color: var(--warn-ink); }
-.chip.mini-chip[data-tone="danger"] { background: var(--danger-wash); color: var(--danger-ink); }
-.chip.mini-chip[data-tone="progress"] { background: var(--progress-wash); color: var(--progress-ink); }
-.chip.mini-chip[data-tone="private"] { background: var(--private-wash); color: var(--private); }
+.chip.mini-chip[data-tone="ok"] { --chip-fill: var(--ok-wash); color: var(--ok-ink); }
+.chip.mini-chip[data-tone="agent"] { --chip-fill: var(--agent-wash); color: var(--agent-ink); }
+.chip.mini-chip[data-tone="warn"] { --chip-fill: var(--warn-wash); color: var(--warn-ink); }
+.chip.mini-chip[data-tone="danger"] { --chip-fill: var(--danger-wash); color: var(--danger-ink); }
+.chip.mini-chip[data-tone="progress"] { --chip-fill: var(--progress-wash); color: var(--progress-ink); }
+.chip.mini-chip[data-tone="private"] { --chip-fill: var(--private-wash); color: var(--private); }
 .chip.mini-chip[data-tone] .mini-chip-n { color: inherit; }
 
-/* Hover and press lay the shared state washes over whatever the chip's own fill is, so a tone keeps its colour. Hover takes the
-   selected wash (--sel), which on the neutral fill shows at 1.12:1 or more in every pack, light and dark (the plain --hover
-   wash gave 1.08:1 in light); press adds the press wash on top of it, a step further again. */
-button.mini-chip:not(:disabled):hover, .mini-chip-main:not(:disabled):hover, .mini-chip-x:not(:disabled):hover::before { background-image: linear-gradient(var(--sel), var(--sel)); }
-button.mini-chip:not(:disabled):active, .mini-chip-main:not(:disabled):active, .mini-chip-x:not(:disabled):active::before { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)); }
+/* Hover and press are colours that ease: the chip's own fill (--chip-fill, set by the tone) mixed toward the ink, 8% on hover and 14% on
+   press, so a tone keeps its colour. On the neutral fill that is at least 1.12:1 against rest in every pack, light and dark (the plain
+   --hover wash gave 1.08:1 in light), and press is a step further again. A removable chip's body and × are transparent, so they lay
+   the same ink over the chip's fill instead (--chip-wash, the ink, or on an ink-filled chip the opposite polarity). */
+button.mini-chip:not(:disabled):hover { background-color: color-mix(in srgb, var(--chip-fill), var(--chip-wash) 8%); }
+button.mini-chip:not(:disabled):active { background-color: color-mix(in srgb, var(--chip-fill), var(--chip-wash) 14%); }
+.mini-chip-main:not(:disabled):hover, .mini-chip-x:not(:disabled):hover::before { background-color: color-mix(in srgb, var(--chip-wash) 8%, transparent); }
+.mini-chip-main:not(:disabled):active, .mini-chip-x:not(:disabled):active::before { background-color: color-mix(in srgb, var(--chip-wash) 14%, transparent); }
 
-/* On, untoned: the strong ink fill (a check mark beside it, so the state is not colour alone). The washes share the ink
-   fill's polarity and would not show on it, so hover and press fade the pressed control instead. */
+/* On, untoned: the strong ink fill (a check mark beside it, so the state is not colour alone). Ink on ink would not show, so hover and
+   press mix the fill toward the opposite polarity (--on-ink) instead. */
 .chip.mini-chip:not([data-tone]):is([aria-pressed="true"], [data-pressed]) { background: var(--ink-fill); color: var(--on-ink); }
+.chip.mini-chip:not([data-tone])[aria-pressed="true"], .chip.mini-chip:not([data-tone])[data-pressed] { --chip-wash: var(--on-ink); }
 .chip.mini-chip:not([data-tone]):is([aria-pressed="true"], [data-pressed]) .mini-chip-n { color: inherit; opacity: var(--op-soft); }
-button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):hover,
-.chip.mini-chip:not([data-tone])[data-pressed] .mini-chip-main:not(:disabled):hover { background-image: none; opacity: var(--op-strong); }
-button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active,
-.chip.mini-chip:not([data-tone])[data-pressed] .mini-chip-main:not(:disabled):active { background-image: none; opacity: var(--op-soft); }
+button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 8%); }
+button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ink-fill), var(--on-ink) 14%); }
 /* On, toned: the tone's wash stays and its ink draws an inner edge (with the check mark). */
 .chip.mini-chip[data-tone]:is([aria-pressed="true"], [data-pressed]) { box-shadow: inset 0 0 0 var(--bw) currentColor; }
 
@@ -57,7 +59,7 @@ button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active,
 .chip.mini-chip[data-size="sm"][data-removable] .mini-chip-body { gap: var(--sp-05); padding-inline-start: var(--sp-15); }
 .mini-chip-main {
   appearance: none; border: 0; margin: 0; background: transparent; font: inherit; letter-spacing: inherit; cursor: default;
-  transition: opacity var(--dur-fast) var(--ease);
+  transition: opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
 }
 .mini-chip-x {
   appearance: none; position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box;
@@ -65,7 +67,7 @@ button.mini-chip:not([data-tone])[aria-pressed="true"]:not(:disabled):active,
   padding: 0; border: 0; border-radius: inherit; background: transparent; color: inherit; opacity: var(--op-soft); cursor: default;
   transition: opacity var(--dur-fast) var(--ease);
 }
-.mini-chip-x::before { content: ""; position: absolute; inset: var(--sp-1); border-radius: var(--r-xs); pointer-events: none; }
+.mini-chip-x::before { content: ""; position: absolute; inset: var(--sp-1); border-radius: var(--r-xs); pointer-events: none; transition: background-color var(--dur-fast) var(--ease); }
 .mini-chip-x > svg { position: relative; }
 .mini-chip-x:not(:disabled):hover { opacity: var(--op-strong); }
 /* On a wash the × keeps the full tone ink: dimmed, the agent and private inks fall under 3:1. */

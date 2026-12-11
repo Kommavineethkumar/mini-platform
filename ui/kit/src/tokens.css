@@ -366,7 +366,7 @@ button, input, textarea, select {
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--r-sm)}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--r-md)}
 .btn:disabled{opacity:.45}
-.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
+.chip{--chip-fill:var(--fill2);--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--r-sm);background:var(--fill2);font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--r-md);background:var(--field);box-shadow:0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03);padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
@@ -403,14 +403,15 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
 .btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(.97); }
-.ib:hover { background: var(--hover); color: var(--ink); }
+.ib:hover { background-color: var(--hover); color: var(--ink); }
 /* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
    can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
    (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
 .ib.mini-ib { color: var(--muted); }
 .ib.mini-ib:hover:not(:disabled) { color: var(--ink); }
-.ib.mini-ib[data-active], .ib.mini-ib[data-active]:hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
-.ib.mini-ib[data-active]:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
+.ib.mini-ib[data-active] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.ib.mini-ib[data-active]:hover:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); color: var(--ink); }
+.ib.mini-ib[data-active]:active:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
 .ib.mini-ib:disabled { opacity: .4; }
 .row:hover { background: var(--hover); }
 .tbl tbody tr:hover td { background: var(--hover); }
@@ -516,11 +517,16 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
-.ib:hover:not(:disabled) { background: var(--fill2); }
-/* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the selected wash on hover, the
-   press wash added on press, over whatever fill it has. */
-button.chip:not(.mini-chip):not(:disabled):hover, a.chip:not(.mini-chip):hover { background-image: linear-gradient(var(--sel), var(--sel)); }
-button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)); }
+.ib:hover:not(:disabled) { background-color: var(--fill2); }
+/* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
+.ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+/* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the ink at 8% on hover and 14% on press. Apps give
+   a raw chip any fill (an accent when on), so the wash is laid over whatever fill it has: a ::before behind the label and above the
+   fill (the chip is its own stacking context for that, and positioned by controls.css), whose colour eases. */
+button.chip:not(.mini-chip), a.chip:not(.mini-chip) { isolation: isolate; }
+button.chip:not(.mini-chip)::before, a.chip:not(.mini-chip)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background-color: transparent; pointer-events: none; transition: background-color var(--dur-fast) var(--ease); }
+button.chip:not(.mini-chip):not(:disabled):hover::before, a.chip:not(.mini-chip):hover::before { background-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+button.chip:not(.mini-chip):not(:disabled):active::before, a.chip:not(.mini-chip):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
 /* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
    this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
 .mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
