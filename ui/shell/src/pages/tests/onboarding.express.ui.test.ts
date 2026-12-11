@@ -30,6 +30,8 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 
 const text = () => document.body.textContent ?? "";
 const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
+/** The element `sel` finds, failing the test when there is none. */
+const need = <T extends Element = HTMLElement>(sel: string): T => { const e = document.querySelector<T>(sel); if (!e) throw new Error(`nothing matches ${sel}`); return e; };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(() => { (el as HTMLElement).click(); }); };
 /** Let loads, effects and the batched installs run (a few rounds: an effect can schedule more work). */
 const settle = async (ms = 20) => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
@@ -69,11 +71,11 @@ describe("Welcome and the opening steps", () => {
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
     expect(text()).toContain("Welcome to Mini");
     const group = document.querySelector('[role="radiogroup"][aria-label="How do you want to use Mini"]');
-    const radios = [...group!.querySelectorAll('[role="radio"]')];
+    const radios = [...(group?.querySelectorAll('[role="radio"]') ?? [])];
     expect(radios.map((r) => r.textContent)).toEqual([expect.stringContaining("For me"), expect.stringContaining("Join my organisation"), expect.stringContaining("Set up a team portal")]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(document.querySelector('[data-path="me"]')!.classList.contains("lead")).toBe(true);
-    expect(document.querySelector('[data-path="me"]')!.textContent).toContain("Recommended");
+    expect(need('[data-path="me"]').classList.contains("lead")).toBe(true);
+    expect(need('[data-path="me"]').textContent).toContain("Recommended");
     expect(document.querySelector('[data-path="me"] [data-onb-quick]')).toBe(button("Quick start"));
     expect(document.querySelector('[data-path="me"] [data-onb-guided]')).toBe(button(/^Get started/));
     expect(document.querySelector('input[name="workspace-name"]')).toBeNull();
@@ -83,7 +85,7 @@ describe("Welcome and the opening steps", () => {
   it("moves between the cards with the arrow keys, and Enter or a click opens the chosen one in place", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    const radio = (v: string) => document.querySelector<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`)!;
+    const radio = (v: string) => need<HTMLButtonElement>(`[data-path="${v}"] [role="radio"]`);
     const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
     await key(radio("me"), "ArrowDown");
     expect(radio("org").getAttribute("aria-checked")).toBe("true");
@@ -95,7 +97,7 @@ describe("Welcome and the opening steps", () => {
     expect(document.querySelector("[data-onb-path-open]")).toBeNull();
     await key(radio("org"), "Enter");
     expect(document.querySelector("[data-onb-path-open]")?.getAttribute("data-onb-path-open")).toBe("org");
-    expect(document.querySelector('[data-path="org"]')!.textContent).toContain("You see what your organisation manages");
+    expect(need('[data-path="org"]').textContent).toContain("You see what your organisation manages");
     expect(radio("org").getAttribute("aria-describedby")).toBe("onb-path-org");
     expect(text()).toContain("Welcome to Mini");
     await key(radio("org"), "End");
@@ -120,13 +122,13 @@ describe("Welcome and the opening steps", () => {
     await click(button(/^Continue/));
     await settle();
     expect(text()).toContain("Working with a team?");
-    expect(document.querySelector('[data-mode="org"] [role="radio"]')!.getAttribute("aria-checked")).toBe("true");
+    expect(need('[data-mode="org"] [role="radio"]').getAttribute("aria-checked")).toBe("true");
   });
 
   it("Enter on an open card runs its button: Set up a team portal continues", async () => {
     mockHost();
     await act(() => { render(h(OnboardingPage, { toast: vi.fn(), navigate: vi.fn(), openApp: vi.fn(), params: {} } as never), root); });
-    const radio = document.querySelector<HTMLButtonElement>('[data-path="portal"] [role="radio"]')!;
+    const radio = need<HTMLButtonElement>('[data-path="portal"] [role="radio"]');
     const enter = () => act(() => { radio.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
     await enter();
     expect(text()).toContain("Welcome to Mini");

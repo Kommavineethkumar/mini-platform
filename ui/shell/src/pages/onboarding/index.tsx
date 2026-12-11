@@ -306,17 +306,17 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else c.onPath(v); };
   const choose = (v: Start) => { setSel(v); setOpen(v); };
-  const onKey = (e: KeyboardEvent, i: number) => {
-    const v = WELCOME_PATHS[i]!.v;
+  const onKey = (e: KeyboardEvent, i: number, v: Start) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
       if (open === v && sel === v && e.key === "Enter") primary(v); else choose(v);
       return;
     }
     const n = moveChoice(e.key, i, WELCOME_PATHS.length);
-    if (n === undefined) return;
+    const to = n === undefined ? undefined : WELCOME_PATHS[n];
+    if (n === undefined || !to) return;
     e.preventDefault();
-    setSel(WELCOME_PATHS[n]!.v);
+    setSel(to.v);
     refs.current[n]?.focus();
   };
   return (
@@ -329,8 +329,9 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onQuick: () => Promise<v
           const on = sel === p.v, shown = on && open === p.v;
           return (
             <div class={`onb-mode-card onb-path${on ? " on" : ""}${p.lead ? " lead" : ""}${shown ? " open" : ""}`} data-path={p.v}>
+              {/* biome-ignore lint/a11y/useSemanticElements: a roving-tabindex radio card whose detail opens in place below it, per the ARIA radio group pattern */}
               <button type="button" role="radio" aria-checked={on} tabIndex={on ? 0 : -1} class="onb-mode-hit onb-press" ref={(el) => { refs.current[i] = el; }}
-                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i)}>
+                aria-describedby={shown ? `onb-path-${p.v}` : undefined} onClick={() => choose(p.v)} onKeyDown={(e) => onKey(e as unknown as KeyboardEvent, i, p.v)}>
                 <span class="onb-tile" aria-hidden="true"><Icon name={p.icon} size={p.lead ? 18 : 16} /></span>
                 <span class="onb-mode-tx">{p.lead && <span class="onb-lead-tag">Recommended</span>}<b>{p.title}</b><span class="muted onb-desc">{p.sub}</span></span>
                 <span class="onb-pick" aria-hidden="true"><Icon name="check" size={12} stroke={2} /></span>

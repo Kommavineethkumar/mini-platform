@@ -36,6 +36,9 @@ function memKv(init: [string, unknown][] = []) {
 const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
 const card = () => root.querySelector<HTMLElement>("section.mk-setup");
+/** The checklist card and one of its rows, failing the test when either is missing. */
+const cardEl = (): HTMLElement => { const c = card(); if (!c) throw new Error("no setup card"); return c; };
+const item = (id: string): HTMLElement => { const li = cardEl().querySelector<HTMLElement>(`li[data-id="${id}"]`); if (!li) throw new Error(`no ${id} row`); return li; };
 
 async function mount(h: HostApi, kv: ReturnType<typeof memKv>["kv"], doc?: Doc, inOrg = false) {
   if (doc) await kv.set(DOC_KEY, doc);
@@ -97,10 +100,10 @@ describe("SetupChecklistCard on the Dashboard", () => {
     const { kv } = memKv();
     const s = await mount(host(), kv, doc());
     expect(card()).toBeTruthy();
-    expect(card()!.textContent).toContain("Finish setting up");
-    expect(card()!.textContent).toContain("1 of 5 ready");
-    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
-    expect(card()!.querySelector('li[data-id="agent"]')!.classList.contains("done")).toBe(true);
+    expect(cardEl().textContent).toContain("Finish setting up");
+    expect(cardEl().textContent).toContain("1 of 5 ready");
+    expect([...cardEl().querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
+    expect(item("agent").classList.contains("done")).toBe(true);
     // it comes before the grid
     const grid = root.querySelector(".scroll")!.children;
     expect([...grid].findIndex((e) => e.classList.contains("setup-wrap"))).toBeLessThan([...grid].length - 1);
@@ -111,7 +114,7 @@ describe("SetupChecklistCard on the Dashboard", () => {
     const { kv } = memKv();
     const h = host();
     const s = await mount(h, kv, doc());
-    const opens = [...card()!.querySelectorAll<HTMLButtonElement>("li button")].filter((b) => b.textContent === "Open");
+    const opens = [...cardEl().querySelectorAll<HTMLButtonElement>("li button")].filter((b) => b.textContent === "Open");
     expect(opens.length).toBe(4);
     for (const b of opens) await act(() => { b.click(); });
     expect((h.openView as ReturnType<typeof vi.fn>).mock.calls.map((c) => c[0].params)).toEqual([
@@ -135,7 +138,7 @@ describe("SetupChecklistCard on the Dashboard", () => {
     await settle();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.agent", view: "panel" }));
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: true, explored: false });
-    expect(card()!.querySelector('li[data-id="agent"]')!.classList.contains("done")).toBe(true);
+    expect(item("agent").classList.contains("done")).toBe(true);
     s2.dispose();
   });
 
@@ -165,9 +168,9 @@ describe("SetupChecklistCard on the Dashboard", () => {
   it("ticks Invite your team in an organisation's workspace, fixed team layout or not", async () => {
     const { kv } = memKv();
     const s = await mount(host({ requests: async () => ({ ok: false, reason: "forbidden", message: "no" }), orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv, undefined, true);
-    expect([...card()!.querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
-    expect(card()!.querySelector('li[data-id="team"]')!.classList.contains("done")).toBe(true);
-    expect(card()!.querySelector('li[data-id="team"]')!.textContent).toContain("This workspace belongs to a team.");
+    expect([...cardEl().querySelectorAll("li")].map((li) => li.dataset.id)).toEqual(["recovery", "model", "engine", "team", "agent"]);
+    expect(item("team").classList.contains("done")).toBe(true);
+    expect(item("team").textContent).toContain("This workspace belongs to a team.");
     s.dispose();
   });
 });
