@@ -445,3 +445,57 @@ describe("pendingDeadLettersOf", () => {
     expect(read).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("a deleted bot leaves no alert record", () => {
+  const circuit = () => bot("b1", open(T0 - 1000));
+  /** The first look at a bot is a silent baseline; a later one that finds a circuit is news. */
+  const botKeys = (kv: MemoryKv) => alertKeys(kv).filter((k) => k !== ALERT_DEVICE_KEY);
+  const baseline = (r: ReturnType<typeof rig>) => observeBot(r.deps(), bot("b1"));
+  it("a look that finds the bot gone after it wrote its record drops the record and tells nobody", async () => {
+    const r = rig();
+    await baseline(r);
+    const res = await observeBot(r.deps({ botExists: async () => false }), circuit());
+    expect(res).toBe("none");
+    expect(r.fired).toEqual([]);
+    expect(botKeys(r.kv)).toEqual([]);
+  });
+
+  it("a bot that is still there keeps its record and is told", async () => {
+    const r = rig();
+    await baseline(r);
+    const res = await observeBot(r.deps({ botExists: async () => true }), circuit());
+    expect(res).toBe("sent");
+    expect(botKeys(r.kv)).toEqual([alertBotKey("b1")]);
+  });
+
+  it("a rejected existence check means do not know: the record stays and the notice is sent", async () => {
+    const r = rig();
+    await baseline(r);
+    const res = await observeBot(r.deps({ botExists: async () => { throw new Error("read"); } }), circuit());
+    expect(res).toBe("sent");
+    expect(botKeys(r.kv)).toEqual([alertBotKey("b1")]);
+  });
+
+  it("a quiet look that wrote nothing does not ask whether the bot exists", async () => {
+    const r = rig();
+    await observeBot(r.deps(), bot("b1"));
+    const botExists = vi.fn(async () => false);
+    await observeBot(r.deps({ botExists }), bot("b1"));
+    expect(botExists).not.toHaveBeenCalled();
+  });
+
+  it("a delete that fails does not end the look", async () => {
+    const r = rig();
+    const kv = Object.assign(Object.create(r.kv) as MemoryKv, { delete: async () => { throw new Error("rejected"); } });
+    const res = await observeBot(r.deps({ kv, botExists: async () => false }), circuit());
+    expect(res).toBe("none");
+  });
+
+  it("with a switch off, an existing record is dropped even when the delete is rejected for one bot, and the others still go", async () => {
+    const r = rig();
+    await observeBots(r.deps(), [{ bot: bot("b1") }, { bot: bot("b2") }]);
+    expect(alertKeys(r.kv).sort()).toEqual([alertBotKey("b1"), alertBotKey("b2")]);
+    await observeBots(r.deps({ enabled: async () => ({ health: true, alerts: false }) }), [{ bot: bot("b1") }, { bot: bot("b2") }]);
+    expect(alertKeys(r.kv)).toEqual([]);
+  });
+});

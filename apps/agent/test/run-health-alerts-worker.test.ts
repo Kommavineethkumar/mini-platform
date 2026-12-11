@@ -6,7 +6,7 @@ import { claimDeadLetterRetry, ensureDeadLetter, settleRetryingDeadLetter } from
 import { THRESHOLDS } from "../src/core/run-health";
 import { alertScheduleEntry } from "../src/core/run-health-alerts";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT } from "../src/core/run-health-sweep";
-import { AgentStore } from "../src/core/store";
+import { AgentStore, tombstoneKey } from "../src/core/store";
 import type { Conversation, DeadLetterEntry } from "../src/core/types";
 import { createWorkerPlatform } from "../src/platform/worker";
 import worker from "../src/worker";
@@ -525,5 +525,28 @@ describe("what one health sweep reads", () => {
     const three = await sweepReading({ runHealth: true }, 3);
     expect(reads("conv:", three.seen)).toBe(reads("conv:", one.seen));
     expect(three.out).toMatchObject({ fired: false });
+  });
+});
+
+describe("a deleted bot leaves no alert record", () => {
+  const botKeys = (f: ReturnType<typeof fakeCtx>) => alertKeys(f).filter((k) => k !== "rh:alert-device");
+
+  it("a bot whose tombstone is already written is not recorded or told by the sweep", async () => {
+    const f = fakeCtx({ settings: alertsOn });
+    await seed(f, bot({ botHealth: { consecutiveFailures: 0, totalRuns: 0, successRuns: 0, failedRuns: 0 } }));
+    f.kv.set(tombstoneKey("b1"), { at: 1 });
+    await sweep(f);
+    expect(botKeys(f)).toEqual([]);
+    expect(fired(f)).toEqual([]);
+  });
+
+  it("a bot deleted while the look reads leaves no record behind", async () => {
+    const f = fakeCtx({
+      settings: alertsOn,
+      gate: rhOnly((op, key) => { if (op === "get" && key === "rh:alert:b1") f.kv.set(tombstoneKey("b1"), { at: 1 }); }),
+    });
+    await seed(f, bot());
+    await sweep(f);
+    expect(botKeys(f)).toEqual([]);
   });
 });

@@ -1425,6 +1425,7 @@ async function streamWake(input: BotTriggerInput, ctx: WorkerCtx): Promise<Await
 }
 
 function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
+  const store = new AgentStore(kv);
   return {
     kv,
     now: () => Date.now(),
@@ -1447,6 +1448,8 @@ function alertDeps(ctx: WorkerCtx, kv: KvStore): AlertDeps {
       }
     },
     pendingDeadLetters: pendingDeadLettersOf(() => listDeadLetters(kv, { limit: MAX_DEAD_LETTERS })),
+    // A deletion writes its tombstone first, so the tombstone covers the window in which the record still exists. A read error rejects: "do not know".
+    botExists: async (id) => !(await store.isDeleted(id)) && (await store.getConversation(id)) !== undefined,
   };
 }
 

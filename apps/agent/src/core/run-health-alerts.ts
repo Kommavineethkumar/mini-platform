@@ -3,7 +3,7 @@
 // one per bot per hour, at most 3-5 an hour per device (4 here); "per issue" is kept per bot and kind.
 import { THRESHOLDS } from "./run-health";
 import { hasOpenCircuitIssue } from "./run-health-issues";
-import { ALERT_DEVICE_KEY, alertBotKey, isNewerValue } from "./run-health-records";
+import { ALERT_DEVICE_KEY, alertBotKey, dropKey, isNewerValue } from "./run-health-records";
 import { HEALTH_ALERT_EVENT } from "./run-health-sweep";
 import { readHealthChecked, recordCircuitClosed, recordCircuitOpened } from "./run-health-store";
 import { updateKvAtomic } from "./store";
@@ -106,6 +106,8 @@ export interface AlertDeps {
   fire: (key: AlertKey) => Promise<boolean>;
   /** The bot's dead letters that may need a person (pending and retrying ones). Rejects when the store cannot be read. */
   pendingDeadLetters: (botId: string) => Promise<ReadonlyArray<Pick<DeadLetterEntry, "id" | "attempts" | "status" | "outcomeUnknown">>>;
+  /** Whether the bot still exists (not deleted, not being deleted). A rejection means "do not know" and keeps the record. Absent: nothing is re-checked. */
+  botExists?: (id: string) => Promise<boolean>;
 }
 export interface Observed {
   bot: Pick<ConversationSummary, "id" | "title" | "botHealth">;
@@ -131,19 +133,36 @@ export function pendingDeadLettersOf(read: () => Promise<readonly DeadLetterEntr
 /** "sent": handed to the host, which may still skip it (do-not-disturb, focus, a muted app); the app cannot see that. */
 export type AlertOutcome = "off" | "none" | "sent" | "suppressed";
 
-async function collect(kv: KvStore, o: Observed, seen: BotSeen, now: number): Promise<AlertCandidate | undefined> {
+/** What one look at a bot decided: its notice, if any, and whether it wrote the bot's alert record. */
+interface Collected { candidate: AlertCandidate | undefined; wrote: boolean }
+
+async function collect(kv: KvStore, o: Observed, seen: BotSeen, now: number): Promise<Collected> {
   let found: AlertCandidate | undefined;
+  let wrote = false;
   try {
     await updateKvAtomic<BotAlertState>(kv, alertBotKey(o.bot.id), (cur) => {
       found = undefined; // a swap that is lost runs this again: nothing an earlier attempt decided may survive
+      wrote = false;
       if (isNewerValue(cur)) return undefined;
       const before = botAlertStateOf(cur);
       const plan = planBotAlert(before, { id: o.bot.id, title: o.bot.title }, seen, now);
       found = plan.candidate;
-      return before !== undefined && JSON.stringify(plan.next) === JSON.stringify(before) ? undefined : plan.next;
+      if (before !== undefined && JSON.stringify(plan.next) === JSON.stringify(before)) return undefined;
+      wrote = true;
+      return plan.next;
     });
-  } catch { return undefined; } // storage that cannot swap sends nothing
-  return found;
+  } catch { return { candidate: undefined, wrote: false }; } // storage that cannot swap sends nothing
+  return { candidate: found, wrote };
+}
+
+/** The look wrote this bot's alert record; when the bot is being or has been deleted that record is an orphan: drop it and tell nobody. */
+async function goneAfterWrite(deps: AlertDeps, id: string): Promise<boolean> {
+  if (!deps.botExists) return false;
+  let exists: boolean;
+  try { exists = await deps.botExists(id); } catch { return false; } // "do not know" keeps the record
+  if (exists) return false;
+  try { await dropKey(deps.kv, alertBotKey(id)); } catch { /* the host's 30-day retention takes it */ }
+  return true;
 }
 
 async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire">, candidates: AlertCandidate[], now: number): Promise<AlertOutcome> {
@@ -167,7 +186,7 @@ async function deliver(kv: KvStore, deps: Pick<AlertDeps, "fire">, candidates: A
 async function forgetBots(kv: KvStore, items: readonly Observed[]): Promise<void> {
   for (const o of items) {
     const key = alertBotKey(o.bot.id);
-    if ((await kv.get<unknown>(key)) !== undefined) await kv.delete?.(key);
+    try { if ((await kv.get<unknown>(key)) != null) await dropKey(kv, key); } catch { /* one key that cannot be removed does not stop the others */ }
   }
 }
 
@@ -201,7 +220,8 @@ export async function observeBots(deps: AlertDeps, items: readonly Observed[]): 
         ...(o.run && isUnattendedFailure(o.run) ? { failedRunId: o.run.id } : {}),
       };
       const c = await collect(deps.kv, o, seen, now);
-      if (c) candidates.push(c);
+      if (c.wrote && (await goneAfterWrite(deps, o.bot.id))) continue;
+      if (c.candidate) candidates.push(c.candidate);
     }
     return on.alerts ? await deliver(deps.kv, deps, candidates, now) : "off";
   } catch { return "none"; }
