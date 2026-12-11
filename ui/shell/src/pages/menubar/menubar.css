@@ -298,7 +298,7 @@ button.mb-stat:hover {
 }
 
 .mb-req-acts .btn:disabled {
-  opacity: 0.5;
+  opacity: var(--op-disabled);
   cursor: default;
 }
 
