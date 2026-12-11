@@ -50,13 +50,13 @@ it.each(["Escape", "scrim"])("retires visible Find in Files results after dismis
   const hit = () => root.querySelector<HTMLElement>('[role="option"]');
   await vi.waitFor(() => expect(hit()?.textContent).toContain("current.txt"));
   const obsolete = must(hit());
-  const escape = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const pressEscape = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   await act(() => {
-    if (dismissal === "Escape") escape();
+    if (dismissal === "Escape") pressEscape();
     else must(root.querySelector<HTMLElement>(".qo-scrim")).click();
     obsolete.click();
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    escape();
+    pressEscape();
   });
   expect(pick).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledTimes(1);

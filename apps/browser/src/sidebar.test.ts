@@ -361,20 +361,26 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11), with the lab on",
   });
 
   it("reopens a whole hour in one command, and the Reopen action reopens one", async () => {
-    const t0 = Date.now() - 3_600_000;
-    store.set("browser.closed", [
-      { url: "https://one.example/", title: "One", closedAt: t0 + 3 },
-      { url: "https://two.example/", title: "Two", closedAt: t0 + 2 },
-      { url: "https://three.example/", title: "Three", closedAt: t0 + 1 },
-    ]);
-    const ids = (await publishAll()).filter((e) => e.id.startsWith("closed:")).map((e) => e.id);
-    expect(ids).toHaveLength(3);
-    const res = await cmd("sidebar.activate", { id: ids[0], ids: [ids[0], ids[2], "t_live", 5] });
-    expect(res.ids).toHaveLength(2);
-    expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three"]);
-    expect(await cmd("sidebar.action", { id: ids[1], action: "reopen" })).toMatchObject({ ok: true });
-    expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three", "Two"]);
-    expect(store.get("browser.closed")).toEqual([]);
+    // The clock is held at noon: in the first hour after midnight "an hour ago" is yesterday,
+    // and yesterday's closed tabs are not published.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date().setHours(12, 0, 0, 0));
+    try {
+      const t0 = Date.now() - 3_600_000;
+      store.set("browser.closed", [
+        { url: "https://one.example/", title: "One", closedAt: t0 + 3 },
+        { url: "https://two.example/", title: "Two", closedAt: t0 + 2 },
+        { url: "https://three.example/", title: "Three", closedAt: t0 + 1 },
+      ]);
+      const ids = (await publishAll()).filter((e) => e.id.startsWith("closed:")).map((e) => e.id);
+      expect(ids).toHaveLength(3);
+      const res = await cmd("sidebar.activate", { id: ids[0], ids: [ids[0], ids[2], "t_live", 5] });
+      expect(res.ids).toHaveLength(2);
+      expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three"]);
+      expect(await cmd("sidebar.action", { id: ids[1], action: "reopen" })).toMatchObject({ ok: true });
+      expect(S.tabs.value.tabs.map((t) => t.title).sort()).toEqual(["One", "Three", "Two"]);
+      expect(store.get("browser.closed")).toEqual([]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("a closed tab cannot be closed, snoozed, moved or given another action", async () => {
