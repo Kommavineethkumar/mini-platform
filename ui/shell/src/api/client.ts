@@ -406,7 +406,7 @@ export function normalizeDetected(raw: unknown): DetectedView {
   return { locked: r.locked === true, agents, envProviders };
 }
 /** `GET /portal/local`: the portal Mini runs for a team on this computer. */
-export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null }
+export interface LocalPortalStatus { running: boolean; listenUrl?: string | null; dataDir: string; pid?: number | null; lastError?: string | null; setupCode?: string | null; demoAccounts?: { email: string; role: string; password?: string | null }[] }
 
 const HTTP_ONLY: RequestInit = { cache: "no-store" };
 

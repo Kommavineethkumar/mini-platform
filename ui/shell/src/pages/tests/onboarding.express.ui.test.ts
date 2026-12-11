@@ -359,6 +359,32 @@ describe("Team portal: 1-click launcher", () => {
     auditAria();
   });
 
+  it("starts a demo portal and signs in as its seeded operator", async () => {
+    mockHost();
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "" });
+    const start = vi.spyOn(api, "localPortalStart").mockResolvedValue({
+      running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "",
+      demoAccounts: [{ email: "admin@acme.test", role: "operator", password: "demo-pw-1" }, { email: "priya@acme.test", role: "admin", password: "x" }],
+    });
+    const register = vi.spyOn(api, "connectAccount").mockResolvedValue({ id: "operator" });
+    await openPortalSetup();
+    await click(button("Try with demo data"));
+    await settle();
+    expect(start).toHaveBeenCalledWith({ listen: "127.0.0.1:7420", seedDemo: true });
+    expect(field("Email").value).toBe("admin@acme.test");
+    expect(field("Password").value).toBe("demo-pw-1");
+    expect(localStorage.getItem(PROGRESS_KEY) ?? "").not.toContain("demo-pw-1");
+    await click(lastButton("Sign in"));
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ portalUrl: "http://127.0.0.1:7444", email: "admin@acme.test", password: "demo-pw-1", register: false }), expect.anything());
+  });
+
+  it("offers no demo start once a portal is already running", async () => {
+    mockHost();
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444" });
+    await openPortalSetup();
+    expect(button("Try with demo data")).toBeUndefined();
+  });
+
   const lastButton = (label: string) => [...document.querySelectorAll("button")].filter((b) => b.textContent === label).pop();
 
   it("keeps the password after a failed sign-in, words a portal 401 as wrong credentials, and a retry goes through", async () => {
