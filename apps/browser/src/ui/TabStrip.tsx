@@ -1,6 +1,6 @@
 // Compact horizontal tab strip inside the Browser. Shown only when Mini's own sidebar is not showing the tabs (see Main).
 import { memo } from "preact/compat";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Icon, IconButton, MenuItem, MenuSep } from "@mini/kit";
 import { tabActions } from "../core/sidebar";
 import { handleSidebarCommand } from "../sidebar";
@@ -13,6 +13,7 @@ import { activate, closeTab, newTab } from "../tabActions";
 import { Popup, SiteTile, titleOf } from "./common";
 import { askingLines } from "../askPulse";
 import { stripAsking } from "../core/askPulse";
+import { AskEdgeButton, revealChip, useAskEdges } from "./AskEdge";
 
 type StripMenu = { id: string; x: number; y: number };
 
@@ -28,10 +29,18 @@ export const TabStrip = memo(function TabStrip() {
   const mt = menu ? tabs.value.tabs.find((t) => t.id === menu.id) : undefined;
   // Labs, Ask from where it asked: tabs whose permission card waits for the person (empty with the switch off).
   const asking = askingLines.value;
+  // Round forty-eight: a pointer at the strip's edge for an asking chip scrolled out of view (only scrolls to it).
+  const stripRef = useRef<HTMLDivElement>(null);
+  const waiting: Record<string, string> = {};
+  for (const t of shown) { const line = stripAsking(asking, t.id, t.id === cur); if (line) waiting[t.id] = line; }
+  const edges = useAskEdges(stripRef, waiting);
+  const reveal = (id: string) => { if (stripRef.current) revealChip(stripRef.current, id); };
   return (
-    <div class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
-      {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={stripAsking(asking, t.id, t.id === cur)} onMenu={setMenu} />)}
+    <div ref={stripRef} class="br-strip" role="tablist" aria-label="Tabs" data-mini-region="tab-strip" data-mini-region-label="Tab strip" onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e)}>
+      {edges.left && <AskEdgeButton edge={edges.left} onReveal={reveal} />}
+      {shown.map((t) => <TabChip key={t.id} tab={t} selected={t.id === cur} group={t.group ? groups.get(t.group) : undefined} asking={waiting[t.id] ?? null} onMenu={setMenu} />)}
       <IconButton icon="plus" label="New tab" onClick={() => newTab()} />
+      {edges.right && <AskEdgeButton edge={edges.right} onReveal={reveal} />}
       {menu && mt && (
         <Popup label="Tab options" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
           {tabActions(mt, tabs.value, engines.value.length > 1 ? menuCtx(engineOfTab) : undefined).map((a, i, all) => (
@@ -48,7 +57,7 @@ export const TabStrip = memo(function TabStrip() {
 
 const TabChip = memo(function TabChip({ tab: t, selected, group: g, asking, onMenu }: { tab: Tab; selected: boolean; group?: Group; asking?: string | null; onMenu(m: StripMenu): void }) {
   return (
-    <div role="tab" aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
+    <div role="tab" data-tab-id={t.id} aria-selected={selected} class={`br-chip ${t.private ? "private" : ""}`} title={t.private ? "Private tab" : t.url} onClick={() => activate(t.id)} tabIndex={0} draggable={true}
       onDragStart={(e) => startTabDrag(e, t)} onDragEnd={endTabDrag} onDragOver={allowTabDrop} onDrop={(e) => void dropTab(e, t.id)}
       onContextMenu={(e: MouseEvent) => { e.preventDefault(); onMenu({ id: t.id, x: e.clientX, y: e.clientY }); }}
       onKeyDown={(e) => {
