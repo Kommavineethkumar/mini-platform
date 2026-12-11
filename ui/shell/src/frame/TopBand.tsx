@@ -1,7 +1,7 @@
 import { BandRim } from "./Rim";
 import { anchorOf, slowUse } from "../state/firstHints";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
+import { Icon, IconButton, MenuItem, MenuSep, Popover, formatShortcut, useTooltip } from "@mini/kit";
 import { setMode, sidebarMode, sidebarSheet, sidebarCollapsed, sidebarHidden, layout, focused, activeLabel, toggleAgentPanel, agentApp, connection, maxPanes, soloPane, islandEntries, islandOpen, peerWindows, winW } from "../state/store";
 import { hasActivities } from "../state/islandActivities";
 import { micActive } from "./micRuntime";
@@ -45,7 +45,7 @@ import { useRelayStatus } from "../pages/relay/useRelayStatus";
 import { navigate, toast } from "../state/store";
 import { packById, themePackPref } from "../state/themePack";
 import { frameSupports } from "./frames/capabilities";
-import { editShortcut, isEditing, toggleEditMode } from "../state/layoutEdit";
+import { isEditing, toggleEditMode } from "../state/layoutEdit";
 import { EdIcon } from "./layoutEdit/icons";
 import { centredRoom } from "./voice/geometry";
 import { SeasonChip } from "./SeasonChip";
@@ -183,6 +183,40 @@ function TopbarControls({ focusMode, others, relayIdle }: { focusMode: boolean; 
 
 const isMacKeys = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
+/** One of the 1, 2, 3 pane buttons: the kit tooltip with the shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function PaneCountButton({ m, on }: { m: 1 | 2 | 3; on: boolean }) {
+  const label = `${m} pane${m > 1 ? "s" : ""}`;
+  const disabled = m > maxPanes.value;
+  const { anchor, tip } = useTooltip({ label, shortcut: `Mod+${m}`, disabled });
+  return (
+    <>
+      <button type="button" class="ib" aria-label={label} aria-pressed={layout.value.mode === m} {...anchor}
+        disabled={disabled} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={on ? "1" : undefined}>
+        <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
+        </svg>
+      </button>
+      {tip}
+    </>
+  );
+}
+
+/** The Edit layout button: the kit tooltip with its shortcut as keycaps (the OS `title` carries the same words in "native" mode). */
+function EditLayoutButton() {
+  const label = isEditing.value ? "Stop editing the layout" : "Edit layout";
+  const { anchor, tip } = useTooltip({ label, shortcut: "Mod+Shift+E" });
+  return (
+    <>
+      <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={label} aria-pressed={isEditing.value}
+        aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} {...anchor} onClick={toggleEditMode}
+        style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
+        <EdIcon name="layout" size={15} />
+      </button>
+      {tip}
+    </>
+  );
+}
+
 export function toggleSidebar() {
   // A theme pack's frame draws its own side surface and has no hidden state (frames/capabilities.ts): say so rather
   // than doing nothing, so Mod+\ and the palette command are never silent.
@@ -311,22 +345,11 @@ export function TopBand() {
       <SeasonChip />
       <ActiveChips />
       {!focusMode && !hideLayouts && <div class="tb-layouts" role="group" aria-label="Layout" data-mini-region="shell.topband.layouts" data-mini-region-label="Layout buttons">
-        {([1, 2, 3] as const).map((m) => (
-          <button key={m} type="button" class="ib" aria-label={`${m} pane${m > 1 ? "s" : ""}`} aria-pressed={layout.value.mode === m} title={`${m} pane${m > 1 ? "s" : ""} (${formatShortcut(`Mod+${m}`)})`}
-            disabled={m > maxPanes.value} onClick={(e) => { const was = layout.value.mode; setMode(m); if (m > 1 && m !== was) slowUse("split", anchorOf(e.currentTarget)); }} data-on={mode === m ? "1" : undefined}>
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="2" y="3" width="12" height="10" rx="1.6" />{m >= 2 && <path d="M8 3v10" />}{m === 3 && <path d="M5 3v10M11 3v10" />}
-            </svg>
-          </button>
-        ))}
+        {([1, 2, 3] as const).map((m) => <PaneCountButton key={m} m={m} on={mode === m} />)}
         <LayoutPickerButton />
       </div>}
       {/* The layout editor's way in and out: never inside a region that can be hidden (state/layoutEdit.ts PROTECTED_SHELL). */}
-      <button type="button" class="ib tb-edit nodrag" data-mini-edit-keep="" aria-label={isEditing.value ? "Stop editing the layout" : "Edit layout"} aria-pressed={isEditing.value}
-        aria-keyshortcuts={isMacKeys ? "Meta+Shift+E" : "Control+Shift+E"} title={`${isEditing.value ? "Stop editing the layout" : "Edit layout"} (${editShortcut()})`} onClick={toggleEditMode}
-        style={isEditing.value ? { background: "color-mix(in srgb, var(--guide) 12%, transparent)", color: "var(--guide)" } : undefined}>
-        <EdIcon name="layout" size={15} />
-      </button>
+      <EditLayoutButton />
       <TopbarControls focusMode={focusMode} others={others} relayIdle={relayIdle} />
       <IconButton icon="agent" label={agentOpen ? "Close agent panel" : "Open agent panel"} color="var(--agent-mark, var(--agent))" active={agentOpen} onClick={toggleAgentPanel} />
       </div>
