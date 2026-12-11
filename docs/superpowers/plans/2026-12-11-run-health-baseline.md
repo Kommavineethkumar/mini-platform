@@ -32,3 +32,74 @@ The ratchet prints totals, not per-rule counts, and passed, so each rule is at o
 | `noUnusedImports` | 47 | not above 47 (ratchet ok) |
 | `noUnusedFunctionParameters` | 21 | not above 21 (ratchet ok) |
 | `noUnusedPrivateClassMembers` | 2 | not above 2 (ratchet ok) |
+
+## Printout review
+
+Status: Pending (2026-12-11). The run data lives in the sealed host storage of the owner's running app, which this checkout cannot read, and `agent.health.printout.v1` only exists once this branch ships. No rule was retuned.
+
+### What ships untuned
+
+Values copied from `THRESHOLDS` in `apps/agent/src/core/run-health.ts` and `PRINTOUT_GATE` in `apps/agent/src/core/run-health-printout.ts`.
+
+| Name | Value | Feeds |
+|---|---|---|
+| `repeatedToolError` | 3 | `repeated_tool_error` |
+| `retryStorm` | 3 | `retry_storm` |
+| `brokenToolRuns` | 3 | `broken_tool_across_runs` |
+| `brokenToolWindow` | 5 | `broken_tool_across_runs` |
+| `baselineRuns` | 5 | `cost_spike`, `slow_run` (earlier runs needed for a median) |
+| `costMultiple` | 3 | `cost_spike` |
+| `costFloorUsd` | 0.02 | `cost_spike` |
+| `slowMultiple` | 3 | `slow_run` |
+| `slowFloorMs` | 60_000 | `slow_run` |
+| `loopRepeats` | 3 | `no_progress_loop` |
+| `errorRateMinTools` | 5 | `high_tool_error_rate` |
+| `errorRate` | 0.5 | `high_tool_error_rate` |
+| `issueOpenOf` | 2 | Issues, not a rule |
+| `issueWindow` | 5 | Issues, not a rule |
+| `autoResolveClean` | 5 | Issues, not a rule |
+| `ageDays` | 30 | Issues, not a rule |
+| `ringMax` | 1000 | Ring size, not a rule |
+| `issueMax` | 200 | Issues cap, not a rule |
+| `PRINTOUT_GATE` | 5 | The `flagged` list below |
+
+### Why this is safe to ship untuned
+
+- Stage 1 has no screen and no alert. Only `core/loop.ts` and `worker.ts` import the run-health code, so a mistuned rule shows nothing to the person.
+- A stamp holds ids, counts and enums only. `RunFacts` has no free text, and a stop reason is kept only when it is a short code.
+- Stamps (`runstamp:`), the ring and the Issues (`rh:`) are removed after 30 days by the `retention` entries in `apps/agent/manifest.json`.
+
+### How to run the printout
+
+- Action: `agent.health.printout.v1`, input `{ "limit": 200 }`. `limit` is an integer from 1 to 200 (manifest) and defaults to 200 (handler in `apps/agent/src/worker.ts`).
+- There is no documented command or dev console call for running a worker action by hand. The only scripted way is the test-only `apps/agent/test/e2e/agent.e2e.mjs`, which sends `POST <host url>/api/v1/actions/invoke` with header `Authorization: Bearer <shell token>` and body `{ "action": "agent.runs.list.v1", "input": {} }`. The same request with `{ "action": "agent.health.printout.v1", "input": { "limit": 200 } }` is the equivalent. That script starts its own throwaway host, so it was not run against the owner's profile, and whether the owner's app exposes a URL and token is not confirmed here.
+- The first call stamps any unstamped finished runs before counting (`buildPrintout` calls `backfillStamps` first).
+
+### How to read it
+
+| Field | Meaning |
+|---|---|
+| `generatedAt` | When the printout was built. |
+| `considered` | Runs with a readable stamp, newest first, up to `limit`. |
+| `cleanLooking` | Runs with status done and no `bad` hit. |
+| `rules` | One entry per rule that fired: `id`, `level`, `runs` (runs it fired on), `sample` (up to 5 of `runId`, `subject`, optional `key`). |
+| `openIssues` | Open Issues: `fp`, `state`, `count`, optional `cameBack`. |
+| `flagged` | `id` and `cleanLookingRunsHit` for each rule over the gate. |
+
+A rule lands in `flagged` when `cleanLookingRunsHit` is more than `PRINTOUT_GATE` (5). For one rule, a run counts when its status is done and it has no `bad` hit other than that rule's own. `finished_clean` is never flagged.
+
+### What to do with a flagged rule
+
+Pick one:
+
+1. Raise its floor in `THRESHOLDS`.
+2. Narrow the rule in `apps/agent/src/core/run-health-rules.ts`.
+3. Drop it.
+
+Each change needs a failing test first (a clean-looking fixture that must not fire), then the edit, then typecheck, tests and lint.
+
+### Outcome
+
+| Date | Runs considered | Rule flagged | Clean-looking runs hit | Decision |
+|---|---|---|---|---|
+| pending | pending | pending | pending | pending |
