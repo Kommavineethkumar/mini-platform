@@ -22,5 +22,6 @@ export function checkHero(html) {
     if (attr(tag, "preload") !== "none") problems.push('the hero video is missing preload="none"');
     if (hasAttr(tag, "autoplay")) problems.push("the hero video autoplays before site.js can honour reduced motion");
   }
+  if (videos.length && !/<\/video>[\s\S]*?<figcaption>[^<]*\bmanual\b[^<]*<\/figcaption>/i.test(hero)) problems.push("the hero video caption does not say recording the native window is a manual release step");
   return problems;
 }

@@ -5,7 +5,8 @@ import { checkHero } from "./hero-claims.mjs";
 const D = "https://mini-platform-downloads.web.app/";
 const hero = (inner) => `<section class="hero" id="top"><div class="cta-row">${inner}</div></section>`;
 const buttons = `<a href="${D}" class="lg primary btn">Download</a><a class="btn lg" href="https://github.com/x/y">GitHub</a>`;
-const video = (attrs) => `<video ${attrs}></video>`;
+const CAPTION = "<figcaption>Recording the native window is a manual step done on a Mac at release time.</figcaption>";
+const video = (attrs, caption = CAPTION) => `<video ${attrs}></video>${caption}`;
 const FULL = 'data-clip muted playsinline loop controls poster="/p.jpg" width="1600" height="900" preload="none" aria-label="Demo"';
 
 test("passes with both buttons, however the classes are ordered, and no video", () => {
@@ -33,6 +34,11 @@ test("the loader marker, loop, controls, poster, a label and preload none are re
 
 test("an autoplay attribute would start the clip before reduced motion is known", () => {
   assert.deepEqual(checkHero(hero(buttons + video(`${FULL} autoplay`))), ["the hero video autoplays before site.js can honour reduced motion"]);
+});
+
+test("a hero video whose caption does not call native capture a manual release step is flagged", () => {
+  assert.deepEqual(checkHero(hero(buttons + video(FULL, "<figcaption>Real footage.</figcaption>"))), ["the hero video caption does not say recording the native window is a manual release step"]);
+  assert.deepEqual(checkHero(hero(buttons + video(FULL, ""))), ["the hero video caption does not say recording the native window is a manual release step"]);
 });
 
 test("a video outside the hero is not judged as the hero video", () => {
