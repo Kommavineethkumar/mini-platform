@@ -84,6 +84,32 @@ describe("SessionProvider", () => {
     expect(h.map((x: any) => x.text)).toEqual(["ask 7", "ask 6", "ask 5", "ask 4", "ask 3"]);
     expect(h[0].agent).toBe("running");
   });
+  it("keeps Mini's latest answer to each request for Replay, not a later turn's (VOI-06)", () => {
+    const r = rig();
+    r.ctl.dispatch({ type: "open", source: "t" });
+    r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
+    r.ctl.dispatch({ type: "heard", text: "what's on today?" });
+    expect(r.published.at(-1).history[0].reply).toBe("");
+    r.ctl.dispatch({ type: "answer", text: "Sent to the Agent.", kind: "confirm" });
+    r.ctl.dispatch({ type: "answer", text: "Design crit at 3:00.", kind: "reply" });
+    expect(r.published.at(-1).history[0]).toMatchObject({ text: "what's on today?", reply: "Design crit at 3:00." });
+    r.ctl.dispatch({ type: "listening", engine: "server", mode: "toggle" });
+    r.ctl.dispatch({ type: "heard", text: "and tomorrow?" });
+    r.ctl.dispatch({ type: "answer", text: "Nothing yet.", kind: "reply" });
+    expect(r.published.at(-1).history[0].reply).toBe("Design crit at 3:00.");
+  });
+  it("publishes when the session closes for silence, and Keep listening reaches the controller (VOI-02)", async () => {
+    const r = rig();
+    const keep = vi.fn();
+    Object.assign(r.ctl, { keep, closesAt: null });
+    r.ctl.dispatch({ type: "open", source: "t" });
+    expect(r.published.at(-1).closesAt).toBeNull();
+    r.ctl.closesAt = 90_000;
+    r.ctl.dispatch({ type: "ready" });
+    expect(r.published.at(-1).closesAt).toBe(90_000);
+    expect(await r.call("keep")).toEqual({ ok: true });
+    expect(keep).toHaveBeenCalledTimes(1);
+  });
   it("answers the known calls and refuses others", async () => {
     const r = rig();
     for (const n of ["start", "press", "release", "orb", "done", "mute", "retry", "end", "stopSpeaking"]) expect(await r.call(n)).toEqual({ ok: true });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { IDLE_STOP_MS, VoiceController, type Platform } from "../src/controller";
+import { CLOSING_WARN_MS, IDLE_STOP_MS, VoiceController, type Platform } from "../src/controller";
 import { speechProviders } from "../src/core/providers";
 import { DEFAULTS } from "../src/core/settings";
 import { explainMic } from "../src/core/errors";
@@ -34,19 +34,62 @@ function rig(over: { settings?: Partial<VoiceSettings>; transcript?: string; pea
     notify: (t) => log.notes.push(t), allowMic: () => { log.allow++; }, tts,
   };
   const ctl = new VoiceController(p);
-  return { ctl, log, advance: (ms: number) => { now += ms; }, raw: (v: number) => raw?.(v), idleTimers: () => log.timers.filter((t) => t.ms === IDLE_STOP_MS) };
+  return { ctl, log, advance: (ms: number) => { now += ms; }, raw: (v: number) => raw?.(v), idleTimers: () => log.timers.filter((t) => t.ms === IDLE_STOP_MS - CLOSING_WARN_MS || t.ms === CLOSING_WARN_MS) };
 }
+
+/** Run a fake timer the way a real one runs: once, and then it is no longer waiting. */
+const fire = (t: { fn: () => void; live: boolean }) => { t.live = false; t.fn(); };
 
 describe("90-second idle stop", () => {
   it("ends an open session that nobody talks to, and says why", async () => {
     const r = rig({ settings: { wake: "tap" } });
     await r.ctl.start("button");
     await flush();
-    const t = r.idleTimers().filter((x) => x.live).at(-1)!;
-    expect(t).toBeDefined();
-    t.fn();
+    const quiet = r.idleTimers().filter((x) => x.live).at(-1)!;
+    expect(quiet.ms).toBe(IDLE_STOP_MS - CLOSING_WARN_MS);
+    quiet.fn();
+    expect(r.ctl.open).toBe(true);
+    const last = r.idleTimers().filter((x) => x.live).at(-1)!;
+    expect(last.ms).toBe(CLOSING_WARN_MS);
+    last.fn();
     expect(r.ctl.open).toBe(false);
     expect(r.log.notes.join(" ")).toMatch(/90 seconds/);
+  });
+
+  it("counts down the last 15 seconds where the person can see it, and Keep listening starts the clock again (VOI-02)", async () => {
+    const r = rig({ settings: { wake: "tap" } });
+    await r.ctl.start("button");
+    await flush();
+    let changes = 0;
+    r.ctl.subscribe(() => { changes++; });
+    expect(r.ctl.closesAt).toBeNull();
+    fire(r.idleTimers().filter((x) => x.live).at(-1)!);
+    expect(r.ctl.closesAt).toBe(1_000 + CLOSING_WARN_MS);
+    expect(changes).toBe(1); // presenters are told, so they can show "Closing in 15 s"
+    const last = r.idleTimers().filter((x) => x.live).at(-1)!;
+    r.ctl.keep();
+    expect(r.ctl.closesAt).toBeNull();
+    expect(r.ctl.open).toBe(true);
+    expect(last.live).toBe(false);
+    const fresh = r.idleTimers().filter((x) => x.live);
+    expect(fresh).toHaveLength(1);
+    expect(fresh[0]!.ms).toBe(IDLE_STOP_MS - CLOSING_WARN_MS);
+  });
+
+  it("does not count down while Mini is busy, and ending the session clears the countdown", async () => {
+    const r = rig({ settings: { wake: "tap" } });
+    await r.ctl.start("button");
+    await flush();
+    r.ctl.s = { ...r.ctl.s, phase: "thinking" };
+    fire(r.idleTimers().filter((x) => x.live).at(-1)!);
+    expect(r.ctl.closesAt).toBeNull();
+    expect(r.idleTimers().filter((x) => x.live).at(-1)!.ms).toBe(IDLE_STOP_MS - CLOSING_WARN_MS);
+    r.ctl.s = { ...r.ctl.s, phase: "ready" };
+    fire(r.idleTimers().filter((x) => x.live).at(-1)!);
+    expect(r.ctl.closesAt).not.toBeNull();
+    r.ctl.end();
+    expect(r.ctl.closesAt).toBeNull();
+    expect(r.idleTimers().some((x) => x.live)).toBe(false);
   });
 
   it("starts over whenever the person acts, and is cancelled with the session", async () => {
