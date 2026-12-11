@@ -378,6 +378,43 @@ describe("Team portal: 1-click launcher", () => {
     expect(register).toHaveBeenCalledWith(expect.objectContaining({ portalUrl: "http://127.0.0.1:7444", email: "admin@acme.test", password: "demo-pw-1" }), expect.anything());
   });
 
+  it("keeps the seeded password when the person goes Back and connects to the running portal", async () => {
+    mockHost();
+    const local = vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "" });
+    vi.spyOn(api, "localPortalStart").mockResolvedValue({
+      running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "",
+      demoAccounts: [{ email: "admin@acme.test", role: "operator", password: "demo-pw-1" }],
+    });
+    await openPortalSetup();
+    await click(button("Try with demo data"));
+    await settle();
+    expect(field("Password").value).toBe("demo-pw-1");
+    local.mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444" });
+    await click(button("Back"));
+    await settle();
+    expect(button("Try with demo data")).toBeUndefined();
+    await click(button("Connect to portal"));
+    await settle();
+    expect(field("Email").value).toBe("admin@acme.test");
+    expect(field("Password").value).toBe("demo-pw-1");
+  });
+
+  it("says plainly when the demo operator already existed and no password is shown", async () => {
+    vi.spyOn(api, "localPortal").mockResolvedValue({ running: false, dataDir: "" });
+    vi.spyOn(api, "localPortalStart").mockResolvedValue({
+      running: true, listenUrl: "http://127.0.0.1:7444", dataDir: "",
+      demoAccounts: [{ email: "admin@acme.test", role: "operator", password: null }],
+    } as never);
+    const c = ctx();
+    const onConnect = vi.fn();
+    await act(() => { render(h(PortalHelp, { ...c, onConnect } as never), root); });
+    await settle();
+    await click(button("Try with demo data"));
+    await settle();
+    expect(c.toast).toHaveBeenCalledWith(expect.stringMatching(/admin@acme\.test already exists.*not shown again/));
+    expect(onConnect).toHaveBeenCalledWith("http://127.0.0.1:7444", undefined, { email: "admin@acme.test", password: undefined });
+  });
+
   it("offers no demo start once a portal is already running", async () => {
     mockHost();
     vi.spyOn(api, "localPortal").mockResolvedValue({ running: true, dataDir: "", listenUrl: "http://127.0.0.1:7444" });

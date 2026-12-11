@@ -171,7 +171,11 @@ impl LocalPortal {
         let available = std::net::TcpListener::bind(addr)
             .map_err(|_| "listen address is already in use".to_owned())?;
         drop(available);
-        let path = options.data_dir.unwrap_or_else(|| inner.data_dir.clone());
+        // A demo seeds an Acme org, so by default it gets its own data dir and never touches real team data.
+        let wants_demo_dir = options.seed_demo.unwrap_or(false);
+        let path = options.data_dir.unwrap_or_else(|| {
+            if wants_demo_dir { self.profile.join("portal-demo") } else { inner.data_dir.clone() }
+        });
         // Canonicalize the nearest existing ancestor to reject traversal and symlink escapes.
         let root = self
             .home
@@ -321,6 +325,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn real_seed_output_parses_into_logins() {
+        use mini_portal::seed::{DemoAccount, DemoCredentials};
+        let creds = DemoCredentials {
+            org_id: "org".into(),
+            accounts: vec![
+                DemoAccount { email: "admin@acme.test".into(), name: "Acme Admin".into(), role: "operator".into(), password: Some("pw-one two".into()) },
+                DemoAccount { email: "sara@acme.test".into(), name: "Sara".into(), role: "approver".into(), password: None },
+            ],
+        };
+        let logins: Vec<DemoLogin> = creds.to_string().lines().filter_map(parse_demo_line).collect();
+        assert_eq!(logins.len(), 2, "header must not parse, every account line must: {creds}");
+        assert_eq!(logins[0], DemoLogin { email: "admin@acme.test".into(), role: "operator".into(), password: Some("pw-one two".into()) });
+        assert_eq!(logins[1].password, None);
+    }
+
+    #[test]
     fn demo_table_lines_parse_into_logins() {
         let op = parse_demo_line("  priya@acme.test        operator   a1b2 c3d4").unwrap();
         assert_eq!(op, DemoLogin { email: "priya@acme.test".into(), role: "operator".into(), password: Some("a1b2 c3d4".into()) });
@@ -377,6 +397,7 @@ http.server.HTTPServer((host, int(port)), H).serve_forever()
             .await
             .unwrap();
         let json = serde_json::to_value(&started).unwrap();
+        assert!(json["dataDir"].as_str().unwrap().ends_with("portal-demo"), "a demo never seeds the real portal dir: {json}");
         assert_eq!(json["demoAccounts"][0]["email"], "admin@acme.test");
         assert_eq!(json["demoAccounts"][0]["role"], "operator");
         assert_eq!(json["demoAccounts"][0]["password"], "pw-one");

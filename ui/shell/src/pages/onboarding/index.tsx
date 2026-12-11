@@ -219,7 +219,7 @@ export function OnboardingPage(props: PageProps) {
             {step === "account" && <Account {...ctx} {...(start === "portal" ? portal : undefined)} onConnected={(id, destination) => { setConnectedAccount(id); setJoinedDestination(destination); }} />}
             {step === "managed" && <Managed {...ctx} accountId={connectedAccount} joinedDestination={joinedDestination}
               onChoose={(id, dest) => { setConnectedAccount(id); setJoinedDestination(dest); }} />}
-            {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal({ initialPortal, setupCode, ...login }); next(); }} />}
+            {step === "portal" && <PortalHelp {...ctx} initialLocation={portal?.initialPortal === "" ? "server" : "local"} onConnect={(initialPortal, setupCode, login) => { setPortal((prev) => ({ initialPortal, setupCode, ...(login ?? (prev && prev.initialPortal === initialPortal ? { email: prev.email, password: prev.password } : undefined)) })); next(); }} />}
             {step === "done" && <Done {...ctx} picked={picked} express={express} onRows={setRows} />}
           </div>
           <div class="sr-only" role="status" data-onb-announce>{announce}</div>
@@ -1000,6 +1000,7 @@ export function PortalHelp(c: Ctx & { initialLocation?: "local" | "server"; onCo
     if (st.running) {
       // A demo start has no setup code: sign in as the seeded operator, whose password is shown only once.
       const op = seedDemo ? st.demoAccounts?.find((a) => a.role === "operator") : undefined;
+      if (op && !op.password) c.toast(`The demo account ${op.email} already exists, and its password is not shown again. Remove the demo portal data to start fresh.`);
       c.onConnect(portalUrlOf(st, listen), st.setupCode ?? undefined, op ? { email: op.email, password: op.password ?? undefined } : undefined);
     }
     else act.setError(st.lastError || "The portal did not start. Check the address and try again.");
