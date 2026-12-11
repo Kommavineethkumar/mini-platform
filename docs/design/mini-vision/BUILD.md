@@ -8,8 +8,8 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 
 | | Shipped | Shipped (unverified) | Partial | Missing | Not assessed | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| Shell (`shell.html`) | 23 | 0 | 11 | 0 | 0 | 34 |
-| Sidebar (`sidebar.html`) | 15 | 0 | 14 | 4 | 0 | 33 |
+| Shell (`shell.html`) | 26 | 0 | 8 | 0 | 0 | 34 |
+| Sidebar (`sidebar.html`) | 18 | 0 | 11 | 4 | 0 | 33 |
 | Start (`start.html`) | 28 | 0 | 13 | 5 | 0 | 46 |
 | Agent (`agent.html`) | 30 | 10 | 36 | 3 | 0 | 79 |
 | Command (`command.html`) | 19 | 0 | 28 | 0 | 0 | 47 |
@@ -17,13 +17,13 @@ Every one of the 640 flows in `FLOWS.md` gets one ship status, copied from the r
 | Apps (`apps.html`) | 77 | 4 | 10 | 0 | 0 | 91 |
 | Portal (`portal.html`) | 37 | 1 | 56 | 4 | 1 | 99 |
 | Settings (`settings.html`) | 35 | 0 | 54 | 15 | 0 | 104 |
-| **All flows** | **329** | **15** | **254** | **41** | **1** | **640** |
+| **All flows** | **335** | **15** | **248** | **41** | **1** | **640** |
 | New in the vision only (31) | 0 | 0 | 6 | 24 | 1 | 31 |
 
 Read it honestly:
 
-- **51% of flows are Shipped** (329), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
-- Of the 329 Shipped flows, 230 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
+- **52% of flows are Shipped** (335), but most of those flows describe behaviour that already existed when `FLOWS.md` was written: the inventory was built from the repo. The vision's new ideas mostly have **no flow id** (Rooms, Kin, Stain, Visible hands, the four-cell card…), so the flow count flatters Mini. The concept table below is where the real gap sits.
+- Of the 335 Shipped flows, 236 were read in code, 22 read shallowly (component header and key handlers), and 77 located by grep only (the Apps report, which calls its own Shipped "an upper bound").
 - **Shipped (unverified)** (15) means a report said shipped on name or file evidence only, or flagged the row itself as low confidence.
 - **Not assessed** (1): rows a report did not check, or marked undetermined.
 - Nothing was run. Every report read code; none drove the app.
@@ -121,17 +121,17 @@ Normalising the labels:
 
 ## Every flow
 
-### Shell (`shell.html`): Shipped 23 · Partial 11
+### Shell (`shell.html`): Shipped 26 · Partial 8
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
-| [SHL-01](shell.html#flow=SHL-01) Window chrome per platform | Partial | Read. macOS: transparent title bar, traffic lights placed by macos::place_traffic_lights (titlebar.rs:3-4, overlay :64-66). Linux: native WM bar (Native). Windows: Frameless, and the shell draws Minimize / Maximize / Close (WindowCaption.tsx:9-18) that post… | read | shell-sidebar.md |
-| [SHL-02](shell.html#flow=SHL-02) Top band anatomy | Partial | Read. Band has sidebar toggle, title/workspace (TopBand.tsx:229-234), Browser chrome (BandLeft/BandRight), island centre (:238), app action strip with More and Customize (TopbarActions.tsx), widgets, inbox, layout buttons and picker (:261-270). Hover… | read | shell-sidebar.md |
+| [SHL-01](shell.html#flow=SHL-01) Window chrome per platform | Partial | Read. macOS: transparent title bar, traffic lights placed by macos::place_traffic_lights (titlebar.rs). Linux: native WM bar. Windows: Frameless, and the shell draws Minimize / Maximize / Close (WindowCaption.tsx) that post window ops; Close now goes through… | read | shell-sidebar.md |
+| [SHL-02](shell.html#flow=SHL-02) Top band anatomy | Partial | Read. Band has sidebar toggle, title/workspace, Browser chrome (BandLeft/BandRight), island centre, app action strip with More and Customize, widgets, inbox, layout buttons and picker. Built: a band-level Mini update icon (AppUpdateBand) shows while the… | read | shell-sidebar.md |
 | [SHL-03](shell.html#flow=SHL-03) Open an app in a pane | Shipped | V. openView with a pane slot; replaces a pane when the layout is full, otherwise goes beside. Pane header (PaneHeader, Panes.tsx:235) shows title and actions. | read | shell-sidebar.md |
 | [SHL-04](shell.html#flow=SHL-04) Split by dragging | Shipped | Drop zones are TabDropZone (Panes.tsx:289) and the PANE_GAP hairline track (Panes.tsx:305). Hover highlight of the seam not confirmed. | read | shell-sidebar.md |
 | [SHL-05](shell.html#flow=SHL-05) Resize panes with detents | Shipped | Detents 25/33/50/67/75 (Panes.tsx:5), dblclick resets widths (Panes.tsx:610, state/layout.ts:251), glide transition with reduced-motion off-switch (styles.css:135-137). Nothing missing found. | read | shell-sidebar.md |
 | [SHL-06](shell.html#flow=SHL-06) Dock a pane | Shipped | Dock under columns: dblclick resets height (Panes.tsx:617), MIN_DOCK, command pane.dock (paneCommands.ts:53), arrow-down docks (paneCommands.ts:41). | read | shell-sidebar.md |
-| [SHL-07](shell.html#flow=SHL-07) Sidebar panel (agent panel) | Partial | Manifest exists: apps/agent/manifest.json:29-34 has a panel view with slot sidebar-panel (the earlier "no manifest" note was wrong). Sidebar renders it (Sidebar.tsx:161), drop onto sidebar moves it there (Panes.tsx:200), View menu has "Move to side panel"… | read | shell-sidebar.md |
+| [SHL-07](shell.html#flow=SHL-07) Sidebar panel (agent panel) | Shipped | Read. The Agent manifest has a panel view with slot sidebar-panel; the sidebar renders it, drop and "Move to side panel" move it there. Built: the band's Agent button now opens the Agent as the single sidebar panel when the sidebar shows in full and the panel… | read | shell-sidebar.md |
 | [SHL-08](shell.html#flow=SHL-08) Move view to new pane, swap panes | Shipped | pane.toNewPane, pane.swapNext (paneCommands.ts:45-47); layout glide via styles.css:135. | read | shell-sidebar.md |
 | [SHL-09](shell.html#flow=SHL-09) Pop a pane out to its own window | Shipped | PopWindow.tsx:4-6: slim title bar, sidebar closed until asked (runtimeSidebarOpen), single-view window hides pane header. | read | shell-sidebar.md |
 | [SHL-10](shell.html#flow=SHL-10) Detach, attach and merge windows | Shipped | RuntimeSwitcher.tsx:2-4: Up/Down, Enter focus, A attach, Esc, merge all, open Lab. The glowing-edge merge banner in the flow was not located. | read | shell-sidebar.md |
@@ -139,45 +139,45 @@ Normalising the labels:
 | [SHL-12](shell.html#flow=SHL-12) Layout & Runtime Lab | Shipped | V. Six steps (LAB_STEPS, LayoutLab.tsx:18); each watches real shell state and ticks itself, by hand or with its button (LayoutLab.tsx:2, 123). | read | shell-sidebar.md |
 | [SHL-13](shell.html#flow=SHL-13) Pick an arrangement | Shipped | ARRANGEMENT_PRESETS (commands.ts:171) drive palette commands and LayoutPicker. Whether the six presets equal the flow's list was not compared. | read | shell-sidebar.md |
 | [SHL-14](shell.html#flow=SHL-14) Save the current layout | Shipped | state/savedLayouts.ts:131 kinds structure / bundle / recipe; saveCurrentLayout and SavedGlyph in LayoutPicker.tsx. | read | shell-sidebar.md |
-| [SHL-15](shell.html#flow=SHL-15) Apply, rename, delete a saved layout | Partial | renameSavedLayout exists (savedLayouts.ts:602) but LayoutPicker.tsx has no rename control (grep "rename": none); delete has no Undo toast in the file; a bundle silently skips uninstalled apps (savedLayouts.ts:7) instead of asking to install first. | read | shell-sidebar.md |
+| [SHL-15](shell.html#flow=SHL-15) Apply, rename, delete a saved layout | Partial | Read. Rename in the band's picker and (now) in a pinned layout's sidebar menu (Rename… turns the row into the same name field; the rail has none); Delete with Undo for 10 s from both; Apply with Undo; skipped apps named in the toast. Missing: the mock's… | read | shell-sidebar.md |
 | [SHL-16](shell.html#flow=SHL-16) Pin a layout in the sidebar | Shipped | PinnedLayouts.tsx:1-8: list with glyph, name, hint, menu; rail icons; strip applies attach the stage first (openOnStage). | read | shell-sidebar.md |
 | [SHL-17](shell.html#flow=SHL-17) Share a layout with a person | Shipped | V: the dialog finds people and sends one DM, with a file fallback when too large. Parts are picked with partsOf/pickParts (ShareLayoutDialog.tsx:7, 31); "Pick at least one part" guard (sharedLayouts.ts:420). | read | shell-sidebar.md |
 | [SHL-18](shell.html#flow=SHL-18) Make this the team layout | Shipped | Read. Dialog "Make "X" a team layout": target workspace or project the person manages (manageable), Suggested ("members can keep their own") or Fixed ("everyone sees it") (ShareLayoutDialog.tsx:101-102), parts; publishTeam refuses non-managers… | read | shell-sidebar.md |
-| [SHL-19](shell.html#flow=SHL-19) Receive a shared layout | Partial | Received layouts: Preview, Save a copy, Apply, Accept proposal (LayoutPicker.tsx:33-37); params stripped (sharedLayouts.ts:42); suggested/fixed (sharedLayouts.ts:104). No Undo toast on apply found. | read | shell-sidebar.md |
+| [SHL-19](shell.html#flow=SHL-19) Receive a shared layout | Shipped | Read. Received layouts: Preview, Save a copy, Apply, Accept proposal; params stripped; suggested/fixed. Applying one says "Applied <sender>’s “Name”." with Undo for 10 s (showApplied/undoApplied, layoutNamesUndo.test.ts). | read | shell-sidebar.md |
 | [SHL-20](shell.html#flow=SHL-20) Edit the layout (layout editor) | Shipped | Read. Palette "Edit layout" (Mod+Shift+E, commands.ts:184) → scope pick (Entire Mini / Pane / Area) → regions marked, click selects with px badges and drag handles (ShellEditor.tsx:1-5); Ghost / Skeleton looks (Toolbar.tsx:117-118); inspector with W/H… | read | shell-sidebar.md |
 | [SHL-21](shell.html#flow=SHL-21) Layout edit scope | Shipped | ScopeOverlay.tsx: scope kinds all / pane / area with dimmed cutout; SaveDialog applies to chosen workspaces. | read | shell-sidebar.md |
 | [SHL-22](shell.html#flow=SHL-22) Undo and restore default layout | Partial | V. Palette commands "Restore default layout" and "Undo layout change" exist. Different: no confirm step; restore acts at once and a toast is the way back (paneCommands.ts:61). | read | shell-sidebar.md |
 | [SHL-23](shell.html#flow=SHL-23) Single-surface modes | Shipped | SkinExit.tsx:1-3: top-edge drag strip plus an exit pill that drops in on hover or focus. | read | shell-sidebar.md |
 | [SHL-24](shell.html#flow=SHL-24) Launcher strip (sidebar only) | Shipped | V for the "Sidebar only" command ("Opening an app attaches the stage"). Width confirmed: STRIP_WIDTH = 300 (stageModeModel.ts:18). | read | shell-sidebar.md |
-| [SHL-25](shell.html#flow=SHL-25) Start in the strip | Partial | Read. Logic shipped: resolveStage returns launcher-strip when paneCount === 0 && startInStrip (stageModeModel.ts:48); the core setting shell.startInStrip is read at boot (stageMode.ts:123). Missing: the Settings › Window toggle the vision shows ("Start in the… | read | shell-sidebar.md |
+| [SHL-25](shell.html#flow=SHL-25) Start in the strip | Shipped | Read. resolveStage returns launcher-strip when paneCount === 0 && startInStrip; the core setting shell.startInStrip is read at start; Settings › General › Window has "Start in the launcher strip" (from the next start; the host sends no change event for core… | read | shell-sidebar.md |
 | [SHL-26](shell.html#flow=SHL-26) Full window for one pane | Shipped | V. Enter command plus "Exit full window" both as a command (commands.ts:158) and an on-screen button (SkinExit.tsx). | read | shell-sidebar.md |
 | [SHL-27](shell.html#flow=SHL-27) Focus mode | Shipped | focusMode.ts: toggle, peek Mod+Alt+\\, Esc returns focus, screen-reader announcement. Chrome fade not found. | read | shell-sidebar.md |
 | [SHL-28](shell.html#flow=SHL-28) Restored session strip | Shipped | V. "Restored 3 panes…" strip; never hides on a timer, goes on dismiss (button/Escape) or first action in a pane (ResumeStrip.tsx:2-3, 23); focuses the active pane via focusFrontView (ResumeStrip.tsx:11, 27). | read | shell-sidebar.md |
 | [SHL-29](shell.html#flow=SHL-29) Lock Mini and unlock | Shipped | LockScreen.tsx:2,58: own element on body, everything else made inert, passphrase or recovery key. | read | shell-sidebar.md |
 | [SHL-30](shell.html#flow=SHL-30) Narrow window | Partial | Panes cap by window width: 3 at 1280, 2 at 1100, else 1 (state/layout.ts:264); sidebarSheet signal exists. The vision's 800 px sidebar-to-sheet threshold was not found. | read | shell-sidebar.md |
 | [SHL-31](shell.html#flow=SHL-31) Overlays over native pages | Shipped | Read. Overlays call occlude(reason); the desktop either lifts the shell above the pages (macOS, masked to overlay rects) or swaps pages for snapshots, then hides the views and restores them after RELEASE_DELAY_MS (occlusion.ts:7-21). Host handles occlude… | read | shell-sidebar.md |
-| [SHL-32](shell.html#flow=SHL-32) Close window | Partial | Read. close_decision hides the main window and keeps the process when background Mini is usable (keep-running pref, org allows, icon shown) or pop-outs remain, else quits (background.rs:55-60). Tray menu: "N background items running" → Settings, Running… | read | shell-sidebar.md |
-| [SHL-33](shell.html#flow=SHL-33) Split view from the Browser | Partial | The flow's chord is Cmd+Shift+\\, which shipped Mini uses for Focus mode (Frame.tsx:163-166): a key conflict. Restore-after-relaunch of the two-tab split not confirmed. | read | shell-sidebar.md |
-| [SHL-34](shell.html#flow=SHL-34) New window and drag a tab out | Partial | Read. Dragging a Browser tab out of the window tears it into a new window (outsideTabDrop, store.ts:594); with three panes the drop zone reads "New Window" (Panes.tsx:626); View › "Move to New Window" (nativeAppMenu.ts:74); merge back via MagnetOverlay /… | read | shell-sidebar.md |
+| [SHL-32](shell.html#flow=SHL-32) Close window | Partial | Read. close_decision hides the main window when background Mini is usable or pop-outs remain, else quits. Built (shell side): closing the main window from Mini's own controls (Windows caption ×, ⇧⌘W, View › Close window, the sidebar menu, the window switcher)… | read | shell-sidebar.md |
+| [SHL-33](shell.html#flow=SHL-33) Split view from the Browser | Partial | The flow's chord is Cmd+Shift+\\, which shipped Mini uses for Focus mode: a key conflict, kept as is (moving Focus mode's chord is a product call). Split from the Browser works by Ctrl/Cmd+Alt+\\, the row menu and the Omnibox's "open beside".… | read | shell-sidebar.md |
+| [SHL-34](shell.html#flow=SHL-34) New window and drag a tab out | Partial | Read. Dragging a Browser tab out tears it into a new window; with three panes the drop zone reads "New Window"; View › "Move to New Window"; merge back via MagnetOverlay / RuntimeSwitcher. Missing: ⌘N "new window": the Browser keeps one global active tab… | read | shell-sidebar.md |
 
-### Sidebar (`sidebar.html`): Shipped 15 · Partial 14 · Missing 4
+### Sidebar (`sidebar.html`): Shipped 18 · Partial 11 · Missing 4
 
 | Flow | Status | Missing or different | Evidence | Report |
 |---|---|---|---|---|
 | [TAB-01](sidebar.html#flow=TAB-01) Open a new tab | Shipped | Read. ⌘T maps to browser.newTab (Frame.tsx:128, Main.tsx:347), which opens a tab and focuses the address 50 ms later (Main.tsx:291). The sidebar "+" is the Browser's declared top-bar action tab "New tab" (manifest.json:1907-1910) drawn in the Thread app… | read | shell-sidebar.md |
 | [TAB-02](sidebar.html#flow=TAB-02) Switch tabs | Partial | Arrow keys and PANE_LABEL exist. No Cmd/Ctrl+1-9 handler found (grep Digit / Mod+N: none). | read | shell-sidebar.md |
-| [TAB-03](sidebar.html#flow=TAB-03) Close and reopen a closed tab | Partial | Read. × on hover and Close in the row menu (rows.tsx:101,153); closed ring of 20 (CLOSED_CAP), private/agent/blank never recorded (closed.ts:21-23); ⇧⌘T restores address, title, group (recreated if gone), pin, profile and scroll (restoreScrollOnLoad… | read | shell-sidebar.md |
+| [TAB-03](sidebar.html#flow=TAB-03) Close and reopen a closed tab | Shipped | Read. × on hover and Close in the row menu; closed ring of 20, private/agent/blank never recorded; ⇧⌘T restores address, title, group, pin, profile and scroll. Built: closing a tab (⌘W, the strip's ×, middle-click, a sidebar row's × or Close, Inbox Done) says… | read | shell-sidebar.md |
 | [TAB-04](sidebar.html#flow=TAB-04) Pin a tab or app as a favourite | Partial | Read. Row menu "Pin tab / Unpin tab" (core/sidebar.ts:75); pinned tabs become tiles in the favourites grid with apps (Sidebar.tsx:362-367, PinButton Arc.tsx:93); click activates; apps pin via launcher.ts:135. Missing: drag a row onto favourites to pin (dnd.ts… | read | shell-sidebar.md |
 | [TAB-05](sidebar.html#flow=TAB-05) Make a stack | Partial | Read. A stack is a Browser tab group. The row menu offers "Add to new group" / "Move to …" / "Remove from group" (core/sidebar.ts:78-81); "new" creates Group N around one tab (:289). It then shows as a pile in the Stacks lens and a bead on the Day spine.… | read | shell-sidebar.md |
 | [TAB-06](sidebar.html#flow=TAB-06) Drag to stack, reorder, move to pane | Shipped | Read. Rows drag before/after a row (planMove, hairline on dragover :108-117) or onto a folder / stack header (dropOnFolder, wired in Stacks.tsx:41-43 and Arc.tsx:21); the move goes to the app as sidebar.move, which republishes the count. Dragging past the… | read | shell-sidebar.md |
 | [TAB-07](sidebar.html#flow=TAB-07) Tidy loose tabs | Partial | V. Tidy sends a prompt to the Agent panel (openView … prompt: tidyPrompt, send: true). The vision has a review-groupings step, accept-all/edit, tabs flying into stacks and an Undo. None of those exist. Tidy is a hand-off, not a proposal UI. | read | shell-sidebar.md |
-| [TAB-08](sidebar.html#flow=TAB-08) Snooze a tab | Partial | V for Tonight, Tomorrow, Weekend, Next week (SnoozeChoice.id is exactly those four, sidebarModel.ts:124). Missing: "Pick" a custom time (no date/time picker found). S | read | shell-sidebar.md |
+| [TAB-08](sidebar.html#flow=TAB-08) Snooze a tab | Shipped | Read. Tonight, Tomorrow, Weekend, Next week, and "Pick a time…" with date and time fields, checks for a past or far time, through the same sidebar.snooze {until} (snoozePick.test.ts, snoozePick.ui.test.ts). | read | shell-sidebar.md |
 | [TAB-09](sidebar.html#flow=TAB-09) Wake from Later | Shipped | Read. A headless schedule snooze.wake runs browser.snooze.wake.v1 every minute (sidebar.ts:152); the worker returns due tabs and toasts "X is back" / "N snoozed tabs are back" (worker.ts:118), then removes the schedule when none are left (:121). Wake early… | read | shell-sidebar.md |
 | [TAB-10](sidebar.html#flow=TAB-10) Day lens: Thread with Now marker | Shipped | V. Day layout: today on a time spine, Now line, earlier hours folded into one row, expandable. | read | shell-sidebar.md |
 | [TAB-11](sidebar.html#flow=TAB-11) Time ribbon: scrub back in time (new) | Partial | V. A 24-hour ribbon coloured by stack opens from the Now marker. No scrubbing, no "list shows what was open at that hour" and no restore tab/hour (no hour-restore code found). Today's ribbon is a read-only histogram of tabs touched per hour. | read | shell-sidebar.md |
 | [TAB-12](sidebar.html#flow=TAB-12) Switch lens: Day, Stacks, Tabs | Shipped | V. Per-app lens memory with an "auto" dot. Slide animation with stable keys is unchecked. | read | shell-sidebar.md |
 | [TAB-13](sidebar.html#flow=TAB-13) Stacks lens | Shipped | V | read | shell-sidebar.md |
-| [TAB-14](sidebar.html#flow=TAB-14) Tabs lens | Partial | V for the flat recency list. Missing: filter by typing inside the list (no filter/query in the lens or ThreadList; typing goes to the search pill/palette instead, TAB-28). S | read | shell-sidebar.md |
+| [TAB-14](sidebar.html#flow=TAB-14) Tabs lens | Shipped | Read. Flat recency list with a "Filter tabs" field: title or site, case- and accent-folded, a live "N of M tabs match" line, Escape and arrow keys (tabFilter.test.ts). | read | shell-sidebar.md |
 | [TAB-15](sidebar.html#flow=TAB-15) Sidebar follows the open app | Shipped | Read. ThreadHeader shows the focused app's icon, name and up to three of its declared quick actions (slice(0, 3), Thread.tsx:135); rows of apps not open or on screen get data-back (lower contrast, never hidden, rows.tsx:71,81; Thread.tsx:252). Thread layout… | read | shell-sidebar.md |
 | [TAB-16](sidebar.html#flow=TAB-16) Pane map in the sidebar | Shipped | V. Click a cell to focus; a sidebar row dropped on a cell opens there (Thread.tsx:91-110). | read | shell-sidebar.md |
 | [TAB-17](sidebar.html#flow=TAB-17) Pane marks on rows | Shipped | rows.tsx:25: mini split picture with the holding pane filled, drawn only with two or more panes open. | read | shell-sidebar.md |
