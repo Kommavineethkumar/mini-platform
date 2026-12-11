@@ -3,8 +3,9 @@
 Spec: `docs/superpowers/specs/2026-12-11-standalone-products-design.md`
 Plan: `docs/superpowers/plans/2026-12-11-standalone-products-phase-0.md`
 
-All `file:line` references are to branch `spike/standalone-phase0`, cut from commit `9177d8935`.
-Line numbers in the main checkout differ while its in-flight refactor is uncommitted.
+All `file:line` references are to branch `spike/standalone-phase0`. The branch was first cut from commit
+`9177d8935` and was rebased onto `origin/main` at `2a4449f70` on 2026-12-11. Sections 1, 5 and 6 were written
+against the older base; each has a "Re-check on main" line with today's citations. Section 7 was rewritten.
 
 Each section follows this shape:
 
@@ -33,17 +34,23 @@ Each section follows this shape:
     `"dev.test.dormant is turned off."` (`crates/mini-host/src/api.rs:953-955`).
   - Its actions do not run either: `find_action` skips apps that are not enabled
     (`crates/mini-host/src/dispatch.rs:914-916`). Read in code, not exercised by the test.
+- Re-check on main (`2a4449f70`): the result holds, and the citations above are from the older base. Today the
+  row is listed by `list_apps` at `crates/mini-host/src/api.rs:833`, the frame token is refused at
+  `api.rs:1184` ("<name> is turned off."), and the launcher filter is at `ui/shell/src/state/store.ts:326`. One
+  mechanism changed. `find_action` (`crates/mini-host/src/dispatch.rs:1347`) no longer loops over the apps. It
+  answers from a cached index, and apps that are not enabled are left out when that index is built
+  (`crates/mini-host/src/state.rs:120-126`).
 - Decision: go with change — today's `enabled: false` is "off", not "capability only". It keeps the row and the
   manifest visible, but it refuses both the frame token and every action, so it cannot carry the dormant state.
   Phase 1 needs the separate `activation` value the spec already describes, with `enabled` left meaning what it
   means today.
 - Changes to the spec: section 6 "Capability and UI sharing", add after the sentence that introduces the
   activation column: "Activation is a new field beside `enabled`, not a reuse of it. A package that is turned off
-  is refused a frame token (`api.rs:953`) and its actions are skipped (`dispatch.rs:914`). A capability-level
-  package stays `enabled: true`; the launcher filter (`store.ts:283`) and the Library add an activation check, and
-  the two host checks stay as they are." The "consent required" result hooks in at `find_action`
-  (`dispatch.rs:911`), which is where a provider is chosen for an action id and where a dormant provider would
-  be found.
+  is refused a frame token (`api.rs:1184`) and its actions are left out of the action index
+  (`state.rs:120-126`). A capability-level package stays `enabled: true`; the launcher filter (`store.ts:326`)
+  and the Library add an activation check, and the two host checks stay as they are." The "consent required"
+  result hooks in where the action index is built, or the index carries dormant providers. A check added to
+  `find_action` alone would never see a dormant provider, because the index has already left it out.
 
 ## 2. Do Browser's agent actions run without the Browser ever being shown?
 
@@ -234,18 +241,36 @@ and use each sibling feature once) has not been run; it needs a person at the sc
   `core/team-turn.ts:94` labels an action the Agent answers itself (`team-turn.ts:100-106`) with the id
   `dev.mini.teamforum`. `ui/WorkView.tsx:101` and `core/work.ts:137` use `dev.mini.capital` as example text.
   Browser's engine ids appear only in its test files.
-- Not checked: whether the menu entries and buttons behind these references are still shown when the sibling is
-  absent, the toast wording, and console errors. All three belong to the on-screen half.
-- Decision: go with change — nothing stops any of the three from starting alone, and every sibling reach ends in
-  a refusal the person is told about. The change is that 11 call sites (5 in Browser, 6 in Agent) offer a feature
-  that can only fail, and Agent alone has no web tools at all. The twelfth reference, `ui/controller.ts:3883`,
-  cannot be reached without Browser.
-- Changes to the spec: "Standalone readiness", add under the table: "Alone, Browser has 5 call sites and Agent 6
-  that reach for an app that is not installed (phase 0 findings, section 5). Phase 2 hides each entry when its
-  target is absent. Phase 3 replaces the hidden entry with the 'included, turned on for <product>' consent step
-  where the target ships as a capability." Section 6 "Capability and UI sharing", add: "The host already answers
-  an absent provider with `not_found` at `dispatch.rs:933`. 'Consent required' is a second answer at the same
-  place, for a provider that is installed at capability level but not yet allowed for this consumer."
+- Result (seen on screen), Browser alone. `mini serve --dev` on a fresh profile with only Browser installed,
+  opened in a plain browser, with `example.com` loaded. Every entry that reaches for a sibling is still shown in
+  the page menu.
+
+  | Menu entry | What the person sees |
+  |---|---|
+  | Save Page to Notes | "No app here takes new notes yet. Get one in the Library." |
+  | Ask Agent about Page | "No app here takes questions yet. Get one in the Library." |
+  | Run Recipe on Page | "That app is not installed here." |
+  | Ask Agent about Selection, Save Selection to Notes, Open Selection in Editor, Read Selection Aloud | With nothing selected: "Select some text on the page first." (`apps/browser/src/integrations.ts:43`). With a selection: not seen, because in a plain browser the page is a frame the app cannot read |
+
+- Result (seen on screen), Agent alone, same setup. The command "Open a terminal in the workspace" is offered
+  with Terminal absent. Choosing it shows two messages for one click: a red banner in the chat, "Could not open a
+  terminal: No installed app provides terminal.start.v1 here.", and a toast, "That app is not installed here."
+- Not seen on screen: Agent's other entries (Recipes from a bot's schedule, the Editor from a changes pane,
+  taking over a run's Browser tab). Each needs a bot or a finished run, and so a model provider. Canvas was not
+  opened.
+- Re-check on main (`2a4449f70`): the counts above are from the older base. Read on main, Browser has 12
+  references to a sibling, Agent 16 and Canvas 7; Canvas's are all behind Labs switches that are off by default.
+  The refusal itself is unchanged and is now at `crates/mini-host/src/dispatch.rs:1367`.
+- Decision: go with change — nothing stops any of the three from starting alone, and every sibling reach that
+  was seen ends in a message, not a hang. The change is that the entries are offered although they can only
+  fail, one of them answers twice, and Agent alone has no web tools at all.
+- Changes to the spec: "Readiness today", add under the table: "Alone, each product still offers entries that
+  reach for an app that is not installed: 12 references in Browser, 16 in Agent and 7 in Canvas (phase 0
+  findings, section 5). Phase 2 hides each entry when its target is absent. Phase 3 replaces the hidden entry
+  with the 'included, turned on for <product>' consent step where the target ships as a capability." Section 6
+  "Capability and UI sharing", add: "The host already answers an absent provider with `not_found`
+  (`dispatch.rs:1367`). 'Consent required' is a second answer for a provider that is installed at capability
+  level but not yet allowed for this consumer."
 
 ## 6. Does live collaboration work through a free tunnel to a Local Portal?
 
@@ -279,6 +304,11 @@ and use each sibling feature once) has not been run; it needs a person at the sc
   (`relay/bootstrap.rs:18`) does the same download, but only the relay gateway calls it (`relay/mod.rs:260`).
 - Not checked: Canvas on screen on host B. The absence of pushes is measured at the host's shell socket, and the
   SDK reading is from source. A named tunnel was not tried.
+- Re-check on main (`2a4449f70`): the result holds. The silent feed is still waited on with no limit, the Local
+  Portal is still started without a public address, and only the relay gateway fetches the connector. One
+  addition for item (2) below: the Portal now offers an invite link only for a bare `http` or `https` origin
+  with no path, query or fragment, so the public address has to be passed in that form. A quick tunnel's
+  address is.
 - Decision: go with change — a free tunnel carries sign-up, reads and writes, and loses nothing over a short
   drop. It does not carry live updates, the invite has no link to share, and the address dies with the
   connector. Sharing from a Local Portal needs four pieces of work before it can be offered.
@@ -294,64 +324,44 @@ and use each sibling feature once) has not been run; it needs a person at the sc
 
 ## 7. What must be added so that launching a second product opens it in the running host?
 
-- Method: read the code path from a second process start to the running window, at this branch's commit. Nothing
-  was run; the lock refusal itself is covered by the existing test
-  `one_host_owns_a_profile_through_shutdown` (`crates/mini-host/tests/profile_lock.rs:4-10`).
+- Method: read the code path from a second process start to the running window on this branch (main at
+  `2a4449f70`), ran the profile-lock test, and saw the hand-off on screen in section 4 (D1). This section was
+  first written against an older base on which the sending half did not exist. Main has added it since, so the
+  section was rewritten.
 - Result:
-  - **The sending half does not exist.** A second desktop process goes `main` → `desktop()`
-    (`crates/mini/src/main.rs:265-271`) → `builder.build()` (`crates/mini-desktop/src/app.rs:371`) →
-    `ProfileLock::acquire` (`crates/mini-host/src/lib.rs:243`, `388-394`), which fails with
-    "This Mini profile is already in use by another Host". `main` prints that and exits with status 1
-    (`crates/mini/src/main.rs:88-92`). Nothing in the repository calls `POST /api/v1/background/open`; the only
-    mentions are its route, its module comment and `docs/HOST_API.md:207`, which describes it as "what a second
-    launch does".
-  - **The receiving half exists.** `POST /api/v1/background/open` (`crates/mini-host/src/background.rs:312`,
-    handler `324-328`) → `request_open` (`248-250`) → a `broadcast` channel of `()` → `open_requests`
-    (`243-245`) → the desktop watcher (`crates/mini-desktop/src/bgrun.rs:67`, `91-94`) →
-    `UserEvent::OpenRequest` (`crates/mini-desktop/src/app.rs:237`, handled at `1056`) → `bgrt.open`
-    (`bgrun.rs:195-198`), which shows the Dock icon and focuses the main window.
-  - **It carries no payload.** The channel type is `()`, so the running host learns only "show a window": not
-    which product asked, and no link or file to open.
-  - **macOS, same bundle:** opening the same app again does not start a second process; the running one gets
-    `Event::Reopen` (`app.rs:1059-1062`). A second bundle with its own id is a separate app to the OS, so it
-    does start a second process and reaches the lock.
-  - **How a second process can authenticate:** `runtime.json` in the profile folder holds `port`, `pid`,
-    `shellToken` and `cliToken` (`lib.rs:769-770`, read by `read_runtime` at `804-808`). The file is written
-    with mode `0600` (`lib.rs:776-789`) and removed on shutdown (`lib.rs:621`). The CLI already uses it this way
-    (`crates/mini/src/main.rs:476-482`), and the open route accepts the CLI token (`need_sc`,
-    `crates/mini-host/src/auth.rs:51-57`).
-  - **Version check:** `runtime.json` has no version, build or edition field. `GET /api/v1/status` returns
-    `version`, `api` (`HOST_API_VERSION`) and `shellBuild` (`crates/mini-host/src/api.rs:186-197`), so a second
-    binary can compare versions over HTTP before it hands off. `RuntimeInfo` does not reject unknown fields
-    (`lib.rs:794-802`), so adding fields to the file does not break an older reader.
-- Decision: go with change. The handoff is new work on the sending side and a payload change on the receiving
-  side, not an extension of something a second launch already does. It is small: the route, the channel, the
-  event and the window-focus call are all in place.
-- What phase 1 adds:
-  1. On the lock error, the second process reads `runtime.json`, calls `GET /api/v1/status` with the CLI token,
-     and refuses with a clear message if `api` differs from its own `HOST_API_VERSION`.
-  2. It then sends `POST /api/v1/background/open` with this body, and exits 0:
-
-     ```rust
-     pub struct OpenRequest { pub edition: String, pub target: Option<OpenTarget> }
-     pub enum OpenTarget { Url(String), File(std::path::PathBuf) }
-     ```
-
-  3. The channel in `background.rs` changes from `()` to `OpenRequest`; `UserEvent::OpenRequest` carries it;
-     `bgrt.open` uses `edition` to pick which window to bring forward and passes `target` to that product's app.
-     An empty body keeps today's meaning (show the main window), so the CLI and older callers still work.
-  4. The lock is taken at `lib.rs:243` and `runtime.json` is written later, at `lib.rs:508`. A second process that
-     starts in that gap finds the lock held and no file, so it must retry the read for a short time before it
-     reports an error.
-- Not settled here: no URL scheme or file type is registered in `scripts/` or `packaging/` (searched for
-  `CFBundleURLTypes` and `CFBundleDocumentTypes`: no matches), so nothing delivers a `target` from the OS yet.
-  Task 4 records what the person sees when two bundles are started.
-- Changes to the spec, two places:
-  - "Constraints found in the code", the line "A second launch hands off to the running host, but the handoff
-    carries no open request." becomes: "The running host accepts an open request
-    (`POST /api/v1/background/open`) that carries no payload, but no second launch sends one: a second process
-    exits with a profile-in-use error."
-  - Section 5 "Journeys", item 6 "Two products, one machine", the sentence "This extends the existing handoff,
-    which today only brings the window forward." becomes: "The receiving side of this exists and today only
-    brings the window forward. The sending side is new in phase 1, with a version check against
-    `GET /api/v1/status` and a payload naming the edition and an optional link or file."
+  - **A second launch already hands off.** A second desktop start on a profile that is in use asks the running
+    Mini to show its window (`POST /api/v1/background/open`) or, when it was started with a `mini://` link,
+    passes the link on (`POST /api/v1/links/open`), then exits 0 (`crates/mini-desktop/src/app.rs:517-532`).
+    The sender is `crates/mini-desktop/src/second_launch.rs`. It reads `runtime.json`, uses the CLI token in it,
+    and talks to loopback with a 500 ms connect wait and a 2 s answer wait (`:12-13`, `:44-50`).
+  - **Seen on screen.** In section 4, a second bundle opened on a profile another bundle was running logged
+    "Mini is already running on this profile; asked it to show its window" and exited 0. One window remained.
+  - **The lock still decides who is first.** `one_host_owns_a_profile_through_shutdown`
+    (`crates/mini-host/tests/profile_lock.rs`) passes on this branch.
+  - **The hand-off cannot say which product was launched.** The show-window request has no body, and the
+    channel behind it carries nothing (`broadcast::Sender<()>`, `crates/mini-host/src/background.rs:72`,
+    `:253-258`). Only a `mini://` link can be passed. A file or a web address cannot.
+  - **No version check.** The sender does not read the running host's protocol version before it posts. The
+    host reports one (`"api": HOST_API_VERSION`, `crates/mini-host/src/api.rs:247`), and nothing compares it.
+  - **A start-up gap.** The hand-off is tried only when `runtime.json` exists (`app.rs:518`). A second start
+    that arrives before the first has written it goes on to the profile lock and fails there. Not measured.
+  - **Link scheme.** `mini://` is registered on macOS (`packaging/macos/Info.plist.in:23-28`), Linux
+    (`packaging/linux/mini.desktop:14`) and Windows (`packaging/windows/mini.nsi:135`). No file type and no
+    `http` or `https` handler is registered on any of them.
+- Decision: go with change — the hand-off exists, so phase 1 extends it and does not build it. Three additions:
+  (1) the request names the edition and may carry a file or a web address, and the channel carries that
+  payload to the shell; (2) the sender compares the host's protocol version with its own and stops with a clear
+  message when the running host is older; (3) a second start waits briefly for `runtime.json` before it gives
+  up, to close the start-up gap.
+- Not checked: the hand-off on Windows and Linux, and how long the start-up gap is.
+- Changes to the spec, three places:
+  - "Constraints found in the code": the line "No default-browser, URL-scheme or file-type registration exists
+    on any OS." becomes "The `mini://` link scheme is registered on macOS, Linux and Windows. No default-browser
+    or file-type registration exists on any OS."
+  - Same list: the line "A second launch hands off to the running host, but the handoff carries no open
+    request." becomes "A second launch hands off to the running host (`crates/mini-desktop/src/second_launch.rs`):
+    it asks the running Mini to show its window, or passes it a `mini://` link. The hand-off names no edition,
+    carries no file or web address, and does not check the host's protocol version."
+  - Section 5 "Journeys", item 6: the sentence "This extends the existing handoff, which today only brings the
+    window forward." becomes "Reading `runtime.json` and the authenticated post exist today, for showing the
+    window and for `mini://` links. The version check, the edition and a file or web address are new."
