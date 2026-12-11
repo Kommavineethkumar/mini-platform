@@ -8,6 +8,7 @@ import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
 import { ROOMS_COMMANDS, ROOMS_PALETTE_COMMANDS } from "./roomsCommands";
 import { POINT_COMMANDS, POINT_PALETTE_COMMANDS } from "./layoutEdit/pointCommands";
 import { CAIRN_COMMANDS, CAIRN_PALETTE_COMMANDS } from "./cairnCommands";
+import { recordLabCommand } from "../state/labUse";
 import { RECEIPT_COMMANDS, RECEIPT_PALETTE_COMMANDS } from "./receiptCommands";
 import { GLANCE_COMMANDS, GLANCE_PALETTE_COMMANDS } from "./glanceCommands";
 import { QUIET_COMMANDS, QUIET_PALETTE_COMMANDS } from "./quietCommands";
@@ -371,6 +372,7 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
 
 /** Run a command by name. Returns false for a name that is not one. */
 export function runCommand(name: string): boolean {
+  recordLabCommand(name);
   if (name.startsWith(SAVED)) {
     const id = name.slice(SAVED.length);
     if (!savedLayouts.value.some((s) => s.id === id)) return false;
