@@ -151,7 +151,7 @@ A plugin names the app it extends and the point it attaches to, and says what it
 }
 ```
 
-`extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). A plugin's permissions are its own: the host's never pass to it.
+`extends[].range` uses the same version-range grammar as `consumes[].range` (full versions: `^1.0.0`, `>=1.2.0 <2.0.0`). For the shell's `palette.commands` point (version `1.0.0`) the range has to include that version: install refuses a package whose range leaves it out (`^2.0.0`), and the shell, for a package already installed, ignores such a range's commands. A plugin's permissions are its own: the host's never pass to it.
 
 What exists today: Mini checks the shape of `extends`, derives the kind, shows the package as an Add-on and runs the plugin's worker through its own actions. The shell declares one extension point of its own, `palette.commands`, and no host app declares any yet; the shell does not check `contributes` against any other point, and there are no plugin UI slots. A point id a plugin names for another host is correct for when that host defines it.
 
@@ -166,7 +166,7 @@ A plugin's own `actions` appear in the command palette, badged "Add-on" (the kin
 },
 ```
 
-A command is only a name for an action the plugin declares itself, so its permissions, its side effect and the confirmation before it runs are the action's own and do not change. The shell keeps an entry only when `extends` attaches to `mini.shell` / `palette.commands`, the `id` is lowercase letters, digits, `.`, `_` or `-` (at most 64), the `title` is one line of at most 60 characters, `action` names an action in the same manifest, and neither the `id` nor the `action` repeats an earlier entry; it keeps at most 12 and drops the rest without repairing them. `description` (at most 160 characters) is searchable. The confirmation dialog still names the action by its own title.
+A command is only a name for an action the plugin declares itself, so its permissions, its side effect and the confirmation before it runs are the action's own and do not change. The shell keeps an entry only when `extends` attaches to `mini.shell` / `palette.commands`, the `id` is lowercase letters, digits, `.`, `_` or `-` (at most 64), the `title` is one line of at most 60 characters, `action` names an action in the same manifest, and neither the `id` nor the `action` repeats an earlier entry; it keeps at most 12 and drops the rest without repairing them. `description` (at most 160 characters) is searchable. Install is stricter than the shell: it refuses a package whose `contributes["palette.commands"]` is not a list of at most 12 commands, or has an entry that is malformed, names an action the package does not declare, repeats an `id` or an `action`, or has a description over 160 characters, and says which entry is wrong. The shell's drop-and-keep rule is only for packages that got in before this check. The limits live in `sdk/types/kinds.ts` (the shell imports them) and `crates/mini-contract/src/kinds.rs`; the cases in `sdk/js/contract/kinds.cases.json` are run against the install check on both sides and against the shell's reader. The confirmation dialog still names the action by its own title.
 
 A plugin that has a view in a top-level slot is refused. Split it into an app and a plugin.
 

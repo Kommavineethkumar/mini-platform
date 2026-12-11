@@ -2,7 +2,7 @@
 // hand-off to System Monitor. All of it comes from the shell's own frame registry and the installed apps' manifests.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShellApp } from "../api/client";
-import { ADDON_WARN_AT, addOnHosts, addOnWarning, hostLoad, hostsOfManifest, kindOf, monitorParams, refreshAddOnHosts, resetAddOnHostsForTest } from "./addOnLoad";
+import { ADDON_WARN_AT, READ_RETRY_MS, addOnHosts, addOnReadFailed, addOnWarning, hostLoad, hostsOfManifest, kindOf, monitorParams, refreshAddOnHosts, resetAddOnHostsForTest } from "./addOnLoad";
 
 const EDITOR = "dev.mini.editor";
 const NOTES = "dev.mini.notes";
@@ -100,12 +100,27 @@ describe("refreshAddOnHosts", () => {
     expect([...addOnHosts.value.keys()]).toEqual(["dev.x.blame"]);
   });
 
-  it("leaves an add-on out when its manifest cannot be read, and tries again next time", async () => {
+  it("leaves an add-on out when its manifest cannot be read, says so, and tries again once the wait is over", async () => {
     const load = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ manifest: { extends: [{ app: EDITOR }] } });
-    await refreshAddOnHosts([row("dev.x.blame", "plugin")], load);
+    await refreshAddOnHosts([row("dev.x.blame", "plugin")], load, 1000);
     expect(addOnHosts.value.has("dev.x.blame")).toBe(false);
-    await refreshAddOnHosts([row("dev.x.blame", "plugin")], load);
+    expect(addOnReadFailed.value.has("dev.x.blame")).toBe(true);
+    await refreshAddOnHosts([row("dev.x.blame", "plugin")], load, 1000 + READ_RETRY_MS);
     expect(addOnHosts.value.get("dev.x.blame")).toEqual([EDITOR]);
+    expect(addOnReadFailed.value.has("dev.x.blame")).toBe(false);
+  });
+
+  it("does not ask again on every apps change while a read keeps failing", async () => {
+    const load = vi.fn().mockRejectedValue(new Error("offline"));
+    const list = [row("dev.x.blame", "plugin")];
+    await refreshAddOnHosts(list, load, 1000);
+    await refreshAddOnHosts(list, load, 1000 + READ_RETRY_MS - 1);
+    await refreshAddOnHosts(list, load, 1000 + READ_RETRY_MS - 1);
+    expect(load).toHaveBeenCalledTimes(1);
+    await refreshAddOnHosts(list, load, 1000 + READ_RETRY_MS);
+    expect(load).toHaveBeenCalledTimes(2);
+    await refreshAddOnHosts([], load, 1000 + READ_RETRY_MS);
+    expect(addOnReadFailed.value.size).toBe(0);
   });
 
   it("reads an app with no kind as an app", () => {

@@ -10,18 +10,13 @@
 // plugin (state/addOnLoad.ts calls recordPluginCommands when it has read one). Nothing here goes to the network.
 import { signal } from "@preact/signals";
 import { satisfies } from "@mini/sdk/link";
+import {
+  COMMAND_DESCRIPTION_MAX, COMMAND_TITLE_MAX, PALETTE_COMMANDS_MAX, PALETTE_COMMANDS_POINT, PALETTE_COMMANDS_VERSION, SHELL_HOST_ID,
+} from "@mini/types/kinds";
 
-/** The shell as the host app of the points it declares. */
-export const SHELL_HOST_ID = "mini.shell";
-/** The point whose contributions are commands in the command palette. */
-export const PALETTE_COMMANDS_POINT = "palette.commands";
-/** The version of that point; a plugin's `extends[].range` has to include it (the install checks the same, sdk/types/kinds.ts). */
-export const PALETTE_COMMANDS_VERSION = "1.0.0";
-
-/** Most commands one plugin can put in the palette. */
-export const PALETTE_COMMANDS_MAX = 12;
-export const COMMAND_TITLE_MAX = 60;
-export const COMMAND_DESCRIPTION_MAX = 160;
+// The point's id, its version and the limits of one entry come from sdk/types/kinds.ts, the same constants the install check
+// uses (crates/mini-contract/src/kinds.rs repeats them; the shared cases in sdk/js/contract/kinds.cases.json keep that side honest).
+export { COMMAND_DESCRIPTION_MAX, COMMAND_TITLE_MAX, PALETTE_COMMANDS_MAX, PALETTE_COMMANDS_POINT, PALETTE_COMMANDS_VERSION, SHELL_HOST_ID };
 
 const COMMAND_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 

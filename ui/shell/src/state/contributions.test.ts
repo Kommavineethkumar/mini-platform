@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it } from "vitest";
-import { commandFor, keepPluginCommands, PALETTE_COMMANDS_MAX, pluginCommands, paletteCommandsOf, recordPluginCommands } from "./contributions";
+import { COMMAND_DESCRIPTION_MAX, COMMAND_TITLE_MAX, PALETTE_COMMANDS_POINT, PALETTE_COMMANDS_VERSION, commandFor, keepPluginCommands, PALETTE_COMMANDS_MAX, pluginCommands, paletteCommandsOf, recordPluginCommands } from "./contributions";
 
 const manifest = (contributes: unknown, over: Record<string, unknown> = {}) => ({
   kind: "plugin",
@@ -81,5 +82,46 @@ describe("the recorded commands", () => {
     recordPluginCommands("dev.acme.vim", ok);
     keepPluginCommands(new Set(["dev.other"]));
     expect(pluginCommands.value.size).toBe(0);
+  });
+});
+
+// The install check (crates/mini-contract, sdk/types/kinds.ts) and the shell read the same palette.commands entries; the cases they
+// share (sdk/js/contract/kinds.cases.json) are run here too, so the shell's limits cannot drift from the install's without this failing.
+describe("the shared install cases, read by the shell", () => {
+  type Case = { name: string; kind?: string; error?: string; manifest?: Record<string, unknown> };
+  const doc = JSON.parse(readFileSync(new URL("../../../../sdk/js/contract/kinds.cases.json", import.meta.url), "utf8")) as { cases: Case[] };
+  const palette = doc.cases.filter((c) => c.manifest && JSON.stringify(c.manifest.extends ?? []).includes(PALETTE_COMMANDS_POINT));
+  const listed = (c: Case): unknown[] => {
+    const l = (c.manifest?.contributes as Record<string, unknown> | undefined)?.[PALETTE_COMMANDS_POINT];
+    return Array.isArray(l) ? l : [];
+  };
+
+  it("has palette cases to run", () => {
+    expect(palette.length).toBeGreaterThanOrEqual(8);
+  });
+
+  for (const c of palette) {
+    it(c.name, () => {
+      const got = paletteCommandsOf(c.manifest);
+      if (c.kind) {
+        expect(got.map((g) => g.id)).toEqual(listed(c).map((e) => (e as { id: string }).id));
+        return;
+      }
+      // What the install refuses, the shell never shows: it keeps fewer entries than the plugin listed (or none). A description that
+      // is too long is the one thing it can repair by leaving out: the command stays, without that text.
+      for (const g of got) {
+        expect(g.title.length).toBeLessThanOrEqual(COMMAND_TITLE_MAX);
+        expect((g.description ?? "").length).toBeLessThanOrEqual(COMMAND_DESCRIPTION_MAX);
+      }
+      if (!c.error?.includes(".description")) expect(got.length).toBeLessThan(Math.max(listed(c).length, 1));
+    });
+  }
+
+  it("takes its limits from the same words the install reports", () => {
+    const errors = palette.map((c) => c.error ?? "").join("\n");
+    expect(errors).toContain(`at most ${PALETTE_COMMANDS_MAX} commands`);
+    expect(errors).toContain(`at most ${COMMAND_TITLE_MAX} characters`);
+    expect(errors).toContain(`at most ${COMMAND_DESCRIPTION_MAX} characters`);
+    expect(errors).toContain(`version ${PALETTE_COMMANDS_VERSION} of`);
   });
 });
