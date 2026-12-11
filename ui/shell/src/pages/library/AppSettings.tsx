@@ -5,7 +5,7 @@ import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Sel
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { agentUse, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
+import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
 import { labPremended } from "../../state/labSignals";
 import { appSettingError, planFix } from "../common/fixPlanners";
@@ -21,6 +21,8 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
+import { AppAgentTouch } from "./AppAgentTouch";
+import { agentsFor, type AppAgentYes } from "./appAgentTouch";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
 
 export function AppSettings(props: {
@@ -29,6 +31,8 @@ export function AppSettings(props: {
   focus?: { section: string; row?: string; at?: unknown };
   /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
   askUninstall?: unknown;
+  /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
+  openLedgerLine?: (lineId: string) => void;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -43,6 +47,8 @@ export function AppSettings(props: {
   const revoke = useAction();
   const uninstall = useAction();
   const updatePolicy = useAction();
+  // What it can touch, agents in this app: which exported actions an agent may run without asking, from the Trust ledger.
+  const [agentYeses, setAgentYeses] = useState<AppAgentYes[]>([]);
 
   const a = app.data;
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
@@ -208,11 +214,14 @@ export function AppSettings(props: {
             <div>
               {m.actions.map((act, i) => {
                 const acc = agentAccess(act.sideEffect);
+                // A standing yes makes "Asks" not the whole truth: say who may run it without asking (lab only).
+                const free = labTouch.value ? agentsFor(act.id, agentYeses) : [];
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
                       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
                     </div>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
                     <Pill kind={acc.kind}>{acc.text}</Pill>
@@ -222,6 +231,8 @@ export function AppSettings(props: {
             </div>
           )}
         </Section>
+
+        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} />}
 
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
