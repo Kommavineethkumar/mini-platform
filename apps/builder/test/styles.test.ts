@@ -14,7 +14,8 @@ describe("styles.css", () => {
     expect(css).not.toMatch(/font-family\s*:/);
   });
   it("every radius is a token, a calc of tokens or 50%", () => {
-    const radii = [...css.matchAll(/border-radius\s*:\s*([^;]+);/g)].map((m) => m[1]!.trim());
+    // A look hook `var(--c-x-r, fallback)` is read through: its fallback is the radius this rule has with no look, and that must be a token too.
+    const radii = [...css.matchAll(/border-radius\s*:\s*([^;]+);/g)].map((m) => m[1]!.trim().replace(/^var\(--c-[a-z-]+-r,\s*(.+)\)$/, "$1"));
     expect(radii.length).toBeGreaterThan(20);
     for (const r of radii) expect(r, r).toMatch(/^(var\(--[a-z-]+\)|calc\(var\(--[a-z-]+\) [+-] var\(--[a-z-]+\)\)|50%|0)$/);
   });
