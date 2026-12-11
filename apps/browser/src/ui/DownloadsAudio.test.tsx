@@ -40,6 +40,26 @@ beforeEach(() => {
 });
 afterEach(() => { render(null, root); root.remove(); vi.restoreAllMocks(); });
 
+it("does not clear the download list from a dismissed popover", async () => {
+  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  const onClose = vi.fn();
+  const mount = () => act(async () => { render(<DownloadsPopover x={0} y={0} onClose={onClose} />, root); });
+  const clear = () => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "Clear");
+  await mount();
+  const obsolete = clear();
+  expect(obsolete).toBeDefined();
+  await act(() => {
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    obsolete?.click();
+  });
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(live.downloads.value).toHaveLength(1);
+  await act(() => render(null, root));
+  await mount();
+  await act(() => clear()?.click());
+  expect(live.downloads.value).toHaveLength(0);
+});
+
 it("shows byte progress, cancels from the button, and cancels on removal", async () => {
   const cancel = vi.spyOn(wv, "cancelDownload").mockResolvedValue({ ok: true });
   live.noteDownload({ downloadId: "dl", state: "progress", suggestedFilename: "report.pdf", receivedBytes: 1_200_000, totalBytes: 4_000_000 }, { wvId: "cr" });
