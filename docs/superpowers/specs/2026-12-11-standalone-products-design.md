@@ -358,6 +358,11 @@ hides each entry when its target is absent. Phase 3 replaces the hidden entry wi
   the login keychain password the first time it opens a profile another product created.
   Notifications under the fallback were not verified. Run on macOS with self-signed
   bundles only; microphone and camera prompts were not exercised.
+- **Actions on a view that is not on screen fail when spaced out (findings, section 8).**
+  With the Browser not shown, its actions answered when sent within 3 s of each other and
+  failed every other time when sent 7 s apart, each failure after 20 s. Every product that
+  uses another app's actions depends on this path, so it is fixed before phase 3 starts.
+  The cause inside the page takeover is not known yet.
 - **Dock identity.** With one host process, two products running together share the first
   one's Dock identity. Approach B is the fix if this matters.
 - **Native pages paint above HTML.** Consumer overlays over an embedded page need
@@ -427,6 +432,21 @@ Raised by a builder's read of this document.
 
 Product and publisher names are still open. They are data in the edition record; placeholders
 are used until the first build that ships to users.
+
+## Owner answers (2026-12-12)
+
+Given after the phase 0 findings.
+
+1. **The running app's name: accepted.** Launchers over one shared core app. The menu bar,
+   the Dock and permission prompts show the shared app's name, whichever product was opened.
+2. **The free tunnel: accepted.** Sharing from a Local Portal is offered on the free tunnel,
+   with the 5 s delay and the changing address said plainly on the share screen.
+3. **Agentic features can be in all the apps.** Agent is not held back until capability
+   sharing ships. Read here as: each product carries the agent features, and where one of
+   them needs another app's actions, that app comes along as an included capability. This
+   reading is the author's and is open to correction.
+4. **Same signing for every product.** One signing identity, the one releases use today.
+   This is the launcher design's assumption, so nothing changes.
 
 ## Left to the builder
 
