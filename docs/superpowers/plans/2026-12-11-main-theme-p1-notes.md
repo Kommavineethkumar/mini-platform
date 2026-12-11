@@ -79,3 +79,11 @@ Not run in this task. Command: `pnpm --filter @mini/shell test:browser` (runs `n
 ## Generated side effect
 
 `packages/catalog.json` was already modified before this task (versions and hashes). It is written by `tools/pack-apps.mjs` (called from `pnpm build` / `tools/build-js.mjs`). It did not change during my `scripts/build.sh --debug` run. Do not commit it; do not revert it.
+
+## Task 2: reduced-motion guard covers kit parts and shell CSS
+
+What changed (test files only, nothing ships to the host): `ui/kit/src/kitMotion.scan.ts` (new; `readCssTree`, `movingSelectors`, `missingReduced`, the logic moved unchanged from `kitMotion.test.ts`), `ui/kit/src/kitMotion.test.ts` (reads the whole kit tree; the four existing `it` blocks keep their assertions and still scan the top-level sheets; two new tree-wide `it` blocks with an empty `KNOWN_GAPS`, plus "the scan reaches parts/"), `ui/shell/src/shellMotion.test.ts` (new; scans `ui/shell/src`, `KNOWN_GAPS` per form, 52 `own` and 54 `system`, every entry marked `follow-up`).
+
+Findings: `parts/` has 11 stylesheets and no moving transition today, so the kit allowlist is empty. The shell has 78 moving selectors; 52 lack the `own` form and 54 lack the `system` form (the 2 extra: `frame/commons.css: .cm-card`, `frame/remoteHand.css: .rhand`, `styles.css: .island.rest .rest-label`). No Task 3 to 10 file touches these rules, so none is tied to a later task.
+
+Gate: kit 58 files, 1006 tests pass. Shell 8883 pass, 1 baseline failure (`handshake.ui.test.ts`), plus `importOrder.ui.test.ts` timed out at 120 s inside the full run and passed alone in 31 s (load flake, not in the baseline, not related). `pnpm typecheck` exit 0. `pnpm lint` and `pnpm lint:style` fail with exactly the baseline counts. Step 3, 4 (gallery), 5 and 6: no UI change in this task; not run.
