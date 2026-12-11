@@ -7,6 +7,10 @@ import { buildTree, type Doc, type Shape, type ShapeId, type ShapeKind } from ".
 import { frameLabel, pieces } from "../src/nextVersion";
 import { shapeName } from "../src/review";
 import { Layout } from "../src/spatial";
+import { readRoom } from "../src/collab";
+import { drawnBounds, exportScene } from "../src/exportScope";
+import { copyOps } from "../src/history";
+import { FIXED_MEASURE } from "./fixtures/boards";
 
 const unk = (o: object = {}) => ({ kind: "sparkle", ...o }) as never;
 
@@ -91,5 +95,51 @@ describe("version diffs over a frame that holds an unknown kind", () => {
       [U, { ...box, kind: "sparkle", w: "wide", parent: { id: F, pos: "b" } }],
     ]) as Doc;
     expect(pieces(doc, buildTree(doc), F)?.map((x) => x.id)).toEqual([R]);
+  });
+});
+
+describe("history, room read and export carry an unknown element whole or leave it out", () => {
+  const R = "r:1" as ShapeId, F = "f:1" as ShapeId, U = "u:1" as ShapeId, H = "h:1" as ShapeId;
+  const rect = { kind: "rect", x: 10, y: 10, w: 100, h: 50, rot: 0, fill: "neutral", stroke: "neutral", parent: { id: "root", pos: "a" } } as Shape;
+  const frame = { kind: "frame", x: 300, y: 300, w: 400, h: 300, rot: 0, fill: "none", stroke: "neutral", parent: { id: "root", pos: "b" } } as Shape;
+  const placeholder = (parent: object) => unk({ x: 5000, y: 5000, w: 40, h: 30, glow: { level: 3 }, parent }) as Shape;
+  const hidden = (parent: object) => unk({ glow: [1, 2], parent }) as Shape;
+
+  it("exportScene leaves an unknown element out of the picture and out of its bounds", () => {
+    const alone = exportScene(new Map([[R, rect]]), { kind: "board" }, FIXED_MEASURE);
+    const doc: Doc = new Map([[R, rect], [U, placeholder({ id: "root", pos: "c" })], [H, hidden({ id: "root", pos: "d" })]]);
+    const scene = exportScene(doc, { kind: "board" }, FIXED_MEASURE);
+    expect([...(scene?.layout.doc.keys() ?? [])]).toEqual([R]);
+    expect(scene?.bounds).toEqual(alone?.bounds);
+  });
+
+  it("drawnBounds gives an unknown element no bounds", () => {
+    const layout = new Layout(new Map([[U, placeholder({ id: "root", pos: "c" })], [H, hidden({ id: "root", pos: "d" })]]));
+    expect(drawnBounds(layout, U, FIXED_MEASURE)).toBeUndefined();
+    expect(drawnBounds(layout, H, FIXED_MEASURE)).toBeUndefined();
+  });
+
+  it("readRoom hands back an unknown element exactly as stored and never calls it stale", () => {
+    const inFrame = placeholder({ id: F, pos: "a" }), bare = hidden({ id: F, pos: "b" });
+    const entries = [{ id: F, value: frame, seq: 1 }, { id: U, value: inFrame, seq: 2 }, { id: H, value: bare, seq: 3 }];
+    const before = entries.map((e) => JSON.stringify(e.value));
+    const read = readRoom({ entries: () => entries, arrangement: () => ({}) } as never);
+    expect(read.doc.get(U)).toBe(inFrame);
+    expect(read.doc.get(H)).toBe(bare);
+    expect(read.stale.size).toBe(0);
+    expect([...read.doc.values()].map((v) => JSON.stringify(v))).toEqual(before);
+    expect(JSON.stringify([...read.doc.values()])).not.toContain("null");
+  });
+
+  it("copyOps brings an unknown element along with every field it had", () => {
+    const top = placeholder({ id: "root", pos: "c" }), bare = hidden({ id: "root", pos: "d" });
+    const past: Doc = new Map([[U, top], [H, bare]]);
+    let n = 0;
+    const { ops } = copyOps(new Map(), past, [U, H], () => `n:${++n}` as ShapeId);
+    const made = ops.map((o) => (o.op === "create" ? o.shape : null)) as unknown as Record<string, unknown>[];
+    expect(made).toHaveLength(2);
+    expect(made[0]).toEqual({ ...(top as object), parent: made[0]?.parent });
+    expect(made[1]).toEqual({ ...(bare as object), parent: made[1]?.parent });
+    expect(Object.keys(made[1] ?? {}).sort()).toEqual(["glow", "kind", "parent"]);
   });
 });
