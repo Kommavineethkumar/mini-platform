@@ -345,7 +345,12 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   const [needsAssignmentCheck, setNeedsAssignmentCheck] = useState(false);
   const [admittedId, setAdmittedId] = useState<string>();
   const [savedPlan, setSavedPlan] = useState<string>();
-  const [preview, setPreview] = useState<ReviewPreview>();
+  const [preview, showPreview] = useState<ReviewPreview>();
+  const exactPreview = useRef<ReviewPreview>();
+  const setPreview = (next: ReviewPreview | undefined) => {
+    exactPreview.current = next;
+    showPreview(next);
+  };
   const [sent, setSent] = useState(false);
   const [sentRevision, setSentRevision] = useState<string>();
   const [feedback, setFeedback] = useState<ReviewerFeedback | "none" | "unverified">();
@@ -522,7 +527,8 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
   }
   async function sendForReview() {
     const current = valid.current, record = pending, shown = preview;
-    if (!current() || running.current || !record?.planSave || record.reviewSend || !shown || shown.send.resultId !== savedPlan || sent) return;
+    if (!current() || running.current || !record?.planSave || record.reviewSend || !shown ||
+        shown !== exactPreview.current || shown.send.resultId !== savedPlan || sent) return;
     running.current = true; setBusy(true); setHold("");
     let dispatched = false;
     try {
@@ -651,7 +657,7 @@ export function AssignedTaskPlan({ mini, params }: { mini: AssignedPlanMini; par
       {preview && !pending?.reviewSend && <fieldset style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }} aria-label="Confirm plan review">
         <p>Send this exact text plan to <strong>{preview.reviewerName}</strong> and move this card to <strong>{preview.columnName}</strong>.</p>
         <p>Reviewer ID: {preview.send.reviewerId}. Sending does not approve the plan or mark the card done.</p>
-        <Button disabled={busy} onClick={() => setPreview(undefined)}>Cancel preview</Button>
+        <Button disabled={busy} onClick={() => { if (!running.current && exactPreview.current === preview) setPreview(undefined); }}>Cancel preview</Button>
         <Button kind="primary" disabled={busy} onClick={() => void sendForReview()}>Send to {preview.reviewerName}</Button>
       </fieldset>}
       {receiptAction}
