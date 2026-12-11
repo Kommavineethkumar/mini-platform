@@ -302,9 +302,10 @@ A value is one of five kinds, and each slot takes exactly one:
 **Contrast rules**, checked for light and dark when the file is read, in the same style as the rules above:
 
 - C1: every `fill` is an eighth surface. `ink`, `ink2`, `muted` and `faint` must keep 4.5:1 on it. A fill that uses `$accent` is checked with a black and a white accent; there `faint` needs 3:1, and the others still need 4.5:1.
-- C2: `row.selected.ink` keeps 4.5:1 on the selected row's fill (on `ground` if there is none), and `chip.rest.glyph` keeps 3:1 on the chip's fill (on `raised` if there is none).
+- C2: `row.selected.ink` keeps 4.5:1 on the selected row's fill (on `ground` if there is none), and `chip.rest.glyph`, when a theme sets it, keeps 3:1 on the chip's fill (on `raised` if there is none). The glyph slot is optional: Mist sets none, so its chip icons take the chip's own ink.
 - C3: when `field.rest.elevation` (and `field.hover.elevation`) is set, one layer must be a solid edge: not inset, `blur` 0, `spread` 1 or more, a colour with no transparency and not `$accent`, and 3:1 against all seven surfaces.
 - C4: a fill with `$accent@N` has to pass C1 with the two extreme accents, which in practice limits N.
+- C5: the kit's own washes. A chip takes `--sel` on hover, and `--press` over `--sel` on press; the selected shell tab takes `--hover` over its fill. A theme cannot set these washes. Light is black at .035 (hover), .06 (sel) and .065 (press); dark is white at .045, .085 and .075. The composite of the wash over the fill is checked: `ink`, `ink2` and `muted` must hold 4.5:1 on it, and the glyph mark 3:1 where the slot has one. `faint` is not checked, because the kit never draws it on these fills. A refusal reads `<mode>: <ink> <hex> on <component>.<state>.fill while hovered|pressed <hex> is N:1, and it needs M:1`, for example `dark: muted #a8a8a8 on chip.rest.fill while hovered #404040 is 4.36:1, and it needs 4.5:1`. A chip-only token such as `x-chip` tunes the chip fill without moving the other fills that share `x-lift`.
 
 **Old shells.** A shell built before this format refuses a format 2 file whole, with `theme.format is not part of a theme file`. It never draws half of it. An old app SDK inside a new shell ignores the look and shows the default.
 
@@ -337,7 +338,7 @@ One row per slot: the component, its state, the slot, the kind of value, and wha
 | `chip` | `rest` | `fill` | `fill` | A chip's background (not a toned or pressed chip). |
 | `chip` | `rest` | `radius` | `radius` | A chip's corners. |
 | `chip` | `rest` | `elevation` | `elevation` | A chip's shadow (the mark `chip-sh`; not a toned or pressed chip). |
-| `chip` | `rest` | `glyph` | `ink` | The colour of a chip's glyph (the mark `chip-glyph`). Checked against the chip fill, 3:1. |
+| `chip` | `rest` | `glyph` | `ink` | The colour of a chip's glyph (the mark `chip-glyph`). Optional, and Mist sets none, so its chip icons take the chip's ink. Checked against the chip fill, 3:1, and under the kit's hover and press washes (C5). |
 | `button` | `rest` | `fill` | `fill` | A plain button's background. |
 | `button` | `rest` | `radius` | `radius` | A button's corners. |
 | `button` | `rest` | `elevation` | `elevation` | A button's shadow at rest. |

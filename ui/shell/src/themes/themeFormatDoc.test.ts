@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { compileLook, LOOK_LIMITS, LOOK_SLOTS } from "@mini/sdk/theme-look";
+import { KIT_WASHES } from "../state/themePack";
 
 const DOC = readFileSync(join(__dirname, "../../../mock/THEME-FORMAT.md"), "utf8");
 const HEADER = "| Component | State | Slot | Kind | What it changes |";
@@ -52,8 +53,17 @@ describe("THEME-FORMAT.md slot table", () => {
   });
 
   it("documents format, scales, components, the marks, the contrast rules and the old-shell refusal", () => {
-    for (const word of ["`format`", "`scales`", "`components`", "`data-look`", "C1:", "C2:", "C3:", "C4:", "theme.format is not part of a theme file"]) expect(DOC, word).toContain(word);
+    for (const word of ["`format`", "`scales`", "`components`", "`data-look`", "C1:", "C2:", "C3:", "C4:", "C5:", "theme.format is not part of a theme file"]) expect(DOC, word).toContain(word);
     for (const mark of new Set(LOOK_SLOTS.flatMap((s) => (s.mark === null ? [] : [s.mark])))) expect(DOC, mark).toContain(`\`${mark}\``);
+  });
+
+  it("documents C5: the kit's washes, the refusal shape, x-chip, and that the glyph slot is optional", () => {
+    const c5 = DOC.split("\n").find((l) => l.startsWith("- C5:")) ?? "";
+    expect(c5).not.toBe("");
+    for (const mode of ["light", "dark"] as const) for (const k of ["hover", "sel", "press"] as const) expect(c5, `${mode} ${k}`).toContain(String(KIT_WASHES[mode][k]).replace(/^0/, ""));
+    for (const part of ["--sel", "--press", "--hover", "while hovered|pressed", "it needs", "x-chip", "faint"]) expect(c5, part).toContain(part);
+    expect(DOC.split("\n").find((l) => l.startsWith("- C2:")) ?? "").toMatch(/optional/);
+    expect(DOC.split("\n").find((l) => l.startsWith("| `chip` | `rest` | `glyph` |")) ?? "").toMatch(/Mist sets none/);
   });
 });
 
