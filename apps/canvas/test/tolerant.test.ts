@@ -1,10 +1,14 @@
 // A shape whose kind this build does not know is opaque: kept whole, drawn as a placeholder when it
-// has a box, hidden when it does not. No such shape can be stored yet, so these docs are hand-built.
+// has a box, hidden when it does not.
+import type { MiniCollab } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
+import { roomOps } from "../src/collab";
 import { duplicateOps } from "../src/connectorOps";
+import { COPY_PREFIX } from "../src/duplicate";
+import { boardOnDevice } from "../src/linkBoard";
 import { colorOfBox } from "../src/graphBoard";
 import {
-  buildTree, drawnOrder, isBox, isDrawn, isKnown, isOpaque, isPlaceholderBox, moveOps, shifted, textOf,
+  buildTree, drawnOrder, isBox, isDrawn, isKnown, isOpaque, isPlaceholderBox, moveOps, removeOps, shifted, textOf, transact, validShape,
   type Doc, type Shape, type ShapeId,
 } from "../src/model";
 import { Layout } from "../src/spatial";
@@ -86,5 +90,59 @@ describe("opaque shapes", () => {
     const doc = new Map([[id("u:1"), OP({ x: 0, y: 0, w: 50, h: 50 })], [id("k:1"), rect({ parent: { id: id("u:1"), pos: "V" } })], [id("k:2"), rect({ parent: { id: id("gone:1"), pos: "W" } })]]) as Doc;
     expect(buildTree(doc).parents.get(id("k:1"))).toBe("root");
     expect(buildTree(doc).parents.get(id("k:2"))).toBe("root");
+  });
+});
+
+/** What tolerant.app.ui.test.tsx seeds its room with (it opens the room with a validator that lets anything in). */
+const OPAQUE_SEED: Record<string, unknown> = {
+  "a:1": rect(),
+  "p:1": { kind: "sparkle", parent: { id: "root", pos: "X" }, x: 200, y: 0, w: 80, h: 40, rot: 0, fill: "neutral", stroke: "neutral", future: { k: [1] } },
+};
+
+describe("opaque shapes in a room", () => {
+  it("the real validShape accepts the seeds the App test uses", () => {
+    for (const [k, v] of Object.entries(OPAQUE_SEED)) expect(validShape(k, v)).toBeNull();
+  });
+
+  it("moving a placeholder keeps every unknown field byte-identical", () => {
+    const ph = { kind: "sparkle", parent: { id: "root", pos: "V" }, x: 10, y: 20, w: 30, h: 40, future: { nested: [1, { a: true }], s: "x" } };
+    const doc: Doc = new Map([[id("p:1"), ph as never]]);
+    const ops = moveOps(new Layout(doc), [id("p:1")], 24, 24, false);
+    expect(ops).toEqual([{ op: "update", id: "p:1", patch: { x: 34, y: 44 } }]);
+    const t = transact(doc, ops), [w] = roomOps(doc, t.doc, [id("p:1")]);
+    expect((w as { value?: unknown }).value).toEqual({ ...ph, x: 34, y: 44 });
+    expect(JSON.stringify((w as { value?: unknown }).value)).toBe(JSON.stringify({ ...ph, x: 34, y: 44 }));
+    expect(validShape("p:1", (w as { value?: unknown }).value)).toBeNull();
+    expect(transact(t.doc, t.inverse).doc.get(id("p:1"))).toEqual(ph);
+  });
+
+  it("deleting a frame removes the opaque children inside it", () => {
+    const doc: Doc = new Map([
+      [id("f:1"), rect({ kind: "frame", fill: "none" })],
+      [id("p:1"), OP({ parent: { id: "f:1", pos: "V" }, x: 1, y: 2, w: 3, h: 4 })],
+      [id("h:1"), OP({ parent: { id: "f:1", pos: "X" } })],
+      [id("a:1"), rect({ parent: { id: "root", pos: "X" } })],
+    ]);
+    for (const [k, v] of doc) expect(validShape(k, v)).toBeNull();
+    const ops = removeOps(doc, buildTree(doc), [id("f:1")]);
+    expect(ops.map((o) => o.id).sort()).toEqual(["f:1", "h:1", "p:1"]);
+    expect(ops.every((o) => o.op === "delete")).toBe(true);
+    expect([...transact(doc, ops).doc.keys()]).toEqual(["a:1"]);
+  });
+
+  it("linkBoard counts a copy holding only an opaque element as present", async () => {
+    const board = `${COPY_PREFIX}abc`;
+    const held = [{ id: "h:1", value: OP(), seq: 1 }, { id: "nope", value: OP(), seq: 1 }];
+    // A room as the SDK hands it over: only the entries its validator lets through.
+    const collab = {
+      room: async (_name: string, opts: { validate: (id: string, value: unknown) => string | null }) => ({
+        entries: () => held.filter((e) => opts.validate(e.id, e.value) === null),
+        arrangement: () => ({}),
+        close: () => {},
+      }),
+    } as unknown as MiniCollab;
+    expect(await boardOnDevice(collab, board)).toBe(true);
+    held.length = 0;
+    expect(await boardOnDevice(collab, board)).toBe(false);
   });
 });

@@ -69,7 +69,9 @@ describe("applyOp", () => {
   it("refuses malformed shapes from the room", () => {
     expect(validShape("a:1", shape())).toBeNull();
     expect(validShape("nope", shape())).toMatch(/id/);
-    expect(validShape("a:1", { ...shape(), kind: "star" })).toMatch(/kind/);
+    // A kind this build does not know is kept (see "a kind this build does not know"); one that is not a name is refused.
+    expect(validShape("a:1", { ...shape(), kind: "star" })).toBeNull();
+    expect(validShape("a:1", { ...shape(), kind: 7 })).toMatch(/kind/);
     expect(validShape("a:1", { ...shape(), parent: { id: "root", pos: "" } })).toMatch(/parent/);
     expect(validShape("a:1", { ...shape(), x: Number.NaN })).toMatch(/geometry/);
     expect(validShape("a:1", { ...shape(), fill: "#ff0000" })).toMatch(/fill/);
@@ -268,5 +270,29 @@ describe("coordinates relative to the parent frame", () => {
     expect(origin(resized, "n:1")).toEqual([310, 270]);
     resized.update(applyOp(resized.doc, { op: "update", id: "f:1", patch: { x: 0, y: 0 } }));
     expect(origin(resized, "n:1")).toEqual([210, 170]);
+  });
+});
+
+describe("a kind this build does not know", () => {
+  const ok = { id: "root", pos: "V" };
+  it("is accepted on its envelope alone: an id, a non-empty kind and a parent", () => {
+    expect(validShape("a:1", { kind: "sparkle", parent: ok })).toBeNull();
+    expect(validShape("a:1", { kind: "sparkle", parent: { id: "f:1", pos: "V" }, x: "left", fill: 7, anything: [null] })).toBeNull();
+    // A name every object has is a kind like any other, not one of ours.
+    for (const kind of ["constructor", "toString", "__proto__", "hasOwnProperty"]) expect(validShape("a:1", { kind, parent: ok })).toBeNull();
+  });
+  it.each([null, [], "x", {}, { kind: 5, parent: ok }, { kind: "", parent: ok }, { parent: ok }])("still refuses %j as it did", (v) => {
+    expect(validShape("a:1", v)).toBe(v && typeof v === "object" && !Array.isArray(v) ? "unknown shape kind" : "a shape is an object");
+  });
+  it.each([{ kind: "sparkle" }, { kind: "sparkle", parent: null }, { kind: "sparkle", parent: { id: "bad id", pos: "V" } }, { kind: "sparkle", parent: { id: "root", pos: "" } }, { kind: "sparkle", parent: { id: "root" } }])("still refuses %j for its parent", (v) => {
+    expect(validShape("a:1", v)).toBe("the parent is {id, pos}");
+  });
+  it("is refused under an id that is not a shape's", () => {
+    expect(validShape("not an id", { kind: "sparkle", parent: ok })).toBe("a shape id is <client>:<counter>");
+  });
+  it("leaves a known kind every check it had", () => {
+    expect(validShape("a:1", shape({ fill: "plaid" as never }))).toBe("unknown fill");
+    expect(validShape("a:1", shape({ w: -1 }))).toBe("the geometry is not numbers");
+    expect(validShape("a:1", { kind: "connector", parent: ok, from: { x: 0, y: 0 }, to: { x: 9, y: 9 }, route: "straight", fromHead: "none", toHead: "arrow", stroke: "neutral", x: 4 })).toBe("a connector has no x");
   });
 });

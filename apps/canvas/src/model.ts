@@ -170,9 +170,12 @@ export function validShape(id: string, value: unknown): string | null {
   if (!isShapeId(id)) return "a shape id is <client>:<counter>";
   const s = value as Partial<BoxShape> | null;
   if (!s || typeof s !== "object" || Array.isArray(s)) return "a shape is an object";
-  if (!SHAPE_KINDS.includes(s.kind as ShapeKind)) return "unknown shape kind";
+  const kind: unknown = s.kind;
+  if (typeof kind !== "string" || !kind) return "unknown shape kind";
   const p = s.parent;
   if (!p || typeof p !== "object" || !(p.id === "root" || isShapeId(p.id)) || !validPos(p.pos)) return "the parent is {id, pos}";
+  // A kind this build does not know is kept on its envelope alone: its other fields belong to the build that wrote it.
+  if (!isKnownKind(kind)) return null;
   if ((s.kind as ShapeKind) === "connector") return validConnector(id, s as Record<string, unknown>);
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";

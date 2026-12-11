@@ -1,5 +1,6 @@
-// Pins what the document model does today, before it learns to keep shapes it does not know: an unknown kind is
-// refused, and a field this build does not know rides along through every path that copies a shape.
+// Pins what the document model did before it learned to keep shapes it does not know, and the one thing that changed
+// when it did: an unknown kind with a good envelope is accepted. A field this build does not know rides along through
+// every path that copies a shape, then as now.
 import { describe, expect, it } from "vitest";
 import { roomOps } from "../src/collab";
 import { duplicateOps } from "../src/connectorOps";
@@ -13,9 +14,8 @@ const extra = { nested: [1, { a: true }], s: "x" };
 const withExtra = (): Map<ShapeId, Shape> => new Map([[A, { ...rect(), futureField: extra } as Shape]]);
 const futureField = (s: unknown) => (s as { futureField?: unknown } | undefined)?.futureField;
 
-/** Values `validShape` refuses today, one per rule the frozen copy has to agree on. */
+/** Values `validShape` refuses, one per rule the frozen copy has to agree on. An unknown kind is no longer among them. */
 const REFUSED: [string, unknown][] = [
-  ["a:1", { kind: "sparkle", parent: { id: "root", pos: "V" } }],
   ["not an id", rect()],
   ["a:1", null],
   ["a:1", []],
@@ -32,8 +32,10 @@ const REFUSED: [string, unknown][] = [
 ];
 
 describe("the document model today", () => {
-  it("refuses an unknown shape kind today", () => {
-    expect(validShape("a:1", { kind: "sparkle", parent: { id: "root", pos: "V" } })).toBe("unknown shape kind");
+  it("accepts an unknown kind with a good envelope", () => {
+    expect(validShape("a:1", { kind: "sparkle", parent: { id: "root", pos: "V" } })).toBeNull();
+    // The one place the two part: the build before this one refused it.
+    expect(tolerantBaselineValidShape("a:1", { kind: "sparkle", parent: { id: "root", pos: "V" } })).toBe("unknown shape kind");
   });
 
   it("keeps an unknown extra field through transact, inverse and roomOps", () => {
