@@ -280,7 +280,7 @@ describe("Trash", () => {
     await mount();
     const input = host.querySelector("textarea");
     if (!input) throw new Error("Missing Notes editor");
-    await act(() => { input.value = PLAN_TEXT + "\nNew words"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { input.value = `${PLAN_TEXT}\nNew words`; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click(buttons(/^Delete note$/)[0]);
     await act(() => { buttons(/^Delete$/)[0]?.click(); });
     await vi.waitFor(() => expect(apiMocks.update).toHaveBeenCalledTimes(1));
