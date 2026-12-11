@@ -27,7 +27,7 @@ import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sideba
 import { wireGravity } from "../state/gravity";
 import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
@@ -98,7 +98,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuSep />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
-      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeThisWindow(); }}>Close window</MenuItem>
+      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
 }

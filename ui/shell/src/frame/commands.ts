@@ -52,7 +52,7 @@ import { ARRANGEMENT_PRESETS, applyArrangement, applySavedLayout, layoutHint, op
 import { toggleRuntimeSidebar } from "../state/sidebar";
 import { notifyView } from "./appCommand";
 import { openRuntimeSwitcher } from "./RuntimeSwitcher";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { openUrl } from "../state/openUrl";
 import { contexts, openWorkspaceSearch, switchContext } from "../state/store";
 import { focusFrontView } from "./focusReturn";
@@ -144,7 +144,7 @@ export const COMMANDS: Record<string, () => void> = {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.closeTab");
     else if (f) closeView(f.id);
-    else closeThisWindow();
+    else closeMainWindow();
   },
   reloadView: () => {
     const f = focused.value ?? layout.value.items.find((i) => i.slot !== "sidebar-panel");
@@ -156,7 +156,7 @@ export const COMMANDS: Record<string, () => void> = {
     if (f?.appId === "dev.mini.browser") notifyView(f.id, "browser.inspect");
   },
   /** Close (the main window: hide) this window (⇧⌘W). */
-  closeWindow: () => closeThisWindow(),
+  closeWindow: () => closeMainWindow(),
   lockMini: () => {
     void api.dpLock("manual").then((st) => { protection.value = st; }).catch((e) => failToast(e));
   },
