@@ -644,6 +644,39 @@ async function compareOrders(left: string, right: string, revision = "1") {
   await click("Compare selected revisions");
 }
 
+it("waits for the new Portal revision selection before comparing work orders", async () => {
+  const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
+  fx.request.mockImplementation(async (_account, method, path: string) => {
+    expect(method).toBe("GET");
+    if (path.endsWith("/work-orders")) return { sent: [first, second], received: [] };
+    if (path.includes("/recommendation-comparison?")) return {};
+    const id = path.split("/")[2];
+    const base = timeline(id, `${id}-submitted`);
+    const event = { ...base.events[0], step: "delivery_submitted", certainty: "recorded" };
+    return { ...base, events: [event, { ...event, id: `${id}-second`, revision: 2 }] };
+  });
+  await show();
+  await click("Compare recommendations");
+  await choose("First work order", "a");
+  await choose("Second work order", "b");
+  await choose("First revision", "1");
+  await choose("Second revision", "1");
+  const revision = need(root.querySelector<HTMLSelectElement>('select[aria-label="Second revision"]'), "second revision");
+  const compare = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare selected revisions"), "Compare");
+  expect(compare.disabled).toBe(false);
+  await act(async () => {
+    revision.value = "2";
+    revision.dispatchEvent(new Event("change", { bubbles: true }));
+    compare.click();
+  });
+  const comparisons = () => fx.request.mock.calls.filter(([, , path]) => String(path).includes("/recommendation-comparison?"));
+  expect(comparisons()).toEqual([]);
+  await click("Compare selected revisions");
+  await vi.waitFor(() => expect(comparisons()).toEqual([
+    ["fixture", "GET", "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=2", undefined],
+  ]));
+});
+
 it("compares only explicit revisions, labels historical text, and clears it when a selection changes", async () => {
   const first = row("a", "Returns"), second = { ...row("b", "Returns"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
