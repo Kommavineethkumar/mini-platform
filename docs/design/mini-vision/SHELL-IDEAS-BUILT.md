@@ -4510,3 +4510,41 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
   out of scope). Connectors run between layers; a dependency that skips a layer is named in its box's Waits line, not
   drawn as its own arrow. The view choice is not remembered between openings. Not looked at in a running Mini window.
   BUILD.md's two rows still say Partial.
+
+## Flows SHL-30, TAB-05 and VOI-16: the sidebar as a sheet in a narrow window, Make a stack, and the locked widget note (`shell.html#flow=SHL-30`, `sidebar.html#flow=TAB-05`, `command.html#flow=VOI-16`; on by default, no Labs entry)
+
+- What was there on main: BUILD.md's SHL-30 row was stale. Under 800 px (`NARROW_W`, state/packLayout.ts) `sidebarMode`
+  is already "hidden" and the top band's sidebar button, Mod+\ and the palette open it as the `sidebarSheet`; Escape and the
+  scrim close it and `useFocusScope` takes focus in and back; panes cap at one under 1100 px (`maxPanesFor`). What was
+  missing: the sheet stayed open over the rail when the window widened past 800 px, the button did not say the sheet was
+  open, and no test held the flow. TAB-05: a stack is a Browser tab group; the row menu offered "Add to new group" ("Group
+  N" around one tab), "Move to …" and "Remove from group"; Kin's "Stack N tabs" (labs.kin) groups a pulled thread under a
+  name the Browser picks. No way to name a stack or pick its tabs, and no multi-selection in the sidebar. VOI-16: widgets on
+  the lock screen were inert and said nothing when pressed; the shell's toasts sit under the lock screen, inert.
+- Built, SHL-30: crossing from narrow to 800 px or wider puts a sheet left open away (a pointer peek keeps its own rules),
+  so the sidebar is back at the side as the rail; the top band's button carries `aria-expanded` while the sidebar is hidden.
+- Built, TAB-05: Cmd- or Ctrl-click on a Browser tab a stack may take (open, not private, pinned, grouped or agent-driven)
+  picks it instead of opening it (an outline, and ", picked" in its label); a plain click or Escape on a row lets the picks
+  go. The row menu offers "Make a stack…" or, on one of two or more picked rows, "Make a stack of N tabs…". The dialog asks
+  for the name, prefilled and selected (the site the tabs share, else "Stack N"), and lists the tabs to tick, the picked
+  ones ticked (at most 15). The Browser's new `sidebar.action {action: "stack:make", with, name}` puts them in one new group
+  under that name through the same `createGroup` / `setGroup` actions as Kin's stack and answers its id; the toast "Made the
+  stack "Reading" with 2 tabs." offers Undo for ten seconds through the existing `kin:unstack:<groupId>`, which acts only
+  while the stack still holds exactly those tabs. Only tab ids and the name cross to the Browser.
+- Built, VOI-16: a press on a widget on the lock screen shows "Locked: unlock Mini to open anything here." in a note on the
+  lock screen itself (a polite live region), once per burst of presses (presses under 1.5 s apart are one burst); it goes
+  after 3 s. Nothing on a widget became pressable.
+- Auto-lock default (not changed): the host's `auto_lock` (crates/mini-host/src/protect.rs) answers `idleMinutes: 0` (no
+  idle lock) by default, and lock on sleep is on only when Mini has no OS keystore slot (passphrase only). The vision's
+  5 minutes is not the default.
+- On by default: all three work fully in the web UI and the Browser, need nothing from the Rust host, send nothing new off
+  the device and give the agent nothing new.
+- Code: ui/shell/src/frame/narrowSheet.ts, frame/Frame.tsx, frame/TopBand.tsx; state/makeStack.ts,
+  frame/sidebar/MakeStack.tsx, frame/sidebar/rows.tsx, frame/FrameOverlays.tsx, sidebar.css;
+  apps/browser/src/core/sidebar.ts (`MAKE_STACK_ACTION`, `groupPlan`); state/lockWidgets.ts (`pressLockedWidget`,
+  `startsBurst`), frame/LockWidgets.tsx, frame/lockWidgets.css.
+- Tests: ui/shell/src/frame/narrowSheet.ui.test.ts, state/makeStack.test.ts, frame/sidebar/makeStack.ui.test.ts,
+  frame/lockPress.ui.test.ts; apps/browser/src/core/makeStack.test.ts.
+- Left: the vision's swipe to open the sheet and its colour or emoji for a new stack are not built (the Browser picks the
+  group's colour); renaming a stack in place still has no sidebar command. Picking works in the rows drawn by the shared
+  `EntryRow`; rows a layout draws its own way (a pile's header, Thread's own rows) do not pick. Not looked at in a running Mini window. BUILD.md's three rows still say Partial.
