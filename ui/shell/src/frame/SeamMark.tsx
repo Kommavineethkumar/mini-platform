@@ -52,6 +52,12 @@
 // (`cable.undo` to the pane it went into, the words kept by the cable store as before). Either Undo, here or in the cable's
 // list, marks the row "Taken back out"; a refusal shows the app's reason beside the row. Unplugging the cable, or Patch
 // cables going off, forgets its list, and the row then offers no Undo (what crossed stays where it landed).
+//
+// Every seam a crossing went over (round forty-eight): a crossing between panes that are not neighbours (left and right of
+// three columns, or the first column's dock and the second column) is on each divider between them. Its row names both
+// ends ("Link dropped from Browser into Notes") and the line names every pane that crossed by side ("Browser and Editor →
+// Notes"); Go to where it came from, Undo and Take the change work as for any row. A screen reader hears it once: the
+// marks it is on say the same sentence under one key.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
@@ -60,7 +66,7 @@ import { crossings as cableCrossings, undoCrossing as undoCableCrossing } from "
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
-  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
+  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, crossedFar, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineBoth, rowLineFrom, sessionLine, spanLedgerLine,
   type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
 } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
@@ -167,8 +173,14 @@ interface SeamWords { between: string; line: string; nameOf: (pane: string) => s
 
 function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: string, names: Readonly<Record<string, string>>, at: string, shown: readonly ShownPane[]): SeamWords {
   const dock = "edge" in seam;
-  const nameOf = dock ? (pane: string) => names[pane] ?? "a pane" : (pane: string) => (pane === (seam as DividerSeam).left ? leftName : rightName);
-  const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source)) : (r: LedgerRow) => rowLine(r, leftName, rightName);
+  const div = seam as DividerSeam;
+  // A divider names its two neighbours as given; a pane further off (a crossing that went over it) by `names`.
+  const nameOf = dock ? (pane: string) => names[pane] ?? "a pane"
+    : (pane: string) => (pane === div.left ? leftName : pane === div.right ? rightName : names[pane] ?? "a pane");
+  // Between the two neighbours a row names the side it came from; between panes further apart, both ends.
+  const near = (r: LedgerRow) => (r.source === div.left && r.target === div.right) || (r.source === div.right && r.target === div.left);
+  const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source))
+    : (r: LedgerRow) => (near(r) ? rowLine(r, leftName, rightName) : rowLineBoth(r, nameOf(r.source), nameOf(r.target)));
   // The Agent's own crossings say what it did in the other pane's app, by that app's title for the action.
   const agentRow = (r: LedgerRow) => {
     if (r.content === "carry") return carryRowLine(r, nameOf(r.source), nameOf(r.target), actionTitleIn(shown, r.source, r.readAction), actionTitleIn(shown, r.target, r.action));
@@ -176,19 +188,21 @@ function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: stri
     return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action));
   };
   const rowOf = (r: LedgerRow) => (r.kind === "agent" ? agentRow(r) : plainRow(r));
-  const heardOf = (r: LedgerRow) => (r.kind === "agent" ? `${agentRow(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
+  const heardOf = (r: LedgerRow) => (r.kind === "agent" || (!dock && !near(r)) ? `${rowOf(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
   if (dock) {
     const d = seam as DockSeam;
     const dockName = nameOf(d.dock);
     const withNames = d.with.map(nameOf);
     return { between: `${dockName} and ${namesLine(withNames)}`, line: dockLedgerLine(d, dockName, withNames, at), nameOf, rowOf, heardOf };
   }
-  return { between: `${leftName} and ${rightName}`, line: ledgerLine(seam as DividerSeam, leftName, rightName, at), nameOf, rowOf, heardOf };
+  // Something went over this divider between panes further apart: the line names every pane that crossed it, by side.
+  const line = crossedFar(div) ? spanLedgerLine(div, nameOf, at) : ledgerLine(div, leftName, rightName, at);
+  return { between: `${leftName} and ${rightName}`, line, nameOf, rowOf, heardOf };
 }
 
 export function SeamMark({ seam, leftName = "", rightName = "", names = {}, style, shown = [] }: {
   seam: DividerSeam | DockSeam; leftName?: string; rightName?: string;
-  /** The dock's edge only: what to call each pane at it, by layout item (`dockNames`). */
+  /** What to call each pane by layout item: at the dock's edge, every pane there (`dockNames`); on a divider, panes beyond its two neighbours (`paneNames`). */
   names?: Readonly<Record<string, string>>;
   style: Record<string, string | number>; shown?: readonly ShownPane[];
 }) {
