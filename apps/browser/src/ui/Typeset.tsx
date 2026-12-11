@@ -23,7 +23,7 @@ import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount
 import { readerFinder, type FindResult } from "../typesetFind";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
-import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar } from "./Highlights";
+import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import type { ReaderPrefs, ReaderZoom } from "./Reader";
 
 type Marks = ReturnType<typeof marksByBlock>;
@@ -43,7 +43,7 @@ export interface TypesetProps {
   /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
   zoom?: ReaderZoom;
   /** The tab in front, for what Kin knows about the page on the rail (Highlights.tsx `RailProps.tab`). */
-  tab?: { id: string; private?: boolean; agent?: boolean };
+  tab?: RailTab;
 }
 
 /** The width of `ref`'s element, kept up to date as the pane resizes (0 until it is measured, or where nothing measures). */
