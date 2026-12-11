@@ -178,6 +178,29 @@ it("does not create an event while Enter confirms composed text or is held", asy
   expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
 });
 
+it("does not create a shared event from the footer before text composition finishes", async () => {
+  const onSave = vi.fn(async () => {});
+  await show({ onSave });
+  const draft = title();
+  const compose = (type: string) => draft.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
+  const enter = (value: string) => {
+    draft.value = value;
+    draft.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await act(() => {
+    compose("compositionstart");
+    enter("設計");
+    button("Create event").click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  await act(() => {
+    compose("compositionend");
+    enter("設計レビュー");
+    button("Create event").click();
+  });
+  expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ title: "設計レビュー" }), "everyone");
+});
+
 it("creates only a private event when Only me and Create are clicked before repaint", async () => {
   const onSave = vi.fn<EventDialogProps["onSave"]>(async () => {});
   await show({ onSave, initial: { ...newDraft(new Date(2026, 11, 8, 10).getTime()), title: "Public draft text", live: true } });
