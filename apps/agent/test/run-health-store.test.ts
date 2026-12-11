@@ -528,6 +528,26 @@ describe("deleting a chat removes its run-health records", () => {
     expect(await ringIds(kv)).toEqual(["r1", "r2"]);
   });
 
+  it("deleting a filed bot chat removes its runs' stamps, ring rows and ids, and keeps the live bot's Issues and runs", async () => {
+    const { kv, store } = await setup();
+    await store.modifyConversation("b1", (c) => { c.items = [{ kind: "user", id: "u1", text: SECRET, at: 10 }, { kind: "run", id: "i_r1", runId: "r1", at: 20 }]; });
+    const runs = [run("r1", "b1", { startedAt: 1000 }), run("r2", "b1", { startedAt: 1100 })];
+    for (const r of runs) await store.saveRun(r);
+    for (const r of runs) expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issueOf("bot:b1", ["r1", "r2"]), issueOf("chats", ["r1", "q1"], { fp: "chats|run_failed|unknown" })] });
+    const filed = await store.startBotFresh("b1");
+    if (!filed.ok) throw new Error(filed.reason);
+    await store.modifyConversation("b1", (c) => { c.items = [{ kind: "run", id: "i_r2", runId: "r2", at: 50 }]; c.lastRunId = "r2"; });
+
+    expect(await store.deleteBotPastChat("b1", filed.past.id)).toBe(true);
+
+    expect(stampKeys(kv)).toEqual(["runstamp:r2"]);
+    expect(await ringIds(kv)).toEqual(["r2"]);
+    const issues = (await readIssues(kv)).issues;
+    expect(issues.find((i) => i.subject === "bot:b1")?.runIds).toEqual(["r2"]);
+    expect(issues.find((i) => i.subject === "chats")?.runIds).toEqual(["q1"]);
+  });
+
   it("a malformed ring and book still let the deletion through", async () => {
     const { kv, store } = await setup();
     await store.saveRun(run("r1", "b1"));

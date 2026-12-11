@@ -2037,20 +2037,20 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
-    await this.removeRunHealth(id, runs);
+    await this.removeRunHealth(runs, `bot:${id}`);
   }
 
   /**
    * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
-   * rows, the Issues of the chat when it is a bot, and the runs' ids in other Issues (the `chats` ones). Last, and never
-   * fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps its ring and book
-   * (a row ages out; the stamps, the records that count, go anyway).
+   * rows, the Issues of the chat when it is a bot (`subject`), and the runs' ids in other Issues (the `chats` ones). With no
+   * `subject` (a filed chat of a bot that lives on) the bot's own Issues stay, and only the deleted runs' ids leave them.
+   * Last, and never fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps
+   * its ring and book (a row ages out; the stamps, the records that count, go anyway).
    */
-  private async removeRunHealth(id: string, runs: Set<string>): Promise<void> {
+  private async removeRunHealth(runs: Set<string>, subject?: string): Promise<void> {
     for (const rid of runs) {
       try { await this.kv.delete?.(runStampKey(rid)); } catch { /* the 30-day sweep takes it */ }
     }
-    const subject = `bot:${id}`;
     try {
       await updateKvAtomic<Ring>(this.kv, RING_KEY, (cur) => {
         const ring = ringOf(cur);
@@ -2355,6 +2355,7 @@ export class AgentStore {
         }
         if ((await this.rawRuns()).some((r) => runs.has(r.id))) await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => !runs.has(r.id)));
         await this.unregisterRuns(id, runs);
+        await this.removeRunHealth(runs);
         await this.deleteKey(K.botPastChat(id, pastId));
       }
       await this.updateIndex<BotPastChatSummary>(K.botPast(id), (list) => list.filter((p) => p.id !== pastId));
