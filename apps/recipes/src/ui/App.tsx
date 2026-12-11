@@ -53,7 +53,7 @@ export function App() {
       mini.ui.toast(`Restored “${d.routine.label}”`);
       setTab("routines");
     } catch (e) {
-      mini.ui.toast(`Could not restore “${d.routine.label}”: ${explain(e)}`);
+      mini.ui.toastError(`Could not restore “${d.routine.label}”: ${explain(e)}`);
     }
     await refresh.current();
   };
