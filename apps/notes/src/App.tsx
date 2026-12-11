@@ -9,7 +9,8 @@ import { ConflictBanner, type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
 import { Markdown } from "./markdown";
 import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
-import { readSpotPosition, showSpot } from "./placeView";
+import { caretTop, readSpotPosition, showSpot } from "./placeView";
+import { lightPlace, placeLights } from "./placeLight";
 import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
@@ -26,7 +27,7 @@ import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, li
 import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
 import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
-import { useGravityFront } from "./gravityFront";
+import { gravityLab, useGravityFront } from "./gravityFront";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -645,7 +646,7 @@ export function App() {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
     const text = draftRef.current;
     const at = readSpotPosition(text, taRef.current, previewRef.current);
-    const spot = spotAt(text, at.pos, at.end);
+    const spot = spotAt(text, at.pos, at.end, Date.now(), at.view === true);
     try { await mini.kv.set(spotKey(id), spot, workspace.current); return spot; } catch { return null; }
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
@@ -691,10 +692,12 @@ export function App() {
       const text = draftRef.current;
       const r = resolveSpot(text, spot);
       showSpot(text, r.pos, r.end, taRef.current, previewRef.current);
+      // Gravity (labs): "you land exactly there, with the paragraph lit" (placeLight.ts). Only shows, and only for a spot found by its words.
+      const lit = gravityLab.on && placeLights(r, spot) && lightPlace(text, r.pos, r.end, taRef.current, previewRef.current, caretTop);
       const note = spotNote(r, spot);
       if (note) { mini.ui.toast(note); announce(note); }
       if (r.found === "moved") void republishPlace(id, moreId ? undefined : "moved", places);
-      return { done: true, found: r.found };
+      return lit ? { done: true, found: r.found, lit: true } : { done: true, found: r.found };
     }
     if (!keepsSpots()) throw new Error("Notes keeps places only for notes in your own workspace.");
     if (action === "addPlace") {
@@ -708,7 +711,7 @@ export function App() {
       if (more.length >= MAX_MORE_PLACES) throw new Error(`This note already keeps ${MAX_MORE_PLACES + 1} places. Forget one to keep another.`);
       const text = draftRef.current;
       const at = readSpotPosition(text, taRef.current, previewRef.current);
-      const spot = spotAt(text, at.pos, at.end);
+      const spot = spotAt(text, at.pos, at.end, Date.now(), at.view === true);
       if (sameSpot(spot, first) || more.some((p) => sameSpot(spot, p.spot))) {
         const same = "This note already keeps a place here.";
         mini.ui.toast(same); announce(same);

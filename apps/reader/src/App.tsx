@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
 import { Button, Icon, inShell, Kbd, Spinner, Toggle } from "@mini/kit";
-import { api, explain } from "./api";
+import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
 import { cleanPrefs, DEFAULT_PREFS, effectiveMode, effectiveView, FONT_STEP, nextLineHeight, ZOOM_MAX, ZOOM_MIN, type DocRecord, type Prefs } from "./core";
@@ -13,6 +13,7 @@ import { chapterAt, citation, searchModel, type SearchHit } from "./reading/quer
 import { Reflow, reflowPageAt, useReflowScroll } from "./Reflow";
 import { ariaKeys, matchKey, shownKeys, type CommandId } from "./keys";
 import { ReaderSession } from "./session";
+import { blockIdAt, blockOrdinal, DocRefs, placeSeams, readerPlace, SEAM_GONE, seamTarget, selectionSpot } from "./seams";
 import { usePlaces } from "./usePlaces";
 import type { ActiveReview, ProjectChoice } from "./ReviewPanel";
 import { explainReview, fetchRevision, locate, pageTexts, ReviewClient, reviewTarget, type Note, type ReviewRef, type ReviewView } from "./review";
@@ -251,6 +252,18 @@ export function App() {
   // ---- boot: preferences, library, theme, size, params -------------------------------------------------------
   /** The pins (set below, every render): a hand-off that named its source tells them where the PDF came from. */
   const placesRef = useRef<ReturnType<typeof usePlaces> | null>(null);
+  /** Living seams: session ids for the PDFs a copy or drag here came from (seams.ts), in this frame's memory only. */
+  const docRefs = useRef(new DocRefs());
+  // Living seams: a copy or drag names the PDF in front by its session id and the page (and paragraph) the selection
+  // starts on, never the words or the path. Asked at each copy or drag start; a PDF with no workspace path names nothing.
+  useEffect(() => placeSeams(() => {
+    const st = session.state;
+    if (st.status !== "ready" || !st.path) return null;
+    let at: ReturnType<typeof selectionSpot> = null;
+    try { at = selectionSpot(rootRef.current, window.getSelection()); } catch { at = null; }
+    const page = at?.page ?? st.page;
+    return readerPlace({ path: st.path, page, block: blockOrdinal(st.model ?? st.preview, at?.blockId, page) }, docRefs.current, activeContext());
+  }), []);
   useEffect(() => {
     void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
     void api.library().then((r) => setRecent(r.documents)).catch(() => {});
@@ -259,6 +272,17 @@ export function App() {
     const ro = new ResizeObserver(([e]) => { setWidth(Math.round(e?.contentRect.width ?? 0)); setHeight(Math.round(e?.contentRect.height ?? 0)); });
     if (rootRef.current) ro.observe(rootRef.current);
     const openParams = (p: unknown) => {
+      // Living seams (labs): "Go to where it came from" hands back the place a copy here was lifted from, `{ docRef, page }`.
+      const back = seamTarget(p, docRefs.current, activeContext(), sameWorkspace);
+      if (back === "gone") { mini.ui.toast?.(SEAM_GONE); return; }
+      if (back) {
+        // The paragraph is known only while that PDF is the one open here; otherwise the page is as close as it gets.
+        const st = session.state;
+        const id = st.path === back.path ? blockIdAt(st.model ?? st.preview, back.page, back.block) : undefined;
+        if (id) blockTarget.current = id;
+        void session.openPath(back.path, back.page).catch((e) => setNotice(explain(e)));
+        return;
+      }
       const ref = reviewTarget(p);
       if (ref) { void openReview(ref); return; }
       const target = openTarget(p);

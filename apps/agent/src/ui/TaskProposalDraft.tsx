@@ -77,7 +77,7 @@ async function draftWithModel(mini: Services, params: unknown, review: Review, m
 
 export function TaskProposalDraft({ mini, params }: { mini: Services; params: unknown }) {
   const issue = useRef(0);
-  const lock = useRef(false);
+  const lock = useRef<number>();
   const [review, setReview] = useState<Review>();
   const [draft, paintDraft] = useState<Draft>();
   const currentDraft = useRef<Draft>();
@@ -111,10 +111,10 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     return () => { issue.current++; off(); };
   }, [mini, params]);
 
+  const token = issue.current;
   const run = async (work: (current: () => void) => Promise<void>) => {
-    if (lock.current) return;
-    lock.current = true;
-    const token = issue.current;
+    if (token !== issue.current || lock.current === token) return;
+    lock.current = token;
     const current = () => {
       if (token !== issue.current) throw new Error("The active project changed.");
       scope(mini, params);
@@ -122,7 +122,10 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     setBusy(true); setError("");
     try { current(); await work(current); }
     catch (e) { if (token === issue.current) setError(e instanceof Error ? e.message : "Portal did not confirm the operation."); }
-    finally { lock.current = false; if (token === issue.current) setBusy(false); }
+    finally {
+      if (lock.current === token) lock.current = undefined;
+      if (token === issue.current) setBusy(false);
+    }
   };
 
   const choose = () => run(async current => {

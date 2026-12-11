@@ -283,7 +283,7 @@ export function App() {
   const versions = useVersionsRoom(collab, copyBoard ? null : room, reviewOn);
   const vs = useCollabRoom<Version, never>(versions.room);
   const made = useMemo(() => byFrame(vs.entries), [vs.entries]);
-  const nextVersion = useNextVersion((action, input) => mini.call(action, input));
+  const nextVersion = useNextVersion((action, input) => mini.call(action, input), room);
   // Pins as places (place.ts): the boards pinned in this workspace, for the toolbar's Pin button.
   const [pinnedKeys, setPinnedKeys] = useState<ReadonlySet<string>>(() => new Set());
   /** Place changes run one at a time, so two presses never read and write the kept places over each other. */
@@ -1372,20 +1372,21 @@ export function App() {
   };
 
   const draftNextVersion = (frame: ShapeId) => {
+    if (!room || roomRef.current !== room || room.status === "closed") return;
     const brief = versionBrief(store.current.doc, store.current.tree, frame, views);
     if (!brief) { setToast("This frame has no open comments for Mini to answer."); return; }
     nextVersion.start(brief, () => store.current.doc);
   };
   const placeNextVersion = async () => {
     const d = nextVersion.draft;
-    if (d?.status !== "ready") return;
+    if (d?.status !== "ready" || !room || roomRef.current !== room || room.status === "closed") return;
     const { doc, tree } = store.current;
     const r = await nextVersion.place(d, () => placeVersion({
       doc, tree, proposal: d.proposal, me, now: Date.now(), round: roundOf(made, d.frame), count: doc.size,
       nextId: () => `${client.current.id}:${++client.current.n}` as ShapeId, commit: (ops) => commit(ops),
       versions: versions.room, feedback: feedback.room,
     }));
-    if (!r) return;
+    if (!r || roomRef.current !== room) return;
     if ("frame" in r) showFrame(r.frame);
     if (r.problem) setToast(r.problem);
   };

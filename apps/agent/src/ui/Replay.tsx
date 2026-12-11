@@ -230,6 +230,8 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   // The last step take-back (Take back this step, Rewind files to here, or through an app), kept with the chat: its
   // Undo outlasts closing the world view and a reload, until a message is sent. Only while the lab is on.
   const step = lab ? c.replayStepUndoReady() : undefined;
+  // Earlier take-backs since the last message wait below it, newest first; each comes up here once the newer one is undone.
+  const earlier = step ? c.replayStepUndoEarlier() : 0;
   // What the next message tells the agent about files and steps taken back (core/replay-tell.ts), shown before it goes so
   // the person knows the agent hears of it. Putting this away only hides it here: the agent is still told.
   const [hidTell, setHidTell] = useState<string | undefined>(undefined);
@@ -247,7 +249,7 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
     ...(step ? [{
       id: `replay-step-${step.id}`, icon: "history", kind: "agent" as const,
       text: `${stepUndoHeadline(step)} in turn ${step.turn}`,
-      sub: `${stepUndoSub(step)}${told}`,
+      sub: `${stepUndoSub(step, earlier)}${told}`,
       actions: [{ label: "Undo", kind: "primary" as const, run: async () => {
         const line = await c.replayUndoStepFromNote();
         setNote({ id: Date.now(), text: line });

@@ -156,12 +156,44 @@ it("places one frame and one receipt when the same reviewed draft is submitted t
   await act(() => { render(<Harness />, el); });
   await act(async () => { button(el, "Draft next version")?.click(); });
   await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
-  const place = button(el, "Place beside Sign up") as HTMLButtonElement;
+  const place = button(el, "Place beside Sign up");
+  expect(place).toBeTruthy();
+  if (!place) return;
   await act(() => { place.click(); place.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
   expect(receipt).toHaveBeenCalledTimes(1);
   await act(() => { place.click(); });
   expect(write).toHaveBeenCalledTimes(1);
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+});
+
+it("does not show a delayed Agent draft from another board even when the frame ID matches", async () => {
+  const oldBoard = {}, newBoard = {};
+  const finish: ((answer: unknown) => void)[] = [];
+  const call = vi.fn(() => new Promise<unknown>(resolve => { finish.push(resolve); }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness({ board }: { board: object }) {
+    const next = useNextVersion(call, board);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={next.placing} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div"); host = el; document.body.append(el);
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  await act(() => { button(el, "Draft next version")?.click(); });
+  await act(() => { render(<Harness board={newBoard} />, el); });
+  expect(button(el, "Draft next version")?.disabled).toBe(false);
+  await act(async () => { finish[0]?.({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  expect(el.textContent).not.toContain("Old board answer");
+  expect(button(el, "Place beside Sign up")).toBeUndefined();
+  await act(() => { button(el, "Draft next version")?.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish[1]?.({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("New board answer"));
+  await act(() => { render(<Harness board={oldBoard} />, el); });
+  expect(el.textContent).not.toContain("New board answer");
   expect(button(el, "Place beside Sign up")).toBeUndefined();
 });

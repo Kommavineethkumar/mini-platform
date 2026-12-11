@@ -77,7 +77,17 @@ export interface Snapshot {
    */
   marksKept?: true;
 }
-export interface IndexRow { k: string; seen: number; size: number }
+export interface IndexRow {
+  k: string;
+  seen: number;
+  size: number;
+  /**
+   * When the person's visit the kept reading came from was (the newest visit to the page in its profile that History held when the
+   * page was read). History deleting that visit, even with an older one left, takes the page's text with it (core/lookAgainHistoryTie.ts).
+   * Absent: no visit was found (an older index, a list that could not be read).
+   */
+  v?: number;
+}
 export interface Index { v: 1; rows: IndexRow[] }
 export interface Limits { keepMs: number; maxPages: number; maxTotalChars: number; maxTextChars: number }
 export const DEFAULT_LIMITS: Limits = { keepMs: KEEP_MS, maxPages: MAX_PAGES, maxTotalChars: MAX_TOTAL_CHARS, maxTextChars: MAX_TEXT_CHARS };
@@ -276,7 +286,9 @@ function readIndex(raw: unknown): Index {
   const rows: IndexRow[] = [];
   const list = raw && typeof raw === "object" && Array.isArray((raw as Index).rows) ? (raw as Index).rows : [];
   for (const r of list) {
-    if (r && typeof r.k === "string" && typeof r.seen === "number" && typeof r.size === "number") rows.push({ k: r.k, seen: r.seen, size: r.size });
+    if (r && typeof r.k === "string" && typeof r.seen === "number" && typeof r.size === "number") {
+      rows.push({ k: r.k, seen: r.seen, size: r.size, ...(typeof r.v === "number" && Number.isFinite(r.v) ? { v: r.v } : {}) });
+    }
   }
   return { v: 1, rows };
 }
@@ -631,6 +643,8 @@ export interface Capture {
   format?: 2;
   /** The composed reading took text from inside a shadow root or a same-origin frame. */
   shadow?: boolean;
+  /** When the person's visit that this reading came from was (IndexRow.v); absent keeps the one the page had. */
+  visit?: number;
 }
 
 export interface SnapshotStore {
@@ -724,7 +738,15 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       if (!enabled()) return false;
       await kv.set(LOOK_KV.page(k), snap);
       let drop: string[] = [];
-      await mutateIndex((rows) => { const r = pruneIndex(upsertRow(rows, { k, seen: t, size: sizeOf(snap) }), t, limits); drop = r.drop; return r.keep; });
+      const visit = typeof cap.visit === "number" && Number.isFinite(cap.visit) ? cap.visit : undefined;
+      await mutateIndex((rows) => {
+        // The visit this reading came from; a reading with none found (a reload History did not record) keeps the page's earlier one.
+        const had = rows.find((r) => r.k === k)?.v;
+        const v = visit === undefined ? had : had === undefined ? visit : Math.max(had, visit);
+        const r = pruneIndex(upsertRow(rows, { k, seen: t, size: sizeOf(snap), ...(v !== undefined ? { v } : {}) }), t, limits);
+        drop = r.drop;
+        return r.keep;
+      });
       await removeKeys(drop.map(LOOK_KV.page));
       return !drop.includes(k);
     }),
