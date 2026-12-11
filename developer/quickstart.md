@@ -111,7 +111,7 @@ target/debug/mini serve --dev &
 target/debug/mini app dev apps/hello
 ```
 
-It checks the folder the way an install would, links it, and links it again after every settled save of its built files. It does not reload the open view yet: reopen the app's view after each link. A broken manifest is reported in plain words and the last good link stays. Add `--json` to get one JSON object per line (`linked`, `changed`, `relinked`, `invalid`, `refused`) for an editor or a coding agent. The host serves the files straight from `dist/`, so `pnpm --filter @mini-app/hello build` followed by reopening the view shows your change. Linking grants every declared capability without a review (it is a development shortcut), so test the real install path before you publish. On macOS the profile is `~/Library/Application Support/Mini`; set `MINI_HOME` to use another.
+It checks the folder the way an install would, links it, and links it again after every settled save of its built files. The host then reloads the app's open views by itself, so a link shows your change without reopening anything. A broken manifest is reported in plain words and the last good link stays. Add `--json` to get one JSON object per line (`linked`, `changed`, `relinked`, `invalid`, `refused`) for an editor or a coding agent. The host serves the files straight from `dist/`, so `pnpm --filter @mini-app/hello build` shows your change in the open view. Linking grants every declared capability without a review (it is a development shortcut), so test the real install path before you publish. On macOS the profile is `~/Library/Application Support/Mini`; set `MINI_HOME` to use another.
 
 ## 5. Publish
 

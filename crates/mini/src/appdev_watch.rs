@@ -5,8 +5,8 @@
 //! again, and a folder that does not pass the install check is reported in plain words without stopping the watch.
 //!
 //! It watches the package root (the built `dist/` of a source project), so saving a source file that has not been
-//! rebuilt does not report a link. It relinks only: the host has no reload event yet, so the author reopens the app's
-//! view to see a change. The watch ends when the reader of the output goes away (see [`watch`]); Ctrl+C and SIGTERM
+//! rebuilt does not report a link. It relinks only: the host answers a relink with `apps.changed {change: "relinked"}`, and
+//! the shell reloads the app's open views by itself. The watch ends when the reader of the output goes away (see [`watch`]); Ctrl+C and SIGTERM
 //! end the process through their default handling.
 
 use crate::appdev;

@@ -1916,6 +1916,9 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
     let lock = app_lock(&manifest.id);
     let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
     let scope = Scope { kind: ScopeKind::User, id: None };
+    // Linking over an app that is already there (`mini app dev` after each build) is told apart from a first link: the shell
+    // reloads the open views of a relinked app, and has nothing to reload for one that was just added.
+    let relinked = state.store.app_get(&manifest.id, &scope)?.is_some();
     state.store.grants_delete_for_app(&manifest.id, Some(&scope))?;
     for c in &manifest.capabilities {
         if AUTO_GRANTED.contains(&c.id.as_str()) {
@@ -1960,7 +1963,7 @@ pub fn dev_link(state: &HostState, folder: &Path) -> MiniResult<InstalledApp> {
         dir: folder.canonicalize().map_err(|e| bad(e.to_string()))?,
     };
     state.store.app_upsert(&app)?;
-    state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": "installed" })));
+    state.emit(Event::new("apps.changed", json!({ "appId": app.id, "change": if relinked { "relinked" } else { "installed" } })));
     Ok(app)
 }
 
@@ -2287,6 +2290,8 @@ mod host_api_merge_tests {
 
 #[cfg(test)]
 mod host_range_tests;
+#[cfg(test)]
+mod dev_link_tests;
 #[cfg(test)]
 mod namespace_tests;
 #[cfg(test)]

@@ -9,7 +9,7 @@
 | `mini app schema [--out FILE\|-]` | Write the manifest JSON Schema (default `manifest.schema.json`) |
 | `mini app pack <built-folder> [--out FILE]` | Zip a built folder into a deterministic `.minipkg` |
 | `mini app install <file.minipkg> [--scope S] [--yes]` | Install into a running Mini |
-| `mini app dev [<folder>] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. It relinks only: reopen the app's view to see a change. It stops when its output is closed |
+| `mini app dev [<folder>] [--json] [--build CMD] [--profile DIR]` | Link a folder into a host started with `--dev`, and link it again after every settled save of its built files (`dist/`). `--build` also runs your build command (for example `pnpm build --watch`) in the folder and reports its output lines as `build` events; it stops with the watch. Every relink reloads the app's open views in the desktop shell. It stops when its output is closed |
 | `mini skill install [DIR] [--force]` | Write the agent skill for building apps to `DIR/.claude/skills/mini-app/SKILL.md` (default: this folder). Replaces a changed copy only with `--force` |
 | `mini app test`, `sign`, `publish` | Coming in a later phase; today they print that and exit with an error |
 
