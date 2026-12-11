@@ -4962,4 +4962,42 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   states, Retry, the note from a review); pages/library/drop.test.ts and fileDialog.ui.test.ts (name and size);
   frame/touchUpdate.ui.test.ts and pages/tests/library.installFlow.touch.ui.test.ts (the LIB-09 words and the file note with the lab
   off); pages/tests/requests.test.ts and requestsRefusal.ui.test.ts (Don't allow).
+
+## Library polish: app detail gaps, add-on foot, Themes shelf, widget look, one Don't suggest (LIB-11, LIB-14, LIB-16, LIB-20, LIB-21)
+
+- Built, LIB-11: Library › Installed says under each app with screens how often it was opened, "Opened 31× in the last 7 days",
+  with a small bar against the most-opened app, read from Mini's own local counters (`GET /api/v1/usage`, counts only, on this
+  computer). An app not opened once in that window, and installed longer than it, reads "Not opened in the last 7 days" with
+  Remove…, which opens that app's usual Uninstall confirmation (nothing is removed without its press; never for a required app).
+  With counting off nothing is said. The per-row Enabled switch, Revoke, settings, actions, Data, Updates and uninstall were there.
+- Built, LIB-14: an add-on's card in the catalogue ends with "Adds to Editor" (its `extends` hosts, named from the installed apps or
+  the catalogue, else by id). Its details draw the host app as a box with the parts the add-on fills, one per contribution
+  (`contributes[point]`), named by the host's own `extensionPoints[].ui.slot` (Panel, Toolbar item, Renderer…) when the host is
+  known, else "Part of the screen" or "Behind the scenes"; a host that is not installed says so.
+- Built, LIB-16: a Themes chip after Packs filters the catalogue to theme packs and shows them as a shelf. Each card draws a small
+  window (sidebar, ground, a card, an accent button) in the pack's own colours for the light or dark Mini is in, read from the
+  manifest's `pack.theme` with the theme file's own checks (`parseThemePack`); a rail pack draws a rail. An installed pack offers
+  "Use this theme", which goes through Appearance's own `switchPack` (the wipe lab included); the chosen one says In use; one not
+  installed offers Get (the usual install review). A theme pack's details show the preview in light and in dark.
+- Built, LIB-20: each Widget Gallery card has Glass / Flat beside its size. Both are the one shipped preset (`glass`): Flat draws it
+  opaque, as Reduce transparency does. It changes the preview only; a placed widget follows Mini's look.
+- Built, LIB-21: the shelf's two refusals are one "Don't suggest" button with a menu, in the gallery's shelf and the Dashboard's:
+  "This one" (new `neverThis` op: that suggestion never again, kept in the ledger as `refused`, the app's others stay), and "From my
+  usage" on a usage card (as before: no usage suggestions, counters off and cleared) or "From <app>" on an app's card (as before).
+- On by default: everything above works in the web UI, needs nothing from the Rust host, sends nothing new off the device and gives
+  the agent nothing new. No Labs switch.
+- Not built: LIB-11 "Clear data" (the host has no op that empties an app's storage and keeps the app; only uninstall with purge),
+  and "Undo" on the uninstall toast (no op puts a removed app back without a new install review; that is LIB-12). The "What it can
+  touch" map was already built behind Labs › Touch and is unchanged. LIB-14's host "Add-ons" settings list with per-add-on toggles
+  exists as the add-on performance lab (AddOnLoad.tsx); no host app mounts add-on slots yet (runtime slot work, AK21). LIB-20's Flat
+  as a choice that sticks to a placed widget needs a second preset id, mirrored in Rust (`WIDGET_PRESET_IDS`), and a style field
+  in `dashboard.tile.add.v1`; so the picker is a preview.
+- Code: ui/shell/src/pages/library/installedUse.ts, InstalledUseLine.tsx; addOnSlots.ts, AddOnParts.tsx (`AddsToFoot`,
+  `AddOnDiagram`); ThemeShelf.tsx (`entryPack`, `themeOffer`, `ThemePreview`, `ThemeShelf`); logic.ts (`theme` kind filter,
+  `isThemePack`); index.tsx and AppDetail.tsx (wiring); library.css; pages/widgets/Gallery.tsx (`PREVIEW_LOOKS`, `PreviewCard`
+  `look`), frame/widgetView.css; pages/widgets/Suggested.tsx (`DontSuggest`), apps/dashboard/src/ui/Suggested.tsx;
+  sdk/types/suggestions.ts (`neverThis`, `dontSuggestChoices`); state/suggestionsModel.ts (`neverThis`, `refused`), suggestions.ts.
+- Tests: pages/tests/library.polish.ui.test.ts (usage line and Remove…, add-on foot and diagram, Themes chip, shelf, Use this
+  theme and In use, details preview, Glass/Flat, the Don't suggest menu); state/suggestionsModel.test.ts (`neverThis`, storage);
+  pages/tests/updates.test.ts (chip list); apps/dashboard/test/suggested.test.tsx (one button, the menu, the ops sent).
 - Left: not looked at in a running Mini window. BUILD.md is generated from the gap reports, so its rows still say Partial.

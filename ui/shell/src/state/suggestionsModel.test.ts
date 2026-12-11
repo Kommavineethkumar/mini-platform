@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, usageCandidates,
+  appCandidate, appToBuild, buildSentence, cardOf, emptyState, expire, markAdded, neverForApp, neverThis, neverUsage, notNow, offer, parseState, relevanceCandidates, shelf, usageCandidates,
   type AppInfo, type Candidate, type Gate, type SuggestionState,
 } from "./suggestionsModel";
 
@@ -71,6 +71,19 @@ describe("limits shared by both sources", () => {
     const never = neverForApp(offer(emptyState(), c, T0, open).state, "dev.mini.notes");
     expect(never.visible).toEqual([]);
     expect(why(offer(never, fromApp("dev.mini.notes", "pinned"), T0 + 30 * H, open))).toBe("never");
+  });
+  it("'Don't suggest' › 'This one' (LIB-21) drops that one suggestion for good and leaves the app's others", () => {
+    const c = fromApp("dev.mini.notes", "recent");
+    const st = neverThis(offer(emptyState(), c, T0, open).state, c.id);
+    expect(st.visible).toEqual([]);
+    expect(st.ledger.refused).toEqual([c.id]);
+    expect(neverThis(st, c.id).ledger.refused).toEqual([c.id]); // twice is still once
+    expect(why(offer(st, c, T0 + 30 * 24 * H, open))).toBe("refused");
+    expect(ok(offer(st, fromApp("dev.mini.notes", "pinned"), T0 + 30 * H, open))).toBe(true);
+    expect(st.ledger.neverApps).toEqual([]);
+    expect(parseState(JSON.parse(JSON.stringify(st))).ledger.refused).toEqual([c.id]);
+    expect(parseState({ ledger: { refused: [1, "x"] } }).ledger.refused).toEqual(["x"]);
+    expect("refused" in parseState({ ledger: {} }).ledger).toBe(false); // an older ledger reads as before
   });
   it("expires at until", () => {
     const a = offer(emptyState(), { ...fromApp("dev.mini.notes", "recent"), until: T0 + H }, T0, open);

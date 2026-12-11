@@ -3,9 +3,9 @@
 // `cards` signal is empty then). A card names an app and a widget and says why in at most 80 characters: no item text, no data.
 // Nothing is added without a click on "Add". A `build` card with `steps` suggests a small app instead of a widget and names the
 // actions it would bring together.
-import { useEffect } from "preact/hooks";
-import { Button, Icon } from "@mini/kit";
-import type { SuggestionCard } from "@mini/types";
+import { useEffect, useState } from "preact/hooks";
+import { Button, Icon, MenuItem, Popover } from "@mini/kit";
+import { dontSuggestChoices, type SuggestionCard, type SuggestionOp } from "@mini/types";
 import { act, cards, refreshSuggestions, shelvesOpen } from "../../state/suggestions";
 import { AppIcon } from "../common/ui";
 import { appById } from "../../state/store";
@@ -32,11 +32,27 @@ function Card({ c }: { c: SuggestionCard }) {
           ? <Button size="sm" kind="primary" onClick={() => void act(c.id, "add")}>Add</Button>
           : <Button size="sm" kind="primary" onClick={() => void act(c.id, "build")}>Build one</Button>}
         <Button size="sm" kind="ghost" onClick={() => void act(c.id, "notNow")}>Not now</Button>
-        {c.source === "usage"
-          ? <Button size="sm" kind="ghost" title="Don't suggest from my usage" onClick={() => void act(c.id, "neverUsage")}>Not from my usage</Button>
-          : <Button size="sm" kind="ghost" onClick={() => void act(c.id, "neverApp")}>Don't suggest this</Button>}
+        <DontSuggest card={c} onPick={(op) => void act(c.id, op)} />
       </div>
     </article>
+  );
+}
+
+/** LIB-21: one "Don't suggest" button; its menu says how far: this one, or everything from my usage (or from the app). */
+export function DontSuggest({ card, onPick }: { card: Pick<SuggestionCard, "source" | "appName">; onPick: (op: SuggestionOp) => void }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  return (
+    <>
+      <Button size="sm" kind="ghost" haspopup="menu" expanded={!!at} onClick={(e) => {
+        const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        setAt({ x: r.left, y: r.bottom + 4 });
+      }}>Don't suggest</Button>
+      {at && (
+        <Popover x={at.x} y={at.y} width={260} label="Don't suggest" onClose={() => setAt(null)}>
+          {dontSuggestChoices(card).map((o) => <MenuItem sub={o.sub} onClick={() => { setAt(null); onPick(o.op); }}>{o.label}</MenuItem>)}
+        </Popover>
+      )}
+    </>
   );
 }
 
