@@ -8,6 +8,11 @@
 //
 // It only says more. Nothing here washes a value, changes a call or loosens what the host asks; a copy is found by the value's
 // exact text (an address case-blind, an amount by what it says), in the steps the run itself recorded.
+//
+// A copy in a note can be swapped too (the design's "one wash cleans every copy"): after the person swapped the address on
+// this send, a note the run wrote it into offers "Swap in the note too", their own press, with Undo for 10 seconds. Here
+// are only the pure parts: which note a copy is (`noteOf`) and the note's text with the address put as theirs
+// (`swapInNote`); the controller reads and writes the note with Notes' own guarded actions.
 import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
 import { normalizeStain } from "./stain";
 import { stainItems, washKey } from "./stain-wash";
@@ -85,20 +90,96 @@ export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "step
   return { copies, more: Math.max(0, found.length - copies.length) };
 }
 
-/** The row's line for one copy. */
-export function copyLine(c: StainCopy): string {
+/** The row's line for one copy. `swappedTo`: the person swapped the address in that note for this one, on their press. */
+export function copyLine(c: StainCopy, swappedTo?: string): string {
+  if (c.how === "written" && swappedTo) return `In ${c.app}: swapped for ${swappedTo} on your press (${c.title}).`;
   return c.how === "written"
     ? `Also in ${c.app}: the agent wrote it there earlier in this run (${c.title}).`
     : `Also in another send that waits in this run (${c.title}).`;
 }
 
-/** What the card says under a value's copies: what a press on this card does and does not change. */
-export function copiesNote(copies: readonly StainCopy[], swappedHere: boolean): string {
-  const written = copies.some((c) => c.how === "written");
+/**
+ * What the card says under a value's copies: what a press on this card does and does not change. With `notes`, the
+ * written copies that are notes a swap can reach (`noteOf`) and the ones the person already swapped (`cleaned`, by step).
+ */
+export function copiesNote(copies: readonly StainCopy[], swappedHere: boolean, notes?: { swappable: ReadonlySet<string>; cleaned: ReadonlySet<string> }): string {
+  const written = copies.filter((c) => c.how === "written");
+  const left = notes ? written.filter((c) => !notes.cleaned.has(c.stepId)) : written;
+  if (notes && written.length) {
+    const noteLeft = left.filter((c) => notes.swappable.has(c.stepId)).length;
+    const otherLeft = left.length - noteLeft;
+    if (!swappedHere) {
+      return noteLeft && !otherLeft
+        ? "A swap here changes this send only. After it, you can swap the note too."
+        : "Nothing on this card changes the copy written into Mini.";
+    }
+    if (!left.length) return "The swap changed this send and the note.";
+    return noteLeft && !otherLeft
+      ? "The swap changed this send only. The note still has the page's address."
+      : "The swap changed this send only. The copy written into Mini still has the page's address.";
+  }
   if (swappedHere) {
-    return written
+    return written.length
       ? "The swap changed this send only. The copy written into Mini still has the page's address."
       : "The swap changed this send only.";
   }
-  return written ? "Nothing on this card changes the copy written into Mini." : "";
+  return written.length ? "Nothing on this card changes the copy written into Mini." : "";
+}
+
+// ---------------------------------------------------------------- the copy in a note (moonshots.html#stain: one wash, every copy)
+
+/** How long Undo stays on the card after the person swapped the address in a note: the design's 10 seconds. */
+export const NOTE_UNDO_MS = 10_000;
+
+const NOTE_ID = /^n_[a-z0-9]{1,64}$/;
+
+/**
+ * The note a written copy went into, when the call was one of Notes' own: the note `notes.create.v1` made (its answer's id,
+ * also when the stored answer was cut short) or the note `notes.update.v1` changed. Undefined for anything else.
+ */
+export function noteOf(step: Pick<Step, "action" | "input" | "output" | "status">): string | undefined {
+  if (step.status !== "ok") return undefined;
+  const ok = (v: unknown) => (typeof v === "string" && NOTE_ID.test(v) ? v : undefined);
+  if (step.action === "notes.update.v1") return isRecord(step.input) ? ok(step.input.id) : undefined;
+  if (step.action !== "notes.create.v1" || !isRecord(step.output)) return undefined;
+  const out = step.output;
+  const direct = ok(out.id) ?? (isRecord(out.note) ? ok(out.note.id) : undefined);
+  if (direct) return direct;
+  // A long answer is stored cut short as JSON text; the id is the first thing in it.
+  if (out._truncated === true && typeof out.preview === "string") return ok(/^\{"id":"(n_[a-z0-9]{1,64})"/.exec(out.preview)?.[1]);
+  return undefined;
+}
+
+const NOTE_WORD = /[\p{L}\p{N}]/u;
+/** What may stand right before an address and make it part of a longer one. */
+const NOTE_ADDRESS_PART = /[\p{L}\p{N}._%+-]/u;
+/** What may stand right after an address and make it part of a longer one (a dot only when more follows it). */
+const NOTE_ADDRESS_TAIL = /[\p{L}\p{N}_%+-]/u;
+
+/**
+ * The note's text with each copy of the address `from` (case-blind) put as `to`, and how many it changed. A copy counts
+ * only as a whole address: not part of a longer one before or after it (`xrefunds@…`, `…example.net`). A copy written with
+ * other characters in it (invisible ones, look-alike letters) is not found, so it stays as it was, and stays marked.
+ */
+export function swapInNote(text: string, from: string, to: string): { text: string; count: number } {
+  const want = from.toLowerCase();
+  if (!want.includes("@") || !to.includes("@")) return { text, count: 0 };
+  const lower = text.toLowerCase();
+  // Lower-casing can change a string's length; then only an exact-case copy counts.
+  const [hay, w] = lower.length === text.length ? [lower, want] : [text, from];
+  let out = "";
+  let last = 0;
+  let count = 0;
+  for (let at = hay.indexOf(w); at >= 0; at = hay.indexOf(w, at + 1)) {
+    if (at < last) continue;
+    const before = text[at - 1] ?? "";
+    const after = text[at + w.length] ?? "";
+    const next = text[at + w.length + 1] ?? "";
+    if (NOTE_ADDRESS_PART.test(before)) continue;
+    if (NOTE_ADDRESS_TAIL.test(after) || (after === "." && NOTE_WORD.test(next))) continue;
+    out += text.slice(last, at) + to;
+    last = at + w.length;
+    count++;
+  }
+  return count ? { text: out + text.slice(last), count } : { text, count: 0 };
 }

@@ -76,3 +76,6 @@
 .rsk-mini-cols, .rsk-mini-dock { display: flex; gap: var(--sp-05); }
 .rsk-mini-cell { flex: 1 1 0; min-width: 0; border-radius: var(--r-sm); background: var(--fill2); color: var(--muted); font-size: var(--fs-meta); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--sp-05); }
 .rsk-mini-cell[data-thing="true"] { background: var(--sel-strong); color: var(--ink); font-weight: var(--fw-semibold); }
+/* "Words in its name": a plain field under What it was, with a line on what it is read against. */
+.rsk-name-field { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; max-width: 30em; }
+.rsk-name-field small { font-size: var(--fs-meta); }
