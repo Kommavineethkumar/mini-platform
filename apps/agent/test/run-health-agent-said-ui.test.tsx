@@ -16,6 +16,10 @@ const run = (o: Partial<Run> = {}): Run => ({
   id: "r1", conversationId: "c1", title: "Q", prompt: "Compare", startedAt: 1000, endedAt: Date.now(), status: "done", mode: "ask", research: false,
   maxSteps: 25, segments: [{ type: "text", text: "Done." }], tokens: { inputTokens: 1, outputTokens: 1 }, grantsUsed: [], sources: [], origin: "ui", steps: TWO, ...o,
 }) as unknown as Run;
+const notice = (o: Partial<RunNotice> = {}): RunNotice => ({
+  runId: "r1", bad: [{ id: "repeated_tool_error", key: "web.fetch.v1" }], also: [{ id: "used_fallback_model" }],
+  errorsByTool: [{ tool: "web.fetch.v1", count: 3 }], issueFps: [], ...o,
+});
 const none: NoticeRead = { state: "none" } as NoticeRead;
 const fake = (on = true, read: NoticeRead = none) => ({
   healthOn: () => on, runNotice: vi.fn(async () => read), toggleInspector: vi.fn(),
@@ -115,4 +119,20 @@ it("shows once on the run page too", async () => {
   await vi.waitFor(() => expect(lines()).toBe(1), { timeout: 5000 });
   expect(root.textContent).toContain("Boom");
   c.dispose();
+});
+
+it("tells the two Details buttons apart by name while both still read Details", async () => {
+  await show(run(), fake(true, { state: "notice", notice: notice() } as NoticeRead));
+  const named = (n: string) => root.querySelectorAll(`button[aria-label="${n}"]`);
+  expect(named("Details: what happened").length).toBe(1);
+  expect(named("Details: what the agent flagged").length).toBe(1);
+  expect(named("Details: what happened")[0]?.textContent?.trim()).toBe("Details");
+  expect(named("Details: what the agent flagged")[0]?.textContent?.trim()).toBe("Details");
+});
+
+it("wraps a long note with no spaces inside its list item", async () => {
+  await show(run({ steps: [report("s1", "other", "x".repeat(280))] } as Partial<Run>), fake());
+  await click(toggle());
+  const li = [...root.querySelectorAll<HTMLElement>(".agent-said li")].find((e) => e.textContent?.includes("x".repeat(280)));
+  expect(li?.style.overflowWrap).toBe("anywhere");
 });

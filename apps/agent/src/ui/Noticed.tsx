@@ -58,7 +58,7 @@ export function Noticed({ run, c }: { run: Run; c: Controller | undefined }) {
           <span aria-hidden="true">◦ </span>
           {text.line}
         </span>
-        <LinkButton tone="muted" expanded={open} onClick={() => setOpen(!open)}>
+        <LinkButton tone="muted" label="Details: what happened" expanded={open} onClick={() => setOpen(!open)}>
           Details
         </LinkButton>
       </div>
@@ -104,7 +104,7 @@ export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"
           <span aria-hidden="true">◦ </span>
           The agent flagged {reports.length} {reports.length === 1 ? "thing" : "things"} about this run.
         </span>
-        <LinkButton tone="muted" expanded={open} onClick={() => setOpen(!open)}>
+        <LinkButton tone="muted" label="Details: what the agent flagged" expanded={open} onClick={() => setOpen(!open)}>
           Details
         </LinkButton>
       </div>
@@ -113,7 +113,7 @@ export function AgentSaid({ run, c }: { run: Run; c: Pick<Controller, "healthOn"
           <b style={{ fontWeight: "var(--fw-semibold)" }}>The agent said...</b>
           <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
             {reports.map((r) => (
-              <li key={r.stepId}>
+              <li key={r.stepId} style={{ overflowWrap: "anywhere" }}>
                 "{r.note}" ({REPORT_KIND_WORDS[r.kind]})
               </li>
             ))}

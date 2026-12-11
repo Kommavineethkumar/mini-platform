@@ -44,6 +44,15 @@ it("says one quiet line and keeps the rest behind Details", async () => {
   expect(root.textContent).not.toContain("It ran on its fallback model.");
 });
 
+it("names its Details button for what it opens", async () => {
+  await show(run(), fake());
+  const b = document.querySelector('button[aria-label="Details: what happened"]');
+  expect(b?.textContent?.trim()).toBe("Details");
+  expect(details()).toBe(b);
+  await click(b ?? undefined);
+  expect(root.textContent).toContain("What happened");
+});
+
 it("opens Details to What happened and Also, and closes them again", async () => {
   await show(run(), fake());
   await click(details());

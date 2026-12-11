@@ -170,7 +170,7 @@ for (const on of [true, false]) {
     const c = fake();
     await draw(c, state([], { on }));
     await press("Clear run health data");
-    expect(root.textContent).toContain("This removes the list of issues and the health notes on your runs. It cannot be undone.");
+    expect(root.textContent).toContain("This removes the list of issues, the health notes on your runs and what the failure alerts remember. What the agent said about a run stays with that run. It cannot be undone.");
     expect(c.clearHealthData).not.toHaveBeenCalled();
     await press("Cancel");
     expect(root.textContent).not.toContain("It cannot be undone");

@@ -116,7 +116,7 @@ function ClearFooter({ c }: { c: Controller }) {
     <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", alignItems: "center" }}>
       {confirming && !clearing ? (
         <>
-          <span>This removes the list of issues and the health notes on your runs. It cannot be undone.</span>
+          <span>This removes the list of issues, the health notes on your runs and what the failure alerts remember. What the agent said about a run stays with that run. It cannot be undone.</span>
           <Button size="sm" kind="danger" onClick={() => void clear()}>Clear it</Button>
           <Button size="sm" kind="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
         </>
