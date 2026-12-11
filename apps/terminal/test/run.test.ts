@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { checkActionPreview } from "@mini/types";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
 import { RUN_TAIL_CHARS, RUN_WAIT, RUN_WAIT_MAX, parseRun, runTail } from "../src/run";
@@ -103,9 +104,10 @@ describe("terminal.run.v1", () => {
   it("is declared as an external worker action", () => {
     expect(manifest.actions.find((a) => a.id === "terminal.run.v1")).toMatchObject({ sideEffect: "external", handler: "worker" });
   });
-  it("shows the command it will run before it is approved", () => {
-    const a = manifest.actions.find((x) => x.id === "terminal.run.v1") as { preview?: { kind: string; template: string } } | undefined;
-    expect(a?.preview?.kind).toBe("text");
-    expect(a?.preview?.template).toContain("{command}");
+  it("carries a ⌘K palette preview that names the command and is valid against its input schema (the approval card builds its own in card.rs)", () => {
+    const a = manifest.actions.find((x) => x.id === "terminal.run.v1") as { preview?: unknown; input: unknown } | undefined;
+    const checked = checkActionPreview(a?.preview, a?.input);
+    expect(checked.ok).toBe(true);
+    if (checked.ok) expect(checked.keys).toEqual(["command"]);
   });
 });
