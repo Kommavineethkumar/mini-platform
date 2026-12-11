@@ -800,6 +800,8 @@ export interface FileSnapshot {
   truncated?: boolean;
   /** Action id used to delete a newly created item on restore (`notes.delete.v1`). */
   deleteAction?: string;
+  /** Replay (labs): when the person let go of this snapshot's texts to free space; what it was about stays (core/replay-copies.ts). */
+  letGoAt?: number;
   at: number;
 }
 

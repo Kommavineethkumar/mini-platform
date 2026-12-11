@@ -27,11 +27,16 @@ import { startHighlightsLive } from "./highlightsLive";
 import { startDuplicate } from "./duplicate";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
+import { watchGravity } from "./gravity";
+import { watchPagePlaceUndo } from "./pagePlaceRun";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
 watchPremended(mini);
 // The same for Closed tabs in the sidebar (closedTabsLab.ts): until the shell says it is on, no closed tab is published.
 watchClosedTabs(mini);
+// Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
+watchGravity(mini);
+watchPagePlaceUndo(mini);
 
 // The layout editor's page script is loaded lazily only when site layout editing starts (~40 KB off boot chunk).
 setRuntimeSource(() => import("@mini/sdk/layout-edit.iife?raw").then((m) => m.default));

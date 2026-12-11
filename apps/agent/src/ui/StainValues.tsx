@@ -7,7 +7,9 @@
 // host then rewrites the waiting call and still asks. Undo swap on a swapped address puts the call back as it was asked,
 // while it waits. Each value also says where else the run put it (a note it wrote it into, another send that waits on it),
 // and after a swap a waiting send that carries the same address offers the same swap there, and a note the run wrote it
-// into offers the same address in the note, each on a press (the note's with Undo for 10 seconds).
+// into offers the same address in the note, each on a press (the note's with Undo for 10 seconds). With two such places or
+// more, one press of "Swap in every place" asks for all of them, and Undo everywhere puts the page's address back in each,
+// and on this send, for 10 seconds.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers; the one write it
@@ -26,6 +28,10 @@ type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
 type UnswapCtl = Pick<Controller, "unswapStain">;
 type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStainThere">;
 type NoteCtl = Pick<Controller, "stainNoteAt" | "stainNoteSwapTo" | "stainNoteSwapOf" | "swapStainInNote" | "undoStainInNote">;
+
+type SweepCtl = Pick<Controller, "stainEverywhere" | "stainSweepOf" | "swapStainEverywhere" | "undoStainEverywhere">;
+
+const hasSweepCtl = (c: unknown): c is SweepCtl => typeof (c as Partial<SweepCtl>)?.swapStainEverywhere === "function" && typeof (c as Partial<SweepCtl>)?.stainEverywhere === "function";
 
 const hasNoteCtl = (c: unknown): c is NoteCtl => typeof (c as Partial<NoteCtl>)?.swapStainInNote === "function" && typeof (c as Partial<NoteCtl>)?.stainNoteAt === "function";
 
@@ -237,9 +243,15 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
  * A note the run wrote the address into offers "Swap in the note too": the person's press puts the same address in the
  * note in place of the page's, with Undo for 10 seconds (the design's "one wash cleans every copy").
  */
-function Copies({ c, item, runId, stepId, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; swappedHere: boolean; canSwapHere: boolean }) {
+function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; request?: string; swappedHere: boolean; canSwapHere: boolean }) {
   const [said, setSaid] = useState("");
+  const [sweeping, setSweeping] = useState(false);
   const key = item.key;
+  // Every place at once: offered after a swap here, with two or more places a press can reach; Undo everywhere for 10 seconds.
+  const sweep = hasSweepCtl(c) && key && swappedHere ? c.stainEverywhere(runId, stepId, key) : undefined;
+  const swept = hasSweepCtl(c) && key && request ? c.stainSweepOf(request, key) : undefined;
+  const sweptUntil = swept ? swept.at + NOTE_UNDO_MS : undefined;
+  useUntil(sweptUntil);
   const { copies, more } = key ? c.stainCopiesOf(runId, stepId, key) : { copies: [], more: 0 };
   const notes = hasNoteCtl(c) && key
     ? copies.flatMap((cp) => {
@@ -302,6 +314,33 @@ function Copies({ c, item, runId, stepId, swappedHere, canSwapHere }: { c: Copie
         })}
       </ul>
       {more > 0 && <span class="muted">And {more} more in this run.</span>}
+      {hasSweepCtl(c) && (sweep || (swept && sweptUntil && Date.now() < sweptUntil)) && (
+        <span class="stain-acts">
+          {sweep && (
+            <Button size="sm" disabled={sweeping}
+              label={`Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
+              onClick={() => {
+                if (!key) return;
+                setSaid("");
+                setSweeping(true);
+                void c.swapStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
+              }}>
+              Swap in every place
+            </Button>
+          )}
+          {swept && sweptUntil && Date.now() < sweptUntil && (
+            <Button size="sm" kind="ghost" disabled={sweeping} label={`Undo everywhere: put ${item.value} back in every place`}
+              onClick={() => {
+                if (!key) return;
+                setSaid("");
+                setSweeping(true);
+                void c.undoStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
+              }}>
+              Undo everywhere
+            </Button>
+          )}
+        </span>
+      )}
       {note && <span class="stain-copy-note">{note}</span>}
       {said && <span class="stain-copy-note" role="status">{said}</span>}
     </div>
@@ -350,7 +389,7 @@ function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemVie
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
       )}
-      {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} swappedHere={!!swappedTo} canSwapHere={choices.length > 0 || !!drop} />}
+      {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} request={request} swappedHere={!!swappedTo} canSwapHere={choices.length > 0 || !!drop} />}
       {swapping && key && choices.length > 0 && (
         <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
           onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />

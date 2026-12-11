@@ -17,8 +17,11 @@
  * `point.parts {seq, parts}`: every named part on screen now (at most 32, in document order), with the same fields. Nothing else
  * about the page leaves the frame. An app that never calls `parts` answers nothing and stays one part, as before. The shell only
  * reads the answers: it changes nothing in the app.
+ *
+ * For "Change this…" (the keyboard's way to a part's panel) the shell asks `point.focus {seq}`, and the SDK answers
+ * `point.focused {seq, part}`: the named part that holds the focused element, or `part: null`. Only that part leaves the frame.
  */
-import { isPointPartId, parsePointAt, parsePointHeld, parsePointList, parsePointPartDef, POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOLD_SWALLOW_MS, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX, type PointPart, type PointPartDef, type ShellKeyPoint } from "@mini/types/pointParts";
+import { isPointPartId, parsePointAt, parsePointFocus, parsePointHeld, parsePointList, parsePointPartDef, POINT_HOLD_MS, POINT_HOLD_SLOP_PX, POINT_HOLD_SWALLOW_MS, POINT_HOVER_FRESH_MS, POINT_PARTS_MAX, type PointPart, type PointPartDef, type ShellKeyPoint } from "@mini/types/pointParts";
 
 export type { AppSettingsSection, PointPart, PointPartDef, ShellKeyPoint } from "@mini/types/pointParts";
 
@@ -140,6 +143,15 @@ export function makePoint(deps: PointDeps): PointRuntime {
     if (!at || !doc || typeof doc.querySelectorAll !== "function") return;
     deps.post("point.parts", { seq: at.seq, parts: partsIn(map, doc) });
   };
+  // "Change this…": the named part that holds keyboard focus here, or none (focus on the page itself is no part).
+  const focused = (m: Record<string, unknown>) => {
+    if (!map) return;
+    const at = parsePointFocus(m);
+    const doc = deps.getDocument();
+    if (!at || !doc) return;
+    const a = doc.activeElement;
+    deps.post("point.focused", { seq: at.seq, part: a && a !== doc.body && a !== doc.documentElement ? partAt(map, a) : null });
+  };
   // The two-finger hold (round thirty-one). Touch positions stay here: only the part between the fingers goes to the shell.
   let holdDoc: Document | null = null;
   let holdSeq = 0;
@@ -213,7 +225,7 @@ export function makePoint(deps: PointDeps): PointRuntime {
     parts(next) {
       const mine = cleanPartMap(next);
       map = mine;
-      if (!listening) { listening = true; deps.onBridge("point.at", answer); deps.onBridge("point.list", list); }
+      if (!listening) { listening = true; deps.onBridge("point.at", answer); deps.onBridge("point.list", list); deps.onBridge("point.focus", focused); }
       watch(deps.getDocument());
       return () => { if (map === mine) map = null; };
     },

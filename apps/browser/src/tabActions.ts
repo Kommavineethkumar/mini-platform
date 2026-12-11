@@ -59,6 +59,9 @@ async function closing(t: Tab): Promise<ClosedTab | null> {
   return closedEntry(t, tabs.value.groups, scroll, Date.now());
 }
 
+/** Pages still being closed, by tab id: a tab reopened with its own id waits for its old page to be gone first. */
+const pagesClosing = new Map<string, Promise<void>>();
+
 export async function closeTab(id: string) {
   const t = tabs.value.tabs.find((x) => x.id === id);
   if (!t) return;
@@ -71,14 +74,22 @@ export async function closeTab(id: string) {
     keepClosed(next);
   }).catch(() => {});
   await dispatch({ type: "close", id });
-  await closePage(id);
+  const page = closePage(id).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
+  pagesClosing.set(id, page);
+  await page;
 }
 
 /**
- * Open closed tabs again, each in its group (made again when it is gone) and scrolled back once it has loaded, and take
- * them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon); without them
- * the tab closed last comes back, as Shift+Cmd+T does. The last one opened is the one in front. Returns each new tab's id
- * with the record it came from, newest record first.
+/**
+ * Open closed tabs again, each in front, in its group (made again when it is gone) and scrolled back once it has loaded, and
+ * take them out of the ring. `ids` are the sidebar's `closed:` ids (the Earlier fold, a past hour of the ribbon, flows TAB-33
+ * and TAB-11); without them the tab closed last comes back, as Shift+Cmd+T (and the menu's "Reopen closed tab") does. The last
+ * one opened is the one in front. Returns each tab's id with the record it came from, newest record first.
+ *
+ * Kin: when the record keeps the tab's own id (never for a private or agent tab, which are not recorded at all), it comes back
+ * with that id and what it was opened from, as Kin's "Reopen" does, so the tabs opened from it, a note citing it, a chat that
+ * found it and the room that remembers it find it again. When a tab with that id is open already (another view reopened it, or
+ * an older record), it opens with a new id and no links, as Shift+Cmd+T always did: never a second tab with one id.
  */
 export async function reopenClosed(ids?: readonly string[]): Promise<{ id: string; entry: ClosedTab }[]> {
   const taken = await closedSerial(async () => {
@@ -92,7 +103,14 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   if (!taken.length) return [];
   const acts: TabAction[] = [];
   const made = new Map<string, string>();
-  const opened: { id: string; entry: ClosedTab }[] = [];
+  const used = new Set<string>();
+  const now = Date.now();
+  const opening = (entry: ClosedTab, id: string, group: string | null, kin: boolean): TabAction => ({
+    type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now,
+    ...(entry.profile ? { profile: entry.profile } : {}),
+    ...(kin && entry.parentId ? { parentId: entry.parentId } : {}), ...(kin && entry.openedBy ? { openedBy: entry.openedBy } : {}),
+  });
+  const opened: { id: string; entry: ClosedTab; group: string | null; kept: boolean }[] = [];
   // Oldest first, so the most recently closed ends up in front.
   for (const entry of [...taken].reverse()) {
     let group: string | null = null;
@@ -103,16 +121,25 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
       else if (again) group = again;
       else { group = entry.group.id; made.set(group, group); acts.push({ type: "createGroup", id: group, name: entry.group.name, color: entry.group.color }); }
     }
-    const id = uid("t");
-    acts.push({ type: "open", id, url: entry.url, title: entry.title, group, pinned: !!entry.pinned, activate: true, now: Date.now(), ...(entry.profile ? { profile: entry.profile } : {}) });
-    opened.push({ id, entry });
+    const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;
+    // Its old page may still be closing (Cmd+W then Shift+Cmd+T at once): that close must not take the new page's place.
+    if (kept) { used.add(kept); await pagesClosing.get(kept)?.catch(() => {}); }
+    const id = kept && !tabs.value.tabs.some((t) => t.id === kept) ? kept : uid("t");
+    acts.push(opening(entry, id, group, id === kept));
+    opened.push({ id, entry, group, kept: id === kept });
   }
   await dispatch(...acts);
+  // Opened meanwhile with that id (the open above then changed nothing): a new id after all.
+  for (const o of opened) {
+    if (!o.kept || tabs.value.tabs.some((t) => t.id === o.id && t.openedAt === now)) continue;
+    o.id = uid("t");
+    await dispatch(opening(o.entry, o.id, o.group, false));
+  }
   for (const o of opened) if (o.entry.scroll) restoreScrollOnLoad(o.id, o.entry.scroll);
-  return opened.reverse();
+  return opened.reverse().map(({ id, entry }) => ({ id, entry }));
 }
 
-/** Shift+Cmd+T: open the tab that was closed last, in its group, and scroll it back when it has loaded. Null when there is none. */
+/** Shift+Cmd+T: open the tab that was closed last (see `reopenClosed`). Null when there is none. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
   return (await reopenClosed())[0]?.entry ?? null;
 }
@@ -129,10 +156,11 @@ export async function reopenKinTab(tabId: string): Promise<{ ids: string[]; undo
     const { entry: e, rest } = takeClosed(await readStored(), tabId);
     if (!e) return null;
     await mini.kv.set(KV.closed, rest);
-    closedCount.value = rest.length;
+    keepClosed(rest);
     return e;
   });
   if (!entry) return null;
+  await pagesClosing.get(tabId)?.catch(() => {});
   const eg = entry.group;
   const group = eg && !entry.pinned
     ? (tabs.value.groups.find((x) => x.id === eg.id) ?? tabs.value.groups.find((x) => x.name === eg.name))?.id ?? null

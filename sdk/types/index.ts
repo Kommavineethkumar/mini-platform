@@ -972,6 +972,10 @@ export type BridgeMessage =
   // them (or null); shell → app `point.held` says the shell opened a panel for it, so the frame keeps the lifting fingers' click. Optional.
   | { mini: 1; type: "point.hold"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   | { mini: 1; type: "point.held"; seq: number }
+  // "Change this…" (the keyboard's way to a part's panel): shell → app `point.focus` asks which named part holds focus; app → shell
+  // `point.focused` names it (or null). Optional.
+  | { mini: 1; type: "point.focus"; seq: number }
+  | { mini: 1; type: "point.focused"; seq: number; part: { id: string; label: string; section: "settings" | "widgets" | "surfaces" | "updates" | "granted" | "data"; row?: string; rect: { x: number; y: number; w: number; h: number } } | null }
   // Phone as a remote hand (labs `remotehand`; `./remoteHand`, CONTRACT § 5 "The remote hand"): shell → app `hand.at` asks what a remote
   // click at (x, y) in the frame's viewport would reach, app → shell `hand.target` says (or `target: null`); the shell decides, then
   // `hand.press` (with the target's signature) presses there only if the same target is still there and may be pressed; `hand.done` says

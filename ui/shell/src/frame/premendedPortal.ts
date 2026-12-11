@@ -8,6 +8,8 @@
 // page that did not open is then drawn as the three-part card, with the buttons it already had, each only on a press.
 // Editor hears it too (STA-17 storage full or write failed; apps/editor/src/premended.ts): a save that failed is then the
 // three-part card, whose one button (Try again or Save a copy) runs only on a press.
+// Notes hears it too (STA-17 for a note's save; apps/notes/src/premended.ts): a save of a note on this device that failed is
+// then the three-part card, whose one button (Try again or Copy the text) runs only on a press.
 import { effect } from "@preact/signals";
 import { labPremended } from "../state/labSignals";
 import { broadcast, onFrameReady, post } from "./bridge";
@@ -18,8 +20,10 @@ export const PORTAL_APP = "dev.mini.portal";
 export const BROWSER_APP = "dev.mini.browser";
 /** The Editor app (its manifest id). */
 export const EDITOR_APP = "dev.mini.editor";
+/** The Notes app (its manifest id). */
+export const NOTES_APP = "dev.mini.notes";
 /** The apps told whether the lab is on. */
-const TOLD: ReadonlySet<string> = new Set([PORTAL_APP, BROWSER_APP, EDITOR_APP]);
+const TOLD: ReadonlySet<string> = new Set([PORTAL_APP, BROWSER_APP, EDITOR_APP, NOTES_APP]);
 
 /** The command the Portal, the Browser and Editor listen for (each app's src/premended.ts). */
 export const PREMENDED_COMMAND = "labs.premended";

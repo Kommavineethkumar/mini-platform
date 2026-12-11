@@ -360,6 +360,12 @@ export interface UiState {
    * stays 10 seconds). Memory only; Notes keeps its own earlier versions in History.
    */
   stainNoteSwaps?: Record<string, { note: string; from: string; to: string; before: string; updatedAt: number; at: number }>;
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a request card, keyed by the card's request and the
+   * page's address: the other waiting sends and the notes that press swapped, and when (Undo everywhere stays 10 seconds).
+   * Memory only.
+   */
+  stainSweeps?: Record<string, { from: string; to: string; at: number; here: { runId: string; stepId: string; request: string }; sends: { runId: string; stepId: string; request: string }[]; notes: string[] }>;
   /** Customs (labs): whether the shell tells this window a Room (or the hallway), which it does only while the lab is on. The run page's "It carries" panel shows only then. */
   customsLab?: boolean;
   /** Real workspaces and projects a chat can be scoped to (the project picker). Null until loaded, or when the host cannot list them. */

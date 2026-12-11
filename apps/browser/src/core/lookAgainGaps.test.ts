@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meaningfulChanges } from "./lookAgain";
 import { rewritePairs } from "./lookAgainBefore";
-import { gapStepLine, gapStops, hasStops, stopIndex, stopsOf, unseenStopIndex, whereLine } from "./lookAgainGaps";
+import { gapStepLine, gapStops, hasStops, keptGapsLine, stopIndex, stopsOf, unseenGapCount, unseenStopIndex, whereLine } from "./lookAgainGaps";
 import { markablePassages, marksScript } from "./lookAgainMarks";
 import { runScript } from "./testScript";
 
@@ -141,5 +141,21 @@ describe("a page whose only changes are removals", () => {
     const spy = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockImplementation(() => {});
     expect(runScript(marksScript([], 0, false, null))).toMatchObject({ ok: true, count: 0, how: "none" });
     expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("removal stops kept for a later look", () => {
+  const gaps = [{ entry: 0 }, { entry: 2 }, { entry: 3 }];
+  const ids = ["a", "b", "c", undefined];
+  it("counts only the removal stops not seen yet, and none without an id", () => {
+    expect(unseenGapCount(gaps, ids, [])).toBe(2);
+    expect(unseenGapCount(gaps, ids, ["a"])).toBe(1);
+    expect(unseenGapCount(gaps, ids, ["a", "c"])).toBe(0);
+    expect(unseenGapCount(undefined, ids, [])).toBe(0);
+    expect(unseenGapCount([], ids)).toBe(0);
+  });
+  it("says what is left in plain words", () => {
+    expect(keptGapsLine(1)).toBe("1 removed paragraph hasn’t been seen yet. Next change shows where it was.");
+    expect(keptGapsLine(3)).toBe("3 removed paragraphs haven’t been seen yet. Next change shows where they were.");
   });
 });

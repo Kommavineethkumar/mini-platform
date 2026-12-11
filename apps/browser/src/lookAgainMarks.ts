@@ -20,11 +20,15 @@
 // `keepMarks`), so after Mini restarts, or in another Browser view, the page's change note says `marksKept` and its marks are drawn
 // again quietly in the same way. Only a flag beside the text Mini already keeps; it goes with the baseline (every change seen,
 // Clear marks) and with the reading itself (Forget, Never keep this site, 30 days, the switch going off).
+//
+// Removal stops are kept too. On a page whose only changes are removed paragraphs there are no marks to draw, so after the person
+// stepped through some of them and left, the next look brings back only Mini's controls ("2 not seen"), quietly, and the page is
+// asked nothing; Next goes to the first removed paragraph not seen yet (`keepQuietGaps`).
 import { effect, signal } from "@preact/signals";
 import { clearMarksScript, markablePassages, marksScript, readMarksResult, stepIndex, unseenMarkIndex, type MarkPassage } from "./core/lookAgainMarks";
 import { mayKeep, normalisePageUrl } from "./core/lookAgain";
 import { changeIds } from "./core/lookAgainSeen";
-import { hasStops, stopIndex, stopsOf, unseenStopIndex } from "./core/lookAgainGaps";
+import { hasStops, stopIndex, stopsOf, unseenGapCount, unseenStopIndex, type GapStop } from "./core/lookAgainGaps";
 import {
   changeNotes, dropMarks, evaluatorFor, lookAgainListeners, lookAgainOn, lookingAgain, markChangesSeen, neverHosts, pageMarks, snapshots, type ChangeNote,
   type PageMarks,
@@ -196,9 +200,9 @@ const unseenLeft = (n: ChangeNote) => !n.seen && (n.unseen ?? n.entries.length) 
 
 lookAgainListeners.add({
   marksLeft(m, note) {
-    // Only marks that were drawn, on the page the note is about, with changes still unseen. A page stepped through with no marks
-    // (only removals) has nothing to draw again quietly.
-    if (m.problem || !m.passages.length || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
+    // Only marks the person put up, on the page the note is about, with changes still unseen. A page whose only changes are
+    // removals has no marks, but its removal stops are kept the same way: they come back as controls only (`keepQuietGaps`).
+    if (m.problem || (!m.passages.length && !m.gaps?.length) || !note || note.url !== m.url || !unseenLeft(note) || !lookAgainOn.peek()) return;
     const k = keyOf(m.url, note.profile);
     const next = [...keptMarks.peek()].filter((x) => x !== k);
     next.push(k);
@@ -212,6 +216,24 @@ lookAgainListeners.add({
     if (keep.length !== cur.size) keptMarks.value = new Set(keep);
   },
 });
+
+/** How many of a note's removal stops are not seen yet (core/lookAgainGaps.ts `unseenGapCount`). */
+export const unseenGapsOf = (note: ChangeNote | undefined, gaps: readonly GapStop[] | undefined): number =>
+  note ? unseenGapCount(gaps, changeIds(note.entries), note.seenIds) : 0;
+
+/**
+ * Kept marks on a page whose only changes are removals: there is nothing to draw, so the page is not asked anything at all. The
+ * controls come back quietly (none current, nothing counted as seen, "2 not seen"), and Next goes to the first removed paragraph
+ * not seen yet, which scrolls the page to where it stood as a step does. Answers whether there was a removal stop left to keep.
+ */
+function keepQuietGaps(tabId: string, url: string, note: ChangeNote): boolean {
+  const gaps = note.gaps ?? [];
+  if (!unseenGapsOf(note, gaps)) return false;
+  const prev = pageMarks.peek();
+  if (prev && prev.tabId !== tabId) dropMarks(prev.tabId, true, true);
+  pageMarks.value = { tabId, url, passages: [], index: 0, total: 0, busy: false, seq: ++seq, quiet: true, gaps };
+  return true;
+}
 
 /** Tests: forget every kept page. */
 export function resetKeptMarksForTests(): void { keptMarks.value = new Set(); }
@@ -252,7 +274,7 @@ export function startKeptMarks(): () => void {
       const look = lookingAgain.peek();
       if (look && look.tabId === t.id && look.state === "reading") return;
       const passages = markablePassages(n.entries);
-      if (!passages.length) { forgetKept(url, n.profile); return; }
+      if (!passages.length) { if (!keepQuietGaps(t.id, url, n)) forgetKept(url, n.profile); return; }
       void run({ tabId: t.id, url, passages, index: 0, total: passages.length, quiet: true, ...(n.gaps?.length ? { gaps: n.gaps } : {}) }, passages, 0);
     }, 0);
   });

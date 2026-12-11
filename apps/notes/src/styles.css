@@ -213,3 +213,6 @@ body { overflow: hidden; background: var(--ground); }
 @media (forced-colors: active) {
   .notes .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
+
+/* Pre-mended (labs, STA-17): a failed save's three-part card above the status bar (saveFailure.ts). */
+.notes .notes-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }

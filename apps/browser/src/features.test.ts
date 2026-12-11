@@ -42,6 +42,8 @@ const { profiles } = await import("./profileState");
 const Reg = await import("./engines/registry");
 const { KV } = await import("./core/types");
 const { closedIds } = await import("./core/closed");
+const { buildEntries } = await import("./core/sidebar");
+const { citedTabOf } = await import("./core/kinCited");
 
 const open = (id: string, url: string, extra: Record<string, unknown> = {}) => S.dispatch({ type: "open", id, url, now: Date.now(), ...extra } as any);
 let wid = "wv1";
@@ -236,6 +238,105 @@ describe("Reopen from the core sidebar (TAB-33, TAB-11)", () => {
     expect(S.tabs.value.tabs).toHaveLength(2);
     // Shift+Cmd+T still takes the newest that is left.
     expect((await T.reopenClosedTab())?.title).toBe("B");
+  });
+});
+
+describe("Reopen closed tab keeps the tab's id (Kin)", () => {
+  const ids = () => S.tabs.value.tabs.map((t) => t.id);
+  const must = <T,>(v: T | null | undefined, what: string): T => { if (v == null) throw new Error(`no ${what}`); return v; };
+  const entry = (id: string) => must(buildEntries(S.tabs.value, { now: Date.now() }).find((e) => e.id === id), id);
+  const tab = (pick: (t: (typeof S.tabs.value.tabs)[number]) => boolean) => must(S.tabs.value.tabs.find(pick), "tab");
+  const wvOf = (id: string) => must(P.pages.value[id]?.wvId, `page of ${id}`);
+  const emitTo = (id: string, e: Record<string, unknown>) => must(events, "events")({ type: "webview.event", id, ...e });
+
+  it("brings the tab back with its own id, opener and app row, so its relatives and their links find it again", async () => {
+    stop = P.startPageEffects();
+    await open("t_parent", "https://parent.example/");
+    await open("t_doc", "https://doc.example/", { title: "Doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } });
+    await open("t_kid", "https://kid.example/", { parentId: "t_doc" });
+    await open("t_copy", "https://doc.example/", { forkedFrom: "t_doc" });
+    await vi.waitFor(() => expect(P.pages.value.t_doc?.wvId).toBeTruthy());
+    wv.eval.mockImplementation(async (_id: string, s: string) => (s.includes("scrollY") ? [0, 480] : {}));
+    await T.closeTab("t_doc");
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(1));
+    expect(store.get(KV.closed)).toEqual([expect.objectContaining({ tabId: "t_doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } })]);
+    expect(entry("t_kid").from).toBeUndefined();
+    expect(entry("t_copy").from).toBeUndefined();
+
+    const e = await T.reopenClosedTab();
+    expect(e?.url).toBe("https://doc.example/");
+    expect(ids()).toEqual(["t_parent", "t_kid", "t_copy", "t_doc"]);
+    expect(S.tabs.value.activeId).toBe("t_doc");
+    expect(S.tabs.value.tabs.find((t) => t.id === "t_doc")).toMatchObject({ title: "Doc", parentId: "t_parent", openedBy: { appId: "dev.mini.terminal", id: "s1" } });
+    // Its own links, and the links of the tabs opened or copied from it, are published again.
+    expect(entry("t_doc").from).toEqual([{ rel: "opened", id: "t_parent" }, { rel: "opened", id: "s1", appId: "dev.mini.terminal" }]);
+    expect(entry("t_kid").from).toEqual([{ rel: "opened", id: "t_doc" }]);
+    expect(entry("t_copy").from).toEqual([{ rel: "forked", id: "t_doc" }]);
+    // A capture to Notes from it names the same id a note already cites.
+    expect(citedTabOf(tab((t) => t.id === "t_doc"))).toBe("t_doc");
+    expect(store.get(KV.closed)).toEqual([]);
+    // Scroll comes back on the same id.
+    await vi.waitFor(() => expect(P.pages.value.t_doc?.wvId).toBeTruthy());
+    wv.eval.mockClear();
+    emitTo(wvOf("t_doc"), { event: "loaded" });
+    await vi.waitFor(() => expect(wv.eval.mock.calls.some((c) => /scrollTo/.test(String(c[1])) && /480/.test(String(c[1])))).toBe(true));
+  });
+
+  it("never brings back a private or agent tab, and a record kept without an id opens with a new id", async () => {
+    stop = P.startPageEffects();
+    await open("t_priv", "https://priv.example/", { private: true });
+    await open("t_agent", "https://agent.example/", { agent: true });
+    await T.closeTab("t_priv"); await T.closeTab("t_agent");
+    await flush();
+    expect(T.closedCount.value).toBe(0);
+    expect(await T.reopenClosedTab()).toBeNull();
+    expect(ids()).toEqual([]);
+    expect(store.get(KV.closed) ?? []).toEqual([]);
+
+    // Closed before closed tabs kept their id (or stored by an older Browser): a new id, no links.
+    store.set(KV.closed, [{ url: "https://old.example/", title: "Old", closedAt: 1, parentId: "t_x" }]);
+    await T.reopenClosedTab();
+    const back = tab((t) => t.url === "https://old.example/");
+    expect(back.id).toMatch(/^t_/);
+    expect(back.parentId).toBeUndefined();
+    expect(S.tabs.value.activeId).toBe(back.id);
+  });
+
+  it("opens a new id with no links when a tab with that id is open already, and leaves that tab as it is", async () => {
+    stop = P.startPageEffects();
+    await open("t_parent", "https://parent.example/");
+    await open("t_doc", "https://elsewhere.example/", { title: "Reopened from Kin" });
+    store.set(KV.closed, [{ url: "https://doc.example/", title: "Doc", closedAt: 1, tabId: "t_doc", parentId: "t_parent" }]);
+    await T.loadClosed();
+    await T.reopenClosedTab();
+    expect(S.tabs.value.tabs.filter((t) => t.id === "t_doc")).toEqual([expect.objectContaining({ url: "https://elsewhere.example/", title: "Reopened from Kin" })]);
+    expect(tab((t) => t.id === "t_doc").parentId).toBeUndefined();
+    const copy = tab((t) => t.url === "https://doc.example/");
+    expect(copy.id).not.toBe("t_doc");
+    expect(copy.parentId).toBeUndefined();
+    expect(S.tabs.value.activeId).toBe(copy.id);
+    expect(ids()).toHaveLength(3);
+    expect(T.closedCount.value).toBe(0);
+  });
+
+  it("waits for the old page to finish closing, so Cmd+W then Shift+Cmd+T at once keeps the new page", async () => {
+    stop = P.startPageEffects();
+    await open("t_fast", "https://fast.example/");
+    const first = await ready("t_fast");
+    let release: (() => void) | undefined;
+    wv.close.mockImplementationOnce(() => new Promise((r) => { release = () => r({}); }));
+    const closed = T.closeTab("t_fast");
+    await vi.waitFor(() => expect(T.closedCount.value).toBe(1));
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    const back = T.reopenClosedTab();
+    try {
+      await flush(); await flush();
+      expect(ids()).toEqual([]); // not yet: the old page is still closing
+    } finally { release?.(); }
+    await closed; await back;
+    expect(ids()).toEqual(["t_fast"]);
+    await vi.waitFor(() => expect(P.pages.value.t_fast?.wvId).toBeTruthy());
+    expect(wvOf("t_fast")).not.toBe(first);
   });
 });
 

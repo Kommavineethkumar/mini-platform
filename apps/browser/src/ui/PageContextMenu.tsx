@@ -9,11 +9,17 @@ import { Popup } from "./common";
 import { isCurrentPageActionSource, pageActionChanged, type PageActionSource } from "../integrations";
 import { PageActions } from "./PageActions";
 import type { HitTest } from "../webview";
+import { gravityOn } from "../gravity";
+import { pagePlaceItems } from "../core/pagePlace";
+import { pagePlace } from "../pagePlaceRun";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
 export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): void }) {
   const { tabId, hit } = menu, info = pages.value[tabId];
-  const privateTab = tabs.value.tabs.find((t) => t.id === tabId)?.private ?? false;
+  const tab = tabs.value.tabs.find((t) => t.id === tabId);
+  const privateTab = tab?.private ?? false;
+  // Gravity (lab), Pins as places from the page: pin where the person is reading, with what they selected (core/pagePlace.ts).
+  const placeItems = gravityOn.value ? pagePlaceItems(tab, hit.selectionText ?? "") : [];
   const handled = useRef<PageMenu>();
   const claim = () => {
     if (handled.current === menu) return false;
@@ -50,6 +56,10 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
       <MenuItem onClick={() => run(() => copyText(hit.srcUrl!))}>Copy Image Address</MenuItem>
     </>}
     {!!hit.selectionText && <MenuItem onClick={() => run(() => copyText(hit.selectionText!))}>Copy</MenuItem>}
+    {placeItems.length > 0 && <>
+      <MenuSep />
+      {placeItems.map((p) => <MenuItem key={p.action} onClick={() => run(async () => (await pagePlace()).press(tabId, p.action))}>{p.label}</MenuItem>)}
+    </>}
     <MenuSep />
     <PageActions tabId={tabId} selection={hit.selectionText ?? ""} source={menu.source} at={{ x: menu.x, y: menu.y }} onDone={claim} />
     <MenuSep />
