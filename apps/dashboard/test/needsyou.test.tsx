@@ -160,3 +160,56 @@ it("shows Bot reports and triages the selected item with the keyboard", async ()
   expect(h.openView).not.toHaveBeenCalled();
   s.dispose();
 });
+
+describe("Approve and Deny answer on Mini's own card, and the row clears in place (NTF-05)", () => {
+  const pressButton = (t: string) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === t); expect(b).toBeTruthy(); b?.click(); };
+  /** A clock the test moves by hand. */
+  function manualClock() {
+    let t = 1_000; const timers: { at: number; fn: () => void }[] = [];
+    return {
+      clock: { now: () => t, setTimer: (fn: () => void, ms: number) => { const x = { at: t + ms, fn }; timers.push(x); return x; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); } },
+      async advance(ms: number) { t += ms; for (const x of timers.filter((y) => y.at <= t)) { timers.splice(timers.indexOf(x), 1); x.fn(); } for (let i = 0; i < 4; i++) await Promise.resolve(); },
+    };
+  }
+
+  it("Allow once asks the shell with the decision and watches that request until it has left the waiting list", async () => {
+    const mc = manualClock();
+    let waiting = [request];
+    const h = host({ requests: vi.fn(async () => ({ ok: true as const, requests: waiting })) });
+    const s = new Store({ host: h, kv, clock: mc.clock as never }); await s.load();
+    const refresh = vi.spyOn(s, "refresh");
+    draw(s);
+    pressButton("Allow once");
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "core", view: "requests", params: { request: "r1", decision: "approve" } }));
+    expect(s.announce.value).toContain("Mini's own card");
+    expect(s.watchingAnswer("r1")).toBe(true);
+    await mc.advance(2_000);
+    expect(refresh).not.toHaveBeenCalled(); // still waiting: nothing redraws
+    waiting = [];
+    await mc.advance(2_000);
+    expect(refresh).toHaveBeenCalledWith("n");
+    expect(s.watchingAnswer("r1")).toBe(false);
+    const calls = vi.mocked(h.requests).mock.calls.length;
+    await mc.advance(10_000);
+    expect(vi.mocked(h.requests).mock.calls.length).toBe(calls); // nothing left to look for
+    s.dispose();
+  });
+
+  it("stops looking on its own when nobody answers, and Open watches nothing", async () => {
+    const mc = manualClock();
+    const h = host({ requests: vi.fn(async () => ({ ok: true as const, requests: [request] })) });
+    const s = new Store({ host: h, kv, clock: mc.clock as never }); await s.load();
+    draw(s, [{ ...request, risk: "medium" }]);
+    pressButton("Open");
+    expect(s.watchingAnswer("r1")).toBe(false);
+    pressButton("Don't allow");
+    expect(h.openView).toHaveBeenLastCalledWith(expect.objectContaining({ params: { request: "r1", decision: "deny" } }));
+    expect(s.watchingAnswer("r1")).toBe(true);
+    for (let i = 0; i < 100; i++) await mc.advance(2_000);
+    expect(s.watchingAnswer("r1")).toBe(false);
+    const calls = vi.mocked(h.requests).mock.calls.length;
+    await mc.advance(10_000);
+    expect(vi.mocked(h.requests).mock.calls.length).toBe(calls);
+    s.dispose();
+  });
+});

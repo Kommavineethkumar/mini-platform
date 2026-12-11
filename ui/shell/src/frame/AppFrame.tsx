@@ -9,7 +9,8 @@ import { materialField } from "../state/glass";
 import { registerGlassFrame, scheduleGlass } from "../state/glassBridge";
 import { applyIsland } from "../state/island";
 import type { ViewItem } from "../state/layout";
-import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, resolvedTheme, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { activeContext, connection, contexts, dragging, finishTabDrag, focused, focusView, islands, openView, openViewUndoable, pendingRequests, resolvedTheme, reviewRequestId, sidebarMode, sidebarShown, sidebarSheet, sidebarWidth, layout, titles, failToast, toast } from "../state/store";
+import { answerInPlace } from "../pages/requests/route";
 import { appMotion } from "../state/motion";
 import { engineAction } from "../state/engineActions";
 import { setTabDrag, tabDrag } from "../state/tabDrag";
@@ -47,6 +48,7 @@ import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
 import { ErrorState } from "../pages/common/ui";
+import { reportStarted } from "../state/probation";
 import { faultNote, stoppedAgain, stoppedCard, type LastStop } from "./appStopped";
 import { appCollabMode, forgetCollabStatus, recordCollabStatus, relayCollabLocal, scopeFor, setAppCollabMode, wireCollabRelay } from "../state/collabScope";
 
@@ -346,6 +348,8 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             timer.finish(true);
             clearTimeout(loadTimer);
             console.debug(`[mini] frame ready ${it.id} (${a.id})`);
+            // LIB-10: the first start of a new version is reported once (state/probation.ts); the host keeps it on probation.
+            reportStarted(a);
             // A new document always hears where it stands, whatever the last one was told.
             visSent.current = visibleNow;
             post(reg.ctx, { type: "visibility", visible: visibleNow });
@@ -395,7 +399,13 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
           const open = (req: Parameters<typeof openView>[0]) => (msg.undoName ? openViewUndoable(req, msg.undoName, a.manifest.name) : openView(req));
           if (!msg.app || msg.app === a.id) open({ appId: a.id, viewId: msg.view, params, ...routing });
           // Mini's own pages (Settings, Library, Requests …) need no grant: the person sees exactly what opened.
-          else if (msg.app === "core") open({ appId: "core", viewId: msg.view, params, ...routing });
+          else if (msg.app === "core") {
+            // NTF-05: the Dashboard's Approve or Deny on a waiting request raises Mini's own approval card over the
+            // Dashboard, which answers through the same path as the Requests page; the person still presses on the card.
+            const inPlace = answerInPlace(a.id, msg.view, params as Record<string, unknown> | undefined, pendingRequests.peek(), Date.now());
+            if (inPlace) reviewRequestId.value = inPlace;
+            else open({ appId: "core", viewId: msg.view, params, ...routing });
+          }
           // Another app's view: the host checks the `shell.views` grant and that the app is in the target workspace.
           else {
             const appId = msg.app;

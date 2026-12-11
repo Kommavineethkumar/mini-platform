@@ -7,7 +7,7 @@ import { api, HostError } from "../../api/client";
 import { RelayIndicator } from "../../frame/RelayIndicator";
 import { TopBand } from "../../frame/TopBand";
 import { takeover } from "../../frame/voice/hostState";
-import { navigate, winW } from "../../state/store";
+import { navigate, topbarRelayChip, winW } from "../../state/store";
 import { lockedNow } from "../../state/audience";
 import { attachStage, enterSkin, enterStrip } from "../../state/stageMode";
 import { useRelayStatus } from "./useRelayStatus";
@@ -231,4 +231,17 @@ it("pauses the page poll while the window is hidden, keeps manual refresh, and c
   expect(api.relay).toHaveBeenCalledTimes(3);
   await tick(2100);
   expect(api.relay).toHaveBeenCalledTimes(4);
+});
+
+it("with the Relay chip hidden in Settings, keeps Mini Relay in Controls while it runs (SET-09)", async () => {
+  current.status.state = "running"; current.status.sessions = 2;
+  await act(() => { topbarRelayChip.value = false; });
+  try {
+    await mount();
+    expect(indicator()).toBeNull();
+    await act(() => root.querySelector<HTMLButtonElement>('[data-testid="topbar-controls"]')?.click());
+    expect(document.body.textContent).toContain("Mini Relay");
+    await act(() => { topbarRelayChip.value = true; });
+    expect(indicator()?.getAttribute("aria-label")).toContain("Running, 2 paired sessions");
+  } finally { topbarRelayChip.value = true; }
 });

@@ -10,6 +10,8 @@ import { CapabilityMap } from "../common/CapabilityMap";
 import { listingLines, listingSentences, type ListingUpdate } from "../common/touchMap";
 import { labLibBlocked, labTouch } from "../../state/labs";
 import { apps as appsSignal } from "../../state";
+import { appById } from "../../state/store";
+import { openApp as openShellApp } from "../../state/launcher";
 import { useLoad } from "../common/hooks";
 import { AppIcon, Cap, Chips } from "../common/ui";
 import { Screenshots } from "./Screenshots";
@@ -71,10 +73,14 @@ export function AppDetail(props: {
   // With the map on, the line above it says what an update adds, so "What is new" does not say it again.
   const asksMore = (e.permissionsAdded?.length ?? 0) > 0 && diff.length === 0;
   const updateNotes = e.updateAvailable && Boolean(e.whatsNew || asksMore);
+  // LIB-02: once installed, the primary button opens it (when it is on and has a screen); an update keeps Update first.
+  const shellApp = e.installed ? appById.value.get(e.packageId) : undefined;
+  const openable = Boolean(shellApp?.enabled && shellApp.manifest.views?.length) && !e.updateAvailable;
   return (
     <Sheet title={e.name} sub={entryByline(e, props.tree)} width={440} onClose={props.onClose}
       footer={<>
         {e.installed && <Button onClick={props.onSettings}>Settings</Button>}
+        {openable && shellApp && <Button kind="primary" onClick={() => { openShellApp(shellApp); props.onClose(); }}>Open</Button>}
         {e.updateAvailable && <Button kind="primary" onClick={props.onUpdate}>Update to {e.version}</Button>}
         {!e.installed && !blockedHere && !block && <Button kind="primary" onClick={props.onGet}>Install</Button>}
       </>}>
