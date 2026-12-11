@@ -5051,7 +5051,7 @@ export class Controller {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
-    return letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv(fn) }, this.state.conv, checkpointId, Date.now());
+    return letGoCopies({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, this.state.conv, checkpointId, Date.now());
   }
 
   /** Undo a let-go: the run's copies are kept again, as they were, while its checkpoint is still there. */
@@ -5059,7 +5059,7 @@ export class Controller {
     if (!this.replayEnabled()) return { ok: false, reason: "Replay is off." };
     if (this.state.conv?.id !== conv.id) return { ok: false, reason: "Open this chat first." };
     if (replayLocked(this.state)) return { ok: false, reason: "Wait for the run to finish first." };
-    return undoLetGo({ store: this.platform.store, edit: (fn) => this.editConv(fn) }, undo);
+    return undoLetGo({ store: this.platform.store, edit: (fn) => this.editConv((c) => (fn(c) === false ? false : undefined)) }, undo);
   }
 
   /**

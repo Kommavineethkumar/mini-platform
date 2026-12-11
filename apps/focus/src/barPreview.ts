@@ -48,7 +48,7 @@ export const short = (s: string, n = TITLE_MAX): string => {
   const t = s.replace(HIDDEN, "�").trim();
   return t.length <= n ? t : `${t.slice(0, n - 1)}…`;
 };
-const fit = (...tries: string[]): string => tries.find((t) => t.length <= LABEL_MAX) ?? `${(tries[tries.length - 1] ?? "").slice(0, LABEL_MAX - 1)}…`;
+const fitLabel = (...tries: string[]): string => tries.find((t) => t.length <= LABEL_MAX) ?? `${(tries[tries.length - 1] ?? "").slice(0, LABEL_MAX - 1)}…`;
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
 /** Minutes and seconds left as words: "12 minutes", "under a minute". */
 export function leftWords(seconds: number): string {
@@ -66,7 +66,7 @@ const ACTIONS: Record<string, FocusDryAction> = {
   "focus.session.cancel.v1": "cancel",
 };
 
-const refused = (action: FocusDryAction, problem: string, label: string) => ({ run: { kind: "refused", action, problem } as FocusDryRun, label: fit(label) });
+const refused = (action: FocusDryAction, problem: string, label: string) => ({ run: { kind: "refused", action, problem } as FocusDryRun, label: fitLabel(label) });
 
 /** The minutes the worker would focus for, as it counts them when it records a block. */
 export const focusedMinutes = (durationMin: number, remainingSeconds: number): number =>
@@ -90,15 +90,15 @@ function startRun(ask: DryAsk, ctx: FocusDryContext) {
   const run: FocusDryRun = { kind: "start", title: typed, minutes, preset, endsAt, known };
   const what = typed ? `“${short(typed)}”` : "a focus block";
   const label = known
-    ? fit(`Would start ${what} for ${minutes} minutes, ending at ${ctx.timeOf(endsAt)}`, `Would start a ${minutes}-minute block, ending at ${ctx.timeOf(endsAt)}`)
-    : fit(`Would start ${what} for ${minutes} minutes, if no block is running`, `Would start a ${minutes}-minute block, if none is running`);
+    ? fitLabel(`Would start ${what} for ${minutes} minutes, ending at ${ctx.timeOf(endsAt)}`, `Would start a ${minutes}-minute block, ending at ${ctx.timeOf(endsAt)}`)
+    : fitLabel(`Would start ${what} for ${minutes} minutes, if no block is running`, `Would start a ${minutes}-minute block, if none is running`);
   return { run, label };
 }
 
 function controlRun(op: Exclude<FocusDryAction, "start">, ctx: FocusDryContext) {
   if (ctx.status === null) {
     const run: FocusDryRun = { kind: op, title: "", remainingSeconds: 0, durationMin: null, focusedMin: null, endsAt: null, todayCount: ctx.todayCount, known: false };
-    return { run, label: fit(`Focus hasn't read its timer yet, so it can't tell what this would ${op === "complete" ? "finish" : op}`) };
+    return { run, label: fitLabel(`Focus hasn't read its timer yet, so it can't tell what this would ${op === "complete" ? "finish" : op}`) };
   }
   const running = (ctx.status === "active" || ctx.status === "paused") && ctx.remainingSeconds > 0;
   if (!running) {
@@ -112,10 +112,10 @@ function controlRun(op: Exclude<FocusDryAction, "start">, ctx: FocusDryContext) 
   const endsAt = op === "resume" ? ctx.now + ctx.remainingSeconds * 1000 : null;
   const run: FocusDryRun = { kind: op, title: ctx.title, remainingSeconds: ctx.remainingSeconds, durationMin: ctx.durationMin, focusedMin, endsAt, todayCount: ctx.todayCount, known: true };
   const who = named(ctx.title);
-  const label = op === "pause" ? fit(`${who} would pause with ${leftWords(ctx.remainingSeconds)} left`, `The block would pause with ${leftWords(ctx.remainingSeconds)} left`)
-    : op === "resume" ? fit(`${who} would go on with ${leftWords(ctx.remainingSeconds)} left, ending at ${ctx.timeOf(endsAt ?? ctx.now)}`, `The block would go on, ending at ${ctx.timeOf(endsAt ?? ctx.now)}`)
-      : op === "complete" ? fit(`${who} would end now and keep ${plural(focusedMin ?? 0, "minute", "minutes")} focused`, `The block would end now and keep the minutes focused`)
-        : fit(`${who} would end now and record nothing${focusedMin ? `: ${plural(focusedMin, "minute", "minutes")} focused would not count` : ""}`, `The block would end now and record nothing`);
+  const label = op === "pause" ? fitLabel(`${who} would pause with ${leftWords(ctx.remainingSeconds)} left`, `The block would pause with ${leftWords(ctx.remainingSeconds)} left`)
+    : op === "resume" ? fitLabel(`${who} would go on with ${leftWords(ctx.remainingSeconds)} left, ending at ${ctx.timeOf(endsAt ?? ctx.now)}`, `The block would go on, ending at ${ctx.timeOf(endsAt ?? ctx.now)}`)
+      : op === "complete" ? fitLabel(`${who} would end now and keep ${plural(focusedMin ?? 0, "minute", "minutes")} focused`, `The block would end now and keep the minutes focused`)
+        : fitLabel(`${who} would end now and record nothing${focusedMin ? `: ${plural(focusedMin, "minute", "minutes")} focused would not count` : ""}`, `The block would end now and record nothing`);
   return { run, label };
 }
 

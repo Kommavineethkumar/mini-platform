@@ -72,7 +72,7 @@ export type LetGoResult = { ok: true; undo: LetGoUndo; copies: number; bytes: nu
 export interface CopyHost {
   store: KvStore;
   /** Change the open chat's stored object (refused while it runs); `false` from `fn` changes nothing. */
-  edit(fn: (c: Conversation) => void | false): Promise<Conversation>;
+  edit(fn: (c: Conversation) => unknown): Promise<Conversation>;
 }
 
 const fileKey = (f: FileSnapshot) => `${f.app}\u0000${f.id ?? ""}\u0000${f.path ?? ""}`;

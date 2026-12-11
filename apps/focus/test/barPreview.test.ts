@@ -5,6 +5,8 @@ import { checkActionPreview } from "@mini/types";
 import manifest from "../manifest.json";
 import { dryCaption, dryDetail, focusDryRun, focusedMinutes, leftWords, type FocusDryContext } from "../src/barPreview";
 
+function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 const NOW = Date.UTC(2026, 11, 11, 10, 0, 0);
 const timeOf = (ms: number) => { const d = new Date(ms); return `${d.getUTCHours()}:${String(d.getUTCMinutes()).padStart(2, "0")}`; };
 const presets = [{ title: "Deep block", minutes: 25 }, { title: "Maker hour", minutes: 50 }];
@@ -17,8 +19,8 @@ describe("start", () => {
     const r = ask("start", { title: "Pricing copy", minutes: 50 });
     expect(r?.label).toBe("Would start “Pricing copy” for 50 minutes, ending at 10:50");
     expect(r?.run).toMatchObject({ kind: "start", minutes: 50, preset: "Maker hour", known: true });
-    expect(dryDetail(r!.run, timeOf)).toBe("50 minutes, ending at 10:50. That is your Maker hour preset.");
-    expect(dryCaption(r!.run)).toBe("“Pricing copy” would start");
+    expect(dryDetail(must(r).run, timeOf)).toBe("50 minutes, ending at 10:50. That is your Maker hour preset.");
+    expect(dryCaption(must(r).run)).toBe("“Pricing copy” would start");
   });
 
   it("takes 25 minutes when none are given, as the worker does", () => {
@@ -61,14 +63,14 @@ describe("changing a running block", () => {
   it("finishing keeps the minutes focused, counted as the worker records them", () => {
     const r = ask("complete", {}, running());
     expect(r?.label).toBe("“Pricing copy” would end now and keep 10 minutes focused");
-    expect(dryDetail(r!.run, timeOf)).toBe("10 of 25 minutes would go in your recent focus, as block 3 today.");
+    expect(dryDetail(must(r).run, timeOf)).toBe("10 of 25 minutes would go in your recent focus, as block 3 today.");
   });
 
   it("cancelling says nothing is recorded and that finishing early would keep them", () => {
     const r = ask("cancel", {}, running());
     expect(r?.label).toBe("“Pricing copy” would end now and record nothing: 10 minutes focused would not count");
-    expect(dryCaption(r!.run)).toBe("“Pricing copy” would end, not kept");
-    expect(dryDetail(r!.run, timeOf)).toBe("The 10 minutes focused so far would not be recorded. Finishing early keeps them instead.");
+    expect(dryCaption(must(r).run)).toBe("“Pricing copy” would end, not kept");
+    expect(dryDetail(must(r).run, timeOf)).toBe("The 10 minutes focused so far would not be recorded. Finishing early keeps them instead.");
     expect(ask("cancel", {}, running({ title: "", remainingSeconds: 25 * 60 }))?.label).toBe("The focus block would end now and record nothing");
   });
 

@@ -63,11 +63,12 @@ describe("Shift+Cmd+T with Kin", () => {
   it("hears the shell's word, and only its own command", () => {
     let fn: ((cmd: { name: string; args?: unknown }) => void) | undefined;
     const off = watchKin({ on: (_ev, f) => { fn = f; return () => {}; } });
-    fn!({ name: "labs.premended", args: { on: true } });
+    const send = (cmd: { name: string; args?: unknown }) => { if (!fn) throw new Error("watchKin did not listen"); fn(cmd); };
+    send({ name: "labs.premended", args: { on: true } });
     expect(kinOn.value).toBe(false);
-    fn!({ name: KIN_COMMAND, args: { on: true } });
+    send({ name: KIN_COMMAND, args: { on: true } });
     expect(kinOn.value).toBe(true);
-    fn!({ name: KIN_COMMAND, args: { on: "yes" } });
+    send({ name: KIN_COMMAND, args: { on: "yes" } });
     expect(kinOn.value).toBe(false);
     off();
   });

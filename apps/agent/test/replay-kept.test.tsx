@@ -142,7 +142,7 @@ describe("Replay: what this chat keeps", () => {
     const { data, store } = memStore();
     // A resumed run's later checkpoint names the same out-of-band copy.
     const conv = chat();
-    conv.checkpoints!.push({ id: "cp_3", runId: "r3", label: "Later", itemCount: 4, historyLength: 4, createdAt: 3, files: [{ ...cp2()[0]!, at: 30 }] });
+    must(conv.checkpoints).push({ id: "cp_3", runId: "r3", label: "Later", itemCount: 4, historyLength: 4, createdAt: 3, files: [{ ...must(cp2()[0]), at: 30 }] });
     const h = host(conv, store);
     const r = await letGoCopies(h, conv, "cp_2", 99);
     expect(r.ok).toBe(true);
@@ -156,13 +156,13 @@ describe("Replay: what this chat keeps", () => {
     const { data, store } = memStore();
     const h = host(chat(), store);
     const stale = chat();
-    stale.checkpoints![1]!.files[0]!.at = 19;
+    must(must(stale.checkpoints?.[1]).files[0]).at = 19;
     expect(await letGoCopies(h, stale, "cp_2", 99)).toEqual({ ok: false, reason: "This run's copies changed since they were read. Look again." });
     expect(data.size).toBe(3);
 
     const r = await letGoCopies(h, chat(), "cp_2", 99);
     if (!r.ok) throw new Error(r.reason);
-    await h.edit((c) => { c.checkpoints = c.checkpoints!.filter((x) => x.id !== "cp_2"); });
+    await h.edit((c) => { c.checkpoints = must(c.checkpoints).filter((x) => x.id !== "cp_2"); });
     expect(await undoLetGo(h, r.undo)).toEqual({ ok: false, reason: "This run's checkpoint is no longer kept, so its copies can't come back." });
     expect(data.size).toBe(0);
   });

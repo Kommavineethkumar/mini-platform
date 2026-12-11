@@ -11,11 +11,13 @@ const box = (el: Element, x: number, y: number, w: number, h: number) => { el.ge
 const LIST = { id: "note-list", label: "Notes list", section: "settings", row: "sort", rect: { x: 0, y: 40, w: 240, h: 500 } };
 const MAP = { "note-list": { label: "Notes list", section: "settings", row: "sort" } } as const;
 
+function must<T>(v: T | null | undefined, what = "element"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
+
 afterEach(() => { document.body.innerHTML = ""; vi.restoreAllMocks(); });
 
 function wired() {
   document.body.innerHTML = '<section data-mini-region="note-list"><button id="row">Weekly plan</button></section><main data-mini-region="editor"><textarea id="text"></textarea></main>';
-  box(document.querySelector('[data-mini-region="note-list"]')!, 0, 40, 240, 500);
+  box(must(document.querySelector('[data-mini-region="note-list"]')), 0, 40, 240, 500);
   const subs = new Map<string, (m: Record<string, unknown>) => void>();
   const post = vi.fn();
   const point = makePoint({ onBridge: (t, cb) => { subs.set(t, cb); }, post, getDocument: () => document });
@@ -39,11 +41,11 @@ describe("point.focus in the SDK", () => {
     const { point, post, ask, subs } = wired();
     expect(subs.has("point.focus")).toBe(false);
     const stop = point.parts(MAP);
-    document.getElementById("row")!.focus();
+    must(document.getElementById("row")).focus();
     ask(1);
     expect(post).toHaveBeenLastCalledWith("point.focused", { seq: 1, part: LIST });
     // Focus in a region the map does not name: no part.
-    document.getElementById("text")!.focus();
+    must(document.getElementById("text")).focus();
     ask(2);
     expect(post).toHaveBeenLastCalledWith("point.focused", { seq: 2, part: null });
     // Focus on the page itself: no part.
@@ -56,7 +58,7 @@ describe("point.focus in the SDK", () => {
     expect(post).not.toHaveBeenCalled();
     // Stopped naming parts: silent again, so the shell keeps the frame as one part.
     stop();
-    document.getElementById("row")!.focus();
+    must(document.getElementById("row")).focus();
     ask(4);
     expect(post).not.toHaveBeenCalled();
   });
@@ -64,7 +66,7 @@ describe("point.focus in the SDK", () => {
   it("sends nothing about the focused element but the part the app named", () => {
     const { point, post, ask } = wired();
     point.parts(MAP);
-    document.getElementById("row")!.focus();
+    must(document.getElementById("row")).focus();
     ask(5);
     const sent = post.mock.calls.at(-1)?.[1] as { part: Record<string, unknown> };
     expect(Object.keys(sent.part).sort()).toEqual(["id", "label", "rect", "row", "section"]);
