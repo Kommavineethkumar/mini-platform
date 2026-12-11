@@ -27,7 +27,7 @@ describe("the reload log (pure)", () => {
     let lines: { at: number; text: string }[] = [];
     for (let i = 0; i < MAX_LINES + 5; i++) lines = pushLine(lines, { at: 0, text: String(i) });
     expect(lines).toHaveLength(MAX_LINES);
-    expect(lines[0]!.text).toBe("5");
+    expect(lines[0]?.text).toBe("5");
     expect(clock(new Date(2026, 0, 1, 14, 2, 11).getTime())).toBe("14:02:11");
     expect(logText([{ at: new Date(2026, 0, 1, 9, 5, 7).getTime(), text: "x" }])).toEqual(["09:05:07 x"]);
   });
@@ -38,13 +38,14 @@ describe("Settings › Developer › Link a dev app", () => {
   beforeEach(() => { vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {}))); root = document.createElement("div"); document.body.append(root); });
   afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
   const text = () => root.textContent ?? "";
-  const press = async (label: string) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label)!; await act(async () => { b.click(); }); };
+  const press = async (label: string) => { const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label); await act(async () => { b?.click(); }); };
 
   it("links, shows the Dev pill and logs the link, a Reload and a host reload", async () => {
     vi.spyOn(api, "devLink").mockResolvedValue({ app: { id: "com.halcyon.focus", manifest: { name: "Focus timer" } } });
     const toast = vi.fn();
     act(() => render(h(Developer, { toast, navigate: () => {} } as never), root));
-    const field = [...root.querySelectorAll("input")].find((i) => i.placeholder === "~/projects/my-app")!;
+    const field = [...root.querySelectorAll("input")].find((i) => i.placeholder === "~/projects/my-app");
+    if (!field) throw new Error("no folder field");
     await act(async () => { field.value = "~/Projects/focus-timer"; field.dispatchEvent(new Event("input", { bubbles: true })); });
     await press("Link folder");
     const card = () => root.querySelector("[data-testid=dev-linked]")?.textContent ?? "";

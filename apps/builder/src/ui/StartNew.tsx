@@ -50,17 +50,19 @@ export function StartNew({ draft, onCreate, onClose }: {
   );
 
   return (
-    <Sheet title={kind ? `Name your ${info!.title.toLowerCase()}` : "What are you making?"} sub={kind ? undefined : "Make an app, add-on, theme or widget."}
+    <Sheet title={info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind ? undefined : "Make an app, add-on, theme or widget."}
       onClose={busy ? undefined : onClose} scrim width={480} footer={footer}>
       {!kind ? (
-        <div class="kinds" role="list" aria-label="What are you making?">
+        <ul class="kinds" aria-label="What are you making?">
           {KINDS.map((k) => (
-            <button key={k.id} type="button" role="listitem" class="kind" onClick={() => { setKind(k.id); setError(undefined); }}>
-              <span class="bp-tile"><Icon name={ICON[k.id]} size={16} /></span>
-              <span class="bp-text"><b>{k.title}</b><span class="muted">{k.sub}</span></span>
-            </button>
+            <li key={k.id}>
+              <button type="button" class="kind" onClick={() => { setKind(k.id); setError(undefined); }}>
+                <span class="bp-tile"><Icon name={ICON[k.id]} size={16} /></span>
+                <span class="bp-text"><b>{k.title}</b><span class="muted">{k.sub}</span></span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : kind === "theme" ? (
         <div class="stack" data-testid="start-theme">
           <p>A theme is a <span class="mono">theme.json</span> file: its colours and the rail. Builder does not make one.</p>
@@ -73,7 +75,7 @@ export function StartNew({ draft, onCreate, onClose }: {
           {kind === "addon" ? (
             <div class="stack" data-testid="start-addon">
               <p class="muted small">An add-on puts a panel inside another app, so it starts from the terminal, not in Builder. Run this, then link the folder in Settings › Developer:</p>
-              <pre class="code mono ro" tabIndex={0} aria-label="Command">{addonCommand(name)}</pre>
+              <pre class="code mono ro">{addonCommand(name)}</pre>
               <div class="row-gap"><CopyButton text={() => addonCommand(name)} label="Copy the command" word="Copy command" /></div>
             </div>
           ) : (

@@ -25,7 +25,7 @@ export const KINDS: readonly KindInfo[] = [
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];
 
-export const kindInfo = (k: MakeKind): KindInfo => KINDS.find((x) => x.id === k)!;
+export const kindInfo = (k: MakeKind): KindInfo => KINDS.find((x) => x.id === k) ?? { id: k, title: k, sub: "", made: "builder" };
 export const MAX_NAME = 40;
 
 /** The name as it will be used, or a reason it cannot be. */

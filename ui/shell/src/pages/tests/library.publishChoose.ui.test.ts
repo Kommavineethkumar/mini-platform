@@ -18,7 +18,7 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMoc
 const flush = async () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 const text = () => document.body.textContent ?? "";
 const btn = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const click = async (label: string) => { await act(async () => { btn(label)!.click(); }); await flush(); };
+const click = async (label: string) => { await act(async () => { btn(label)?.click(); }); await flush(); };
 
 describe("the packages to choose from", () => {
   it("keeps package paths newest first, without repeats or other paths, up to the limit", () => {
@@ -36,7 +36,7 @@ describe("the packages to choose from", () => {
     rememberPackage("/builds/quick-0.1.0.minipkg");
     const pub = vi.spyOn(api, "publish").mockResolvedValue({ listing: { status: "pending" } });
     await act(async () => { render(h(PublishDialog, { tree, onClose: () => {}, goAccounts: () => {} }), root); });
-    const list = document.querySelector("[data-testid=publish-recent]")!;
+    const list = document.querySelector("[data-testid=publish-recent]") as HTMLElement;
     expect(list.textContent).toContain("quick-0.1.0.minipkg");
     expect(list.textContent).toContain("notes-1.0.0.minipkg");
     const row = [...list.querySelectorAll("[role=radio]")].find((r) => r.textContent?.includes("notes-1.0.0")) as HTMLElement;
@@ -72,8 +72,8 @@ describe("Resubmit after Sent back", () => {
     expect(text()).not.toContain("Rejected");
     const buttons = [...document.body.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Resubmit…");
     expect(buttons).toHaveLength(1);
-    expect(buttons[0]!.getAttribute("aria-label")).toBe("Resubmit Quick commands");
-    await act(async () => { buttons[0]!.click(); });
+    expect(buttons[0]?.getAttribute("aria-label")).toBe("Resubmit Quick commands");
+    await act(async () => { buttons[0]?.click(); });
     expect(resubmit).toHaveBeenCalledWith(expect.objectContaining({ id: "l2", version: "0.1.0" }), "acc1");
     act(() => render(null, root));
     await act(async () => { render(h(MyListings, { tree, onClose: () => {} }), root); });

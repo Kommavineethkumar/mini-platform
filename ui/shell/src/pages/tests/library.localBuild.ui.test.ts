@@ -18,7 +18,7 @@ const review: InstallReview = {
 };
 const flush = async () => { await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const text = () => document.body.textContent ?? "";
-const press = async (label: string) => { const b = [...document.body.querySelectorAll("button")].find((x) => x.textContent === label)!; await act(async () => { b.click(); }); await flush(); };
+const press = async (label: string) => { const b = [...document.body.querySelectorAll("button")].find((x) => x.textContent === label); await act(async () => { b?.click(); }); await flush(); };
 
 it("installs for you alone, with the local-build review and the not-signed note", async () => {
   const install = vi.spyOn(api, "install").mockResolvedValue({ status: "review", review });

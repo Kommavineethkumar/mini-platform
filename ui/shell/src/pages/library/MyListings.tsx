@@ -8,6 +8,8 @@ import { scopeLabel } from "../common/scopes";
 import { ErrorState, Loading } from "../common/ui";
 import { LISTING_CHIPS, listingCounts, listingStatusLabel, myListingRows, type ListingRow, type ListingStatus, type PublishOutcome } from "./publish";
 
+/** The account's Resubmit, when the host can open Publish. */
+const resubmitOn = (f: ((row: ListingRow, account: string) => void) | undefined, account: string) => (f ? (r: ListingRow) => f(r, account) : undefined);
 const bare = (id: string) => id.slice(id.lastIndexOf("/") + 1);
 const TONE: Record<string, "warn" | "ok" | "danger" | "neutral"> = { pending: "warn", approved: "ok", rejected: "danger", withdrawn: "neutral" };
 
@@ -36,7 +38,7 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
         {outcome && <Banner tone={tone} role="status" title={outcome.status === "pending" ? "Sent for approval" : outcome.status === "unknown" ? "Publication not confirmed" : listingStatusLabel(outcome.status)}>{outcome.text}</Banner>}
         {accounts.length > 1 && <Select label="Portal account" value={account} onChange={setAccount}
           options={accounts.map((a) => ({ value: a.id, label: `${a.user.email} · ${a.portalUrl.replace(/^https?:\/\//, "")}` }))} />}
-        <AccountListings key={listKey} tree={props.tree} account={account} outcome={outcome} onResubmit={props.onResubmit ? (r) => props.onResubmit!(r, account) : undefined} />
+        <AccountListings key={listKey} tree={props.tree} account={account} outcome={outcome} onResubmit={resubmitOn(props.onResubmit, account)} />
       </div>
     </Dialog>
   );
@@ -44,6 +46,7 @@ export function MyListings(props: { tree: ContextsTree | undefined; account?: st
 
 function AccountListings(props: { tree: ContextsTree | undefined; account: string; outcome?: PublishOutcome; onResubmit?: (row: ListingRow) => void }) {
   const { account } = props;
+  const resubmit = props.onResubmit;
   const [filter, setFilter] = useState<ListingStatus | undefined>();
   const res = useLoad(() => loadListings(props.tree, account), [account]);
   const rows = res.data ?? [];
@@ -61,7 +64,7 @@ function AccountListings(props: { tree: ContextsTree | undefined; account: strin
               <ListRow key={r.id} title={`${r.name} ${r.version}`} sub={r.note ? `${scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)} · ${r.note}` : scopeLabel({ kind: r.scopeKind, id: r.scopeId } as never, props.tree)}
                 trail={<span class="pub-trail">
                   <Chip tone={TONE[r.status] ?? "neutral"} size="sm">{listingStatusLabel(r.status)}</Chip>
-                  {r.status === "rejected" && props.onResubmit && <Button size="sm" label={`Resubmit ${r.name}`} onClick={() => props.onResubmit!(r)}>Resubmit…</Button>}
+                  {r.status === "rejected" && resubmit && <Button size="sm" label={`Resubmit ${r.name}`} onClick={() => resubmit(r)}>Resubmit…</Button>}
                 </span>} />
             ))}</div> : <div class="muted pub-small" role="status">No listing has this status.</div>}
           </>}

@@ -36,7 +36,7 @@ describe("Staged rollouts", () => {
       if (method !== "GET") throw new Error("Unexpected fixture mutation");
       if (url !== "/orgs/org-1/rollouts") return { listings: [] };
       return { rollouts: [{ id: "pilot-1", subject: { kind: "app", id: "fixture.buddy" }, stage: "pilot", toVersion: "1.0.0", readyToPromote: fx.ready,
-        pilots: [{ workspaceId: "platform", name: "Platform", check: check(fx.ok[0]!) }, { workspaceId: "product", name: "Product", check: check(fx.ok[1]!) }] }] };
+        pilots: [{ workspaceId: "platform", name: "Platform", check: check(fx.ok[0] ?? null) }, { workspaceId: "product", name: "Product", check: check(fx.ok[1] ?? null) }] }] };
     });
   });
   afterEach(() => { render(null, root); setAccount(""); });
@@ -54,7 +54,7 @@ describe("Staged rollouts", () => {
     await vi.waitFor(() => expect(gate()).toContain("2 of 2 pilots report it works"));
     expect(gate()).toContain("Gate open");
     expect(gate()).not.toContain("not cleared");
-    expect([...root.textContent!.matchAll(/✓ Works/g)]).toHaveLength(2);
+    expect([...(root.textContent ?? "").matchAll(/✓ Works/g)]).toHaveLength(2);
     expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
   });
 

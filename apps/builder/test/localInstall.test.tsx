@@ -14,8 +14,8 @@ let root: HTMLElement | undefined;
 afterEach(() => { if (root) { render(null, root); root.remove(); root = undefined; } vi.restoreAllMocks(); });
 const text = () => root?.textContent ?? "";
 const mount = async (draft: Draft, fsState: "denied" | "standalone" = "denied") => {
-  root = document.createElement("div"); document.body.append(root);
-  await act(async () => { render(h(Ship, { draft, issues: validateDraft(draft), fs: null, fsState }), root!); });
+  const el = document.createElement("div"); document.body.append(el); root = el;
+  await act(async () => { render(h(Ship, { draft, issues: validateDraft(draft), fs: null, fsState }), el); });
 };
 const button = (label: string) => [...(root?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
 
@@ -28,9 +28,9 @@ describe("Install on this computer", () => {
     expect(text()).toContain("Install on this computer");
     expect(text()).toContain("Try it with real data");
     expect(text()).toContain("Local");
-    await act(async () => { button("Install…")!.click(); });
+    await act(async () => { button("Install…")?.click(); });
     expect(post).toHaveBeenCalledTimes(1);
-    expect((post.mock.calls[0]![0] as { type: string }).type).toBe("mini.builder.install");
+    expect((post.mock.calls[0]?.[0] as { type: string } | undefined)?.type).toBe("mini.builder.install");
     expect(text()).toContain("Sent to Mini's install review");
     expect(text()).toContain("installed on this computer only: not signed, not shared");
     expect(text()).toContain("Library › Publish");
@@ -46,6 +46,6 @@ describe("Install on this computer", () => {
   it("outside Mini there is no review to send to", async () => {
     const base = draftOf("focus");
     await mount(applyVisual(base, { ...visualOf(base), blocks: [block("Hero")] }), "standalone");
-    expect(button("Install…")!.disabled).toBe(true);
+    expect(button("Install…")?.disabled).toBe(true);
   });
 });

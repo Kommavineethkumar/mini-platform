@@ -16,7 +16,7 @@ afterEach(() => { if (root) { render(null, root); root.remove(); root = undefine
 const el = () => root as HTMLElement;
 const text = () => document.body.textContent ?? "";
 const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
-const press = (label: string) => act(async () => { button(label)!.click(); });
+const press = (label: string) => act(async () => { button(label)?.click(); });
 const typeName = (v: string) => act(async () => {
   const i = document.body.querySelector(".mini-sheet input") as HTMLInputElement;
   i.value = v; i.dispatchEvent(new Event("input", { bubbles: true }));
@@ -107,7 +107,7 @@ describe("the start sheet", () => {
     await typeName("Focus today");
     await press("Create");
     await vi.waitFor(() => expect(el().querySelector(".bd-org b")?.textContent).toBe("Focus today"));
-    expect(save.mock.calls[0]![0].name).toBe("Focus");
+    expect(save.mock.calls[0]?.[0].name).toBe("Focus");
     expect(text()).not.toContain("What are you making?");
   });
 });
