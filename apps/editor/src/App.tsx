@@ -3,14 +3,17 @@ import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, Icon, IconButton, inShell, Kbd, MenuItem, Popover, Segmented, Spinner, Toolbar, ToolbarButton } from "@mini/kit";
 import { ASK_KINDS, askIntent, askPrompt, lineRange, selectionOf, type AskKind, type CodeSelection } from "./ask";
 import { collapse, diffLines, diffStats, parseUnified, type DiffRow } from "./diff";
 import { DraftSaver, DraftStore, browserStorage, shouldRestore } from "./drafts";
+import { premendedOn, usePremended } from "./premended";
+import { saveFailureCard, type SaveFailureCard } from "./saveFailure";
 import { EditorCoreError, loadEditorCore, loadedEditorCore, type EditorCore } from "./editorCoreLazy";
 import { explain, fsx, indexFiles, isNoWorkspace, isNotText, sortEntries, walkFiles } from "./files";
 import { Flights } from "./flights";
 import { loadLang } from "./lang";
+import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
@@ -23,6 +26,8 @@ import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
+import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { dryTabMark } from "./barPreview";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -82,6 +87,8 @@ const wholeNumber = (v: unknown): number | undefined => { const n = typeof v ===
 const WALK_TTL_MS = 30_000;
 /** Shown again after less than this, the folder listings are left as they are; the open files are checked either way. */
 const RELIST_AFTER_PARKED_MS = 8_000;
+/** Quiet time after the last watched change before the open files are looked at. */
+const WATCH_SETTLE_MS = 300;
 /** The same entries, field for field: a listing that equals the one on screen must not give the tree new props. */
 const sameEntries = (a: FsEntry[] | undefined, b: FsEntry[]): boolean => !!a && a.length === b.length && a.every((x, i) => {
   const y = b[i] as unknown as Record<string, unknown>, xr = x as unknown as Record<string, unknown>, keys = Object.keys(xr);
@@ -97,6 +104,10 @@ export function App() {
   const [noWorkspace, setNoWorkspace] = useState(false);
   const [fatal, setFatal] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Pre-mended (STA-17): the last failed save as the three-part card, drawn in place of `error` while that line is the one
+   *  showing, the lab is on and the file's tab is the one in front (saveFailure.ts). */
+  const [saveFail, setSaveFail] = useState<{ path: string; text: string; card: SaveFailureCard } | null>(null);
+  const premended = usePremended();
   const [quick, setQuick] = useState(false);
   const [find, setFind] = useState<string | null>(null);
   const [index, setIndex] = useState<{ files: string[]; truncated: boolean; loading: boolean }>({ files: [], truncated: false, loading: false });
@@ -134,6 +145,7 @@ export function App() {
   const [askMenu, setAskMenu] = useState<{ x: number; y: number } | null>(null);
   const [answer, setAnswer] = useState<{ title: string; text?: string } | null>(null);
   const [review, setReview] = useState<Review | null>(null);
+  const shownReview = useRef<{ review: Review; workspace?: string; project?: string } | null>(null);
   const reviews = useRef(new Reviews());
   const reviewChoice = useRef(0);
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
@@ -519,12 +531,14 @@ export function App() {
       };
       if (!currentTab()) return false;
       if (currentTab()?.external) return keepDraft();
+      let wrote = false;
       try {
         const base = saved.current.get(p);
         if (!base) throw new Error("Could not verify the last loaded version.");
         const disk = await fsx.read(p);
         if (seq !== contextSeq.current || !currentTab()) return false;
         if (currentTab()?.external || disk.replace(/\r\n?/g, "\n") !== base.toString()) return keepDraft();
+        wrote = true;
         await fsx.write(p, doc.toString());
         if (seq !== contextSeq.current || !tabsRef.current.some((tab) => tab.path === p)) return false;
         saved.current.set(p, doc);
@@ -538,7 +552,20 @@ export function App() {
         mini.ui.toast(`Saved ${t.name}`);
         if (pinsRef.current.has(p)) void act.current.refreshPlaces(); // a saved edit may have taken the kept spot with it
         return clean;
-      } catch (e) { if (seq === contextSeq.current) setError(`Could not save ${t.name}: ${explain(e)}`); return false; }
+      } catch (e) {
+        if (seq !== contextSeq.current) return false;
+        const text = `Could not save ${t.name}: ${explain(e)}`;
+        setError(text);
+        if (premendedOn()) {
+          // Keep the edits as a draft now, stamped after the failure: a write that stopped part way leaves the file newer than
+          // a draft kept before it, and such a draft would not come back (drafts.ts shouldRestore). The card says "keeps a
+          // copy" only when this worked.
+          const src = draftSource(ws, p);
+          const kept = !!src && store.save(ws, p, src.text, src.mtime);
+          setSaveFail({ path: p, text, card: saveFailureCard({ name: t.name, error: e, wrote, kept }) });
+        }
+        return false;
+      }
     })();
     saves.current.set(p, pending);
     setSaving(new Set(saves.current.keys()));
@@ -776,6 +803,7 @@ export function App() {
     if (!live(seq) || project !== mini.context?.project) throw new Error("The workspace or project changed before this review opened.");
     if (reviewChoice.current !== choice) throw new ReviewLeft("You left that review before it opened.");
     const { duplicate } = reviews.current.add(r);
+    shownReview.current = { review: r, workspace: mini.context?.workspace, project };
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
     return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
@@ -1250,6 +1278,7 @@ export function App() {
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
+      shownReview.current = null;
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
@@ -1290,12 +1319,48 @@ export function App() {
 
   useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
 
+  // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
+  // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
+  // have to trigger by switching away and back.
+  const followedFolders = useMemo(() => JSON.stringify(followSet(tabs.filter((t) => t.kind === "text" && !t.draft).map((t) => dirname(t.path)), expanded)), [tabs, expanded]);
+  const liveWatches = useRef<ReturnType<typeof watchFolders> | null>(null);
+  /** `listingMoved`: a file appeared or went in a watched folder, so the tree and the file index are stale too. */
+  const onWatched = useRef<(listingMoved: boolean) => void>(() => {});
+  onWatched.current = (listingMoved) => {
+    if (listingMoved) reloadTree(false);
+    void checkExternal();
+  };
+  useEffect(() => {
+    let timer: number | undefined, listingMoved = false;
+    liveWatches.current = watchFolders(
+      (folder, cb) => mini.fs.watch(toHostPath(folder), cb),
+      (_folder, changes) => {
+        // One save can fire a burst of events (and one agent turn many saves): settle, then look once.
+        listingMoved ||= changes.some((c) => c.kind !== "modified");
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => { const moved = listingMoved; listingMoved = false; onWatched.current(moved); }, WATCH_SETTLE_MS);
+      },
+    );
+    return () => { window.clearTimeout(timer); liveWatches.current?.close(); liveWatches.current = null; };
+  }, []);
+  useEffect(() => { liveWatches.current?.follow(JSON.parse(followedFolders) as string[]); }, [followedFolders]);
+
   const tab = tabs.find((t) => t.path === active);
   const isText = !!tab && tab.kind === "text";
   const isMd = isText && isMarkdownPath(tab.name);
   const shown: Mode = !isText ? "edit" : mode === "preview" && !isMd ? "edit" : mode;
   const showEditor = isText && shown === "edit";
   const pinnedNow = !!tab && pins.has(tab.path);
+  // The bar knows the pane: a dry run of a write or an open, drawn from what the view already holds (BarDryRun.tsx).
+  const textOf = (p: string): string | undefined => {
+    const st = activeRef.current === p && view.current ? view.current.state : states.current.get(p);
+    return st?.doc.toString();
+  };
+  const dryRun = useBarDryRun(() => ({
+    tabs: tabsRef.current, active: activeRef.current, dirs,
+    saved: (p) => saved.current.get(p)?.toString(), buffer: textOf,
+  }));
+  const dryTab = dryTabMark(dryRun);
 
   useEffect(() => {
     try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined); } catch { /* not hosted */ }
@@ -1369,19 +1434,39 @@ export function App() {
           <IconButton icon="search" label="Quick open (⌘P)" onClick={() => void openQuick()} />
         </div>
 
-        {tabs.length > 0 && (
+        {(tabs.length > 0 || dryTab?.ghost) && (
           <div class="tabs" role="tablist" aria-label="Open files" data-mini-region="tabs" data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <div key={t.path} class="tab" role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
+              <div key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} role="tab" aria-selected={t.path === active} title={t.draft ? t.name : t.path}>
                 <button type="button" class="name" onClick={() => activate(t.path)}><Icon name="file" size={12} /><span class="tn">{t.name}</span>{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" aria-label={`Close ${t.name}`} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </div>
             ))}
+            {dryTab?.ghost && <div class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></div>}
           </div>
         )}
 
-        {error && <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>}
-        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => void openFile(review.path).catch((e) => setError(String(e)))} onClose={() => { reviewChoice.current++; setReview(null); }} /></div>}
+        {error && (premended && saveFail && saveFail.text === error && saveFail.path === tab?.path ? (
+          <div class="ed-save-fail" data-failure={saveFail.card.kind}>
+            <ErrorCard title={saveFail.card.title} happened={saveFail.card.happened} safe={saveFail.card.safe} todo={saveFail.card.todo}
+              details={saveFail.card.details} level={2} focusAction
+              action={saveFail.card.action === "retry" ? { label: "Try again", icon: "refresh", onClick: () => void save() }
+                : saveFail.card.action === "copy" ? { label: "Save a copy", onClick: () => { const path = saveFail.path; setError(null); setSaveAs({ token: Symbol(), path, name: "", closeAfter: false, copy: true }); } }
+                : undefined} />
+          </div>
+        ) : <div style={{ padding: "var(--sp-2) var(--sp-3) 0" }}><ErrorNote error={error} /></div>)}
+        {review && <div style={{ maxHeight: "50%", overflow: "auto", flexShrink: 0 }}><LazyReviewPanel review={review} onOpenFile={() => {
+          const current = () => {
+            const shown = shownReview.current;
+            return mounted.current && shown?.review === review && shown.workspace === mini.context?.workspace && shown.project === mini.context?.project;
+          };
+          if (current()) void openFile(review.path).catch(e => { if (current()) setError(String(e)); });
+        }} onClose={() => {
+          if (shownReview.current?.review !== review) return;
+          shownReview.current = null;
+          reviewChoice.current++;
+          setReview(null);
+        }} /></div>}
         {tab?.sourceUrl && <Banner class="ed-ext" layout="bleed" role="note" icon="link">Source: <bdi>{tab.sourceUrl}</bdi></Banner>}
         {tab?.external && (
           <Banner class="ed-ext" layout="bleed" tone="warn" role="alert"
@@ -1450,6 +1535,7 @@ export function App() {
             </Toolbar>
           )}
 
+          {dryRun && <BarDryRunView run={dryRun} />}
           {quick && <LazyQuickOpen files={index.files} open={tabs.map((t) => t.path)} truncated={index.truncated} loading={index.loading} onPick={(p) => void openFile(p).catch(() => {})} onClose={() => { setQuick(false); view.current?.focus(); }} />}
           {find !== null && <LazyFindInFiles initial={find} run={runSearch} onQuery={(q) => { lastQuery.current = q; }} onPick={pickResult} onClose={() => { setFind(null); view.current?.focus(); }} />}
         </div>

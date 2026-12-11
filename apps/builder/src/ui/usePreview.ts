@@ -131,12 +131,18 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
   // How long the last rebuild took to show: from the moment the document was swapped to the frame's load.
   const swappedAt = useRef(0);
   const [reloadMs, setReloadMs] = useState<number | null>(null);
+  // The rebuild a save (⌘S) asked for: which save it was and how long it took, so the editor's Saved pill can say both.
+  const swapSaves = useRef<number | null>(null);
+  const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   const loaded = useCallback(() => {
     if (!swappedAt.current) return;
-    setReloadMs(Math.max(1, Math.round(performance.now() - swappedAt.current)));
+    const ms = Math.max(1, Math.round(performance.now() - swappedAt.current));
+    setReloadMs(ms);
+    if (swapSaves.current !== null) setSaveReload({ saves: swapSaves.current, ms });
     swappedAt.current = 0;
+    swapSaves.current = null;
   }, []);
-  const swap = () => { swappedAt.current = performance.now(); setDoc(buildDoc()); };
+  const swap = (bySave: number | null = null) => { swappedAt.current = performance.now(); swapSaves.current = bySave; setDoc(buildDoc()); };
   const lastSaves = useRef(saves);
   const buildDoc = () => {
     const channel = previewChannel();
@@ -165,7 +171,7 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
     if (dirty.current || saved) {
       dirty.current = false;
       setCalls([]); setErrors([]); setTitle(""); setToast("");
-      swap();
+      swap(saved ? saves : null);
       return;
     }
     const t = setTimeout(() => {
@@ -193,5 +199,5 @@ export function usePreview(draft: Draft, theme: "light" | "dark", endpointUp: bo
 
   const run = useCallback((action: string, input?: unknown) => connection.current?.run(action, input) ?? Promise.resolve(closed), []);
 
-  return { frame, doc: doc.html, reloadMs, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
+  return { frame, doc: doc.html, reloadMs, saveReload, loaded, calls, errors, title, toast, clearToast: () => setToast(""), run, reload: () => setNonce((n) => n + 1) };
 }

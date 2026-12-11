@@ -7,7 +7,7 @@
 // visible to the shell (the browser handles them inside the iframes): apps report them with `seam.crossed`
 // (`mini.seam.crossed`), recorded by seamsCrossed.ts. A Browser tab dropped onto another Browser pane is handled in
 // frame/Panes.tsx; `tabDropSeam` is what that drop records. What the Agent itself changes in or reads from another pane's app
-// (an action it called) is recorded by seamsAgent.ts.
+// (an action it called), and what it read in one pane's app and then changed in another's, are recorded by seamsAgent.ts.
 import { computed, signal } from "@preact/signals";
 import type { BrowserTabDrag } from "@mini/types";
 import { labSeams } from "./labs";
@@ -22,7 +22,7 @@ export const seamPairsNow = computed(() => seamPairs(seamLog.value));
 export const seamTotal = signal(0);
 
 /** Record one crossing. False (and nothing kept) with the lab off or when the parts do not make a crossing. */
-export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string; source?: string; action?: string; approval?: SeamApproval }, at: number = Date.now()): boolean {
+export function recordSeam(input: { from: SeamEnd; to: SeamEnd; kind: SeamKind; content: SeamContent; place?: SeamPlace; landing?: string; source?: string; action?: string; approval?: SeamApproval; readAction?: string; cable?: string }, at: number = Date.now()): boolean {
   if (!labSeams.peek()) return false;
   const s = makeSeam(input, at);
   if (!s) return false;
@@ -53,6 +53,21 @@ export function tabDropSeam(tab: BrowserTabDrag, targetInstance: string | undefi
 export function markSeamUndone(item: string, landing: string): boolean {
   const log = seamLog.peek();
   const i = log.findIndex((s) => s.to.item === item && s.landing === landing && !s.undone);
+  const was = log[i];
+  if (!was) return false;
+  const next = log.slice();
+  next[i] = { ...was, undone: true };
+  seamLog.value = next;
+  return true;
+}
+
+/**
+ * Patch cables took its crossing `cable` back out (the person's Undo, from the seam's ledger or the cable's own list, or a
+ * followed paragraph replacing what it carried last): that crossing is marked taken back out. True when one was marked.
+ */
+export function markCableUndone(cable: string): boolean {
+  const log = seamLog.peek();
+  const i = log.findIndex((s) => s.kind === "cable" && s.cable === cable && !s.undone);
   const was = log[i];
   if (!was) return false;
   const next = log.slice();

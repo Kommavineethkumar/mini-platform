@@ -5,15 +5,32 @@ import type { Blocked } from "../orgPolicy";
 import { premendedOn } from "../premended";
 
 /** A card over the page area: the page failed to open, or another Browser view holds it. */
-export function PageNote({ icon, title, children, action, secondary }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void } }) {
+export function PageNote({ icon, title, children, action, secondary, also }: { icon: string; title: string; children?: unknown; action?: { label: string; run(): void }; secondary?: { label: string; run(): void }; also?: { label: string; run(): void } }) {
   return (
     <div class="int page-note">
       <EmptyPanel fill icon={icon} title={title} body={children as any}
-        actions={(action || secondary) && <>
+        actions={(action || secondary || also) && <>
           {secondary && <Button onClick={secondary.run}>{secondary.label}</Button>}
+          {also && <Button onClick={also.run}>{also.label}</Button>}
           {action && <Button kind={secondary ? "primary" : undefined} onClick={action.run}>{action.label}</Button>}
         </>} />
     </div>
+  );
+}
+
+/**
+ * ENG-06: a site rule would open this tab in another engine and the person asked to be asked first. Three answers: open there
+ * once (this tab), always open this site there without asking again (saved as the site rule; not offered in a private tab, where
+ * nothing is kept), or stay here.
+ */
+export function EngineAskNote({ host, engineName, privateTab, onOnce, onAlways, onStay }: { host: string; engineName: string; privateTab: boolean; onOnce(): void; onAlways(): void; onStay(): void }) {
+  return (
+    <PageNote icon="cpu" title={`${host} is set to open in ${engineName}`}
+      action={{ label: `Open in ${engineName} once`, run: onOnce }}
+      also={privateTab ? undefined : { label: `Always open this site in ${engineName}`, run: onAlways }}
+      secondary={{ label: "Stay here", run: onStay }}>
+      You asked for this site to always open there. Cookies come along; some sites may ask you to sign in again.
+    </PageNote>
   );
 }
 

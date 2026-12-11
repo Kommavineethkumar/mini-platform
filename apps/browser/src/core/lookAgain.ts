@@ -70,6 +70,12 @@ export interface Snapshot {
    * older reading of the light DOM only, which says the same for a page without web components or frames.
    */
   format?: 2;
+  /**
+   * While `pending`: the person put the marks up on this page and left it with changes unseen, so the next look draws them again
+   * quietly (src/lookAgainMarks.ts), also after Mini restarts. Goes with the baseline: once every change is seen, on Clear marks,
+   * and with the snapshot (Forget, Never keep this site, 30 days, the switch going off).
+   */
+  marksKept?: true;
 }
 export interface IndexRow { k: string; seen: number; size: number }
 export interface Index { v: 1; rows: IndexRow[] }
@@ -204,7 +210,7 @@ const sizeOf = (s: Snapshot) => s.latest.text.length + (s.prev?.text.length ?? 0
 /** Drop versions not seen for `keepMs`. Undefined when nothing is left. */
 export function expire(s: Snapshot | undefined, now: number, keepMs = KEEP_MS): Snapshot | undefined {
   if (!s || now - s.latest.seen > keepMs) return undefined;
-  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, pending: _p, seen: _s, ...rest } = s; return rest; }
+  if (s.prev && now - s.prev.seen > keepMs) { const { prev: _old, pending: _p, seen: _s, marksKept: _m, ...rest } = s; return rest; }
   return s;
 }
 
@@ -224,7 +230,7 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
   const who = { ...(cap.profile ? { url: cap.url, profile: cap.profile } : { url: cap.url }), ...(cap.format === 2 || base?.format === 2 ? { format: 2 as const } : {}) };
   if (!base) return { ...who, latest: { text, at: now, seen: now } };
   if (base.latest.text === text) {
-    return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}), ...(base.pending && base.prev && base.seen?.length ? { seen: base.seen } : {}) };
+    return { ...who, latest: { ...base.latest, seen: now }, ...(base.prev ? { prev: base.prev } : {}), ...(base.pending && base.prev ? { pending: true as const } : {}), ...(base.pending && base.prev && base.seen?.length ? { seen: base.seen } : {}), ...(base.pending && base.prev && base.marksKept ? { marksKept: true as const } : {}) };
   }
   const changed = worthShowing(base.latest.text, text);
   const streak = changed ? (base.streak ?? 0) + 1 : 0;
@@ -237,7 +243,9 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
     seen = seenAmong(entries, base.seen);
     if (allSeen(entries, seen)) { pending = false; seen = []; }
   }
-  return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(streak ? { streak } : {}) };
+  // Kept marks stay with the same baseline: a page that changed again while its changes were unseen still has them drawn.
+  const marksKept = pending && baseline !== base.latest && base.marksKept === true;
+  return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(streak ? { streak } : {}), ...(marksKept ? { marksKept: true as const } : {}) };
 }
 
 /** Rows to keep and keys to delete: expired rows go, then the least recently seen until the page and size caps hold. */
@@ -282,7 +290,7 @@ function readSnapshot(raw: unknown): Snapshot | undefined {
   return {
     url: s.url, ...(typeof s.profile === "string" ? { profile: s.profile } : {}), latest: s.latest, ...(prev ? { prev: s.prev } : {}),
     ...(prev && s.pending === true ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(typeof s.streak === "number" && s.streak > 0 ? { streak: s.streak } : {}),
-    ...(s.format === 2 ? { format: 2 as const } : {}),
+    ...(s.format === 2 ? { format: 2 as const } : {}), ...(prev && s.pending === true && s.marksKept === true ? { marksKept: true as const } : {}),
   };
 }
 
@@ -570,6 +578,8 @@ export interface PendingChanges extends Meaningful {
   seen: string[];
   /** How many of `entries` have not been seen yet (at least 1). */
   unseen: number;
+  /** The person left the marks up on this page with changes unseen (Snapshot.marksKept). */
+  marksKept?: true;
 }
 
 /** The unseen changes of a snapshot (baseline → latest), or undefined when there is nothing worth a chip or every change was seen. */
@@ -579,7 +589,7 @@ export function pendingChanges(s: Snapshot | undefined): PendingChanges | undefi
   if (!c.entries.length) return undefined;
   const seen = seenAmong(c.entries, s.seen ?? []);
   const unseen = unseenCount(c.entries, seen);
-  return unseen ? { ...c, since: s.prev.seen, at: s.latest.at, seen, unseen } : undefined;
+  return unseen ? { ...c, since: s.prev.seen, at: s.latest.at, seen, unseen, ...(s.marksKept ? { marksKept: true as const } : {}) } : undefined;
 }
 
 /** When, relative to now: a time today ("09:41"), "yesterday", a weekday within the week ("Tue"), else a date ("3 Nov"). */
@@ -639,6 +649,13 @@ export interface SnapshotStore {
    * null when the page has moved on since, has nothing pending, or the switch is off.
    */
   markSeen(url: string, profile: string | undefined, at: number, ids: readonly string[]): Promise<{ seen: string[]; moved: boolean } | null>;
+  /**
+   * Remember (`on`) or stop remembering that the person left a page's marks up with changes unseen, so they are drawn again on a
+   * later look, after a restart too. Setting needs the changes that lead to the version first seen at `at` to be still pending;
+   * clearing works whatever the version. Writes nothing when there is nothing to change or the switch is off. Answers whether the
+   * page now has its marks kept.
+   */
+  keepMarks(url: string, profile: string | undefined, at: number | null, on: boolean): Promise<boolean>;
   /** How many pages are kept. */
   count(): Promise<number>;
   /**
@@ -650,6 +667,13 @@ export interface SnapshotStore {
   forgetPage(url: string, profile?: string): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
   forgetSite(host: string): Promise<number>;
+  /**
+   * Delete the kept pages whose index rows `drop` picks (core/lookAgainHistoryTie.ts: pages whose visit is gone from History).
+   * Only the index is read. Answers the snapshot keys that went.
+   */
+  forgetRows(drop: (row: IndexRow) => boolean): Promise<string[]>;
+  /** Delete every page kept in one profile (`project-<key>`; "" for the personal one), the index lost included. Answers how many went. */
+  forgetProfile(profile: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
   /**
@@ -719,7 +743,7 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const s = readSnapshot(await kv.get<unknown>(key));
       if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "") || !s.pending || s.latest.at !== at) return false;
       if (!enabled()) return false; // the switch went off while the page was read: write nothing
-      const { pending: _p, seen: _s, ...rest } = s;
+      const { pending: _p, seen: _s, marksKept: _m, ...rest } = s;
       await kv.set(key, rest);
       return true;
     }),
@@ -734,12 +758,31 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       const seen = addSeen(entries, s.seen ?? [], ids);
       if (!enabled()) return null; // the switch went off while the page was read: write nothing
       if (allSeen(entries, seen)) {
-        const { pending: _p, seen: _s, ...rest } = s;
+        const { pending: _p, seen: _s, marksKept: _m, ...rest } = s;
         await kv.set(key, rest);
         return { seen, moved: true };
       }
       if (seen.join() !== (s.seen ?? []).join()) await kv.set(key, { ...s, seen });
       return { seen, moved: false };
+    }),
+    keepMarks: (url, profile, at, on) => serial(async () => {
+      if (!enabled()) return false;
+      const u = normalisePageUrl(url);
+      if (!u) return false;
+      const key = LOOK_KV.page(snapshotKey(u, profile));
+      const s = readSnapshot(await kv.get<unknown>(key));
+      if (!s || s.url !== u || (s.profile ?? "") !== (profile ?? "")) return false;
+      if (!on) {
+        if (!s.marksKept) return false;
+        const { marksKept: _m, ...rest } = s;
+        if (enabled()) await kv.set(key, rest);
+        return false;
+      }
+      if (!s.pending || !s.prev || (at !== null && s.latest.at !== at)) return false;
+      if (s.marksKept) return true;
+      if (!enabled()) return false; // the switch went off while the page was read: write nothing
+      await kv.set(key, { ...s, marksKept: true });
+      return true;
     }),
     async count() {
       const t = now();
@@ -765,6 +808,26 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
         const s = readSnapshot(await kv.get<unknown>(key));
         const h = s ? siteOf(s.url) : null;
         if (!s || (h && hostMatches(h, site))) gone.push(key);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      return gone.length;
+    }),
+    forgetRows: (drop) => serial(async () => {
+      // The rows are judged again inside the index write, so a page read again meanwhile in another Browser view is judged as it is now.
+      let gone: string[] = [];
+      if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some(drop)) return [];
+      await mutateIndex((rows) => { const ks = new Set(rows.filter(drop).map((r) => r.k)); gone = [...ks]; return rows.filter((r) => !ks.has(r.k)); });
+      await removeKeys(gone.map(LOOK_KV.page));
+      return gone;
+    }),
+    forgetProfile: (profile) => serial(async () => {
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        if (s && (s.profile ?? "") === profile) gone.push(key);
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));

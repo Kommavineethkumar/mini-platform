@@ -98,7 +98,7 @@ export function TopbarList({ ctl, compact }: { ctl: RemoteCtl; compact?: boolean
   const { activities, statusItems } = ctl.snapshot.shell;
   const show = ctl.settings.showTopbarActivities;
   return (
-    <div class={`topbar-list${compact ? " compact" : ""}`}>
+    <div class={`topbar-list${compact ? " compact" : ""}`} data-mini-region="topbar" data-mini-region-label="Top bar and system">
       <SystemToggles ctl={ctl} compact={compact} />
       {show && activities.map((a) => <ActivityRow key={a.key} ctl={ctl} a={a} compact={compact} />)}
       {show && statusItems.map((it) => <StatusItemRow key={it.appId} ctl={ctl} it={it} />)}

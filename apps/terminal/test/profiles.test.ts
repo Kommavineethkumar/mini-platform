@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PROFILE, expandSnippet, exportName, exportText, placeholders, readProfiles, readSnippets, searchSnippets, snippetInput, spawnArgs, splitArgs,
+  DEFAULT_PROFILE, expandSnippet, exportName, exportText, placeholders, readProfiles, readSnippets, searchSnippets, snippetInput, spawnArgs, splitArgs, isSshHost, sshArgs, sshHost,
 } from "../src/profiles";
 import { CommandHistory } from "../src/history";
 import { SCHEME_IDS, contrast, schemeIsDark, schemeTheme } from "../src/theme";
@@ -26,6 +26,40 @@ describe("profiles", () => {
     expect(spawnArgs(p!, { cols: 80, rows: 24 })).toEqual({ cols: 80, rows: 24, shell: "fish", args: ["-l"], cwd: "~/x", env: { A: "1" }, name: "Fish" });
     expect(spawnArgs(p!, { cols: 80, rows: 24, cwd: "/w/tree", name: "agent" })).toMatchObject({ cwd: "/w/tree", name: "agent" });
     expect(spawnArgs(DEFAULT_PROFILE, { cols: 10, rows: 5 })).toEqual({ cols: 10, rows: 5 });
+  });
+});
+
+describe("ssh profiles", () => {
+  it("shares one connection per host and notices a dead link", () => {
+    const args = sshArgs("deploy@build.example.com");
+    expect(args).toEqual(expect.arrayContaining(["ControlMaster=auto", "ControlPersist=10m", "ServerAliveInterval=15", "ServerAliveCountMax=3", "ConnectTimeout=10"]));
+    expect(args.find((a) => a.startsWith("ControlPath="))).toBe("ControlPath=~/.ssh/mini-%C");
+    expect(args.slice(-2)).toEqual(["--", "deploy@build.example.com"]);
+    expect(args).not.toContain("BatchMode=yes");
+  });
+  it("leaves out connection sharing on Windows, whose OpenSSH has none, and still recognises those profiles", () => {
+    const args = sshArgs("build", "win");
+    expect(args.some((a) => a.startsWith("Control"))).toBe(false);
+    expect(args).toEqual(expect.arrayContaining(["ServerAliveInterval=15", "ConnectTimeout=10"]));
+    expect(sshHost({ shell: "ssh", args })).toBe("build");
+    expect(sshHost({ shell: "ssh", args: [...args.slice(0, -1), "-oProxyCommand=x"] })).toBeNull();
+  });
+  it("hands the pty host the ssh program and its arguments, as for any profile", () => {
+    const p = readProfiles([{ id: "s", name: "Build", shell: "ssh", args: sshArgs("build") }]).at(1);
+    if (!p) throw new Error("the ssh profile was dropped");
+    expect(spawnArgs(p, { cols: 80, rows: 24 })).toMatchObject({ shell: "ssh", args: sshArgs("build"), name: "Build" });
+  });
+  it("recognises its own profiles and nothing else", () => {
+    const p = readProfiles([{ id: "s", name: "Build", shell: "ssh", args: sshArgs("build") }]).at(1);
+    if (!p) throw new Error("the ssh profile was dropped");
+    expect(sshHost(p)).toBe("build");
+    expect(sshHost({ shell: "ssh", args: ["build"] })).toBeNull();
+    expect(sshHost({ shell: "fish", args: sshArgs("build") })).toBeNull();
+    expect(sshHost({ shell: "ssh", args: sshArgs("-oProxyCommand=x") })).toBeNull();
+  });
+  it("refuses a host that ssh would read as an option", () => {
+    expect(isSshHost("me@host.example")).toBe(true);
+    for (const bad of ["", "-oProxyCommand=x", "a b", "host;rm"]) expect(isSshHost(bad)).toBe(false);
   });
 });
 

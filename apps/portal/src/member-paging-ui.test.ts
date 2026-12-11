@@ -116,6 +116,10 @@ it("does not fetch a roster at boot, pages Members, and loads complete options o
   expect(root.textContent).not.toContain("alpha-first@example.test");
   const select = need(root.querySelector<HTMLSelectElement>("tbody select"), "role select");
   act(() => { select.value = "developer"; select.dispatchEvent(new Event("change")); });
+  // Every role change asks first and says what the new role does (PTL-26).
+  await vi.waitFor(() => expect(document.querySelector('[role="dialog"]')?.textContent).toContain("They will use org apps and publish apps and recipes."));
+  expect(state.requests.some((r) => r.method === "PATCH")).toBe(false);
+  await act(async () => { need([...document.querySelectorAll("button")].find((b) => b.textContent === "Change role"), "Change role").click(); });
   await vi.waitFor(() => expect(state.requests).toContainEqual({ method: "PATCH", path: "/orgs/alpha/members/alpha-second", body: { role: "developer" } }));
   expect(state.requests.filter((r) => r.method === "GET" && r.path.split("?")[0].endsWith("/members")).every(({ path }) => path.includes("limit=50"))).toBe(true);
   click("Open audit");
@@ -216,6 +220,24 @@ it.each(["role refresh", "leaving Members"])("does not submit a removal after %s
   await act(async () => { old.click(); });
   expect(confirm()).toBeUndefined();
   expect(state.requests.filter(r => r.method === "DELETE")).toEqual([]);
+});
+
+it("does not re-review a revoked invitation from a stale member list", async () => {
+  await findText("Open members");
+  await click("Open members");
+  const invited = () => [...root.querySelectorAll("button")].find(el => (el.textContent ?? "").startsWith("Invited"));
+  await vi.waitFor(() => expect(invited()).toBeDefined());
+  await act(() => need(invited(), "Invited tab").click());
+  await findText("guest@example.test");
+  await click("Revoke");
+  await click("Revoke invite");
+  const writes = () => state.requests.filter(r => r.method === "DELETE");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  // The fixture keeps reporting the old pending invitation during the list refresh.
+  await findText("guest@example.test");
+  await act(() => button("Revoke")?.click());
+  expect(button("Revoke invite")).toBeUndefined();
+  expect(writes().map(r => r.path)).toEqual(["/orgs/alpha/invites/alpha-invite"]);
 });
 
 it.each(["switch org", "invite accepted"])("discards an invitation revocation review after %s", async (transition) => {

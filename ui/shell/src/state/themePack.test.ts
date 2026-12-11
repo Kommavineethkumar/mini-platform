@@ -16,6 +16,7 @@ const nightFile = (): { kind: string; theme: Record<string, unknown> & { tokens:
 const pack = (raw: unknown): ThemePack => { const r = parseThemePack(raw); if (!r.ok) throw new Error(r.errors.join("; ")); return r.pack; };
 const errors = (raw: unknown): string[] => { const r = parseThemePack(raw); return r.ok ? [] : r.errors; };
 /** Night's file with one change made to it. */
+const alphaOf = (ink: string, a: number): string => `${ink}${Math.round(a * 255).toString(16).padStart(2, "0")}`;
 const changed = (edit: (f: ReturnType<typeof nightFile>) => void) => { const f = nightFile(); edit(f); return f; };
 /** Night's file drawn in Mini's own (classic) frame with the given layout; only classic reads the layout marks. */
 const classicWith = (layout: Record<string, unknown>) => changed((f) => { delete f.theme.frame; delete f.theme.frameOptions; f.theme.layout = layout; });
@@ -25,7 +26,7 @@ const tokensOf = (f: ReturnType<typeof nightFile>, mode: "light" | "dark") => { 
 describe("reading Night", () => {
   it("is a built-in, with the mock's colours", () => {
     const n = pack(nightFile());
-    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint"]);
+    expect(BUILTIN_PACKS.map((p) => p.id)).toEqual(["night", "shapes", "spine", "pearl", "dial", "pencil", "poster", "matte", "tint", "mist"]);
     expect(packById("night")).toEqual(n);
     expect(n).toMatchObject({ id: "night", name: "Night", material: "solid", radius: 1 });
     expect(n.dark).toMatchObject({ ground: "#07080c", raised: "#0e1017", ink: "#e1e5ee", muted: "#a7aebf", faint: "#838b9e", accent: "#7cc8ff", onAccent: "#04101a" });
@@ -264,6 +265,41 @@ describe("the stylesheet", () => {
     expect(r).toContain("--on-accent:#04101a");
     expect(css.match(/--sys-accent/g)).toHaveLength(2);
     expect(themePackCss(pack(changed((f) => { for (const m of ["light", "dark"] as const) { delete f.theme.tokens[m].accent; delete f.theme.tokens[m]["on-accent"]; } })))).not.toContain("--sys-accent");
+  });
+
+  it("draws selection, hover, press, fills and the focus line in the pack's own ink", () => {
+    const inkRule = (sel: string) => css.split("\n").find((l) => l.startsWith(`${sel}{--ink:`)) ?? "";
+    const light = inkRule(':root:not(.dark)[data-theme-pack="night"]'), dark = inkRule(':root.dark[data-theme-pack="night"]');
+    // Night's light ink is #212b3d and its dark ink is #e1e5ee; the alphas are the kit's.
+    for (const want of ["--sel:#212b3d0f", "--hover:#212b3d09", "--press:#212b3d11", "--focus-line:#212b3d24"]) expect(light).toContain(want);
+    for (const want of ["--sel:#e1e5ee16", "--hover:#e1e5ee0b", "--press:#e1e5ee13", "--focus-line:#e1e5ee33"]) expect(dark).toContain(want);
+  });
+
+  it("sits the popover, pill and sheet on the pack's raised surface instead of the kit's fixed white and grey", () => {
+    const light = rule(':root:not(.dark)[data-theme-pack="night"]'), dark = rule(':root.dark[data-theme-pack="night"]');
+    const p = pack(changed(() => {}));
+    expect(light).toContain(`--pop:${p.light.raised};--pill:${p.light.raised};--sheet:${p.light.raised}`);
+    expect(dark).toContain(`--pop:${p.dark.raised2};--pill:${p.dark.raised2};--sheet:${p.dark.raised}`);
+    // A liquid-glass app frame keeps the kit's own surfaces, as it does for the rest of them.
+    const glass = pack(changed((f) => { f.theme.material = "any"; }));
+    expect(packTokens(glass, "dark", { liquid: true, contrastMore: false })).not.toHaveProperty("sheet");
+    expect(packTokens(p, "dark", { liquid: false, contrastMore: false })).toMatchObject({ sheet: p.dark.raised, hover: alphaOf(p.dark.ink, 0.045) });
+  });
+
+  it("sets a pack's own --hair on :root itself, the element the kit derives --hair-0 on, so the faint line follows it", () => {
+    const p = pack(changed(() => {}));
+    expect(p.dark.hair).toBeTruthy();
+    const own = css.split("\n").filter((l) => l.startsWith(':root.dark[data-theme-pack="night"]{') && l.includes(`--hair:${p.dark.hair}`));
+    expect(own).toHaveLength(1);
+    expect(css).not.toContain("--hair-0");
+  });
+
+  it("leaves the stronger hairlines to Increase contrast, in Mini and from the system", () => {
+    const p = pack(changed(() => {}));
+    expect(rule('@media (prefers-contrast: no-preference){:root.dark[data-theme-pack="night"]:not([data-contrast="more"])')).toContain(`--hair2:${alphaOf(p.dark.ink, 0.145)};--hair3:${alphaOf(p.dark.ink, 0.21)}`);
+    expect(packTokens(p, "dark", { liquid: false, contrastMore: false })).toHaveProperty("hair3");
+    expect(packTokens(p, "dark", { liquid: false, contrastMore: true })).not.toHaveProperty("hair3");
+    expect(packTokens(p, "dark", { liquid: false, contrastMore: true })).toHaveProperty("hover");
   });
 
   it("leaves the greys to Increase contrast", () => {

@@ -18,8 +18,8 @@ const cat = [
 ];
 
 describe("kind chips (AK5)", () => {
-  it("offers All, Apps, Add-ons, Services, Packs, Extensions", () => {
-    expect(KIND_CHIPS.map((c) => c.label)).toEqual(["All", "Apps", "Add-ons", "Services", "Packs", "Extensions"]);
+  it("offers All, Apps, Add-ons, Services, Packs, Themes (LIB-16), Extensions", () => {
+    expect(KIND_CHIPS.map((c) => c.label)).toEqual(["All", "Apps", "Add-ons", "Services", "Packs", "Themes", "Extensions"]);
   });
   it("filters by kind, and reads a missing kind as app", () => {
     const ids = (kind: any) => filterCatalog(cat, { tab: "apps", scope: "all", query: "", kind }).map((x) => x.packageId);

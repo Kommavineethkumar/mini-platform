@@ -252,4 +252,29 @@ describe("Replay: the scrubber's rewind through the apps", () => {
     const s = await setup({});
     expect(await s.c.checkRewindApps("m2")).toEqual({ ready: [], refused: [] });
   });
+
+  it("Scrub the steps moves the turn scrubber with it across turns, and only reads", async () => {
+    const withRead = [run("r1", [tool("p1", "browser.read.v1", { title: "Read the brief", risk: "read" })]), ...runs().slice(1)];
+    const s = await setup({ labsReplay: true }, { runs: withRead });
+    await show(s.c);
+    await click(btn("Replay"));
+    await settleUntil(() => !!slider());
+    const steps = () => must(root.querySelector<HTMLElement>('.ag-replay-steps-scrub [role="slider"]'), "step slider");
+    await settleUntil(() => !!root.querySelector(".ag-replay-steps-scrub"));
+    expect(slider()?.getAttribute("aria-valuetext")).toBe("Turn 2 of 2: ‘Rewrite it’");
+    expect(steps().getAttribute("aria-valuetext")).toBe("Step 4 of 4, turn 2: “Tidy a.ts”, can be taken back");
+    // Home lands on the read in turn 1: the turn scrubber follows and the thread dims from "Rewrite it" on.
+    await key(steps(), "Home");
+    await settleUntil(() => slider()?.getAttribute("aria-valuetext") === "Turn 1 of 2: ‘Start the doc’");
+    expect(slider()?.getAttribute("aria-valuetext")).toBe("Turn 1 of 2: ‘Start the doc’");
+    expect(steps().getAttribute("aria-valuetext")).toBe("Step 1 of 4, turn 1: “Read the brief”, read only");
+    expect(root.querySelector(".ag-replay-steps-scrub [role=status]")?.textContent).toBe("After step 1 of 4, in turn 1. 2 later steps changed files that can go back; 1 later step can be taken back through its app.");
+    // Moving the turn scrubber back to turn 2 puts the timeline at that turn's last step.
+    await key(must(slider(), "slider"), "ArrowRight");
+    expect(steps().getAttribute("aria-valuenow")).toBe("4");
+    // Scrubbing only read: nothing was written and the chat is whole.
+    expect(s.writes).toEqual([]);
+    expect(s.notes.get("n_plan")).toBe("live");
+    expect(ids(s.c)).toEqual(["m1", "i1", "m2", "i2"]);
+  });
 });

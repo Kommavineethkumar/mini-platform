@@ -1,12 +1,15 @@
 // Half-remembered, the sketch (labs.recall; docs/design/mini-vision/command.html#recall): "Sketch where it was" in the
 // clue form (frame/RecallClue.tsx). A miniature screen of three columns and a dock: place the question mark where the
 // thing stood and the apps you remember around it, then say what it was, roughly when and who (you, the Agent or the app
-// that sent it). "Or a kept thing" places one thing the record kept instead of a whole app: a title (only with "Keep
+// that sent it), and any words remembered from its name ("Words in its name": its kept title, only with "Keep titles too"
+// on, its file name or its site). "Or a kept thing" places one thing the record kept instead of a whole app: a title (only with "Keep
 // titles too" on), a file or a site ("the table next to the Atlas notes"). The list under it is the
 // things from the layout record that fit (state/recallSketch.ts `sketchRecall`), each saying which clues it fit and which
 // it missed. Every clue starts as a maybe; S, or pressing it in the How sure row, makes it sure, and a sure clue leaves
-// out things that miss it. "Not it" hides a result for this sketch; when nothing is left, one press loosens the clue
-// that brings the most back, with Put it back.
+// out things that miss it. "Not it" hides a result for this sketch and, while things are still left, offers to loosen
+// the sure clue that would add the most new things (make it a maybe, or take one word out of a sure name); when nothing
+// is left, one press loosens the clue that brings the most back. Either way only on the person's press, with Put it back. A name of several words loses one word first ("Take “q4” out of the
+// name?"), the rest kept as sure as it was.
 //
 // Nothing is opened or changed until the person presses a result: then that one view opens beside the pane you are in
 // (command `recall:thing:<id>/<n>`, the same undoable path as "Open again"), or, with "Open here" or Shift+Return, in that
@@ -16,12 +19,12 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Kbd } from "@mini/kit";
 import { RECALL_WHEN_CHIPS, recallChoices, recallWhen, type RecallEntry } from "../state/layoutRecall";
-import { recallAppName, recallRecord } from "../state/layoutRecallStore";
+import { keepRecallTitles, recallAppName, recallRecord } from "../state/layoutRecallStore";
 import { paneLabel, viewsOf } from "../state/recallMatch";
 import {
-  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, placeChoiceId, placeNear, placeThing, setKind, setSketchLevel, setWhen, setWho,
-  sketchClueName, sketchFromQuery, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
-  type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchPlaceChoice,
+  SKETCH_CELLS, SKETCH_DOCK, SKETCH_KINDS, cellWords, clearCell, emptySketch, keptNameFits, namePhrase, nameWords, placeChoiceId, placeNear, placeThing, setKind, setName, setSketchLevel, setWhen, setWho,
+  notItLoosening, seedSketch, sketchClueName, sketchHasClue, sketchKey, sketchKeys, sketchLevel, sketchLine, sketchPlaces, sketchRecall, weakestSketchClue, whenChip,
+  type Sketch, type SketchCell, type SketchHit, type SketchKind, type SketchLoosening, type SketchPlaceChoice,
 } from "../state/recallSketch";
 import { whoChoices, whoLabel } from "../state/recallWho";
 import { ChipGroup } from "./RecallClue";
@@ -60,7 +63,18 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const who = useMemo(() => whoChoices(record.entries).map((id) => ({ id, label: whoLabel(id, senderName), name: senderName(id) })), [record]);
   // Kept things that stood beside another pane: any of them can be typed; the most often kept are offered as chips.
   const allPlaces = useMemo(() => sketchPlaces(record, recallAppName, Number.POSITIVE_INFINITY), [record]);
-  const [sketch, setSketch] = useState<Sketch>(() => sketchFromQuery(seed, choices.apps, now, who, allPlaces) ?? emptySketch);
+  // Words that could be part of a kept name (title, file name or site): only those are read from the typed search.
+  const nameFits = useMemo(() => keptNameFits(record), [record]);
+  const titlesKept = useMemo(() => keepRecallTitles(), []);
+  const [sketch, setSketch] = useState<Sketch>(() => seedSketch(record, seed, now, recallAppName, { apps: choices.apps, senders: who, places: allPlaces, nameFits }) ?? emptySketch);
+  // What is typed in "Words in its name". It follows the sketch when a loosening or Put it back changes the words.
+  const [nameText, setNameText] = useState(() => sketch.name?.join(" ") ?? "");
+  useEffect(() => {
+    const held = sketch.name ?? [];
+    const typed = nameWords(nameText);
+    if (held.length !== typed.length || held.some((w, i) => w !== typed[i])) setNameText(held.join(" "));
+  }, [sketch.name]);
+  const typeName = (text: string) => { setNameText(text); setSketch((s) => setName(s, nameWords(text))); };
   // The chips: the most often kept, plus any kept thing already in the sketch (typed, or placed before).
   const places = useMemo(() => {
     const top = allPlaces.slice(0, SKETCH_PLACES);
@@ -76,6 +90,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   const [active, setActive] = useState(0);
   const [note, setNote] = useState("");
   const [loosened, setLoosened] = useState<{ before: Sketch; after: Sketch; name: string } | null>(null);
+  // The sketch a "Not it" was said on: its offer to loosen a sure clue stands while the sketch is the same.
+  const [notItOn, setNotItOn] = useState<Sketch | null>(null);
   const screen = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
@@ -131,24 +147,35 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
 
   const notIt = (h: SketchHit) => {
     setHidden((x) => new Set([...x, h.key]));
+    setNotItOn(sketch);
     setNote("Not it, noted. It is hidden for this sketch.");
     list.current?.focus({ preventScroll: true });
   };
   const loosen = useMemo(() => (!results.length && anyClue && record.entries.length ? weakestSketchClue(record, sketch, now, { appName: recallAppName, hidden }) : null),
     [results.length, anyClue, record, sketch, now, hidden]);
-  const loosenName = loosen ? clueName(loosen.key) : "";
-  const doLoosen = () => {
-    if (!loosen) return;
-    setLoosened({ before: sketch, after: loosen.sketch, name: loosenName });
-    setSketch(loosen.sketch);
-    const widened = loosen.to === "app" ? sketch.near.find((n) => sketchKey.near(n.cell) === loosen.key) : undefined;
-    setNote(loosen.to === "maybe" ? `Made ${q(loosenName)} a maybe.` : widened ? `Widened ${q(widened.place?.label ?? loosenName)} to any ${appName(widened.appId)}.` : `Took ${q(loosenName)} off.`);
+  // After "Not it", with things still left: the sure clue whose loosening adds the most new things (only offered).
+  const notItOffer = useMemo(() => (notItOn === sketch && results.length && record.entries.length ? notItLoosening(record, sketch, now, { appName: recallAppName, hidden }) : null),
+    [notItOn, results.length, record, sketch, now, hidden]);
+  // One word out of a name of several is named by that word alone ("q4"); any other loosening by its clue.
+  const looseName = (l: SketchLoosening | null) => (l ? (l.to === "word" && l.word ? l.word : clueName(l.key)) : "");
+  const loosenName = looseName(loosen);
+  const doLoosen = (l: SketchLoosening | null = loosen) => {
+    if (!l) return;
+    const name = looseName(l);
+    setNotItOn(null);
+    setLoosened({ before: sketch, after: l.sketch, name });
+    setSketch(l.sketch);
+    const widened = l.to === "app" ? sketch.near.find((n) => sketchKey.near(n.cell) === l.key) : undefined;
+    const left = l.sketch.name ?? [];
+    setNote(l.to === "word" ? `Took ${q(name)} out of the name. ${namePhrase(left)} stays ${sketchLevel(l.sketch, sketchKey.name) === "sure" ? "sure" : "a maybe"}.`
+      : l.to === "maybe" ? `Made ${q(name)} a maybe.` : widened ? `Widened ${q(widened.place?.label ?? name)} to any ${appName(widened.appId)}.` : `Took ${q(name)} off.`);
     list.current?.focus({ preventScroll: true });
   };
   const canPutBack = !!loosened && loosened.after === sketch;
   const putBack = () => {
     if (!loosened) return;
     setSketch(loosened.before);
+    setNotItOn(null);
     setNote(`Put ${q(loosened.name)} back.`);
     setLoosened(null);
     list.current?.focus({ preventScroll: true });
@@ -167,6 +194,7 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
   };
 
   const things = (n: number) => `${n} thing${n === 1 ? "" : "s"}`;
+  const moreFit = (n: number) => `${n} more thing${n === 1 ? " fits" : "s fit"}`;
   const count = !record.entries.length ? "No layout history yet."
     : !anyClue ? "Put an app beside the question mark, or say what it was."
     : !results.length ? (sureCount ? "Nothing fits what you are sure of." : "Nothing left to show.")
@@ -207,6 +235,15 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
         </div>
         <ChipGroup id="rsk-kind" label="What it was" chips={SKETCH_KINDS.map((k) => ({ id: k.id, label: k.label }))} picked={sketch.kind ? [sketch.kind] : []} onPick={pickKind}
           onLevel={() => flip(sketchKey.kind)} levelOf={() => sketchLevel(sketch, sketchKey.kind)} />
+        <div class="rcl-row">
+          <label class="rcl-label" for="rsk-name">Words in its name</label>
+          <div class="rsk-name-field">
+            <input id="rsk-name" class="inp" type="text" spellcheck={false} autoComplete="off" value={nameText} placeholder="budget, q3"
+              aria-describedby="rsk-name-hint" onInput={(e) => typeName((e.target as HTMLInputElement).value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); list.current?.focus({ preventScroll: true }); } }} />
+            <small id="rsk-name-hint" class="muted">{titlesKept ? "Read against kept titles, file names and sites." : "Read against kept file names and sites. Titles are kept only with Keep titles too on."}</small>
+          </div>
+        </div>
         <ChipGroup id="rsk-when" label="Roughly when" chips={[...typedWhen, ...RECALL_WHEN_CHIPS]} picked={sketch.when ? [sketch.when.chip ?? "typed"] : []} onPick={pickWhen}
           onLevel={() => flip(sketchKey.when)} levelOf={() => sketchLevel(sketch, sketchKey.when)} />
         <ChipGroup id="rsk-who" label="Who" chips={who} picked={sketch.who ? [sketch.who] : []} onPick={pickWho}
@@ -217,6 +254,16 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
         {keys.length > 0 && <div class="rcl-row"><span /><div class="rcl-sure-note muted">Sure leaves out things that miss it. Maybe only changes the order.</div></div>}
       </div>
       <div class="rcl-count muted" role="status" aria-live="polite">{count}{note ? ` ${note}` : ""}</div>
+      {notItOffer && (
+        <div class="rcl-loosened">
+          <div class="rcl-loosen rsk-notit">
+            <span class="muted">{notItOffer.to === "word"
+              ? `Not that one? Take ${q(looseName(notItOffer))} out of the name and ${moreFit(notItOffer.back)}.`
+              : `Not that one? Make ${q(looseName(notItOffer))} a maybe and ${moreFit(notItOffer.back)}.`}</span>
+            <Button size="sm" onClick={() => doLoosen(notItOffer)}>{notItOffer.to === "word" ? "Take that word out" : "Make it a maybe"}</Button>
+          </div>
+        </div>
+      )}
       {loosened && canPutBack && (
         <div class="rcl-loosened">
           <Button size="sm" kind="ghost" onClick={putBack} label={`Put ${q(loosened.name)} back`}>Put it back</Button>
@@ -251,8 +298,8 @@ export function RecallSketch({ seed, onOpen }: { seed: string; onOpen: (ref: str
         })}
         {!results.length && loosen && (
           <div class="rcl-empty rcl-loosen">
-            <span class="muted">{`Nothing left. Loosen ${q(loosenName)}?`}</span>
-            <Button size="sm" onClick={doLoosen}>{loosen.to === "maybe" ? "Make it a maybe" : loosen.to === "app" ? `Any ${appName(sketch.near.find((n) => sketchKey.near(n.cell) === loosen.key)?.appId ?? "")}` : "Take it off"}</Button>
+            <span class="muted">{loosen.to === "word" ? `Nothing left with every word. Take ${q(loosenName)} out of the name?` : `Nothing left. Loosen ${q(loosenName)}?`}</span>
+            <Button size="sm" onClick={() => doLoosen()}>{loosen.to === "word" ? "Take that word out" : loosen.to === "maybe" ? "Make it a maybe" : loosen.to === "app" ? `Any ${appName(sketch.near.find((n) => sketchKey.near(n.cell) === loosen.key)?.appId ?? "")}` : "Take it off"}</Button>
           </div>
         )}
         {!results.length && !loosen && anyClue && (

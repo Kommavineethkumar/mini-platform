@@ -1,4 +1,5 @@
-// Replay (labs, app setting `labsReplay`): the controller's side of "Rewind to here" and "Undo rewind". A rewind sets
+// Replay (labs, app setting `labsReplay`), and the checkpoint picker (AGT-22, on; files only): the controller's side of
+// "Rewind to here" and "Undo rewind". A rewind sets
 // the message and every turn after it aside as a branch of the chat (core/branch.ts: nothing is deleted) and puts the
 // files their runs changed back through the checked restore of core/rewind-files.ts. Undo, offered until the next
 // message is sent, switches back to the thread that was set aside and writes those files again as the runs left them.
@@ -8,6 +9,8 @@
 // whose app named its own way back are offered in the check, each with a box (core/replay-turn-apps.ts): the ticked
 // ones are taken back through their apps after the files, and Undo puts them back first, also after a reload.
 import { branchFromItem, findCheckpointForItem, switchBranch } from "../core/branch";
+import { noteFileChange } from "../core/rewind-files";
+import { tellTakeBack, toldSteps } from "../core/replay-tell";
 import { keepFiles, reapplyScopeFiles, replayScope, replayTurns, rewindScopeFiles, snapshotLabel, type ReapplyResult, type ReplayScope } from "../core/replay";
 import { runAppTakeBacks, undoAppTakeBacks, type AppTakeBackCheck, type AppTakeBackRun, type AppUndoRun } from "../core/replay-to-step-apps";
 import { checkTurnApps } from "../core/replay-turn-apps";
@@ -117,6 +120,15 @@ export function undoState(s: Pick<UiState, "conv" | "sessions">): UndoState {
   return { kind: "ready", u };
 }
 
+/**
+ * Whether the open chat's rewind record is offered in this window: one the checkpoint picker made always is, one Replay
+ * made only while the Replay lab is on.
+ */
+export function undoOffered(s: Pick<UiState, "conv">, labOn: boolean): boolean {
+  const r = s.conv?.replayUndo;
+  return !!r && (labOn || r.via === "picker");
+}
+
 /** The rewind Undo can take back now: the open chat is the one rewound, nothing was sent since, and nothing runs. */
 export function undoable(s: Pick<UiState, "conv" | "sessions">): ReplayUndo | undefined {
   const st = undoState(s);
@@ -136,24 +148,29 @@ export async function forgetRewind(h: ReplayHost): Promise<void> {
   }
 }
 
-/** What rewinding to just before message `itemId` would do: the turns set aside, the files put back, what stays done. */
-export async function previewReplay(h: ReplayHost, itemId: string): Promise<ReplayPreview> {
+/**
+ * What rewinding to just before message `itemId` would do: the turns set aside, the files put back, what stays done.
+ * With `files` (the checkpoint picker, AGT-22) only the files are checked: no step is offered to its app to take back.
+ */
+export async function previewReplay(h: ReplayHost, itemId: string, opts: { files?: boolean } = {}): Promise<ReplayPreview> {
   const conv = h.state.conv;
   if (!conv) return { error: "Open the chat first." };
   const r = replayScope(conv, itemId, h.state.runs);
   if (!r.ok) return { error: r.reason };
   let apps: AppTakeBackCheck | undefined;
   let scope = r.scope;
-  try {
-    apps = await checkTurnApps(h.platform, conv, h.state.runs, itemId);
-    // A step its app was checked for is listed with the apps (ready, or why not), not as "Can't be taken back".
-    const checked = new Set([...apps.ready, ...apps.refused].map((a) => a.id));
-    if (checked.size) {
-      const again = replayScope(conv, itemId, h.state.runs, { except: checked });
-      if (again.ok) scope = again.scope;
+  if (!opts.files) {
+    try {
+      apps = await checkTurnApps(h.platform, conv, h.state.runs, itemId);
+      // A step its app was checked for is listed with the apps (ready, or why not), not as "Can't be taken back".
+      const checked = new Set([...apps.ready, ...apps.refused].map((a) => a.id));
+      if (checked.size) {
+        const again = replayScope(conv, itemId, h.state.runs, { except: checked });
+        if (again.ok) scope = again.scope;
+      }
+    } catch {
+      apps = undefined;
     }
-  } catch {
-    apps = undefined;
   }
   const withApps = apps && (apps.ready.length || apps.refused.length) ? { apps } : {};
   try {
@@ -179,9 +196,13 @@ export async function checkRewindApps(h: ReplayHost, itemId: string): Promise<Ap
  * Rewind the open chat to just before the person's message `itemId`: the message and every later turn become a kept
  * branch, and the files their runs changed are put back (a file changed since is left alone, and so is any file in
  * `choice.keep`, which the person chose to keep as it is). Refused while a run goes.
+ *
+ * With `files` (the checkpoint picker, AGT-22, which is on whether or not the Replay lab is) it acts only on files the
+ * runs wrote: `choice.apps` is ignored and no step is taken back through its app.
  */
-export async function rewindToMessage(h: ReplayHost, itemId: string, choice: RewindChoice = {}): Promise<RewindOutcome> {
-  if (!replayOn(h)) return { ok: false, error: "Replay is off." };
+export async function rewindToMessage(h: ReplayHost, itemId: string, asked: RewindChoice = {}, opts: { files?: boolean } = {}): Promise<RewindOutcome> {
+  if (!opts.files && !replayOn(h)) return { ok: false, error: "Replay is off." };
+  const choice: RewindChoice = opts.files ? (asked.keep ? { keep: asked.keep } : {}) : asked;
   const before = h.state.conv;
   if (!before) return { ok: false, error: "Open the chat first." };
   if (replayLocked(h.state)) return { ok: false, error: REASONS.busy! };
@@ -215,7 +236,7 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
         if (!res.ok) { refused = res.reason; return false; }
         made = { branchId: res.branch.id, parentBranchId: res.branch.parentBranchId!, hadBranches };
         // Kept with the chat, so Undo still works after a reload; `changed` is added once the files are back.
-        c.replayUndo = { itemId, ...made, itemCount: c.items.length, runIds: [...r.scope.runIds], text: text.replace(/\s+/g, " ").trim().slice(0, 60), at: Date.now() };
+        c.replayUndo = { itemId, ...made, itemCount: c.items.length, runIds: [...r.scope.runIds], text: text.replace(/\s+/g, " ").trim().slice(0, 60), at: Date.now(), ...(opts.files ? { via: "picker" as const } : {}) };
       });
     } catch (e) {
       return { ok: false, error: errText(e) };
@@ -246,6 +267,9 @@ export async function rewindToMessage(h: ReplayHost, itemId: string, choice: Rew
         rewinding.delete(convId);
         if (c.replayUndo?.branchId !== m.branchId) return false;
         c.replayUndo.changed = [...files.changed];
+        noteFileChange(c, "back", files.changed);
+        // The agent is told of the steps taken back through their apps too, as of the files.
+        tellTakeBack(c, { how: "back", steps: toldSteps(appsRun?.done) });
         if (appsRun?.done.length) c.replayUndo.apps = appsRun.done;
         if (appsRun?.stopped) c.replayUndo.appsStopped = appsRun.stopped;
       });
@@ -304,8 +328,16 @@ export async function undoRewind(h: ReplayHost): Promise<UndoOutcome> {
   const lost = labels.filter((l) => !kept.has(l)).map((path) => ({ path, reason: "No kept copy of it is left, so it was not written again." }));
   try {
     const res = await reapplyScopeFiles(h.platform, saved, files, labels.filter((l) => kept.has(l)), u.itemId);
+    // The files are written by now: a chat that cannot save its note must not make the result read as if nothing was restored.
+    try {
+      await h.editConv((c) => {
+        tellTakeBack(c, { how: "again", steps: apps?.undone ?? [] });
+        noteFileChange(c, "again", res.changed);
+      });
+    } catch { /* the agent is not told of the restore; the person still is */ }
     return { ok: true, files: { ...res, skipped: [...res.skipped, ...lost] }, ...withApps };
   } catch (e) {
+    if (apps?.undone.length) await h.editConv((c) => tellTakeBack(c, { how: "again", steps: apps.undone })).catch(() => undefined);
     return { ok: true, files: { changed: [], skipped: lost, errors: [errText(e)] }, ...withApps };
   }
 }

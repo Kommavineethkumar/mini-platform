@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   engineFailureText,
-  badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, ruleFor, shortName, siteOf, usable, withRule,
+  alwaysFor, badgeFor, chooseTarget, currentOf, engineActions, kindOf, needsAsk, parseEngines, readRules, ruleFor, ruleHostOf, shortName, siteOf, staleAlways, usable, withRule,
   type EngineInfo,
 } from "./model";
 
@@ -131,6 +131,32 @@ describe("tab menu", () => {
     expect(needsAsk(site, "meet.google.com", true, new Set(["meet.google.com"]))).toBeNull();
     expect(needsAsk(chooseTarget({ engines: [sys, chr], current: "system", tabEngine: chr.id }), "meet.google.com", true, new Set())).toBeNull();
     expect(needsAsk(chooseTarget({ engines: [sys, chr], current: "system" }), "x.com", true, new Set())).toBeNull();
+  });
+});
+
+describe("Always open this site in … on the question (ENG-06)", () => {
+  const rules = { "meet.example": chr.id, "other.example": chr.id };
+  it("finds the host whose rule applies, exact or the closest parent", () => {
+    expect(ruleHostOf(rules, "https://meet.example/room")).toBe("meet.example");
+    expect(ruleHostOf(rules, "https://app.meet.example/x")).toBe("meet.example");
+    expect(ruleHostOf(rules, "https://www.meet.example/")).toBe("meet.example");
+    expect(ruleHostOf(rules, "https://plain.example/")).toBeUndefined();
+    expect(ruleHostOf(rules, "mini://newtab")).toBeUndefined();
+  });
+  it("skips the question only while the same rule still names the engine the person agreed to", () => {
+    const always = { "meet.example": chr.id };
+    expect(alwaysFor(rules, always, "https://meet.example/room", chr.id)).toBe(true);
+    expect(alwaysFor(rules, always, "https://app.meet.example/room", chr.id)).toBe(true);
+    expect(alwaysFor(rules, always, "https://other.example/", chr.id)).toBe(false);
+    expect(alwaysFor(rules, always, "https://meet.example/", "system")).toBe(false);
+    expect(alwaysFor(rules, always, "https://meet.example/", undefined)).toBe(false);
+    // The rule was removed, or now names another engine: the answer no longer counts.
+    expect(alwaysFor({ "other.example": chr.id }, always, "https://meet.example/", chr.id)).toBe(false);
+    expect(alwaysFor({ "meet.example": "webkit-pack" }, always, "https://meet.example/", "webkit-pack")).toBe(false);
+  });
+  it("lists answers whose rule is gone or changed", () => {
+    expect(staleAlways(rules, { "meet.example": chr.id })).toEqual([]);
+    expect(staleAlways({ "meet.example": "webkit-pack" }, { "meet.example": chr.id, "gone.example": chr.id })).toEqual(["meet.example", "gone.example"]);
   });
 });
 

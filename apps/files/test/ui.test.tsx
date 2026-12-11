@@ -651,6 +651,40 @@ it("opens a PDF once while Reader is busy and allows a new explicit open afterwa
   expect(sdkMocks.send).toHaveBeenCalledTimes(2);
 });
 
+it.each(["stale click", "late fallback"] as const)("does not hand the previous Files PDF to Reader: %s", async mode => {
+  sdkMocks.send.mockClear();
+  const pdf = { preview: { kind: "pdf", summary: "Synthetic PDF document", size: 1 } };
+  apiMocks.read.mockResolvedValueOnce(pdf).mockResolvedValueOnce(pdf);
+  const open = () => {
+    const button = [...host.querySelectorAll("button")].find(b => b.textContent?.includes("Open in Reader"));
+    if (!button) throw new Error("Missing Files PDF action");
+    return button;
+  };
+  await mount();
+  const old = open();
+  const switchFile = () => sdkMocks.command?.({ name: "view.params", args: { path: "current.pdf" } });
+  if (mode === "late fallback") {
+    let finish!: (value: { ok: boolean; handler: string | null; status: string }) => void;
+    sdkMocks.send.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await act(() => old.click());
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+    await act(async () => { switchFile(); });
+    await act(async () => { finish({ ok: false, handler: null, status: "none" }); });
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("current.pdf"));
+    expect(sdkMocks.send).toHaveBeenCalledTimes(1);
+  } else {
+    await act(() => { switchFile(); old.click(); });
+    expect(sdkMocks.send).not.toHaveBeenCalled();
+  }
+  await vi.waitFor(() => expect(host.querySelector('[aria-label="PDF document"]')?.textContent).toContain("current.pdf"));
+  sdkMocks.send.mockClear();
+  await act(async () => { open().click(); });
+  expect(sdkMocks.send).toHaveBeenCalledExactlyOnceWith({
+    // biome-ignore lint/suspicious/noTemplateCurlyInString: the host's literal ${workspace} placeholder, not a template
+    intent: "open.file", data: { path: "${workspace}/current.pdf", mime: "application/pdf" },
+  });
+});
+
 it("does not try the legacy PDF handler after the workspace changes", async () => {
   sdkMocks.send.mockClear();
   sdkMocks.toast.mockClear();

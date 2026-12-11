@@ -92,8 +92,13 @@ describe("bar previews", () => {
     // Selecting it ran nothing.
     expect(layout.value).toBe(before);
     expect(invoke).not.toHaveBeenCalled();
-    // Return commits it.
+    // Return asks its one line first (flow SHL-22); the step's Restore commits it.
     act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await flush();
+    expect(root.querySelector(".pal-confirm")?.textContent).toContain("Put the panes back to the default? Undo stays in the toast.");
+    expect(layout.value).toBe(before);
+    const restore = [...root.querySelectorAll<HTMLButtonElement>(".pal-confirm button")].find((b) => b.textContent === "Restore");
+    expect(restore).toBeTruthy();
+    act(() => { restore?.click(); }); await flush();
     expect(layout.value).not.toBe(before);
     expect(layout.value.mode).toBe(1);
   });

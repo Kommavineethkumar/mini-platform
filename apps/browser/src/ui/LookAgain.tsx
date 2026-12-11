@@ -15,7 +15,9 @@
 // Escape closes the panel). Each step is said to screen readers ("Change 2 of 4, added: …") and the current change is marked in the
 // panel's list too. Removed paragraphs are not on the page, so they are never marked. Marks kept from an earlier look
 // (src/lookAgainMarks.ts `startKeptMarks`) come back quietly: the controls say "3 marked", none is current, and Next or
-// Previous goes to the first or last change not seen yet.
+// Previous goes to the first or last change not seen yet. On a page whose only changes are removals they say "2 not seen" instead,
+// since nothing is drawn there; on a page with both, removed paragraphs not seen yet are counted beside the marks ("3 marked,
+// 1 removed").
 //
 // Look again in place of Reload (src/lookAgainReload.ts): ReloadControl is the toolbar's Reload button. On a page with a kept earlier
 // reading it reads "Look again" (a small dot on the reload icon says it is not a plain reload) and its press reloads and then shows
@@ -36,7 +38,9 @@
 // marks, in reading order, so "3 of 5" counts it. Stepping to it draws every mark alike, scrolls the page to where it stood (by the
 // paragraph next to it, which is on the page now) and shows "Removed here: …" with "It came after “…”." under the controls, or in
 // the strip under the address bar with the panel closed, whether or not "Show what it said before" is on. That counts it as seen, so
-// stepping alone can settle a page. The removed text stays in Mini and never goes to the page.
+// stepping alone can settle a page. The removed text stays in Mini and never goes to the page. A page whose only changes are
+// removals has nothing to mark, yet it still offers Show in page (the pin reads "Show where text was removed"): it starts at the
+// first removed paragraph, so that page can be settled by stepping too.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, IconButton } from "@mini/kit";
 import { LOOK_AGAIN_LABEL, LOOK_AGAIN_TITLE, changeLabel, sinceWord, siteOf, type ChangedEntry, type DiffEntry } from "../core/lookAgain";
@@ -45,12 +49,12 @@ import { changeIds, rowsOnScreen } from "../core/lookAgainSeen";
 import { returnLabel, returnQuietText, returnTitle } from "../core/lookAgainPlace";
 import { NEW_LINE, NO_CURRENT_LINE, beforeOf, beforeSaid, beforeText } from "../core/lookAgainBefore";
 import { sawRewrote, showBefore, toggleBefore } from "../lookAgainBefore";
-import { REMOVED_KEY, gapStepLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
+import { REMOVED_KEY, gapStepLine, hasStops, keptCountLabel, keptGapsLine, keptMixedLine, stopIndex, stopsOf, whereLine, type GapStop } from "../core/lookAgainGaps";
 import {
   acknowledgeChanges, changePanel, closeChanges, dismissPlaceReturn, hasKeptReading, keepSiteAgain, lookingAgainFor, markChangesSeen, marksFor, neverKeepSite,
   neverNotice, noteFor, openChanges, placeReturnFor, type ChangeNote, type LookingAgain, type PageMarks, type PlaceReturn,
 } from "../lookAgain";
-import { clearMarks, showMarks, stepMarks } from "../lookAgainMarks";
+import { clearMarks, showMarks, stepMarks, unseenGapsOf } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
 
@@ -87,6 +91,7 @@ export function lookingText(look: LookingAgain, now: number): string {
   return look.state === "reading" ? "Looking again…"
     : look.state === "same" ? `Nothing changed since ${sinceWord(look.since, now)}.`
     : look.state === "churn" ? "This page changes on every visit, so Mini doesn’t show its changes."
+    : look.state === "sealed" ? "This page now asks not to be kept, so Mini forgot what it said before."
     : "Mini couldn’t read this page again, so it can’t say what changed.";
 }
 
@@ -122,6 +127,11 @@ const focusLater = (where: "panel" | "chip", fallback: () => HTMLElement | null 
 const showOf = (where: "panel" | "chip") => document.querySelector<HTMLElement>(where === "panel" ? ".la-panel button.la-show" : ".la-chip-wrap .la-show button");
 
 const hasMarkable = (entries: readonly DiffEntry[]) => markablePassages(entries, 1).length > 0;
+/** Whether Show in page has a stop to go to: a passage to mark, or a removed paragraph (a page whose only changes are removals). */
+const canStep = (note: ChangeNote) => hasStops(note.entries, note.gaps);
+/** The pin's name beside the chip: marks to draw, or, with only removals, the places where text was removed. */
+const PIN_MARKS = "Show changes in the page";
+const PIN_REMOVED = "Show where text was removed";
 
 /** Why nothing is marked, in words. */
 function problemText(m: PageMarks): string {
@@ -158,10 +168,16 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
   const cur = marks.quiet || gap ? undefined : marks.passages[marks.index];
   const removed = gap ? note.entries[gap.entry] : undefined;
   const before = showBefore.value && cur ? beforeSaid(beforeOf(note.entries, cur.entry, note.replaces)) : "";
-  const said = marks.busy ? "" : marks.quiet ? keptLine(marks.passages.length)
+  // Kept from an earlier look: the marks drawn again, plus the removed paragraphs not seen yet (never drawn, so counted here). On a
+  // page whose only changes are removals nothing is drawn and the controls count only what is not seen.
+  const quietGaps = marks.quiet ? unseenGapsOf(note, marks.gaps) : 0;
+  const marked = marks.passages.length;
+  const quietLine = !quietGaps ? keptLine(marked) : marked ? keptMixedLine(marked, quietGaps) : keptGapsLine(quietGaps);
+  const said = marks.busy ? "" : marks.quiet ? quietLine
     : removed ? `${gapStepLine(removed.text, at, n)} ${whereLine(gap?.near)}`.trim()
     : cur ? stepLine(cur, at, n) + before : "";
-  const missing = marks.total - n;
+  // Passages that could not be found on the page (removed paragraphs are stops of their own and never counted here).
+  const missing = marks.total - marks.passages.length;
   return (
     <div class="la-steps" role="group" aria-label="Changes marked in the page"
       onKeyDown={(e) => {
@@ -170,8 +186,8 @@ function MarkSteps({ tabId, note, marks, where }: { tabId: string; note: ChangeN
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endMarks(tabId, where); }
       }}>
       <IconButton icon="up" label="Previous change" title="Previous change ( [ )" onClick={() => void stepMarks(tabId, -1)} disabled={n < 2 && !marks.quiet} />
-      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? keptLine(marks.passages.length) : undefined}>
-        {marks.busy && !said ? "Marking…" : marks.quiet ? `${marks.passages.length} marked` : `${at + 1} of ${n}`}
+      <span class="num la-steps-n" aria-hidden="true" title={marks.quiet ? quietLine : undefined}>
+        {marks.busy && !said ? "Marking…" : marks.quiet ? keptCountLabel(marked, quietGaps) : `${at + 1} of ${n}`}
       </span>
       <IconButton icon="down" label="Next change" title="Next change ( ] )" onClick={() => void stepMarks(tabId, 1)} disabled={n < 2 && !marks.quiet} />
       <IconButton icon="history" label="Show what it said before" pressed={showBefore.value}
@@ -294,10 +310,10 @@ export function LookAgainChip({ tab, now = Date.now }: { tab: PageTab; now?: () 
       {!open && marks && (marks.problem ? <MarksProblem tabId={tab.id} marks={marks} where="chip" /> : <MarkSteps tabId={tab.id} note={note} marks={marks} where="chip" />)}
       {!open && !marks && back && (
         <span class="la-show"><Button size="sm" kind="ghost" title="Mark the changes in the page and step through them"
-          onClick={() => (hasMarkable(note.entries) ? startMarks(tab.id, "chip") : openChanges(tab.id))}>Show changes</Button></span>
+          onClick={() => (canStep(note) ? startMarks(tab.id, "chip") : openChanges(tab.id))}>Show changes</Button></span>
       )}
-      {!open && !marks && !back && hasMarkable(note.entries) && (
-        <span class="la-show"><IconButton icon="pin" label="Show changes in the page" onClick={() => startMarks(tab.id, "chip")} /></span>
+      {!open && !marks && !back && canStep(note) && (
+        <span class="la-show"><IconButton icon="pin" label={hasMarkable(note.entries) ? PIN_MARKS : PIN_REMOVED} onClick={() => startMarks(tab.id, "chip")} /></span>
       )}
     </span>
   );
@@ -343,6 +359,7 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const t = now();
   const marks = marksFor(tab);
   const markable = hasMarkable(note.entries);
+  const steppable = canStep(note);
   const current = marks && !marks.busy && !marks.problem && !marks.quiet ? (gapOf(marks)?.entry ?? marks.passages[marks.index]?.entry) : undefined;
   const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
   const site = siteOf(tab.url);
@@ -369,8 +386,10 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
       <div class="la-head">
         <Icon name="eye" size={14} />
         <span class="la-title">{changeLabel(note, t)}</span>
-        {markable && (!marks || marks.problem) && (
-          <Button size="sm" kind="ghost" icon="pin" class="la-show" title="Mark the added and changed text on the page" onClick={() => startMarks(tab.id, "panel")}>Show in page</Button>
+        {steppable && (!marks || marks.problem) && (
+          <Button size="sm" kind="ghost" icon="pin" class="la-show"
+            title={markable ? "Mark the added and changed text on the page" : "Step through what was removed, with the page scrolled to where each part stood"}
+            onClick={() => startMarks(tab.id, "panel")}>Show in page</Button>
         )}
         <IconButton icon="x" label="Close changes" onClick={close} />
       </div>

@@ -413,7 +413,8 @@ export function fitBand(i: FitInput): Fit {
   if (pill < min && forward) { forward = false; pill = i.leftRoom - nav(false) - 8; }
   if (pill < min) pill = Math.max(PILL_ICON_ONLY, Math.min(pill, min - 1));
   pill = Math.min(PILL_MAX, Math.max(PILL_ICON_ONLY, pill));
-  // Page items: the more button and the tab chip always have a place; the person's items fill what is left. The tight tier keeps only "more".
+  // Page items: the more button and the tab chip always have a place; the person's items fill what is left. Under 1000 px (the compact
+  // and tight tiers) the page items fold into "more" (BRW-04, § 4b), so the island keeps its room.
   const moreW = BTN + GAP;
   const chipW = i.tabChip ? 40 : 0;
   let room = i.rightRoom - moreW - chipW;
@@ -421,7 +422,7 @@ export function fitBand(i: FitInput): Fit {
   const overflow: ToolbarItem[] = [];
   for (const it of i.band) {
     const w = (it.text ? (i.chipWidth?.(it) ?? 64) : BTN) + GAP;
-    if (i.tier !== "tight" && w <= room) { shown.push(it); room -= w; } else overflow.push(it);
+    if (i.tier === "full" && w <= room) { shown.push(it); room -= w; } else overflow.push(it);
   }
   return { forward, pill, shown, overflow };
 }

@@ -26,17 +26,18 @@
 // and forgetting, like `lookingAgain`.
 import { computed, effect, signal } from "@preact/signals";
 import {
-  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf,
+  MAX_NEVER_HOSTS, MIN_WORDS, NEVER_KV_KEY, createSnapshotStore, looksSignedIn, mayKeep, normalisePageUrl, pendingChanges, readNeverList, siteOf, snapshotKey,
   type DiffEntry, type NeverList, type SnapshotKv, type SnapshotStore,
 } from "./core/lookAgain";
 import { COMPOSED_FORMAT, LOOK_FETCH_SCRIPT } from "./core/lookAgainCompose";
+import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook } from "./core/lookAgainHistoryTie";
 import { addSeen, changeIds, unseenCount } from "./core/lookAgainSeen";
 import { clearMarksScript, type MarkPassage } from "./core/lookAgainMarks";
 import { rewritePairs } from "./core/lookAgainBefore";
 import { gapStops, type GapStop } from "./core/lookAgainGaps";
 import { extractFromHtml } from "./core/reader";
 import type { ReturnState } from "./core/lookAgainPlace";
-import type { Tab } from "./core/types";
+import { KV, type Tab } from "./core/types";
 import { mini } from "./mini";
 import { ready, settings, tabs } from "./state";
 
@@ -113,6 +114,17 @@ function withNotes(s: SnapshotStore): SnapshotStore {
       if (pr && pr.url === u && (pr.profile ?? "") === (profile ?? "")) placeReturn.value = null;
       tell((l) => l.forgot?.((url2, p2) => url2 === u && (p2 ?? "") === (profile ?? "")));
     },
+    async forgetRows(drop) {
+      const gone = await s.forgetRows(drop);
+      const ks = new Set(gone);
+      if (ks.size) dropForgotten((u, p) => ks.has(snapshotKey(u, p)));
+      return gone;
+    },
+    async forgetProfile(profile) {
+      const n = await s.forgetProfile(profile);
+      dropForgotten((_u, p) => (p ?? "") === profile);
+      return n;
+    },
     async forgetAll() {
       await s.forgetAll();
       changeNotes.value = {};
@@ -124,8 +136,68 @@ function withNotes(s: SnapshotStore): SnapshotStore {
     },
   };
 }
+/** Kept pages went (`match` says which): their change chips, Look again offers, marks and return notes go with them. */
+function dropForgotten(match: (url: string, profile: string | undefined) => boolean) {
+  for (const [id, n] of Object.entries(changeNotes.peek())) if (match(n.url, n.profile)) dropNote(id, true);
+  dropKept((k) => match(k.url, k.profile));
+  const pr = placeReturn.peek();
+  if (pr && match(pr.url, pr.profile)) placeReturn.value = null;
+  tell((l) => l.forgot?.(match));
+}
+
+// ---------------------------------------------------------------- kept text goes with its history (core/lookAgainHistoryTie.ts)
+
+let tieTimer: ReturnType<typeof setTimeout> | null = null;
+let tieRunning: Promise<number> | null = null;
+let tieLast = -Infinity;
+/** The Browser coming to the front runs the check at most this often. */
+export const TIE_EVERY_MS = 20_000;
+
+/**
+ * Forget the kept pages whose visits are gone from the Browser's history list (deleted in Settings, aged out by the host's history
+ * retention, a project profile cleared). Reads the list as stored, not as this view last saw it, since the deletion may have been
+ * made elsewhere. A page read in the last minute is asked about again a minute later. Answers how many pages went.
+ */
+export function tieToHistory(now: () => number = Date.now): Promise<number> {
+  if (tieRunning) return tieRunning;
+  tieLast = now();
+  const run = (async () => {
+    const book = visitBook(await kvNow().get<unknown>(KV.history));
+    if (!book) return 0;
+    const t = now();
+    let wait = false;
+    const gone = await snapshots().forgetRows((row) => {
+      const v = tieVerdict(row, book, t);
+      if (v === "wait") wait = true;
+      return v === "forget";
+    });
+    if (wait && !tieTimer) tieTimer = setTimeout(() => { tieTimer = null; void tieToHistory(now).catch(() => {}); }, HISTORY_TIE_GRACE_MS);
+    return gone.length;
+  })();
+  tieRunning = run;
+  const done = () => { if (tieRunning === run) tieRunning = null; };
+  run.then(done, done);
+  return run;
+}
+
+/** The Browser came to the front (shown again, or focused): check against History, at most every TIE_EVERY_MS. */
+function tieOnReturn() {
+  if (!ready.peek() || !lookAgainOn.peek()) return;
+  if (Date.now() - tieLast < TIE_EVERY_MS) return;
+  void tieToHistory().catch(() => {});
+}
+
+/** Tests: start the history check afresh. */
+export function resetTieForTests(): void {
+  if (tieTimer) clearTimeout(tieTimer);
+  tieTimer = null;
+  tieRunning = null;
+  tieLast = -Infinity;
+}
+
 /** Tests: start again with another kv (and, optionally, a clock). */
 export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
+  resetTieForTests();
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
   changeNotes.value = {};
@@ -172,6 +244,11 @@ export interface ChangeNote {
    * of their own while stepping through the marks. Absent = none.
    */
   gaps?: GapStop[];
+  /**
+   * The person left the marks up on this page with changes unseen, on an earlier visit, perhaps before Mini restarted (the
+   * snapshot's `marksKept`): src/lookAgainMarks.ts draws them again quietly. Absent = not kept on the device.
+   */
+  marksKept?: true;
 }
 /** Change notes by tab id. Empty with the switch off. */
 export const changeNotes = signal<Record<string, ChangeNote>>({});
@@ -342,7 +419,8 @@ export interface LookingAgain {
   url: string;
   /** When the person last saw the version a diff would start from. */
   since: number;
-  state: "reading" | "same" | "churn" | "unread";
+  /** `sealed`: the page's own response now says no copy may be kept, so what Mini kept of it was forgotten. */
+  state: "reading" | "same" | "churn" | "unread" | "sealed";
   seq: number;
 }
 export const lookingAgain = signal<LookingAgain | null>(null);
@@ -384,8 +462,11 @@ export function dismissPlaceReturn(tabId: string): void {
   if (placeReturn.peek()?.tabId === tabId) placeReturn.value = null;
 }
 
-/** The reading after a load: the page it was of (null when the tab went first) and whether it was kept. */
-export interface ReadResult { url: string | null; kept: boolean }
+/**
+ * The reading after a load: the page it was of (null when the tab went first) and whether it was kept. `sealed`: the page's own
+ * response said no-store or private, so nothing was read and any copy kept of it before was forgotten.
+ */
+export interface ReadResult { url: string | null; kept: boolean; sealed?: true }
 const waiters = new Map<string, { after: number; done: (r: ReadResult) => void }[]>();
 /** Loads seen per tab (noteLoaded), so a wait only takes a reading of a load that began after it. */
 const loadCounts = new Map<string, number>();
@@ -447,18 +528,38 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
   if (!tab || !url || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek())) { setKept(tabId, null); settleRead(tabId, { url, kept: false }, load); return; }
   const kept = keptPages.peek()[tabId];
   if (kept && (kept.url !== url || (kept.profile ?? "") !== (tab.profile ?? ""))) setKept(tabId, null);
-  // Whether this page has a kept reading already (a page seen before), so Look again is offered from the start of the visit.
-  void snapshots().read(url, tab.profile).then((s) => {
+  // The site's own word is asked once per load, as soon as the page is in: the document's response does not change while it shows.
+  let asked: ReturnType<CacheRules> | null = null;
+  const rules: CacheRules | undefined = cacheRules ? () => (asked ??= cacheRules()) : undefined;
+  // Whether this page has a kept reading already (a page seen before), so Look again is offered from the start of the visit. A page
+  // whose response now says no-store or private has what was kept of it forgotten instead, before anything offers it.
+  void (async () => {
+    if (rules && sealedBy(await rules().catch(() => null))) { await forgetSealed(url, tab.profile); return; }
+    const s = await snapshots().read(url, tab.profile);
     const now = current(tabId);
     if (s && now && lookAgainOn.peek() && normalisePageUrl(now.url) === url && (now.profile ?? "") === (tab.profile ?? "") && loadCounts.get(tabId) === load) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
-  }).catch(() => {});
+  })().catch(() => {});
   timers.set(tabId, setTimeout(() => {
     timers.delete(tabId);
-    void readAndKeep(tabId, url, evaluate, cacheRules).catch(() => false).then((k) => {
-      settleRead(tabId, { url, kept: k }, load);
+    void readPage(tabId, url, evaluate, rules).catch((): Outcome => "no").then((o) => {
+      settleRead(tabId, { url, kept: o === "kept", ...(o === "sealed" ? { sealed: true as const } : {}) }, load);
       if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
     });
   }, delay));
+}
+
+/** The site's own word on its response forbids a copy: no-store (keep none) or a bare private (made for one person, so likely signed in). */
+const sealedBy = (r: Awaited<ReturnType<CacheRules>> | null): boolean => r?.noStore === true || r?.private === true;
+
+/**
+ * A page whose own response says no copy may be kept: forget what was kept of it in this profile (its change chips, the Look again
+ * offer, marks left up and its place in the address bar and History go with it). Only the page as it is in this profile, since a
+ * sign-in in one profile says nothing about another. Does nothing when nothing was kept, so nothing else is disturbed.
+ */
+async function forgetSealed(url: string, profile: string | undefined): Promise<boolean> {
+  if (!(await snapshots().read(url, profile).catch(() => undefined))) return false;
+  await snapshots().forgetPage(url, profile);
+  return true;
 }
 
 /** The tab went (closed, slept): a pending read goes with it. */
@@ -477,25 +578,33 @@ export function forgetTabRead(tabId: string): void {
 const current = (tabId: string): Tab | undefined => tabs.peek().tabs.find((t) => t.id === tabId);
 
 export async function readAndKeep(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<boolean> {
+  return (await readPage(tabId, url, evaluate, cacheRules)) === "kept";
+}
+
+/** What reading a page came to: kept, refused by the page's own response (`sealed`), or not kept for any other reason. */
+type Outcome = "kept" | "sealed" | "no";
+
+async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules): Promise<Outcome> {
   const before = current(tabId);
-  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return false;
+  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return "no";
   // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
-  // in). Engines that cannot say answer null, and the address and page guesses below still apply.
+  // in). Either way nothing is read, and a copy kept on an earlier visit is forgotten too. Engines that cannot say answer null,
+  // and the address and page guesses below still apply.
   const rules = cacheRules ? await cacheRules().catch(() => null) : null;
-  if (rules?.noStore === true || rules?.private === true) return false;
+  if (sealedBy(rules)) { await forgetSealed(url, before.profile); return "sealed"; }
   const r = await evaluate(LOOK_FETCH_SCRIPT);
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
-  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return false;
-  if (looksSignedIn(url, r.html)) return false;
+  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return "no";
+  if (looksSignedIn(url, r.html)) return "no";
   const article = extractFromHtml(r.html);
-  if (article.words < MIN_WORDS) return false;
+  if (article.words < MIN_WORDS) return "no";
   const kept = await snapshots().record({ url, profile: tab.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}) });
   if (kept) {
     if (normalisePageUrl(current(tabId)?.url ?? "") === url) setKept(tabId, { url, ...(tab.profile ? { profile: tab.profile } : {}) });
     await noteChanges(tabId, url, tab.profile);
   }
-  return kept;
+  return kept ? "kept" : "no";
 }
 
 /** After a reading is kept: give the tab a change note when its page holds changes the person has not seen. */
@@ -509,7 +618,7 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   const note: ChangeNote = {
     url, ...(profile ? { profile } : {}), since: c.since, at: c.at, added: c.added, removed: c.removed, changed: c.changed, entries: c.entries, seen: false,
     ...(c.seen.length ? { seenIds: c.seen } : {}), unseen: c.unseen, ...(Object.keys(replaces).length ? { replaces } : {}),
-    ...(gaps.length ? { gaps } : {}),
+    ...(gaps.length ? { gaps } : {}), ...(c.marksKept ? { marksKept: true as const } : {}),
   };
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }
@@ -534,7 +643,13 @@ export function startLookAgain(): () => void {
     const on = lookAgainOn.value;
     const was = last;
     last = on;
-    if (on) { void loadNeverList(); void snapshots().expireStored().catch(() => {}); return; }
+    if (on) {
+      void loadNeverList();
+      // At start-up and when the switch goes on: what is past 30 days goes, then what History no longer has a visit for.
+      void snapshots().expireStored().catch(() => 0).then(() => tieToHistory()).catch(() => {});
+      return;
+    }
+    if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
     changeNotes.value = {};
@@ -546,5 +661,14 @@ export function startLookAgain(): () => void {
     tell((l) => l.forgot?.(() => true));
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
-  return () => { stopMarks(); stop(); };
+  // History may have been deleted elsewhere while the Browser was behind (Settings › Privacy): check when it comes back.
+  const offVisible = mini.on?.("visibility", (v: unknown) => { if (v === true || (v as { visible?: unknown } | null)?.visible === true) tieOnReturn(); });
+  const onFocus = () => tieOnReturn();
+  if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
+  return () => {
+    stopMarks(); stop();
+    if (typeof offVisible === "function") offVisible();
+    if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
+    if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
+  };
 }

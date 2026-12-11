@@ -23,7 +23,7 @@ import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount
 import { readerFinder, type FindResult } from "../typesetFind";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
-import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar } from "./Highlights";
+import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import type { ReaderPrefs, ReaderZoom } from "./Reader";
 
 type Marks = ReturnType<typeof marksByBlock>;
@@ -42,6 +42,8 @@ export interface TypesetProps {
   pageZoom?: number;
   /** Pinch to shorten (Labs, `labsZoom`), as the plain Reader has it: the length switch, and a pinch shortens the article. */
   zoom?: ReaderZoom;
+  /** The tab in front, for what Kin knows about the page on the rail (Highlights.tsx `RailProps.tab`). */
+  tab?: RailTab;
 }
 
 /** The width of `ref`'s element, kept up to date as the pane resizes (0 until it is measured, or where nothing measures). */
@@ -168,7 +170,7 @@ function rows(blocks: readonly Block[]): { from: number; to: number }[] {
   return out;
 }
 
-export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom }: TypesetProps) {
+export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZoom, zoom, tab }: TypesetProps) {
   const scrollEl = useRef<HTMLDivElement>(null);
   const paged = prefs.paged === true;
   const pageEl = useRef<HTMLDivElement>(null);
@@ -195,10 +197,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const geom = paged ? pageGeom(pane.width, pane.height, scale) : null;
   const wide = paged ? false : scrollWide;
   // Pinch to shorten: a new article starts in full; your highlights stay word for word in the short version.
-  const [level, setLevel] = useState<ZoomLevel>("full");
-  useEffect(() => setLevel("full"), [article.url]);
-  // Pinch to shorten switched off: back to the article as written, so turning it on again does not start shortened.
-  useEffect(() => { if (!zoom) setLevel("full"); }, [!!zoom]);
+  const [length, setLength] = useState<{ url: string; level: ZoomLevel }>();
+  const level = length?.url === article.url ? length.level : "full";
+  const setLevel = (next: ZoomLevel) => setLength({ url: article.url, level: next });
+  // Do not let the previous article's selection start a request before this reset.
+  useEffect(() => setLength(undefined), [article.url, !!zoom]);
   const plain = useMemo(() => (zoom ? article.blocks.map((b) => b.text).join("\n\n") : ""), [article.blocks, !!zoom]);
   const keep = useMemo(() => items.flatMap((h) => h.parts.map((p) => p.text)), [items]);
   const justify = prefs.justify !== false && canJustify(article.lang);
@@ -461,7 +464,7 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); jump(); } else if (e.key === "Escape") setTyped(null); }} onBlur={() => setTyped(null)} />
         {railButton}
       </nav>}
-      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage}
+      {gathered && rail && page && <HighlightRail page={{ ...page, title: page.title || article.title }} articleRoot={() => inEl.current} articleText={article.text} echoes={echoes} onOpen={onOpenPage} tab={tab}
         items={anchored.map(({ highlight, parts, found }) => ({ id: highlight.id, color: highlight.color, parts: found ? parts : highlight.parts, found, ...(highlight.note ? { note: highlight.note } : {}) }))} />}
       {page && bar && <HighlightBar target={bar} page={page} onDone={closeBar} onNote={setEditing} />}
     </div>

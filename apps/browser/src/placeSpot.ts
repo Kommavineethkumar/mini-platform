@@ -4,11 +4,12 @@
 // answer into the tab list (`placeSpot`, `placeMoved`). Every run starts from the person's press: pinning from the sidebar,
 // "Pin this page instead", "Remember this spot", "Keep another place on this page", "Back to …", "Back to where you were", or
 // opening a place in Places. The spot stays in the tab list on this device; nothing of it is sent anywhere.
-import { atPlace, canAddPlace, captureSpotScript, morePlaceNames, morePlaces, placeName, readRestore, readSpot, restoreSpotScript, samePlace, type Spot } from "./core/place";
+import { atPlace, canAddPlace, captureSpotScript, morePlaceNames, morePlaces, placeName, readRestore, readSpot, restoreSpotScript, samePlace, type PagePoint, type Spot } from "./core/place";
 import type { TabAction } from "./core/tabs";
 import type { Tab, TabsState } from "./core/types";
 import { mini } from "./mini";
 import { dispatch, tabs } from "./state";
+import { gravityOn } from "./gravity";
 
 /** Runs a script in one tab's page (pages.ts `evalIn` for that tab). */
 export type PageRun = (script: string) => Promise<unknown>;
@@ -21,6 +22,8 @@ export interface PlaceSpotDeps {
   wait: (ms: number) => Promise<void>;
   /** A new id for another place on a page (letters and digits). */
   uid?: () => string;
+  /** Light the paragraph for a moment when going back finds it (Gravity on). Off when not given. */
+  light?: () => boolean;
 }
 
 const ORDINAL = ["second", "third", "fourth"];
@@ -39,13 +42,14 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
 
   /**
    * Read where the person is on the place's page and keep it. Says so unless `quiet` (a spot that rides on a pin). With `add`,
-   * keep it as another place on the page instead of the first one's spot.
+   * keep it as another place on the page instead of the first one's spot. With `at`, the paragraph under that point in the
+   * page's view is the one kept (Pin this place from the page's own menu, where the person pointed).
    */
-  async function keepHere(tabId: string, run: PageRun, quiet = false, add = false): Promise<boolean> {
+  async function keepHere(tabId: string, run: PageRun, quiet = false, add = false, at?: PagePoint | null): Promise<boolean> {
     const t = tab(tabId);
     if (!t || !atPlace(t) || (add && !canAddPlace(t))) return false;
     let raw: unknown;
-    try { raw = await run(captureSpotScript()); } catch { raw = null; }
+    try { raw = await run(captureSpotScript(at)); } catch { raw = null; }
     const spot = readSpot(raw, deps.now());
     const now = tab(tabId);
     // The page changed while it was read: what came back belongs to another page.
@@ -64,7 +68,7 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
       return true;
     }
     await deps.dispatch({ type: "placeSpot", id: tabId, spot });
-    if (!quiet) deps.toast(spot.sel ? `Mini will bring you back to this passage on ${placeName(now)}` : `Mini will bring you back here on ${placeName(now)}`);
+    if (!quiet) deps.toast(spot.sel ? `Mini will bring you back to this passage on ${placeName(now)}` : spot.pick ? `Mini will bring you back to this paragraph on ${placeName(now)}` : `Mini will bring you back here on ${placeName(now)}`);
     return true;
   }
 
@@ -82,7 +86,7 @@ export function createPlaceSpots(deps: PlaceSpotDeps) {
       const t = tab(tabId);
       if (!t?.home || !samePlace(t.url, place)) return null; // the person went elsewhere meanwhile
       let raw: unknown;
-      try { raw = await run(restoreSpotScript(spot, i === tries.length - 1)); } catch { raw = null; }
+      try { raw = await run(restoreSpotScript(spot, i === tries.length - 1, deps.light?.() === true)); } catch { raw = null; }
       const r = readRestore(raw);
       if (!r) continue;
       moved = r.moved;
@@ -138,6 +142,7 @@ export function placeSpots(): PlaceSpots {
     toast: (text) => mini.ui.toast(text),
     now: () => Date.now(),
     wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    light: () => gravityOn.peek(),
   });
   return instance;
 }

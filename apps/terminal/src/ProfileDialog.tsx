@@ -1,16 +1,20 @@
 // Manage profiles: what a new terminal runs, where it starts, extra environment and its colour scheme.
 import { useRef, useState } from "preact/hooks";
 import { Button, Dialog, LinkButton } from "@mini/kit";
-import { DEFAULT_PROFILE, readProfile, splitArgs, type Profile } from "./profiles";
+import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
 const envText = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n");
-const parseEnv = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
+const parseEnv = (t: string) => Object.fromEntries(t.split(/\r?\n/).flatMap((line) => {
+  const equals = line.indexOf("=");
+  if (equals < 0 || line.trimStart().startsWith("#")) return [];
+  return [[line.slice(0, equals).trim(), line.slice(equals + 1)]];
+}));
 
-interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string }
-const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme });
+interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
+const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (!a || /[\s"'\\]/.test(a) ? `"${a.replace(/["\\]/g, "\\$&")}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
-export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile[]): void; onClose(): void }) {
+export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
   const [list, showList] = useState<Profile[]>(custom);
   const currentList = useRef(list);
@@ -26,10 +30,10 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
     draft.current = next;
     showEdit(next);
   };
-  const beginEdit = (id?: string) => {
+  const beginEdit = (id?: string, ssh = false) => {
     if (closed.current || draft.current) return;
     const profile = id === undefined ? { ...DEFAULT_PROFILE, id: "", name: "" } : currentList.current.find(p => p.id === id);
-    if (profile) setEdit(toDraft(profile));
+    if (profile) setEdit({ ...toDraft(profile), host: ssh ? "" : sshHost(profile) });
   };
   const remove = (id: string) => {
     if (!draft.current) setList(list => list.filter(p => p.id !== id));
@@ -47,12 +51,14 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
   const commit = () => {
     const reviewed = draft.current;
     if (!reviewed) return;
-    const p = readProfile({ ...reviewed, id: reviewed.id || `p${Date.now().toString(36)}`, args: splitArgs(reviewed.args), env: parseEnv(reviewed.env) });
+    const { host } = reviewed;
+    const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim(), props.os), cwd: "" };
+    const p = readProfile({ ...reviewed, ...target, id: reviewed.id || `p${Date.now().toString(36)}`, env: parseEnv(reviewed.env) });
     if (!p) return;
     setList((l) => (l.some((x) => x.id === p.id) ? l.map((x) => (x.id === p.id ? p : x)) : [...l, p]));
     setEdit(null);
   };
-  const field = (k: keyof Draft, label: string, hint: string, multi = false) => (
+  const field = (k: Exclude<keyof Draft, "host">, label: string, hint: string, multi = false) => (
     <label class="pfield"><span>{label}</span>
       {multi
         ? <textarea class="inp" rows={3} spellcheck={false} value={edit![k]} onInput={(e) => patch(k, e.currentTarget.value)} placeholder={hint} />
@@ -64,15 +70,25 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
     <Dialog title="Terminal profiles" sub="New tabs and splits can start from a profile. Values here are stored on this computer; don't put passwords in them." width={560}
       onClose={() => finish(false)}
       footer={edit
-        ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim()}>Keep</Button></>
-        : <><Button onClick={() => beginEdit()}>New profile</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
+        ? <><span style={{ flex: 1 }} /><Button onClick={() => setEdit(null)}>Back</Button><Button kind="primary" onClick={commit} disabled={!edit.name.trim() || (edit.host !== null && !isSshHost(edit.host.trim()))}>Keep</Button></>
+        : <><Button onClick={() => beginEdit()}>New profile</Button><Button onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
         <div class="pform">
-          {field("name", "Name", "Node REPL")}
-          {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
-          {field("args", "Arguments", "-l")}
-          {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
+          {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
+          {edit.host === null ? (
+            <>
+              {field("shell", "Program", "Empty for your login shell, or e.g. fish, /usr/local/bin/bash, node")}
+              {field("args", "Arguments", "-l")}
+              {field("cwd", "Start in", "Empty for the workspace folder, or e.g. ~/projects/api")}
+            </>
+          ) : (
+            <label class="pfield"><span>Host</span>
+              <input class="inp" spellcheck={false} value={edit.host} onInput={(e) => patch("host", e.currentTarget.value)} placeholder="deploy@build.example.com, or a name from your ssh config" />
+              {edit.host.trim() !== "" && !isSshHost(edit.host.trim()) && <span class="muted" role="alert">Use a host name or user@host, with no spaces and not starting with a dash.</span>}
+              <span class="muted">Tabs to the same host share one connection, so only the first asks you to sign in.</span>
+            </label>
+          )}
           {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
           <label class="pfield"><span>Colours</span>
             <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
@@ -86,7 +102,7 @@ export function ProfileDialog(props: { profiles: Profile[]; onSave(next: Profile
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">Your login shell in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id}>
-              <b>{p.name}</b><span class="muted">{[p.shell || "login shell", p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <b>{p.name}</b><span class="muted">{[sshHost(p) ? "ssh" : p.shell || "login shell", sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton onClick={() => beginEdit(p.id)}>Edit</LinkButton>
               <LinkButton tone="danger" onClick={() => remove(p.id)}>Delete</LinkButton>

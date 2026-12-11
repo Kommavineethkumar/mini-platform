@@ -2,26 +2,37 @@
 //!
 //! ```text
 //! mini serve [--port N] [--profile DIR] [--dev]
-//! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--profile DIR]
+//! mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--key KEY] [--profile DIR]
+//! mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M] [--max-steps N] [--dry-run] [--json] [--no-wait] [--as-agent NAME] [--profile DIR]
+//! mini runs [--limit N] | get <id> | stop|pause|resume <id> | steer <id> <text...>  [--json] [--as-agent NAME] [--profile DIR]
+//! mini usage [--limit N] [--days N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini chats [--limit N] [--json] [--as-agent NAME] [--profile DIR]
+//! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
+//! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
+//! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
 //! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
-//! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
+//! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
 //! mini app schema [--out FILE|-]
 //! mini app pack <built-folder> [--out FILE]
+//! mini app dev [<folder>] [--json] [--profile DIR]
 //! mini --licenses
 //! mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed] [--federation] [--federation-insecure-local]
 //! mini portal setup-code --rotate [--data DIR]
 //! mini portal import-bundle DIR --trusted-key HEX --operator EMAIL [--data DIR]
 //! mini portal federation-key --rotate | --revoke ID [--data DIR]
-//! mini mcp [--name NAME] [--profile DIR]
+//! mini mcp [--name NAME] [--profile DIR] [--compact]
 //! mini logs [--tail N] [--path] [--portal]
 //! mini --version
 //! ```
 
+mod agentcmd;
 mod appdev;
+mod appdev_watch;
 mod datacmd;
 mod doctor;
+mod guides;
 mod relay;
 mod shortcuts;
 
@@ -39,24 +50,52 @@ const USAGE: &str = "Usage:
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
   mini open <url> | tabs | snapshot | click <ref> | text  browser shortcuts
-  mini ask <prompt...> | chats | runs | activity | requests | skills  agent and host shortcuts
+  mini ask <prompt...|-> [--chat ID] [--mode ask|read|full] [--plan|--review] [--model M]
+                         [--max-steps N] [--dry-run] [--json] [--no-wait]
+                                                     ask Mini's agent; `-` reads the prompt from stdin
+  mini runs [--limit N] [--json]                      list the agent's runs
+  mini runs get <id> [--json]
+  mini runs stop|pause|resume <id> [--json]
+  mini runs steer <id> <text...> [--json]
+  mini usage [--limit N] [--days N] [--json]          token totals over the most recent runs
+  mini chats [--limit N] [--json]
+  mini activity [--limit N] [--json]
+  mini requests [--json]                              requests waiting for your decision
+  mini requests wait <id> [--timeout SECS] [--json]   wait for the decision on one request
+                                                     these take --profile DIR. Add --as-agent NAME to act as an
+                                                     external agent, so your agent mode, rules and approvals apply
+                                                     (not on activity, skills or the requests list). Exit status:
+                                                     0 done, 1 error, 2 waiting for your approval in Mini
+  mini approve <id> [--note TEXT] [--json]            allow once an action another program asked to run
+  mini deny <id> [--note TEXT] [--json]               say no to a waiting request. Both are yours alone and are
+                                                     refused with --as-agent; a longer yes is given in Mini
+  mini skills [list] [--builtin] [--json]             skills in Mini; --builtin lists the guides inside this program
+  mini skills get <name|id> [--json]                  print a built-in guide (no host needed) or a skill in Mini
+  mini skills stub <name> | --dir DIR [--force] [--json]
+                                                     print a guide's pointer file, or write DIR/<name>/SKILL.md for
+                                                     every guide (DIR is another agent's skills folder, for example
+                                                     ~/.claude/skills or ~/.agents/skills)
   mini repl [--profile DIR]                           interactive or scripted commands
   mini serve [--port N] [--profile DIR] [--dev]       run the host headless on 127.0.0.1
-  mini call <action> [json-input] [--as-agent NAME] [--no-wait]
-                                                     invoke an action on the running host
+  mini call <action> [json-input] [--as-agent NAME] [--no-wait] [--key KEY]
+                                                     invoke an action on the running host. With --key KEY (your own
+                                                     retry key, up to 200 characters), repeating the command after a
+                                                     lost answer does not run an action that changes something twice
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
   mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
   mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
                                                      add a backup's data to this computer (approve it in Mini)
   mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
-  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status]
+  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
                       [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
                                                      scaffold a new app, add-on (plugin), service, pack or browser extension
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
-  mini app test|dev|sign|publish                     coming in a later phase
+  mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
+  mini app test|sign|publish                         coming in a later phase
+  mini skill install [DIR] [--force]                 write the agent skill for building Mini apps to DIR/.claude/skills/mini-app (default: this folder)
   mini portal [--data DIR] [--listen ADDR] [--public-url URL] [--seed-demo] [--closed]
                                                      run a Portal server (default 127.0.0.1:7420). --closed turns
                                                      self-service sign-up off (invite only); it wins over MINI_PORTAL_CLOSED.
@@ -77,12 +116,12 @@ const USAGE: &str = "Usage:
   mini portal federation-key --revoke ID [--data DIR]
                                                      stop publishing key ID (one that may have leaked; a new key signs if
                                                      it was the signing key); restart the portal; peers drop it within an hour
-  mini mcp [--name NAME]                             MCP over stdio for an external agent
+  mini mcp [--name NAME] [--compact]                 MCP over stdio for an external agent (--compact: search and call instead of one tool per action)
   mini logs [--tail N] [--portal] | --path           print the last N lines (default 200, secrets removed) of Mini's log,
                                                      or the log folder. Logs: docs/dev/LOGS.md
   mini [--profile DIR] [--dev]                       open the desktop app (default)
-  mini --version
-  mini --licenses                                    print Mini's licence, notice and third-party licences
+  mini --version | --help
+  mini --licenses                                   print Mini's licence, notice and third-party licences
 
 Options: --profile DIR (default $MINI_HOME or the platform data dir)";
 
@@ -152,16 +191,27 @@ fn run() -> Result<()> {
             Ok(())
         }
         Value(cmd) => match cmd.string()?.as_str() {
+            // The operating system started Mini for a clicked link (`Exec=mini %u`, `"mini.exe" "%1"`). The desktop
+            // reads the link itself (mini_desktop::second_launch::link_argument); whatever follows it is not read.
+            link if mini_host::links::is_link_argument(link) => desktop(None, false),
             "doctor" => doctor::run(p),
             "relay" => relay::run(p),
             "repl" => shortcuts::repl(p),
-            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "ask" | "chats" | "runs" | "activity" | "requests" | "skills") => shortcuts::run(name, p),
+            "ask" => agentcmd::ask(p),
+            "runs" => agentcmd::runs(p),
+            "usage" => agentcmd::usage(p),
+            "requests" => agentcmd::requests(p),
+            "approve" => agentcmd::decide(p, true),
+            "deny" => agentcmd::decide(p, false),
+            "skills" => guides::run(p),
+            name @ ("open" | "tabs" | "snapshot" | "click" | "text" | "chats" | "activity") => shortcuts::run(name, p),
             "serve" => serve(p),
             "call" => call(p),
             "export" => export(p),
             "backup" => datacmd::backup(p),
             "restore" => datacmd::restore(p),
             "app" => app(p),
+            "skill" => skill(p),
             "portal" => portal(p),
             "mcp" => mcp(p),
             "logs" => logs(p),
@@ -305,6 +355,7 @@ fn host_builder(profile: &std::path::Path, worker: Arc<dyn mini_contract::Worker
         .capabilities(mini_host::default_capabilities())
         .worker(worker)
         .detect_agents(true)
+        .personal_portal(true)
         .routes_with(|gw, auth| mini_mcp::http_router(gw, auth))
 }
 
@@ -343,6 +394,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     let mut operator: Option<String> = None;
     let mut federation: Option<bool> = None;
     let mut federation_insecure_local: Option<bool> = None;
+    let mut exit_with_parent = false;
     while let Some(arg) = p.next()? {
         match arg {
             Value(v) if v == "setup-code" && !setup_code && !fed_key => setup_code = true,
@@ -373,6 +425,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
             }
             Long("public-url") => public_url = Some(p.value()?.string()?),
             Long("seed-demo") => seed_demo = true,
+            Long("exit-with-parent") => exit_with_parent = true,
             Long("help") => {
                 println!("{USAGE}");
                 return Ok(());
@@ -455,7 +508,21 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
         let url = running.url().to_string();
         // Listen only once the portal is up: a signal during startup still ends the process at once.
         let mut signals = StopSignals::listen()?;
-        signals.recv().await;
+        // The host that started this portal holds the other end of stdin; it closes when that host exits, however it exits.
+        let (parent_gone_tx, parent_gone) = tokio::sync::oneshot::channel::<()>();
+        if exit_with_parent {
+            // A plain thread, so a read that never returns cannot hold up the runtime's shutdown.
+            std::thread::spawn(move || {
+                let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+                let _ = parent_gone_tx.send(());
+            });
+        } else {
+            std::mem::forget(parent_gone_tx);
+        }
+        tokio::select! {
+            _ = signals.recv() => {}
+            _ = parent_gone => tracing::info!("the host that started the portal at {url} exited"),
+        }
         tracing::info!("shutting down portal at {url}");
         tokio::select! {
             _ = running.shutdown() => Ok(()),
@@ -504,27 +571,43 @@ fn logs(mut p: lexopt::Parser) -> Result<()> {
 
 // ---------------------------------------------------------------- mcp
 
-fn mcp(mut p: lexopt::Parser) -> Result<()> {
-    let mut name = String::from("MCP agent");
-    let mut profile: Option<PathBuf> = None;
+/// What `mini mcp` was asked for.
+#[derive(Debug, PartialEq)]
+struct McpArgs {
+    name: String,
+    profile: Option<PathBuf>,
+    compact: bool,
+}
+
+/// Read the `mini mcp` flags. `None` means `--help` was printed.
+fn parse_mcp_args(mut p: lexopt::Parser) -> Result<Option<McpArgs>> {
+    let mut args = McpArgs { name: String::from("MCP agent"), profile: None, compact: false };
     while let Some(arg) = p.next()? {
         match arg {
-            Long("name") => name = p.value()?.string()?,
-            Long("profile") => profile = Some(p.value()?.into()),
+            Long("name") => args.name = p.value()?.string()?,
+            Long("profile") => args.profile = Some(p.value()?.into()),
+            Long("compact") => args.compact = true,
             Long("help") => {
                 println!("{USAGE}");
-                return Ok(());
+                return Ok(None);
             }
             other => return Err(other.unexpected().into()),
         }
     }
+    Ok(Some(args))
+}
+
+fn mcp(p: lexopt::Parser) -> Result<()> {
+    let Some(McpArgs { name, profile, compact }) = parse_mcp_args(p)? else {
+        return Ok(());
+    };
     // stdout carries the MCP protocol: logs must go to stderr only.
     use tracing_subscriber::EnvFilter;
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).with_target(false).try_init();
     let profile = profile.unwrap_or_else(mini_host::default_profile_dir);
     let rt = runtime()?;
-    let result = rt.block_on(mini_mcp::run_mcp_command(&profile, &name));
+    let result = rt.block_on(mini_mcp::run_mcp_command(&profile, &name, compact));
     // Stdio has drained. A blocking host request may still be in flight after the client closes stdin.
     rt.shutdown_timeout(Duration::from_secs(1));
     result
@@ -598,11 +681,13 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     let mut profile = None;
     let mut as_agent = None;
     let mut wait = true;
+    let mut key: Option<String> = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(p.value()?.into()),
-            Long("as-agent") => as_agent = Some(p.value()?.string()?),
+            Long("as-agent") => as_agent = Some(agentcmd::agent_name(&mut p)?),
             Long("no-wait") => wait = false,
+            Long("key") => key = Some(p.value()?.string()?),
             Value(v) if action.is_none() => action = Some(v.string()?),
             Value(v) if input.is_none() => input = Some(v.string()?),
             other => return Err(other.unexpected().into()),
@@ -616,7 +701,10 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
     };
     let mut client = Client::from_profile(profile)?;
     client.as_agent = as_agent;
-    let body = json!({ "action": action, "input": input, "waitMs": if wait { 10 * 60 * 1000 } else { 0 } });
+    let mut body = json!({ "action": action, "input": input, "waitMs": if wait { 10 * 60 * 1000 } else { 0 } });
+    if let Some(key) = key {
+        body["idempotencyKey"] = json!(key);
+    }
     if wait {
         // Private content (messages, history, terminal output) is only released after an approval in the Mini window.
         eprintln!("(if Mini asks for approval, decide in the Mini window)");
@@ -631,8 +719,33 @@ fn call(mut p: lexopt::Parser) -> Result<()> {
             eprintln!("waiting for approval: request {}", r["request"].as_str().unwrap_or("?"));
             std::process::exit(2);
         }
+        (_, Some("denied")) => match already_ran(&r) {
+            // The earlier call with this key did the work, so the repeat has nothing left to do.
+            Some((line, true)) => {
+                eprintln!("{line}");
+                Ok(())
+            }
+            Some((line, false)) => bail!("{line}"),
+            None => bail!("{}", error_text(&r)),
+        },
         _ => bail!("{}", error_text(&r)),
     }
+}
+
+/// A denied `mini call --key` whose key already ran: the line to print, and whether that earlier call succeeded.
+/// `None` for every other denial, including a key whose call is still running or whose outcome is not known.
+fn already_ran(r: &Value) -> Option<(String, bool)> {
+    let detail = &r["error"]["detail"];
+    if detail["reason"] != "already_ran" {
+        return None;
+    }
+    let invocation = r["invocation"].as_str().unwrap_or("?");
+    Some(if detail["outcome"] == "error" {
+        let code = detail["errorCode"].as_str().map(|c| format!(", {c}")).unwrap_or_default();
+        (format!("already ran and failed (invocation {invocation}{code}); not run again. Use a new --key to try again."), false)
+    } else {
+        (format!("already ran (invocation {invocation}); not run again"), true)
+    })
 }
 
 // ---------------------------------------------------------------- export
@@ -677,7 +790,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder>"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | schema | pack <folder> | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -685,10 +798,50 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "check" => app_check(p),
         "schema" => app_schema(p),
         "pack" => app_pack(p),
+        "dev" => app_dev(p),
         // Planned in docs/design/app-kinds.md § 9.2 and § 12 (phase 6). They fail on purpose so a script never mistakes them for done.
-        "test" | "dev" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install."),
+        "test" | "sign" | "publish" => bail!("`mini app {sub}` is coming in a later phase (see docs/design/app-kinds.md § 12). Today: new, check, schema, pack, install, dev."),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
     }
+}
+
+/// The agent skill for building apps, written into the binary so `mini skill install` needs no checkout.
+const APP_SKILL: &str = include_str!("../../../developer/skills/mini-app/SKILL.md");
+
+/// Write the skill to `<dir>/.claude/skills/mini-app/SKILL.md`. An existing different file is kept unless `force`.
+fn install_skill(dir: &std::path::Path, force: bool) -> Result<PathBuf> {
+    let target = dir.join(".claude/skills/mini-app/SKILL.md");
+    if let Ok(existing) = std::fs::read_to_string(&target) {
+        if existing == APP_SKILL {
+            return Ok(target);
+        }
+        if !force {
+            bail!("{} already exists and differs. Use --force to replace it.", target.display());
+        }
+    }
+    std::fs::create_dir_all(target.parent().expect("the target has a folder"))
+        .and_then(|()| std::fs::write(&target, APP_SKILL))
+        .with_context(|| format!("cannot write {}", target.display()))?;
+    Ok(target)
+}
+
+fn skill(mut p: lexopt::Parser) -> Result<()> {
+    match p.next()? {
+        Some(Value(v)) if v.to_str() == Some("install") => {}
+        _ => bail!("usage: mini skill install [DIR] [--force]"),
+    }
+    let mut dir: Option<PathBuf> = None;
+    let mut force = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("force") => force = true,
+            Value(v) if dir.is_none() => dir = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let target = install_skill(&dir.unwrap_or_else(|| PathBuf::from(".")), force)?;
+    println!("Wrote {}. An agent that reads skills from this folder can now build Mini apps with `mini app`.", target.display());
+    Ok(())
 }
 
 /// The install review sends the publisher as a string; older hosts sent `{id, name}`.
@@ -779,6 +932,7 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("point") => spec.point = Some(p.value()?.string()?),
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
+            Long("script") => spec.script = true,
             Value(v) if !named => {
                 spec.name = v.string()?;
                 named = true;
@@ -787,11 +941,12 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
     }
     let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
     let next = match kind {
+        _ if spec.script => "Next: edit worker.js, then `mini app check <folder>` and `mini app pack <folder>`. There is nothing to install or build.",
         mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
         _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
     };
@@ -856,6 +1011,39 @@ fn app_schema(mut p: lexopt::Parser) -> Result<()> {
     Ok(())
 }
 
+/// `mini app dev`: link the folder into the running developer host and link it again after every settled save.
+/// `--json` prints one JSON object per line so an editor or a coding agent can follow along.
+fn app_dev(mut p: lexopt::Parser) -> Result<()> {
+    let mut folder: Option<PathBuf> = None;
+    let mut profile = None;
+    let mut json_out = false;
+    while let Some(arg) = p.next()? {
+        match arg {
+            Long("json") => json_out = true,
+            Long("profile") => profile = Some(p.value()?.into()),
+            Value(v) if folder.is_none() => folder = Some(v.into()),
+            other => return Err(other.unexpected().into()),
+        }
+    }
+    let folder = folder.unwrap_or_else(|| PathBuf::from("."));
+    let folder = std::fs::canonicalize(&folder).with_context(|| format!("cannot open {}", folder.display()))?;
+    let client = Client::from_profile(profile)?;
+    let link = |root: &std::path::Path| -> Result<()> {
+        let (status, r) = client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?;
+        if status != 200 {
+            bail!("{}", error_text(&r));
+        }
+        Ok(())
+    };
+    // A failed write means whoever was reading the output has gone (Rust ignores SIGPIPE), so the watch ends.
+    let emit = |event: &appdev_watch::Event| {
+        let line = if json_out { event.to_json().to_string() } else { event.text() };
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
+    };
+    appdev_watch::watch(&folder, Duration::from_millis(400), link, emit, || false)
+}
+
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {
     let mut dir: Option<PathBuf> = None;
     let mut out: Option<PathBuf> = None;
@@ -875,6 +1063,132 @@ fn app_pack(mut p: lexopt::Parser) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const KINDS: &str = include_str!("../../../tools/templates/kinds.json");
+
+    /// Every `--flag` the skill shows in a `mini ...` command or in prose (not other tools' flags, such as pnpm's).
+    fn skill_flags() -> std::collections::BTreeSet<&'static str> {
+        let flags = |text: &'static str| -> Vec<&'static str> {
+            text.split(|c: char| !(c == '-' || c.is_ascii_alphanumeric()))
+                .filter(|w| w.strip_prefix("--").is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphabetic())))
+                .collect()
+        };
+        APP_SKILL
+            .lines()
+            .filter(|l| !l.contains("pnpm"))
+            .flat_map(flags)
+            .collect()
+    }
+
+    /// Whole words of `text`: runs of letters, digits and dashes, so `--out` is not found inside `--out-dir`.
+    fn tokens(text: &str) -> Vec<&str> {
+        text.split(|c: char| !(c == '-' || c.is_ascii_alphanumeric())).filter(|t| !t.is_empty()).collect()
+    }
+
+    /// The `mini --help` entry for `mini <command...>`: its line and the continuation lines under it.
+    fn usage_entry(command: &str) -> Option<String> {
+        let lines: Vec<&str> = USAGE.lines().collect();
+        let start = lines.iter().position(|l| {
+            let l = l.trim_start();
+            l.starts_with(command) && !l[command.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+                || l.strip_prefix("mini app ").zip(command.strip_prefix("mini app ")).is_some_and(|(have, want)| have.split_whitespace().next().is_some_and(|names| names.split('|').any(|n| n == want)))
+        })?;
+        let mut entry = vec![lines[start]];
+        entry.extend(lines[start + 1..].iter().take_while(|l| !l.trim_start().starts_with("mini ") && l.starts_with(' ')));
+        Some(entry.join("\n"))
+    }
+
+    #[test]
+    fn app_skill_only_names_flags_and_subcommands_the_cli_has() {
+        let usage_words = tokens(USAGE);
+        for flag in skill_flags() {
+            if flag == "--help" || flag == "--version" {
+                continue;
+            }
+            assert!(usage_words.contains(&flag), "SKILL.md uses {flag}, which `mini --help` does not list");
+        }
+        for line in APP_SKILL.lines() {
+            for code in line.split('`').skip(1).step_by(2).filter(|c| c.starts_with("mini app ")) {
+                let words: Vec<&str> = code.split_whitespace().collect();
+                let command = words[..3.min(words.len())].join(" ");
+                let entry = usage_entry(&command).unwrap_or_else(|| panic!("SKILL.md runs `{command}`, which `mini --help` does not list"));
+                let entry_words = tokens(&entry);
+                for flag in words.iter().filter(|w| w.starts_with("--")) {
+                    assert!(entry_words.contains(flag), "SKILL.md uses {flag} with `{command}`, but `mini --help` does not list it there");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn usage_entries_are_matched_by_whole_words() {
+        assert!(usage_entry("mini app new").unwrap().contains("--kind"));
+        assert!(usage_entry("mini app dev").is_some());
+        assert!(usage_entry("mini app ne").is_none(), "a prefix of a subcommand is not a subcommand");
+        assert!(!tokens("--out-dir").contains(&"--out"));
+    }
+
+    #[test]
+    fn the_skill_can_be_installed_and_is_not_overwritten_by_surprise() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = install_skill(dir.path(), false).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), APP_SKILL);
+        install_skill(dir.path(), false).unwrap();
+        std::fs::write(&target, "my edits").unwrap();
+        assert!(install_skill(dir.path(), false).unwrap_err().to_string().contains("--force"));
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "my edits");
+        install_skill(dir.path(), true).unwrap();
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), APP_SKILL);
+    }
+
+    #[test]
+    fn mcp_flags_reach_the_server_settings() {
+        let parse = |args: &[&str]| parse_mcp_args(lexopt::Parser::from_args(args.iter().copied())).unwrap().unwrap();
+        assert_eq!(parse(&[]), McpArgs { name: "MCP agent".into(), profile: None, compact: false });
+        assert_eq!(
+            parse(&["--name", "Claude Code", "--compact"]),
+            McpArgs { name: "Claude Code".into(), profile: None, compact: true }
+        );
+        assert!(parse_mcp_args(lexopt::Parser::from_args(["--nope"])).is_err());
+    }
+
+    #[test]
+    fn app_skill_covers_every_kind_the_scaffold_knows() {
+        let kinds: serde_json::Value = serde_json::from_str(KINDS).unwrap();
+        for kind in kinds["kinds"].as_object().unwrap().keys() {
+            assert!(
+                APP_SKILL.contains(&format!("`{kind}`")),
+                "SKILL.md does not describe the `{kind}` kind"
+            );
+        }
+    }
+
+    #[test]
+    fn app_skill_keeps_the_install_review_with_the_person() {
+        assert!(APP_SKILL.starts_with("---\nname: mini-app\ndescription: "));
+        for line in APP_SKILL.lines().filter(|l| l.contains("--yes")) {
+            assert!(
+                line.to_lowercase().contains("never"),
+                "SKILL.md must only mention --yes as something never to do: {line}"
+            );
+        }
+        assert!(APP_SKILL.contains("--yes"));
+    }
+
+    #[test]
+    fn a_repeated_key_reports_the_earlier_call() {
+        let denied = |detail: Value| json!({ "status": "denied", "invocation": "inv_1", "error": { "code": "conflict", "message": "m", "detail": detail } });
+        let (line, ok) = already_ran(&denied(json!({ "reason": "already_ran", "outcome": "ok" }))).unwrap();
+        assert!(ok);
+        assert_eq!(line, "already ran (invocation inv_1); not run again");
+        let (line, ok) = already_ran(&denied(json!({ "reason": "already_ran", "outcome": "error", "errorCode": "upstream_error" }))).unwrap();
+        assert!(!ok);
+        assert!(line.contains("inv_1, upstream_error") && line.contains("new --key"), "{line}");
+        for reason in ["in_progress", "outcome_unknown", "idempotency_key_reused"] {
+            assert!(already_ran(&denied(json!({ "reason": reason }))).is_none(), "{reason}");
+        }
+        assert!(already_ran(&json!({ "status": "denied", "error": { "code": "denied_by_rule", "message": "m" } })).is_none());
+    }
 
     #[test]
     fn licenses_print_licence_notice_components_and_texts() {

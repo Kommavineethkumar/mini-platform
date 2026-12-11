@@ -50,4 +50,27 @@ describe("mini.room", () => {
     await tick();
     expect(heard).toEqual([{ id: "rm_atlas001", name: "Client Atlas" }, { id: "", name: "", hallway: true }, null]);
   });
+
+  it("carries what each Room holds (Customs walls on panes), by app and entry id, and drops what is malformed", async () => {
+    const panes = [{ id: "rm_atlas001", name: "Client Atlas", items: [{ app: "dev.mini.browser", id: "t_portal" }, { app: "dev.mini.notes", id: 7 }, { app: "", id: "x" }] }, { id: 3, items: [] }, { id: "rm_empty", name: "Empty", items: [] }];
+    const { shell, mini } = start({ room: { id: "rm_birch001", name: "Client Birch", panes } });
+    await mini.ready();
+    expect(mini.room).toEqual({ id: "rm_birch001", name: "Client Birch", panes: [{ id: "rm_atlas001", name: "Client Atlas", items: [{ app: "dev.mini.browser", id: "t_portal" }] }] });
+    await tick();
+    const heard: unknown[] = [];
+    mini.on("room", (r) => heard.push(r));
+    // The same Room with the same panes is no change; a tab moved out of Atlas is one.
+    shell.send({ type: "room", room: { id: "rm_birch001", name: "Client Birch", panes } });
+    shell.send({ type: "room", room: { id: "rm_birch001", name: "Client Birch" } });
+    await tick();
+    await tick();
+    expect(heard).toEqual([{ id: "rm_birch001", name: "Client Birch" }]);
+  });
+
+  it("keeps an Editor row whose id is a path with spaces or letters outside ASCII, and drops control characters and padding", async () => {
+    const items = [{ app: "dev.mini.editor", id: "briefs/Atlas pricing.md" }, { app: "dev.mini.editor", id: "Résumé.md" }, { app: "dev.mini.editor", id: "a\nb.md" }, { app: "dev.mini.editor", id: " pad.md" }, { app: "dev.mini edit", id: "x.md" }];
+    const { mini } = start({ room: { id: "rm_birch001", name: "Client Birch", panes: [{ id: "rm_atlas001", name: "Client Atlas", items }] } });
+    await mini.ready();
+    expect(mini.room?.panes?.[0].items).toEqual([{ app: "dev.mini.editor", id: "briefs/Atlas pricing.md" }, { app: "dev.mini.editor", id: "Résumé.md" }]);
+  });
 });

@@ -81,6 +81,8 @@ export interface WorldFile {
   summary: string;
   /** The app that holds it, by its action's prefix (`editor`, `notes`). */
   app: string;
+  /** Its workspace path, for a file kept by path (not a note kept by id): Replay can ghost a rewind of it onto the Editor. */
+  path?: string;
 }
 
 /**
@@ -232,7 +234,8 @@ export function worldSteps(conv: Conversation, runs: Readonly<Record<string, Run
       const files = findCheckpointForItem(conv, runId)?.files ?? [];
       const at = assignSnapshots(steps, files);
       steps.forEach((s, i) => {
-        const changed = [...new Set(files.filter((_, j) => at[j] === i).map(snapshotLabel))];
+        // A change to a file that was there before, whose copies the person let go of, can no longer go back by files.
+        const changed = [...new Set(files.filter((f, j) => at[j] === i && !(f.letGoAt !== undefined && f.existed)).map(snapshotLabel))];
         const outside = s.status === "ok" && !s.simulated && (s.kind === "agent" ? !!s.risk && s.risk !== "read" : !!s.risk && OUTSIDE.has(s.risk));
         const undo = stepUndo(s, changed.length, outside);
         out.push({
@@ -331,7 +334,7 @@ export async function worldAt(
       diff = computeUnifiedDiff(label, then, now, DIFF_OPTS);
     }
     const f: Omit<WorldFile, "summary"> = {
-      label, app: appOf(first.snap.action), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
+      label, app: appOf(first.snap.action), ...(first.snap.path ? { path: first.snap.path } : {}), state, existedThen, existsNow, changedHere: !!lastDone && isHere(lastDone), laterChanges,
       ...(then !== undefined ? { then } : {}), ...(now !== undefined ? { now } : {}), ...(diff ? { diff } : {}),
     };
     files.push({ ...f, summary: summarise(f) });

@@ -54,16 +54,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 26px;
   border: 0;
   background: transparent;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-row-r, var(--r-sm));
   text-align: left;
   font-size: 12.5px;
   color: var(--ink2);
   padding-right: var(--sp-2);
   cursor: pointer;
 }
-.ed .trow:hover { background: var(--hover); color: var(--ink); }
+.ed .trow:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .ed .trow[aria-current="true"] {
-  background: var(--sel);
+  background: var(--c-row-sel-c, var(--sel));
   color: var(--ink);
   font-weight: var(--fw-medium);
 }
@@ -131,7 +131,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   max-width: calc(var(--sp-12) * 4);
 }
-.ed .tab:hover { color: var(--ink2); background: var(--hover); }
+.ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
 .ed .tab[aria-selected="true"] {
   background: var(--ground);
   color: var(--ink);
@@ -159,7 +159,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   width: var(--hit-sm);
   height: var(--hit-sm);
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--c-btn-r, var(--r-xs));
   background: transparent;
   color: var(--faint);
   display: inline-flex;
@@ -169,7 +169,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   cursor: pointer;
 }
 .ed .tab .x:hover { background: var(--fill2); color: var(--ink); }
-.ed .tab button.name:focus-visible, .ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .tab button.name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed .tab .x:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* Pure ground editor surface */
 .ed .body { flex: 1; min-height: 0; position: relative; background: var(--ground); }
@@ -202,9 +203,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   height: 28px;
   padding: 0 var(--sp-25);
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
   color: var(--ink);
   font: inherit;
   font-size: var(--fs-sm);
@@ -213,7 +214,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 }
 .ed .ed-btn:hover { background: var(--hover); }
 .ed .ed-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: 7px; }
+.ed .btn.primary { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; border-radius: var(--c-btn-r, 7px); }
 .ed .btn.primary:hover:not(:disabled) { filter: none; opacity: 0.9; box-shadow: none; }
 
 /* Crisp 26px status bar */
@@ -255,8 +256,8 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo-in { display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); height: 38px; border-bottom: 1px solid var(--hair); color: var(--muted); }
 .ed .qo-in input { flex: 1; border: 0; background: transparent; outline: none; font-size: var(--fs-body); color: var(--ink); height: 100%; }
 .ed .qo-list { overflow: auto; padding: 5px; min-height: 0; }
-.ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--r-sm); font-size: 12.5px; }
-.ed .qo .res[aria-selected="true"] { background: var(--sel); }
+.ed .qo .res { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 9px; border-radius: var(--c-row-r, var(--r-sm)); font-size: 12.5px; }
+.ed .qo .res[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .ed .qo .res .n { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .qo .res svg { flex: none; }
@@ -269,17 +270,17 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .qo.fif { width: min(660px, calc(100% - 24px)); }
 .ed .fif-status { flex: none; min-height: 26px; padding: var(--sp-15) var(--sp-35); font-size: 11.5px; color: var(--muted); border-bottom: 1px solid var(--hair); }
 .ed .fif-status.err { color: var(--danger-ink); }
-.ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--r-md); margin-top: var(--sp-05); }
+.ed .fif-file { display: flex; align-items: center; gap: var(--sp-2); height: 28px; padding: 0 var(--sp-25); font-size: 12.5px; border-radius: var(--c-row-r, var(--r-md)); margin-top: var(--sp-05); }
 .ed .fif-file svg { color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .d { flex: 1; min-width: 0; color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-file .c { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-.ed .fif-hit { display: flex; gap: var(--sp-25); padding: 3px var(--sp-25) 3px var(--sp-8); border-radius: var(--r-sm); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre; }
+.ed .fif-hit { display: flex; gap: var(--sp-25); padding: 3px var(--sp-25) 3px var(--sp-8); border-radius: var(--c-row-r, var(--r-sm)); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; white-space: pre; }
 .ed .fif-hit .ln { flex: none; min-width: 34px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ed .fif-hit .tx { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ed .fif-hit mark { background: var(--agent-wash); color: var(--agent-ink); border-radius: 3px; font-weight: var(--fw-semibold); }
-.ed .fif [aria-selected="true"] { background: var(--sel); }
+.ed .fif [aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 
 .ed .phead .mini-seg { flex: none; }
 
@@ -308,6 +309,9 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .diff .del { background: var(--danger-wash); }
 .ed .diff .del .sg { color: var(--danger-ink); }
 .ed .diff .gap { padding: 3px var(--sp-3); margin: var(--sp-05) 0; background: var(--fill2); color: var(--muted); font-size: 11.5px; }
+
+/* The bar's dry-run line text (BarDryRun.tsx, styled with the rest below); kept above the .md code rules so their higher specificity comes later. */
+.ed .bar-dry-line code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink); }
 
 .mini-root .md { max-width: 760px; margin: 0 auto; padding: var(--sp-5) 28px var(--sp-10); font-size: var(--fs-title); line-height: 1.6; color: var(--ink); overflow-wrap: anywhere; }
 .mini-root .md.answer { padding: 0; font-size: var(--fs-body); }
@@ -349,3 +353,41 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed-cmp pre { margin: 0; padding: var(--sp-2) var(--sp-25); max-height: 42vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; color: var(--ink); background: var(--wash); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--hair); }
 .ed-cmp pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 @media (max-width: 560px) { .ed-cmp { grid-template-columns: minmax(0, 1fr); } }
+
+/* Pre-mended (STA-17): a failed save as the three-part card, above the open file (saveFailure.ts). */
+.ed-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+
+/* The bar knows the pane: a dry run of a write or an open (BarDryRun.tsx). Drawn only; nothing here can be pressed. */
+.ed .tab.dry-mark { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ed .tab.dry-ghost { pointer-events: none; border: 2px dashed var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); color: var(--ink); }
+.ed .tab.dry-ghost .name { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; padding-right: var(--sp-15); }
+.ed .tab.dry-ghost .name .tn { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the editor and its views, below kit dialogs and popovers */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); max-height: 45%; overflow: hidden;
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none;
+}
+.ed .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.ed .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--c-chip-r, var(--r-pill)); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.ed .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .bar-dry-lines { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ed .bar-dry-line { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; padding: 0 var(--sp-1); border-radius: var(--r-xs); }
+.ed .bar-dry-line.add { background: var(--ok-wash); }
+.ed .bar-dry-line.del { background: var(--danger-wash); }
+.ed .bar-dry-line.at { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.ed .bar-dry-sign { flex: none; width: 1ch; font-family: var(--mono); font-size: var(--fs-sm); color: var(--ink2); }
+.ed .bar-dry-num { flex: none; min-width: 3ch; text-align: right; font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
+.ed .bar-dry-sub, .ed .bar-dry-more { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed :is(.bar-dry, .tab.dry-ghost) { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .ed .bar-dry, .ed .tab.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .ed .tab.dry-mark { outline: 2px dashed Highlight; }
+}
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .ed .ed-btn:hover { background: var(--sel-strong); }
+}

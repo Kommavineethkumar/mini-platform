@@ -31,6 +31,7 @@ import { desktopLogPost, installConsoleLog } from "./state/consoleLog";
 import { installViewport } from "./frame/viewport";
 import { installTooltips } from "./state/tooltipSetup";
 import { startAutoLookWhenReady } from "./state/autoLookBoot";
+import { startHostLinks } from "./state/hostLinksBoot";
 import { whenIdle } from "./state/idle";
 import { loadCommands, runCommandSoon, withCommands } from "./frame/commandsLoader";
 import {
@@ -131,6 +132,9 @@ function bootShell() {
 
   // The Look's Auto rules (docs/design/quick-style/DESIGN.md): main window only, once the core settings are read.
   startAutoLookWhenReady();
+
+  // A `mini://` link clicked outside Mini (state/hostLinks.ts): main window only, once loaded and unlocked.
+  startHostLinks();
 
   // This window's own code (the frame for a main or runtime window, one small chunk for an auxiliary one) and the host
   // bootstrap both start now, before Preact mounts <App />: the downloads and the HTTP calls overlap the first render.

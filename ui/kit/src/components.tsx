@@ -41,13 +41,14 @@ type BtnKind = "" | "primary" | "ghost" | "danger";
 /**
  * A push button. `pressed` makes it a toggle (`aria-pressed`); `expanded` / `haspopup` describe a button that opens
  * something; `class` adds classes after the kit's own; `tabIndex` -1 takes it out of the Tab order (a control inside a
- * roving grid's inactive cell, grid.ts).
+ * roving grid's inactive cell, grid.ts). `busy` says its work is running (`aria-busy`) and changes nothing else:
+ * `BusyButton` (pending.tsx) adds the look, by how long the work has run.
  */
-export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number }) {
+export function Button(props: { children?: ComponentChildren; kind?: BtnKind; size?: "" | "sm" | "lg"; icon?: IconName | string; label?: string; onClick?: (e: MouseEvent) => void; disabled?: boolean; type?: "button" | "submit"; style?: JSX.CSSProperties; title?: string; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; describedBy?: string; class?: string; tabIndex?: number; busy?: boolean }) {
   const cls = ["btn", props.kind, props.size, props.class].filter(Boolean).join(" ");
   return (
     <button type={props.type ?? "button"} class={cls} aria-label={props.label} title={props.title} onClick={props.onClick} disabled={props.disabled} style={props.style} tabIndex={props.tabIndex}
-      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy}>
+      aria-pressed={props.pressed} aria-expanded={props.expanded} aria-haspopup={props.haspopup} aria-describedby={props.describedBy} aria-busy={props.busy ? "true" : undefined}>
       {props.icon && <Icon name={props.icon} size={14} />}
       {props.children}
     </button>
@@ -85,7 +86,9 @@ export function Pill({ children, kind = "neutral", dot, icon }: { children?: Com
 
 export function Badge({ children, kind = "neutral" }: { children?: ComponentChildren; kind?: Kind }) {
   const [bg, fg] = KIND[kind];
-  return <span class="num" style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", borderRadius: "var(--r-sm)", background: bg, color: fg, flex: "none" }}>{children}</span>;
+  // Neutral is the class's own look (and the look's to change); the other kinds paint inline.
+  const named = kind !== "neutral";
+  return <span class="num mini-badge" data-kind={named ? kind : undefined} style={{ fontSize: "var(--fs-meta)", lineHeight: 1, padding: "3px var(--sp-15)", ...(named ? { background: bg, color: fg } : null), flex: "none" }}>{children}</span>;
 }
 
 export const Kbd = ({ children }: { children?: ComponentChildren }) => <span class="kbd">{children}</span>;
@@ -159,7 +162,7 @@ export function Segmented<T extends string>({ items, value, onChange, label }: {
         const on = it.value === value;
         return (
           <button type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1} onClick={() => onChange(it.value)}
-            style={!box && on ? { background: "var(--raised)", boxShadow: "var(--pill-shadow)" } : undefined}>
+            data-fallback={!box && on ? "" : undefined}>
             {it.label}
           </button>
         );
@@ -248,6 +251,10 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <textarea spellcheck={fieldSpellcheck("textarea", props.mono)} data-resizable={props.resizable ? "" : undefined} aria-invalid={props.invalid || undefined} id={id} class="inp" rows={props.rows ?? 4} value={props.value} placeholder={props.placeholder} aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} maxLength={props.maxLength} disabled={props.disabled}
         aria-describedby={props.hint ? `${id}-d` : undefined}
+        // `mono` is text a program reads (a diagram, JSON, a list of domains), so it is kept as typed: with spell
+        // checking on, the desktop webview on macOS turns `--` into a dash and `"` into curly quotes as the person types.
+        // `fieldSpellcheck` above turns the checking off; these two stop the capitalising and the correcting.
+        autocapitalize={props.mono ? "off" : undefined} autocorrect={props.mono ? "off" : undefined}
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined }} />
       {props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -355,12 +362,18 @@ export function Who({ name, sub, size = 24 }: { name: string; sub?: ComponentChi
   return <span style={{ display: "inline-flex", alignItems: "center", gap: "var(--sp-2)" }}><Avatar name={name} size={size} /><span style={{ lineHeight: 1.25 }}>{name}{sub && <span class="muted" style={{ fontSize: textPx(11.5), display: "block", lineHeight: 1.2 }}>{sub}</span>}</span></span>;
 }
 
-export function Tile({ icon, size = 28, color = "var(--ink)", bg = "var(--raised)", radius = 8, svg }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string }) {
+export function Tile({ icon, size = 28, color, bg, radius, svg, tone }: { icon?: IconName | string; size?: number; color?: string; bg?: string; radius?: number; svg?: string; tone?: "accent" }) {
+  // color, bg and radius are the caller's choice and inline only when given; otherwise the class (and the look) draws the tile.
   return (
-    <span style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, boxShadow: "var(--pill-shadow)", display: "inline-flex", alignItems: "center", justifyContent: "center", color }}>
+    <span class="mini-tile" data-tone={tone} style={{ width: size, height: size, flex: "none", borderRadius: radius, background: bg, color }}>
       {svg ? <SvgIcon svg={svg} size={Math.round(size * 0.52)} /> : <Icon name={icon ?? "box"} size={Math.round(size * 0.52)} />}
     </span>
   );
+}
+
+/** A quiet grouping surface: a filled, rounded block that holds related rows. Its fill, radius and elevation are the look's to set. */
+export function Group({ children, style }: { children?: ComponentChildren; style?: JSX.CSSProperties }) {
+  return <div class="mini-group" style={style}>{children}</div>;
 }
 
 export function Spinner({ size = 11, color = "var(--agent)" }: { size?: number; color?: string }) {
@@ -495,8 +508,8 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
             <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
           ) : (
             <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
-              <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
+              <span style={{ color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
               {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
@@ -613,10 +626,14 @@ const isEditable = (t: EventTarget | null): boolean => t instanceof HTMLElement 
  * (when `trap`) keeps Tab inside. With `menu`, Arrow keys / Home / End move between `[role=menuitem]` buttons, and
  * typing moves to the item whose title starts with the typed letters (typeahead, as native menus do). `items` names
  * another role for those rows (`option`, for a list of choices). `first` picks what gets focus on mount; a list is
- * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last.
+ * tried in order, the first selector that matches anything wins. When several scopes are open, Escape goes to the one opened last,
+ * and so does Tab among those that trap it: a layer opened over a trapping one (a confirm over a sheet over a dialog, drawn in
+ * the overlay root or inside the one under it) keeps Tab inside itself, and the one under it waits until it is gone.
  */
 /** The open scopes that answer Escape, oldest first. Each listens on the document, so without this one Escape would close them all. */
 const escapeScopes: object[] = [];
+/** The open scopes that trap Tab, oldest first. Without this one each would pull the focus back inside itself in turn. */
+const trapScopes: object[] = [];
 
 export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () => void; trap?: boolean; menu?: boolean; items?: "menuitem" | "option"; autofocus?: boolean; first?: string | readonly string[]; restore?: boolean } = {}) {
   const row = `[role="${o.items ?? "menuitem"}"]:not(:disabled)`;
@@ -638,6 +655,7 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
     const el = ref.current;
     const me = {};
     if (o.onEscape) escapeScopes.push(me);
+    if (o.trap) trapScopes.push(me);
     const typeahead = o.menu ? createTypeahead() : null;
     const onKey = (e: KeyboardEvent) => {
       if (!el) return;
@@ -661,6 +679,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
         const at = matchTypeahead(items.map(menuItemLabel), typeahead.push(typeaheadChar(e)!), items.indexOf(document.activeElement as HTMLElement));
         if (at >= 0) { items[at]?.focus(); e.preventDefault(); }
       } else if (o.trap && e.key === "Tab") {
+        // Only the trapping layer on top keeps Tab: the one under it would otherwise take the focus back out of it.
+        if (trapScopes[trapScopes.length - 1] !== me) return;
         const f = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((x) => x.tabIndex >= 0 && x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
         if (!f.length) { e.preventDefault(); return; }
         const first = f[0]!, last = f[f.length - 1]!;
@@ -683,6 +703,8 @@ export function useFocusScope(ref: RefObject<HTMLElement>, o: { onEscape?: () =>
       document.removeEventListener("keydown", onKey, true);
       const at = escapeScopes.indexOf(me);
       if (at >= 0) escapeScopes.splice(at, 1);
+      const trapAt = trapScopes.indexOf(me);
+      if (trapAt >= 0) trapScopes.splice(trapAt, 1);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

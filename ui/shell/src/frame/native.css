@@ -70,16 +70,20 @@ html.mini-vibrant .shell .slot-empty { background: var(--fill); }
 /* ---------------------------------------------------------------- Spotlight-like palette
    The regular material (kit tokens: opaque by themselves when transparency is reduced), accent selection, a light scrim. */
 .palette { background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); border-radius: var(--r-2xl); }
-.pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
-.pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); } /* full ink: a 78% tint fell to 4.3:1 on Matte's and the system blue (D-15) */
-.pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
-.pal-scrim { background: color-mix(in srgb, var(--scrim-dark) 70%, transparent); -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* A look that inks its selected rows (mark `row-sel-ink`) draws the selected result the way a kit list row is drawn: the look's
+   pick fill and the row's own ink (styles.css hooks the fill to --c-row-sel-c), so the accent block below is left out. `:where` keeps
+   the selectors at the specificity they had; with no look, or a look without the mark, nothing changes. */
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .tl .b { color: var(--on-accent); } /* full ink: a 78% tint fell to 4.3:1 on Matte's and the system blue (D-15) */
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .kbd { color: var(--on-accent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 40%, transparent); }
+/* The palette's scrim is the kit's lighter picker scrim (--scrim-picker), set in styles.css; only the blur is dropped here. */
+.pal-scrim { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* Forced colours remove the shadow that outlines the palette: give it an edge the system can colour. */
 @media (forced-colors: active) { .palette { outline: 1px solid CanvasText; } }
 
 /* Pane headers. (Grips: styles.css, a hairline that lights up in the system accent.) */
 /* Pane-header buttons: 24 px under a mouse, the finger's 40 under a touch (the header itself grows to 44, tokens.css .phead). */
-.phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--r-sm); }
+.phead .ib { width: var(--hit-sm); height: var(--hit-sm); border-radius: var(--c-btn-r, var(--r-sm)); }
 
 
 /* The window is not key (macOS; state/windowKey.ts puts `mini-inactive` on <html>): the chrome fades like a native app's, and

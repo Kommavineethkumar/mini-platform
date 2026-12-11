@@ -6,10 +6,13 @@ pub use mini_contract;
 mod roots;
 mod util;
 
+pub use roots::file_within;
+
 pub mod agent_cli;
 pub mod agent_status;
 pub mod condense;
 mod docs;
+pub mod fg_proc;
 pub mod fs;
 pub mod git;
 pub mod kv;

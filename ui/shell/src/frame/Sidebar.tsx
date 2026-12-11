@@ -14,19 +14,23 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
 import { sidePanelOf } from "../state/layout";
+import { sidePanelRoom } from "../state/agentPanel";
 import {
   activeLabel, badges, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focusView, focused, island, islands, layout, openCore,
-  paletteOpen, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
+  paletteOpen, phoneMode, SIDEBAR_WIDTH_DEFAULT, sidebarCollapsed, sidebarHidden, sidebarResizing, sidebarSheet, sidebarTint, sidebarWidth, slotsOf, toggleAgentPanel as toAgent, winH,
 } from "../state/store";
 import { appSlots, categoryIcon, launcher, launcherApps, launcherOpen, openLauncher, wireLauncher } from "../state/launcher";
 import { sidebarApps } from "../state/launcherModel";
+import { offeredHere } from "../state/phoneShell";
+import { needsComputer } from "@mini/types/needsComputer";
 import { setupDraft, type SetupApp } from "../state/setupDraft";
 import { ViewBody, PaneHeader, dropHoverSignal } from "./Panes";
 import { LAB_LAYOUTS, LAYOUTS, type SidebarLayout } from "../state/sidebarModel";
 import { detachedSidebarScope, setDetachedSidebarScope, setSidebarLayout, sidebarAppScope, sidebarLayout, wireSidebar } from "../state/sidebar";
 import { wireGravity } from "../state/gravity";
+import { wireAttention } from "../state/attentionStore";
 import { growTiles } from "../state/growStore";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { stepWorkspace } from "../state/workspaceStep";
 import { ArcList, PinButton, usePins } from "./sidebar/Arc";
 import { DayHeader, DayList } from "./sidebar/Day";
@@ -38,13 +42,14 @@ import { labJournal, labTape } from "../state/labs";
 import { TapeList, TimeRibbon } from "./sidebar/Tape";
 import { InboxList } from "./sidebar/Inbox";
 import { SitesList } from "./sidebar/Sites";
-import { entries, now } from "../state/sidebar";
+import { entries, now, rowShow } from "../state/sidebar";
 import { currentPeekEdge } from "../state/sidebarPeek";
 import { keyOf, present, type SbEntry } from "../state/sidebarModel";
 import { currentLanes } from "../state/lanesStore";
 import { RailLanes } from "./sidebar/Lanes";
 import { EntryIcon } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
+import { useAttentionHold } from "./sidebar/attentionHold";
 import { EntryMenu, SnoozeMenu, type MenuAt } from "./sidebar/rows";
 import { SnoozePicker } from "./sidebar/SnoozePicker";
 import { SidebarWidgets } from "./sidebar/Widgets";
@@ -96,7 +101,7 @@ function LayoutMenu({ x, y, onClose }: { x: number; y: number; onClose: () => vo
       <MenuItem icon="window" check={filled} sub={filled ? "Choose again to leave" : "The sidebar fills the window"} onClick={() => { onClose(); if (filled) exitSkin(); else enterSkin({ kind: "sidebar" }); }}>Fill window</MenuItem>
       <MenuSep />
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "general"); }}>Sidebar settings…</MenuItem>
-      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeThisWindow(); }}>Close window</MenuItem>
+      <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
     </Popover>
   );
 }
@@ -200,7 +205,7 @@ function WidthGrip(props: Omit<GripProps, "width">) {
   return <Grip width={sidebarWidth.value} {...props} />;
 }
 export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, onPeekBlur, detachedAppIds, locked }: { /** Set by a detached window: the apps open in it (frame/PopWindow.tsx). */ detachedAppIds?: readonly string[]; sheet?: boolean; peek?: boolean; onPeekEnter?: () => void; onPeekCancel?: () => void; onPeekLeave?: (event: MouseEvent, menuFocused?: boolean) => void; onPeekBlur?: (event: FocusEvent) => void; /** First-run setup (frame/Frame.tsx `Gate`): shown in full and inert, so it reacts to setup but takes no input. */ locked?: boolean }) {
-  useEffect(() => { wireSidebar(); wireGravity(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
+  useEffect(() => { wireSidebar(); wireGravity(); wireAttention(); wireLauncher(); wireUpdates(); wireWidgets(); wireStageMode(); }, []);
   const detached = detachedAppIds !== undefined;
   const mode = sheet || detached || locked ? "full" : stagedSidebarMode.value;
   const rail = mode === "rail";
@@ -224,11 +229,17 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   const cancelResize = useRef<() => void>();
   const resizeFrom = useRef(sidebarWidth.peek());
   useLayoutEffect(() => () => cancelResize.current?.(), [rail, sheet]);
+  // The Agent button opens the Agent here, as the sidebar panel, only while this sidebar is drawn in full beside the stage
+  // (flow SHL-07, state/agentPanel.ts); a rail, a sheet, a detached window or first-run setup leaves it to a pane.
+  const panelRoom = !rail && !sheet && !detached && !locked;
+  useLayoutEffect(() => { sidePanelRoom.value = panelRoom; return () => { sidePanelRoom.value = false; }; }, [panelRoom]);
   useExit(root); // the floating sheet fades away when it closes (motion.css: only .sidebar.sheet opts in)
   const previousFocus = useRef(document.activeElement as HTMLElement | null);
   // The list is cut by the widgets below it: the row at a cut edge fades, so the list reads as longer than it shows.
   const listRef = useRef<HTMLElement>(null);
   useScrollEdges(listRef, entries.value.length);
+  // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
+  useAttentionHold(listRef);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -247,7 +258,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // Favourites: pinned entries, then the person's pinned apps, as many as the sidebar's height has room for (state/launcherModel.ts
   // `pinSlots`). Everything else is behind "All apps", whose count is the apps not shown here.
   const stored = launcher.pinned.value;
-  const apps_ = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  // At phone widths (labs.phoneshell) an app that needs a computer is left out of the sidebar, not greyed (SYN-17). Only what is
+  // drawn changes: the pins themselves are kept, so a wider window shows it where it was.
+  const scopedApps = scoped ? launcherApps.value.filter((a) => scoped.includes(a.id)) : launcherApps.value;
+  const apps_ = offeredHere(scopedApps, (a) => a.id, (id) => needsComputer(scopedApps.find((a) => a.id === id)?.manifest), phoneMode.value);
   const grid = sidebarApps(apps_, stored, Math.max(0, appSlots.value - pins.length));
   const row = sidebarApps(apps_, stored, 7);
   const railRoom = Math.max(3, Math.min(12, Math.floor((winH.value - 300) / 34)));
@@ -318,9 +332,10 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   // The rail lists the tabs as icons; with the room you are in shown as lanes (labs.lanes), in its lanes first (RailLanes).
   const railTabs = rail ? present(entries.value, now.value).filter((e) => e.kind === "tab") : [];
   const railLanes = rail && !!currentLanes.value;
+  const show = rowShow.value;
   const railBtn = (e: SbEntry) => (
     <button key={keyOf(e)} type="button" class={`app-btn${e.selected ? " sel" : ""}`} title={e.title} aria-label={e.title} aria-current={e.selected ? "true" : undefined} onClick={() => openOnStage(() => void sidebarCommand(e, "activate"))} onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>
-      <EntryIcon e={e} />{e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
+      <EntryIcon e={e} agentMark={show.agent && !!e.state?.agent} />{show.unread && e.state?.unread && <span class="dot" role="img" aria-label="Unread" />}{show.audio && e.state?.audible && <span class="sb-meta" aria-label="Playing audio"><Icon name="speaker" size={10} /></span>}
     </button>
   );
   return (

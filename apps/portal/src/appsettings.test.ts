@@ -77,7 +77,7 @@ describe("checking typed input", () => {
 });
 
 describe("summaries", () => {
-  it("reads the Team board's structured settings as sentences", () => {
+  it("reads the Board's structured settings as sentences", () => {
     const d = (key: string) => def({ key, type: "json" });
     expect(summarize(d("columns"), [{ id: "a", name: "To do" }, { id: "b", name: "Done" }])).toBe("2 columns: To do → Done");
     expect(summarize(d("fields"), [{ id: "p", name: "Priority" }])).toBe("1 field: Priority");

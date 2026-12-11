@@ -312,3 +312,18 @@ export function openPeekItem(roomId: string, item: PeekItem, activate: (e: SbEnt
   else announce(`${peekName(item)} is not open now. Entered ${room.name}.`);
   return true;
 }
+
+// ---------------------------------------------------------------- Lanes by pane (flow TAB-19)
+
+/** How the room you are in is drawn by pane: not at all, one lane per pane, or zipped into one timeline. Per window. */
+export type PaneLanesMode = "off" | "lanes" | "zip";
+export const paneLanesMode = signal<PaneLanesMode>("off");
+/** Show the room by pane (or as the list again), or zip and unzip its pane lanes. Says which, politely. */
+export function setPaneLanes(mode: PaneLanesMode) {
+  if (paneLanesMode.peek() === mode) return;
+  paneLanesMode.value = mode;
+  announce(mode === "off" ? "Showing the room as a list" : mode === "zip" ? "Lanes zipped into one timeline, newest first" : "One lane per pane");
+}
+// Turning the lab off puts the list back.
+effect(() => { if (!labLanes.value) paneLanesMode.value = "off"; });
+

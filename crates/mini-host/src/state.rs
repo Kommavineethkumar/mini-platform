@@ -161,6 +161,8 @@ pub struct HostCaches {
     #[allow(clippy::type_complexity)]
     pub tokens: RwLock<(u64, u64, HashMap<String, (crate::auth::Caller, Option<i64>, Instant)>)>,
     pub agent_touch: Mutex<HashMap<String, Instant>>,
+    /// `(caller, idempotency key)` of every keyed call running in this host process (receipts.rs).
+    pub invokes_in_flight: Mutex<HashSet<(String, String)>>,
     /// `(app_revision, (app_id, version) -> (canonical_root, csp_header, sha256, is_dev))`
     #[allow(clippy::type_complexity)]
     pub app_assets: RwLock<(u64, HashMap<(String, String), (PathBuf, String, String, bool)>)>,
@@ -188,6 +190,8 @@ pub struct HostState {
     pub protection: Arc<crate::protect::DataProtection>,
     pub profile: PathBuf,
     pub local_portal: crate::local_portal::LocalPortal,
+    /// The always-on portal behind personal workspaces; `None` unless the builder asked for one.
+    pub personal_portal: Option<crate::local_portal::LocalPortal>,
     pub relay: Arc<crate::relay::Relay>,
     /// Chat channels to Mini's agent (channels/): adapters, accounts and pairing.
     pub channels: Arc<crate::channels::Channels>,
@@ -244,6 +248,8 @@ pub struct HostState {
     pub mcp: Arc<crate::mcp_client::McpHub>,
     /// Background Mini: the pause, what the desktop reported, requests to show a window (background.rs).
     pub background: crate::background::Shared,
+    /// The link clicked outside Mini that waits for the shell (links.rs).
+    pub links: crate::links::Inbox,
     /// The lightweight widget runtime: data, watchers and budgets of every widget on screen (widgetrt.rs).
     pub widgets: crate::widgetrt::Hub,
     /// Services and background tasks: triggers, runs, budgets (bgwork.rs).

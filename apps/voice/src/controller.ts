@@ -7,10 +7,11 @@ import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type Age
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
 import { face, initial, isOpen, reduce, type Event } from "./core/session";
-import { effectiveLanguage } from "./core/settings";
+import { effectiveLanguage, narratesSteps } from "./core/settings";
 import { toSpeakable } from "./core/speechText";
 import { NoiseGate } from "./core/gate";
-import { acknowledgement, echoesSpoken, isNonSpeech, type Spoken } from "./core/narration";
+import { CLOSING_WARN_MS } from "./core/liveBits";
+import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -39,7 +40,8 @@ export interface Platform {
   botPictures?(bots: BotTarget[], have?: Record<string, string>): Promise<Record<string, string>>;
   target?(): Promise<string>;
   ask?(prompt: string, conversationId: string, mustExist: boolean): Promise<{ status?: string; text?: string }>;
-  getRun?(id: string): Promise<{ status: string; text?: string }>;
+  /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
+  getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
   cancelRun?(runId: string): Promise<void>;
   /** Open the Agent panel with the message (`openView`). */
@@ -67,6 +69,8 @@ export const CLOSE_AFTER_SILENT_MS = 2600;
 export const LEVELS = 96;
 /** An open session that nobody talks to closes after this long (the original Mini's `idleStop`). */
 export const IDLE_STOP_MS = 90_000;
+/** The last stretch of that silence is counted down where the person can see it, with a way to keep listening (VOI-02). */
+export { CLOSING_WARN_MS };
 /** After Mini stops speaking its echo is still in the room: the gate stays raised this long. */
 export const ECHO_TAIL_MS = 1500;
 /** Interim transcripts kept per turn (with their times), to put Talk and point's mark numbers where they were made. */
@@ -100,6 +104,8 @@ export class VoiceController {
   private disposed = false;
   private cancelWait: (() => void) | null = null;
   private cancelIdle: (() => void) | null = null;
+  /** When the open session closes for silence, while it is counting down to it (the last CLOSING_WARN_MS), else null. */
+  closesAt: number | null = null;
   private grantOpened = false;
   private gate = new NoiseGate(true);
   private rawSeen = false;
@@ -156,6 +162,8 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { if (s.mode === "toggle") void this.stop(); return; }
+    // Barge-in (VOI-04): starting to talk silences Mini at once, before the microphone is even asked for.
+    this.bargeIn();
     if (this.starting) return;
     if (s.phase === "thinking") this.interruptThinking();
     this.pressedAt = this.p.now();
@@ -182,6 +190,7 @@ export class VoiceController {
     this.touch();
     const s = this.s;
     if (s.phase === "listening") { void this.stop(); return; }
+    this.bargeIn();
     if (this.starting) return;
     if (s.phase === "thinking") this.interruptThinking();
     if (s.phase === "off") { void this.start("orb"); return; }
@@ -322,20 +331,41 @@ export class VoiceController {
     if (st.speaking) this.lastLoud = t;
   }
 
-  /** Re-arm the 90 s idle stop. */
+  /** Re-arm the 90 s idle stop: quiet for 75 s, then a 15 s countdown the person can see and stop (`keep`). */
   private armIdle() {
     this.cancelIdle?.(); this.cancelIdle = null;
+    this.clearClosing();
     if (!this.open || this.disposed) return;
-    this.cancelIdle = this.p.after(IDLE_STOP_MS, () => { this.cancelIdle = null; this.onIdle(); });
+    this.cancelIdle = this.p.after(IDLE_STOP_MS - CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onQuiet(); });
+  }
+  /** Busy or mid-sentence: not idle. */
+  private get busy() {
+    const ph = this.s.phase;
+    return ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech);
+  }
+  private onQuiet() {
+    if (!this.open) return;
+    if (this.busy) { this.armIdle(); return; }
+    this.closesAt = this.p.now() + CLOSING_WARN_MS;
+    this.notifyListeners();
+    this.cancelIdle = this.p.after(CLOSING_WARN_MS, () => { this.cancelIdle = null; this.onIdle(); });
   }
   private onIdle() {
     if (!this.open) return;
-    const ph = this.s.phase;
     // Busy or mid-sentence: not idle, look again later.
-    if (ph === "thinking" || ph === "answering" || this.speaking || this.starting || (ph === "listening" && this.heardSpeech)) { this.armIdle(); return; }
+    if (this.busy) { this.armIdle(); return; }
+    this.closesAt = null;
     this.p.notify("Voice stopped listening after 90 seconds of silence.");
     this.end();
   }
+  private clearClosing() {
+    if (this.closesAt === null) return;
+    this.closesAt = null;
+    this.notifyListeners();
+  }
+
+  /** "Keep listening" on the closing countdown: the session stays open and the silence clock starts again. */
+  keep() { this.touch(); }
 
   /** Stop recording and carry on to transcription (Done, key release, silence, the recording's own limit). */
   async stop() {
@@ -456,6 +486,7 @@ export class VoiceController {
     let stopWaiting!: () => void;
     const stopped = new Promise<typeof stop>((resolve) => { stopWaiting = () => resolve(stop); });
     const cancelDeadline = p.after(25_000, stopWaiting);
+    const steps = new StepNarration();
     let cancelPoll: (() => void) | undefined;
     // What the Agent does for us: once asked, a headless run exists (it may not be listed yet) until the ask returns.
     let asked = false;
@@ -512,8 +543,10 @@ export class VoiceController {
         }
         if (mine !== this.session) return;
         if (runId) {
-          const run = await whileRunning(p.getRun!(runId).catch(() => undefined));
+          const perStep = narratesSteps(p.settings());
+          const run = await whileRunning(p.getRun!(runId, perStep ? { card: true } : undefined).catch(() => undefined));
           if (run === stop || run === finished) break;
+          if (perStep && run?.status === "running" && mine === this.session) this.narrateStep(steps, run.card);
           if (run && (run.status === "waiting" || run.status === "done" || run.status === "error" || run.status === "stopped")) { outcome = run; break; }
         }
         if (mine !== this.session || outcome || failure) continue;
@@ -600,10 +633,24 @@ export class VoiceController {
   /** One short line while the agent works ("On it."), if the person wants it and Mini can speak. Cut short by the reply. */
   private narrate(text: string) {
     const settings = this.p.settings();
-    const tts = this.p.tts;
-    if (!settings.narrate || !settings.speakReplies || !tts) return;
+    if (!settings.narrate || !settings.speakReplies || !this.p.tts) return;
     const line = acknowledgement(text);
-    if (!line) return;
+    if (line) this.speakAside(line);
+  }
+
+  /** Per-step narration (VOI-04, Labs "Narrate each step"): the run's current step, when it is new and there is room to say it. */
+  private narrateStep(steps: StepNarration, card: unknown) {
+    const settings = this.p.settings();
+    if (!settings.speakReplies || !this.p.tts || this.s.phase !== "thinking") return;
+    const line = steps.next(card, this.p.now(), this.speaking);
+    if (line) this.speakAside(line);
+  }
+
+  /** Say a line while the agent works (shown by presenters too). The reply, a press or the end of the session cuts it short. */
+  private speakAside(line: string) {
+    const settings = this.p.settings();
+    const tts = this.p.tts;
+    if (!tts) return;
     this.narrationSink?.(line);
     this.rememberSpoken(line);
     const token = ++this.speakToken;
@@ -630,6 +677,12 @@ export class VoiceController {
   }
 
   stopSpeaking() { this.stopSpeechOutput(); }
+  /**
+   * Barge-in (VOI-04): the person starts to talk (the Talk shortcut goes down, the orb is pressed), so whatever Mini is saying stops now,
+   * not once the microphone is open. Voice never listens while Mini speaks (it stops speaking first), so speech it detects can't
+   * interrupt; a press can, and does at once.
+   */
+  private bargeIn() { if (this.speaking) this.stopSpeechOutput(); }
   private stopSpeechOutput() {
     this.speakToken++;
     this.p.tts?.cancel();
@@ -644,6 +697,7 @@ export class VoiceController {
 
   private cancelAll() {
     this.cancelIdle?.(); this.cancelIdle = null;
+    this.closesAt = null;
     this.gate.discard();
     this.rawSeen = false;
     this.session++;

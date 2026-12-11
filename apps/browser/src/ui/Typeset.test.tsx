@@ -288,6 +288,32 @@ describe("zoom", () => {
     expect(must(root.querySelector(".ts-side"), "margin notes").textContent).toContain("Written at Walden Pond, 1845.");
   });
 
+  it.each([false, true])("does not shorten the next typeset article without asking (paged: %s)", async (paged) => {
+    const requested: string[] = [];
+    const condenser = { text: async (req: { text: string; level: "short" | "line" }) => {
+      requested.push(req.text);
+      return { text: "A shorter article.", level: req.level, words: 3, sourceWords: 80, unchanged: false };
+    } };
+    const zoom = { condenser, private: false };
+    const prefs = { ...DEFAULT_READER, paged };
+    const shorten = async () => {
+      const short = must([...root.querySelectorAll<HTMLButtonElement>(".ts-zoom button")].find((b) => b.textContent === "Short"), "Short button");
+      await act(async () => { short.click(); });
+      await settle();
+    };
+    await show({ prefs, zoom });
+    await shorten();
+    expect(requested).toHaveLength(1);
+    const next = { ...article, url: "https://example.com/new", title: "A new article",
+      blocks: [{ t: "p" as const, text: `The next reading. ${first} ${first} ${first}` }] };
+    await show({ article: next, prefs, zoom });
+    expect(requested).toHaveLength(1);
+    expect(block(0).textContent).toBe(next.blocks[0]?.text);
+    await shorten();
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).toBe(next.blocks[0]?.text);
+  });
+
   it("without Pinch to shorten there is no length switch", async () => {
     await show();
     expect(root.querySelector(".ts-zoom")).toBeNull();

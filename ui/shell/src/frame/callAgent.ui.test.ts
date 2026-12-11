@@ -78,6 +78,19 @@ describe("the shell tells the Agent", () => {
   });
 });
 
+describe("the shell tells the Terminal, whose selected call lines open in the bar", () => {
+  it("on every change, and a new Terminal document only while the lab is on", () => {
+    const term = recorder("dev.mini.terminal");
+    labCopyCall.value = true;
+    expect(term.calls()).toEqual([{ on: true }]);
+    labCopyCall.value = false;
+    expect(term.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(recorder("dev.mini.terminal", "t-off").calls()).toEqual([]);
+    labCopyCall.value = true;
+    expect(recorder("dev.mini.terminal", "t-late").calls()).toEqual([{ on: true }]);
+  });
+});
+
 describe("the shell tells the Dashboard, whose tiles are drawn in its own frame", () => {
   it("whether the lab is on and whether calls are shown, on every change", () => {
     const dash = recorder(DASHBOARD);

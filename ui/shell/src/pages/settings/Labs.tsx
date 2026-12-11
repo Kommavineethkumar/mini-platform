@@ -13,6 +13,7 @@ import { saveSetting } from "./core";
 import { SeamsThisSession } from "./LabSeams";
 import { CablesNow } from "./LabCables";
 import { StainHealth } from "./LabStain";
+import { StainKeptOpener } from "./StainKept";
 import { Setting, SettingGroup } from "./SettingsUi";
 
 /** Row id (`data-setting`) for a lab, used by Settings search. */
@@ -93,6 +94,7 @@ export function Labs(props: PageProps) {
               <Setting id={labRowId(lab.id)} title={lab.name} sub={sub} help={lab.sentence}
                 control={<Toggle label={lab.name} on={on} disabled={!!needs || value === undefined} onChange={(next) => void flip(lab, next)} />} />
               {lab.id === "stain" && on && <StainHealth />}
+              {lab.id === "stain" && on && <StainKeptOpener />}
               {lab.id === "seams" && on && <SeamsThisSession />}
               {lab.id === "cables" && on && <CablesNow />}
             </Fragment>

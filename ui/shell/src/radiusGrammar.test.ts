@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { readCssTree } from "../../kit/src/kitMotion.scan";
+import { stripHooks } from "../../kit/src/testing/lookHooks";
 
 // Radius grammar (design decision D6): one kind of control has one corner radius, and it comes from the scale.
 //   button, input, search field        --r-md
@@ -11,6 +12,8 @@ import { readCssTree } from "../../kit/src/kitMotion.scan";
 //   menu row                           --r-xs
 // Each row names the rule by its exact selector; the rule's own `border-radius` must be exactly `var(<token>)`. A selector that is
 // not found fails the test, so a renamed rule cannot pass silently.
+// A rule may read the theme's look first (`var(--c-btn-r, var(--r-md))`, capped for a field as `min(…, 16px)`): what is compared
+// is the fallback, which is the radius every theme without that look value gets.
 const here = dirname(fileURLToPath(import.meta.url));
 const kit = join(here, "../../kit/src");
 const css = [...readCssTree(kit).map((c) => ({ ...c, f: `kit/${c.f}` })), ...readCssTree(here).map((c) => ({ ...c, f: `shell/${c.f}` }))];
@@ -61,7 +64,7 @@ function radiiOf(records: { f: string; text: string }[], file: string, selector:
       if (norm(m[1] ?? "") !== selector) continue;
       for (const decl of (m[2] ?? "").split(";")) {
         const [prop, ...rest] = decl.split(":");
-        if (norm(prop ?? "") === "border-radius") out.push(norm(rest.join(":")));
+        if (norm(prop ?? "") === "border-radius") out.push(norm(stripHooks(rest.join(":"))).replace(/^min\((\S+), 16px\)$/, "$1"));
       }
     }
   }
@@ -91,5 +94,8 @@ describe("radius grammar: a kind of control has one radius, from the scale", () 
     expect(run(".a { border-radius: 7px; }")).toEqual(["7px"]);
     expect(run(".a{border-radius:var(--r-md)}")).toEqual(["var(--r-md)"]);
     expect(run(".b { border-radius: 7px; }")).toEqual([]);
+    expect(run(".a { border-radius: var(--c-btn-r, var(--r-md)); }")).toEqual(["var(--r-md)"]);
+    expect(run(".a { border-radius: min(var(--c-field-r, var(--r-md)), 16px); }")).toEqual(["var(--r-md)"]);
+    expect(run(".a { border-radius: var(--c-btn-r, 7px); }")).toEqual(["7px"]);
   });
 });

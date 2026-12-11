@@ -348,13 +348,13 @@ describe("4 · Queue tray, and plan and review cards", () => {
     expect(turn.plan?.steps.map((x) => x.status)).toEqual(["pending", "pending"]);
   });
 
-  it("Fix this sends the finding's own prompt, in Act", async () => {
+  it("Ask for the fix sends the finding's own prompt, in Act", async () => {
     const { c } = await setup();
     await seed(c, chat(), [run("r1", { review, interactionMode: "review" })]);
     const send = vi.spyOn(c, "send").mockResolvedValue(true);
     await show(c);
     await act(() => c.setInteractionMode("review"));
-    await click(byLabel("Fix this: Missing null check", root));
+    await click(byLabel("Ask for the fix: Missing null check", root));
     await settle();
     expect(c.state.interactionMode).toBe("act");
     expect(send).toHaveBeenCalledWith("Add the null check in src/a.ts", { literal: true });
@@ -530,7 +530,7 @@ describe("6 · Inspector", () => {
   it("Run: the run's facts, its trace and its checkpoints", async () => {
     const { c, views } = await openOn();
     expect(c.state.inspectorOpen).toBe(true);
-    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context"]);
+    expect([...pane().querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Rules", "Health"]);
     expect(tab("Run").getAttribute("aria-selected")).toBe("true");
     const body = pane().querySelector(".ag-inspector-body")!;
     expect(body.getAttribute("aria-label")).toBe("Run");
@@ -633,7 +633,7 @@ describe("6 · Inspector", () => {
     expect(root.textContent).toContain("Send a first message to pin context to this chat.");
     await act(async () => { await c.createBot("Orion"); });
     await act(() => { c.toggleInspector(true, "bot"); render(<Inspector c={c} s={c.state} sheet />, root); });
-    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Bot"]);
+    expect([...root.querySelectorAll('[role="tab"]')].map((t) => t.textContent)).toEqual(["Run", "Plan", "Changes", "Files", "Timeline", "Context", "Rules", "Health", "Bot"]);
     expect(root.querySelector(".ag-inspector-sheet")!.textContent).toContain("Orion");
     await click(btn("Open Bot Studio", root));
     expect(c.state.studioOpen).toBe(true);
@@ -865,5 +865,39 @@ describe("persistent goal controls", () => {
     expect(calls).toBe(1);
     expect(stored?.goal).toMatchObject({ status: "paused", stopReason: "paused", usage: { continuations: 0 } });
     expect(c.state.conv?.goal?.status).toBe("paused");
+  });
+});
+
+describe("AGT-25 · Done in the worktree", () => {
+  const wt = { path: "/repo/.mini/worktrees/fix", branch: "mini/fix", base: "main", baseCommit: "abc", repo: "/repo", createdAt: 1 };
+  const git = (files: string[]) => ({
+    status: async () => ({ repo: wt.path, branch: wt.branch, head: "d", upstream: null, ahead: 0, behind: 0, files: [], clean: true }),
+    diff: async () => ({ files: files.map((path) => ({ path, additions: 1, deletions: 0, binary: false })), patch: null, truncated: false, additions: files.length, deletions: 0, staged: false, base: "abc" }),
+  });
+
+  it("ends a worktree thread's finished run with the card naming its branch and files", async () => {
+    const { c, mini } = await setup();
+    (mini as Record<string, unknown>).git = git(["src/a.ts", "src/b.ts"]);
+    await seed(c, chat({ worktree: wt }), [run("r1")]);
+    await show(c);
+    await settle();
+    const card = root.querySelector("section.ag-wt-done");
+    expect(card?.getAttribute("aria-label")).toBe("Done in the worktree · 2 files changed");
+    expect(card?.textContent).toContain("mini/fix");
+    expect(card && btn("Create PR", card)).toBeTruthy();
+    expect(card && btn("Remove worktree…", card)).toBeTruthy();
+  });
+
+  it("shows no card in a chat without a worktree, or when the worktree has no changes", async () => {
+    const { c, mini } = await setup();
+    (mini as Record<string, unknown>).git = git(["src/a.ts"]);
+    await seed(c, chat(), [run("r1")]);
+    await show(c);
+    await settle();
+    expect(root.querySelector(".ag-wt-done")).toBeNull();
+    (mini as Record<string, unknown>).git = git([]);
+    await seed(c, chat({ id: "conv_2", worktree: wt }), [run("r1", { conversationId: "conv_2" })]);
+    await settle();
+    expect(root.querySelector(".ag-wt-done")).toBeNull();
   });
 });

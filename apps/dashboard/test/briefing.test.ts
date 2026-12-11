@@ -76,7 +76,7 @@ describe("Daily briefing degrades gracefully", () => {
     expect(by(b, "runs")).toMatchObject({ state: "missing", headline: "Agent is not installed" });
     expect(by(b, "bots")).toMatchObject({ state: "missing", headline: "Agent is not installed" });
     expect(by(b, "focus").headline).toBe("Focus is not installed");
-    expect(by(b, "due").headline).toBe("Team board is not installed");
+    expect(by(b, "due").headline).toBe("Board is not installed");
     expect(by(b, "recipes").headline).toBe("Recipes is not installed");
     for (const id of ["runs", "bots", "focus", "due", "recipes"]) expect(by(b, id)).toMatchObject({ badge: "Not installed", items: [], open: { app: "core", view: "library" } });
   });
@@ -90,8 +90,8 @@ describe("Daily briefing degrades gracefully", () => {
   });
 
   it("keeps one failing source to its own line", () => {
-    const b = buildBriefing({ ...full(), due: { installed: true, error: "Team board is turned off." }, runsError: "Can't reach Mini right now." });
-    expect(by(b, "due")).toMatchObject({ state: "error", headline: "Team board is turned off.", badge: "Unavailable", attention: 0 });
+    const b = buildBriefing({ ...full(), due: { installed: true, error: "Board is turned off." }, runsError: "Can't reach Mini right now." });
+    expect(by(b, "due")).toMatchObject({ state: "error", headline: "Board is turned off.", badge: "Unavailable", attention: 0 });
     expect(by(b, "runs")).toMatchObject({ state: "error", badge: "Unavailable", attention: 0 });
     expect(by(b, "bots").state).toBe("attention");
   });

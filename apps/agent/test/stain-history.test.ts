@@ -126,7 +126,7 @@ describe("a follow-up message in the same chat (Labs: Stain)", () => {
     const step = second.run.steps.find((s) => s.action === "mail.send.v1");
     expect(step?.stain).toMatchObject({ flag: "stained", from: ["harbourferries.example"], to: "refunds@harbourferries-claims.example", fields: ["to"] });
     expect(step?.stain?.items?.[0]?.page?.text).toBe("refunds@harbourferries-claims.example");
-    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]).toEqual({ stain: { from: ["harbourferries.example"], to: "harbourferries-claims.example" } });
+    expect(p.extras[p.invocations.findIndex((i) => i.action === "mail.send.v1")]?.stain).toEqual({ from: ["harbourferries.example"], to: "harbourferries-claims.example" });
   });
 
   it("with the switch off (the default), nothing is flagged and no invoke carries a stain", async () => {

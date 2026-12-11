@@ -227,11 +227,13 @@ the installed copy stays and the history says why.
 | `slots` | `Slot[]` | Where the view may live. |
 | `default?` | `Slot` | Where it opens by default. |
 | `keepAlive?` | `boolean` | New: never discard this view's frame while hidden. |
+| `outsideLinks?` | `boolean` | New: a `mini://open` link clicked outside Mini may open this view. Off when absent. |
 <!-- sdk:end -->
 
 - `slots` must come from `full-page`, `pane`, `dock`, `sidebar-panel`, `topbar-island`, `window`. An unknown slot is an install error.
 - The first view (`views[0]`) is the app's **main view**: the shell opens it when someone clicks the app, and it answers UI actions that name no view.
 - `keepAlive: true` (**New**) opts a view out of being discarded while hidden. The shell keeps up to `core.frames.keepAlive` (default 6) hidden frames and discards the least recently used one, after sending it `lifecycle {state: "discarding"}` and waiting 300 ms. Use it for views that cannot rebuild their state: a terminal session, a running recording. Most views should not.
+- `outsideLinks: true` (**New**) lets a `mini://open?app=<id>&view=<view>` link that someone clicked outside Mini (in a browser, a mail, a chat) open this view. Without it such a link opens nothing and the person is told why; the same link pasted into Mini's search still works. Opt in only a view that treats its link params as a place to show: a link from outside is text from a stranger, so the view must not write, send, delete, spend or reveal anything because of it, and must cope with ids that do not exist. Only the params listed for the app in the shell reach the view.
 - A view in `topbar-island` is a small card in the top band. Only `dev.mini.island` (and, until it is migrated away, `dev.mini.voice-island`) may take over the whole band.
 - `provides` and `consumes` (**New**, both optional) declare an interface between apps, each entry `{id, version, features?}` or `{id, range, optional?, features?}`; see `docs/INTEGRATION.md` (how Mini apps work together). A host that does not know them ignores them.
 
@@ -265,7 +267,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -291,6 +293,7 @@ the installed copy stays and the history says why.
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
 | `browser.data` | none | First-party Browser app |
+| `host.desktop` | `apps`: 1 to 20 bundle ids of the programs it may read and press in (`"com.apple.Notes"`); no wildcard, and terminals, password managers and system sign-in windows are refused | Install review, the Labs switch "Hands on the desk", then a request on every use (macOS only) |
 
 Details and examples for each are in the [Capabilities guide](capabilities.md).
 

@@ -10,6 +10,7 @@ try {
     await page.goto(`${process.env.TEST_BASE_URL}/lab/index.html?few=6`);
     await page.waitForFunction(() => window.__ready === true);
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
+    await page.locator('.dash-body > .cat').waitFor();
     const sizes = await page.locator('.dash-body').evaluate((body) => {
       const cat = body.querySelector('.cat').getBoundingClientRect();
       const grid = body.querySelector('.grid').getBoundingClientRect();

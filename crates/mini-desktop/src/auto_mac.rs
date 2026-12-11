@@ -69,6 +69,12 @@ pub fn attach(view: &wry::WebView, shared: &Rc<crate::autoshared::Shared>, page:
     Page { wk, rules: Rc::new(RefCell::new(None)), _delegates: delegates }
 }
 
+/// Native input to any of Mini's views, the shell's included (tests and tools; a page uses [`Page::native_input`]).
+pub fn input(view: &wry::WebView, events: &[crate::automation::RawEvent]) -> MiniResult<()> {
+    let wk: Retained<WKWebView> = view.webview().into_super();
+    crate::auto_mac_ui::send_input(&wk, events)
+}
+
 impl Page {
     /// Native input as `NSEvent`s; `unsupported` (nothing sent) tells the caller to run the page script.
     pub fn native_input(&self, events: &[crate::automation::RawEvent], done: Box<dyn FnOnce(MiniResult<()>)>) {

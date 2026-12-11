@@ -6,10 +6,12 @@ import { Async, EmptyState, Page, RiskPill, StatusPill, confirmDialog, toast, us
 import { useSession } from "../session";
 import { toPortalError } from "../host";
 import { bare, fmtDate } from "../util";
-import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
+import { KIND_ICON, KIND_LABEL, STATE_LABEL, STATE_TONE, followUpNames, fromAccess, fromDevices, fromListings, myDevices, newestFirst, withdrawWorkspaceAccess, type MyRequest } from "../myRequests";
+import { canOpenSection } from "../perms";
 import { checkWorkspaceRequest, workspaceAccess } from "../workspaceAccess";
 import { scopeLabel, usePackageNames } from "./common";
 import { RunHandoffs } from "./RunHandoffs";
+import { MyAiSpend } from "./MyAiSpend";
 import { SUBMISSION_FILTERS, filterSubmissions, submissionCounts, type SubmissionFilter } from "../submissionfilter";
 
 export function MyRequests() {
@@ -45,6 +47,7 @@ function ScopedMyRequests() {
     <Page>
       <PageHead title="My requests" sub={waiting ? `${waiting} waiting on an admin` : "What you have sent to your organisation, and what came of it."}
         right={<Segmented label="Kind" value={tab} onChange={setTab} items={[{ value: "all", label: "All requests" }, { value: "submissions", label: "My submissions" }, { value: "agent", label: "Agent requests" }, { value: "handoffs", label: "Run handoffs" }]} />} />
+      <MyAiSpend org={org} />
       {tab === "all" ? (
         <Async res={asked} isEmpty={(d) => everything(d).length === 0} empty={<EmptyState icon="send" title="Nothing asked yet" sub="Requests to join a workspace, apps you submit and devices waiting for approval show up here." />}>
           {(d) => <AllRequests rows={everything(d)} account={s.account} org={org} withdrawalChecks={withdrawalChecks} rememberWithdrawal={rememberWithdrawal} onChanged={reloadAll} />}
@@ -197,6 +200,19 @@ function RequestDetail({ r, account, org, uncertain, setUncertain, onChanged }: 
       {uncertain && <Banner tone="warn">{uncertain} {uncertain !== WAITING_FOR_WITHDRAWAL && uncertain !== WITHDRAWAL_CONFIRMED && <Button size="sm" disabled={checking} onClick={() => void check()}>Check request status</Button>}</Banner>}
       <KV keyWidth={96} rows={facts} />
       {!uncertain && r.state === "pending" && <p class="muted">The portal does not send reminders. {r.decider ? `If it is urgent, ask ${r.decider} directly.` : "If it is urgent, ask an admin directly."}</p>}
+      {!uncertain && <FollowUp r={r} />}
     </Section>
+  );
+}
+
+/** Follow up (PTL-18): open a direct message to a named decider in Messages. Nothing is sent until the person writes it. */
+function FollowUp({ r }: { r: MyRequest }) {
+  const s = useSession();
+  const names = followUpNames(r);
+  if (!names.length || !canOpenSection("messages", s.role, s.isOperator)) return null;
+  return (
+    <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+      {names.map((n) => <Button key={n} size="sm" icon="mail" onClick={() => s.go("messages", { to: n })}>Message {n}</Button>)}
+    </div>
   );
 }

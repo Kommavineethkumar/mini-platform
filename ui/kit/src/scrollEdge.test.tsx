@@ -72,6 +72,19 @@ describe(".mini-scroll-fade", () => {
   });
 });
 
+describe(".mini-scroll-fade-top", () => {
+  const css = readFileSync("src/tokens.css", "utf8");
+  it("fades only the top edge, and only while content is hidden above", () => {
+    expect(css).toMatch(/\.mini-scroll-fade-top\[data-more="above"\], \.mini-scroll-fade-top\[data-more="both"\]\s*\{[^}]*mask-image: linear-gradient\(to bottom, transparent, black/);
+    expect(css).not.toMatch(/\.mini-scroll-fade-top\[data-more="below"\]/);
+    expect(css).not.toMatch(/\.mini-scroll-fade-top\s*\{[^}]*mask-image/);
+  });
+  it("stays sharp for more contrast and forced colors", () => {
+    expect(css).toMatch(/data-contrast="more"\] \.mini-scroll-fade-top\[data-more\][^{]*\{[^}]*mask-image: none/);
+    expect(css).toMatch(/forced-colors: active\) \{[^}]*\.mini-scroll-fade-top\[data-more\]/);
+  });
+});
+
 describe("a tab strip with more tabs than fit", () => {
   let root: HTMLElement;
   beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });

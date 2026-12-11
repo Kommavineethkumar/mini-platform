@@ -27,13 +27,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   text-align: left;
   background: var(--raised);
   border: 0;
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   color: var(--ink);
   font: inherit;
   transition: background var(--dur-fast, 120ms) var(--ease, ease), box-shadow var(--dur-fast, 120ms) var(--ease, ease);
 }
-.rc-card:hover { background: var(--raised2); box-shadow: 0 0 0 1px var(--hair2); }
+.rc-card:hover { background: var(--raised2); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair2)); }
 .rc-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .rc-card .top { display: flex; align-items: center; gap: var(--sp-15); }
 .rc-card .title { font-weight: var(--fw-semibold); font-size: 13.5px; letter-spacing: -.01em; color: var(--ink); }
@@ -49,9 +49,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-tile {
   width: 24px;
   height: 24px;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-tile-r, var(--r-sm));
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -59,21 +59,22 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   flex: none;
 }
 .rc-tile.agent { color: var(--agent-ink); background: var(--agent-wash); box-shadow: none; }
-.rc-tile.missing { color: var(--faint); box-shadow: inset 0 0 0 1px var(--hair); opacity: .7; }
+.rc-tile.missing { color: var(--faint); box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair)); opacity: .7; }
 
 .rc-kind {
   font-size: var(--fs-meta);
   font-weight: var(--fw-medium);
   padding: var(--sp-05) 7px;
-  border-radius: var(--r-sm);
-  background: var(--fill2);
+  border-radius: var(--c-chip-r, var(--r-sm));
+  background: var(--c-chip-c, var(--fill2));
+  box-shadow: var(--c-chip-sh, none);
   /* --muted on --fill2 is 4.08:1 in Tint dark; --ink2 keeps the kind label at AA in every pack. */
   color: var(--ink2);
 }
-.rc-kind.routine { background: var(--agent-wash); color: var(--agent-ink); }
+.rc-kind.routine { background: var(--agent-wash); color: var(--agent-ink); box-shadow: none; }
 
 .rc-list { display: flex; flex-direction: column; gap: var(--sp-2); }
-.rc-list > .card, .rc-list > * { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); border: 0; background: var(--raised); }
+.rc-list > .card, .rc-list > * { border-radius: var(--c-card-r, var(--r-lg)); box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair)); border: 0; background: var(--c-card-c, var(--raised)); }
 .rc-row { display: flex; align-items: center; gap: var(--sp-3); padding: 11px var(--sp-35); }
 .rc-row .main { flex: 1; min-width: 0; }
 .rc-row .t { font-weight: var(--fw-semibold); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -93,17 +94,17 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   gap: var(--sp-2);
   align-items: center;
   padding: 7px var(--sp-25);
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
 }
 .rc-steps li:not(:last-child)::after { content: ""; position: absolute; left: 18.5px; top: 100%; width: 1px; height: 8px; background: var(--hair2); }
 .rc-steps .n {
   width: 18px;
   height: 18px;
-  border-radius: var(--r-round);
-  background: var(--fill2);
+  border-radius: var(--c-badge-r, var(--r-round));
+  background: var(--c-badge-c, var(--fill2));
   box-shadow: inset 0 0 0 1px var(--hair);
   font-family: var(--mono);
   font-variant-numeric: tabular-nums;
@@ -137,17 +138,17 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   align-items: center;
   gap: var(--sp-25);
   padding: var(--sp-2) var(--sp-25);
-  border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  border-radius: var(--c-card-r, var(--r-md));
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: var(--fs-body);
 }
 .rc-app .grow { flex: 1; font-weight: var(--fw-medium); }
 
 .rc-group {
-  border-radius: var(--r-lg);
+  border-radius: var(--c-group-r, var(--r-lg));
   background: var(--wash);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-group-sh, 0 0 0 1px var(--hair));
   padding: var(--sp-25) var(--sp-3);
   display: flex;
   flex-direction: column;
@@ -159,10 +160,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-day {
   width: 32px;
   height: 30px;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-chip-r, var(--r-sm));
   border: 0;
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
   font-size: 12.5px;
   font-weight: var(--fw-medium);
   color: var(--ink);
@@ -173,10 +174,10 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-day[aria-pressed="true"] { background: var(--ink-fill); color: var(--on-ink); box-shadow: none; }
 .rc-two { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-25); }
 .rc-result {
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   padding: var(--sp-25) var(--sp-3);
   background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
   display: flex;
   flex-direction: column;
   gap: var(--sp-15);
@@ -190,7 +191,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .rc-checks { display: flex; flex-direction: column; gap: var(--sp-15); max-height: 220px; overflow: auto; }
 .rc-sub { color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .rc-err { color: var(--danger-ink); font-size: 12.5px; }
-.rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+.rc-ask { margin: 0; border: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-25) var(--sp-3); border-radius: var(--c-group-r, var(--r-lg)); box-shadow: var(--c-group-sh, inset 0 0 0 var(--bw) var(--hair)); }
 .rc-ask legend { padding: 0; }
 .rc-ask ul { margin: 0; padding-left: var(--sp-4); }
 
@@ -204,9 +205,9 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   margin: 0 var(--sp-1) var(--sp-15);
   padding: 7px 9px;
   min-height: 40px;
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
   transition: background var(--dur-fast, 120ms) var(--ease, ease);
 }
@@ -227,3 +228,54 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 /* Long unbroken text (a URL in a description, a long input name) wraps inside a sheet instead of running past its edge. */
 .mini-sheet .dh .tt, .mini-sheet .dh .st, .mini-sheet .lbl, .mini-sheet .hint { overflow-wrap: anywhere; }
+
+/* A failed run's step and reason, above the history (flow AGT-65). */
+.rc-fail { margin: 0 var(--sp-35) var(--sp-3) 50px; /* style-ok: lines up with .rc-hist under the row's chevron */ padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--danger-wash); color: var(--danger-ink); display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-sm); }
+.rc-fail-t { font-weight: var(--fw-semibold); }
+.rc-fail-why { overflow-wrap: anywhere; }
+.rc-fail-acts { display: flex; gap: var(--sp-2); margin-top: var(--sp-1); }
+
+/* The event trigger picker: app events grouped by app, with a search (flow AGT-67). */
+.rc-evt, .rc-evt-app { border: 0; margin: 0; padding: 0; min-width: 0; }
+.rc-evt { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rc-evt-now { display: flex; align-items: center; gap: var(--sp-2); }
+.rc-evt-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rc-evt-pick { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.rc-evt-app { display: flex; flex-direction: column; gap: var(--sp-05); }
+.rc-evt-cap { font-size: var(--fs-sm); color: var(--muted); font-weight: var(--fw-medium); }
+.rc-evt-opt { display: flex; justify-content: space-between; gap: var(--sp-2); align-items: baseline; text-align: left; padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.rc-evt-opt:hover { background: var(--hover); }
+.rc-evt-opt[aria-pressed="true"] { background: var(--sel-strong); }
+.rc-evt-opt code { overflow-wrap: anywhere; }
+.rc-evt-foot { display: flex; gap: var(--sp-2); }
+
+/* The bar knows the pane: a dry run drawn while the command bar is open over Recipes (BarDryRun.tsx). Only drawn, never pressed. */
+.rc-card.dry-mark, .rc-row.dry-mark { outline: 2px dashed var(--accent); outline-offset: var(--sp-1); border-radius: var(--r-lg); }
+.rc > .bar-dry {
+  position: absolute; z-index: 3; /* style-ok: above the list and its cards, below kit dialogs and popovers */
+  left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); margin: 0 auto; max-width: 520px; /* style-ok: a readable column for the step list */
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none;
+}
+.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: var(--sp-05); font-size: var(--fs-meta); }
+.bar-dry-steps li { display: flex; gap: var(--sp-15); min-width: 0; }
+.bar-dry-fate { flex: none; min-width: 72px; /* style-ok: one column for the fate words */ font-weight: var(--fw-semibold); color: var(--ink2); }
+.bar-dry-steps li[data-fate="missing"] .bar-dry-fate, .bar-dry-steps li[data-fate="after"] .bar-dry-fate { color: var(--danger); }
+.bar-dry-step { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.bar-dry-more { color: var(--muted); }
+.bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .bar-dry { animation: mini-fade var(--dur-base) var(--ease); }
+}
+@media (forced-colors: active) {
+  .rc > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
+  .rc-card.dry-mark, .rc-row.dry-mark { outline-color: Highlight; }
+}
+
+/* Under a look the day chips rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint, and a pressed day keeps its ink fill. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .rc-day:hover:not([aria-pressed="true"]) { background: var(--sel-strong); }
+}

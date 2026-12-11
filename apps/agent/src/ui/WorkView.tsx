@@ -4,7 +4,7 @@
 import { Button, Empty, Icon, Pill, Skeleton, ago } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { ACCEPTS_FROM, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, resolveRules, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
+import { ACCEPTS_FROM, MAX_AT_ONCE_LIMIT, REMOTE_SOURCES, RESULTS_RULES, START_RULES, WORK_SOURCES, appIdOf, normTag, resolveRules, taskHasTag, type AcceptsFrom, type ResolvedRules, type ResultsRule, type StartRule, type WorkRule, type WorkSourceId, type WorkTask } from "../core/work";
 import { MAX_REPORT, workLine } from "../core/work-run";
 import type { Conversation } from "../core/types";
 import type { ScheduledRun } from "../core/schedule-queue";
@@ -81,7 +81,7 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
     setNote("");
     setDraft(next);
     try {
-      await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps }, { confirm });
+      await c.setBotWorkRules(conv.id, { rows: next.rows, apps: next.apps, ...(next.tag ? { tag: next.tag } : {}), ...(next.maxAtOnce ? { maxAtOnce: next.maxAtOnce } : {}) }, { confirm });
       if (live.current) { updateReview(null); setNote("Saved."); }
     } catch (e) {
       if (!live.current || revision.current !== openedRevision) return;
@@ -94,6 +94,21 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
   };
   const setRow = (k: WorkSourceId, r: WorkRule) => void save({ ...draft, rows: { ...draft.rows, [k]: r } });
   const setApp = (i: number, r: WorkRule | null) => void save({ ...draft, apps: r ? draft.apps.map((a, j) => (j === i ? { ...a, ...r } : a)) : draft.apps.filter((_, j) => j !== i) });
+  const [tagText, setTagText] = useState(() => (draft.tag ? `#${draft.tag}` : ""));
+  useLayoutEffect(() => { setTagText(conv.botWorkRules?.tag ? `#${normTag(conv.botWorkRules.tag) ?? ""}` : ""); }, [conv.botWorkRules?.tag]);
+  const tagTyped = tagText.trim();
+  const tagNext = tagTyped ? normTag(tagTyped) : null;
+  const tagBad = !!tagTyped && !tagNext;
+  const saveTag = () => {
+    if (tagBad || (tagNext ?? undefined) === draft.tag) return;
+    const { tag: _old, ...rest } = draft;
+    void save(tagNext ? { ...rest, tag: tagNext } : rest);
+  };
+  const setAtOnce = (v: string) => {
+    const { maxAtOnce: _old, ...rest } = draft;
+    const n = Number(v);
+    void save(n ? { ...rest, maxAtOnce: n } : rest);
+  };
   const app = appIdOf(newApp.trim());
   const addApp = () => { if (app && !draft.apps.some((a) => a.app === app)) { setNewApp(""); void save({ ...draft, apps: [...draft.apps, { app, ...draft.rows.app }] }); } };
   return (
@@ -120,6 +135,22 @@ function ScopedWorkRulesEditor({ c, conv }: WorkRulesEditorProps) {
           ))}
         </tbody>
       </table>
+      <fieldset class="ag-board-limits" aria-describedby={`board-limits-${conv.id}`}>
+        <legend class="lbl">Tasks from boards</legend>
+        <div class="hint" id={`board-limits-${conv.id}`}>Limits that only hold work back: a task outside them waits for your Start on the Work page. Your own Start is never held.</div>
+        <div class="bs-row">
+          <label class="lbl" for={`board-tag-${conv.id}`}>Only tasks tagged</label>
+          <input id={`board-tag-${conv.id}`} class="inp" style={{ width: 160 }} placeholder="#invoice" value={tagText} disabled={busy || !!pending} aria-invalid={tagBad || undefined}
+            onInput={(e) => setTagText((e.target as HTMLInputElement).value)} onBlur={saveTag} onKeyDown={(e) => { if (e.key === "Enter") saveTag(); }} />
+          <label class="lbl" for={`board-max-${conv.id}`}>At most</label>
+          <select id={`board-max-${conv.id}`} class="inp" value={String(draft.maxAtOnce ?? 0)} disabled={busy || !!pending} onChange={(e) => setAtOnce((e.target as HTMLSelectElement).value)}>
+            <option value="0">Any number</option>
+            {Array.from({ length: MAX_AT_ONCE_LIMIT }, (_, i) => i + 1).map((n) => <option value={String(n)} key={n}>{n} at once</option>)}
+          </select>
+        </div>
+        {tagBad ? <div class="bs-error" role="alert">A tag is one word of letters, digits, _ or -, such as #invoice.</div>
+          : <div class="hint">{draft.tag ? `Only a task with #${draft.tag} in its title or notes starts on its own; others wait for you.` : "Leave the tag empty to take any task."}{draft.maxAtOnce ? ` One more than ${draft.maxAtOnce} running goes back to the queue and is tried again a minute later.` : ""}</div>}
+      </fieldset>
       <div class="bs-row">
         <input class="inp mono" aria-label="An app's id, such as dev.mini.capital" placeholder="dev.mini.capital" value={newApp} disabled={busy || !!pending} onInput={(e) => setNewApp((e.target as HTMLInputElement).value)} />
         <Button size="sm" disabled={busy || !!pending || !app} onClick={addApp}>Add a row for this app</Button>
@@ -282,7 +313,7 @@ function TaskActions({ c, t, held }: { c: Controller; t: WorkTask; held?: string
  * firing (its results rule applies); Dismiss drops it. Shown in any workspace, team or personal.
  */
 export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) {
-  const [runs, setRuns] = useState<ScheduledRun[]>([]);
+  const [{ runs, loadedRevision }, setQueue] = useState<{ runs: ScheduledRun[]; loadedRevision: number }>({ runs: [], loadedRevision: 0 });
   const [busy, setBusy] = useState(false);
   const acting = useRef(false);
   const [failure, setFailure] = useState<string>();
@@ -298,20 +329,24 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     try {
       const latest = await c.scheduledRuns();
       if (!live.current || revision !== readRevision.current) return;
-      setRuns(latest);
+      setQueue({ runs: latest, loadedRevision: revision });
       setLoadFailed(false);
     } catch {
       if (!live.current || revision !== readRevision.current) return;
-      setRuns([]);
+      setQueue({ runs: [], loadedRevision: revision });
       setLoadFailed(true);
     } finally {
       if (live.current && revision === readRevision.current) setChecking(false);
     }
   };
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+  const check = () => {
+    if (acting.current || loadedRevision !== readRevision.current) return;
+    void load();
+  };
   if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
-    if (!live.current || acting.current || loadFailed || checking) return;
+    if (!live.current || acting.current || loadFailed || checking || loadedRevision !== readRevision.current) return;
     acting.current = true;
     setBusy(true);
     setFailure(undefined);
@@ -327,14 +362,14 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
         {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
-        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
       {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
       {loadFailed && <div class="bs-row">
         <p class="bs-error" role="alert">Could not load scheduled runs.</p>
-        <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Retry scheduled runs</Button>
+        <Button size="sm" disabled={busy || checking} onClick={check}>Retry scheduled runs</Button>
       </div>}
       {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
@@ -352,6 +387,12 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
   );
 }
 
+/** AGT-50 · The bot's tag, when this task waits for the owner's Start without it (the reason the rules held it). */
+function untagged(tag: string | undefined, t: WorkTask): string | null {
+  if (t.work?.state !== "waiting_owner" || t.work.wait !== "start") return null;
+  return tag && !taskHasTag(t, tag) ? tag : null;
+}
+
 export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewBot?: () => void }) {
   const roster = s.convs.filter(x => x.bot);
   const botIds = roster.map(x => x.id).sort();
@@ -364,8 +405,8 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
   const make = onNewBot && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onNewBot}>New bot</Button>;
   const noBots = !s.convs.some((x) => x.bot);
   if (!work || (work.loading && !rows.length)) return <div class="ag-scroll"><div class="ag-thread"><Skeleton width="60%" /><Skeleton width="80%" /></div></div>;
-  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Team board." action={noBots ? make : undefined} /></div>;
-  if (!rows.length) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
+  if (!work.team) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="Team work only" sub="Bots take tasks on team boards in a team workspace. On a personal board, assign a task to a bot from Board." action={noBots ? make : undefined} /></div>;
+  if (!rows.length && !work.error) return <div class="ag-scroll"><div class="ag-mail">{scheduled}</div><Empty icon="kanban" title="No bots yet" sub="This is where the tasks bots took from team boards show. Make a bot and turn on Can take work." action={make} /></div>;
   return (
     <div class="ag-scroll">
       <div class="ag-mail">
@@ -393,6 +434,7 @@ export function WorkView({ c, s, onNewBot }: { c: Controller; s: UiState; onNewB
                       {t.work?.claimedAt ? <span class="muted">{ago(t.work.claimedAt)}</span> : null}
                       <Pill kind={tone(t)}>{workLine(t)}</Pill>
                       {b.details?.[t.id] ? <span class="muted" title="Only you see this: the board shows the reason above">{b.details[t.id]}</span> : null}
+                      {untagged(b.tag, t) ? <span class="muted">Not tagged #{b.tag}, so it waits for your Start.</span> : null}
                       <TaskActions c={c} t={t} {...(b.held?.[t.id] !== undefined ? { held: b.held[t.id] } : {})} />
                     </li>
                   ))}

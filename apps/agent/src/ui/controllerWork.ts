@@ -141,11 +141,15 @@ export class ControllerWork {
           if (d && typeof d.detail === "string" && d.code === t.work.errorCode) details[t.id] = d.detail;
         }
       }
-      const rows = bots.map((b) => {
+      // AGT-50 · each bot's tag (Bot Studio, Work rules), so the Work page can say why a task waits for the owner's Start
+      const tags = await Promise.all(bots.map((b) => h.store.getConversation(b.id).then((full) => resolveRules(full).tag, () => undefined)));
+      if (!current()) return;
+      const rows = bots.map((b, i) => {
         const address = botAddress(sc.owner, b.id);
+        const tag = tags[i];
         const tasks = queue.filter((t) => t.assignee === address);
         const member = members.find((m) => m.address === address);
-        return { id: b.id, title: b.title, ...(address ? { address } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
+        return { id: b.id, title: b.title, ...(address ? { address } : {}), ...(tag ? { tag } : {}), registered: !!member, ...(member ? { acceptsFrom: member.acceptsFrom } : {}), tasks, held: Object.fromEntries(tasks.filter((t) => held[t.id] !== undefined).map((t) => [t.id, held[t.id]!])), details: Object.fromEntries(tasks.filter((t) => details[t.id]).map((t) => [t.id, details[t.id]!])) };
       });
       if (current()) h.set({ work: { loading: false, team: true, bots: rows } });
     } catch (e) {

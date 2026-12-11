@@ -211,3 +211,40 @@ export function readTabs(raw: unknown): Tab[] {
   }
   return out;
 }
+
+/** What is needed to start a shell again where a pane's session was. */
+export interface Place { cwd: string; name?: string }
+
+// `__proto__` is refused: assigning it on a plain object would replace the object's prototype instead of adding a key.
+const isKey = (id: string): boolean => id.length > 0 && id.length < 200 && id !== "__proto__";
+const place = (cwd: unknown, name: unknown): Place | null =>
+  typeof cwd === "string" && cwd.length > 0 && cwd.length < 4096
+    ? { cwd, ...(typeof name === "string" && name.length > 0 && name.length < 200 ? { name } : {}) }
+    : null;
+
+/** Validate stored places: string keys under 200 chars, `cwd` a non-empty string under 4096, `name` a string under 200. */
+export function readPlaces(raw: unknown): Record<string, Place> {
+  const out: Record<string, Place> = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const [id, v] of Object.entries(raw as Record<string, unknown>).slice(0, 512)) {
+    if (!isKey(id) || !v || typeof v !== "object") continue;
+    const o = v as Record<string, unknown>;
+    const p = place(o.cwd, o.name);
+    if (p) out[id] = p;
+  }
+  return out;
+}
+
+/** Places for the panes still in the arrangement: fresh values for listed sessions, the remembered ones otherwise. */
+export function keepPlaces(prev: Record<string, Place>, sessions: { id: string; cwd?: string; customName?: string | null }[], paneIds: string[]): Record<string, Place> {
+  const listed = new Map(sessions.map((s) => [s.id, s]));
+  const out: Record<string, Place> = {};
+  for (const id of paneIds) {
+    if (!isKey(id) || Object.hasOwn(out, id)) continue;
+    const s = listed.get(id);
+    // A listed session that reports no folder (yet) keeps what was remembered for it.
+    const p = (s && place(s.cwd, s.customName)) ?? (Object.hasOwn(prev, id) ? prev[id] : undefined);
+    if (p) out[id] = p;
+  }
+  return out;
+}

@@ -80,7 +80,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     async invoke(action, input, task, mode?: Mode, _context?: RunContext, extra?: InvokeExtra): Promise<InvokeResponse> {
       // waitMs: the host holds the call until someone decides, then runs it, so headless runs need no polling.
       // Labs (Stain): a stained call carries its stain, so the host asks (TRUST-HOST.md Part 2).
-      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}) }));
+      // The retry key goes along, so a call sent twice (a resumed run) runs once.
+      const key = extra?.idempotencyKey ? { idempotencyKey: extra.idempotencyKey } : {};
+      return bounded(ctx.cap<InvokeResponse>("actions.invoke", "invoke", { action, input, task, waitMs, ...(mode ? { mode } : {}), ...(extra?.stain ? { stain: extra.stain } : {}), ...key }));
     },
     ask(task, q, onRequest, signal) {
       return askAndWait((args) => bounded(ctx.cap("actions.invoke", "ask", args)), (id, s) => this.waitRequest(id, s), task, q, onRequest, signal);
@@ -151,6 +153,9 @@ export function createWorkerPlatform(ctx: WorkerCtx, o: { invokeWaitMs?: number 
     },
     async endTask(task) {
       await ctx.cap("actions.invoke", "endTask", { task });
+    },
+    async stainChat(task, chat) {
+      await ctx.cap("actions.invoke", "stainChat", { task, chat });
     },
   };
 }

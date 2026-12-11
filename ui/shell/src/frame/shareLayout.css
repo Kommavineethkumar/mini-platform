@@ -1,18 +1,18 @@
 /* Share a layout with a person, or make it a team layout (frame/ShareLayoutDialog.tsx; shareable layouts). */
-.sl-modal { position: fixed; inset: 0; z-index: 10050; display: grid; place-items: center; background: color-mix(in srgb, #000 28%, transparent); }
+.sl-modal { position: fixed; inset: 0; z-index: var(--z-modal-scrim); display: grid; place-items: center; background: var(--scrim-modal); }
 .sl-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100 * var(--dvh) - 48px - var(--bottom-inset, 0px)); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-4); border-radius: var(--r-xl);
   background: var(--sheet, var(--raised)); color: var(--ink); border: 1px solid var(--hair); box-shadow: 0 18px 50px rgb(0 0 0 / .28); font-size: var(--fs-sm); }
 .sl-dialog h2 { margin: 0; font-size: var(--fs-lead); font-weight: 650; }
 .sl-sub { color: var(--muted); line-height: 1.4; }
 .sl-h { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .sl-people { display: flex; flex-direction: column; gap: 1px; max-height: 160px; overflow: auto; }
-.sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: var(--r-md); }
-.sl-opt:hover { background: var(--hover); }
+.sl-opt { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: 0 var(--sp-15); border-radius: var(--c-row-r, var(--r-md)); }
+.sl-opt:hover { background: var(--c-row-hov-c, var(--hover)); }
 .sl-opt input { margin: 0; accent-color: var(--sys-accent); }
 .sl-opt small { color: var(--muted); margin-left: auto; }
 .sl-ft { display: flex; align-items: center; gap: var(--sp-2); }
 .sl-ft .grow { flex: 1; }
-.sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
+.sl-btn { min-height: 28px; padding: 0 var(--sp-3); border: 0; border-radius: var(--c-btn-r, var(--r-md)); background: transparent; color: var(--ink); font: inherit; box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); cursor: default; }
 .sl-btn.primary { background: var(--accent-fill); color: var(--on-accent, #fff); box-shadow: none; font-weight: var(--fw-semibold); }
 .sl-btn:disabled { opacity: var(--op-disabled); }
 .sl-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -21,7 +21,7 @@
 .lp-from { flex: none; color: var(--muted); font-size: var(--fs-micro); max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lp-preview { margin: 0 var(--sp-15) var(--sp-1) 30px; color: var(--muted); line-height: 1.35; }
 .lp-preview.warn { color: var(--danger-ink); }
-.lp-team { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); border-radius: var(--r-md); box-shadow: inset 0 0 0 1px var(--ns-glass-border, var(--hair)); }
+.lp-team { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-md)); box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--ns-glass-border, var(--hair))); }
 .lp-team-row { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; }
 .lp-team-row .lp-name { font-weight: var(--fw-semibold); }
 .lp-note { color: var(--muted); line-height: 1.35; }

@@ -1,13 +1,13 @@
 // App settings page (L3): grants with revoke, settings form from the manifest, exported actions, data, uninstall.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ContextsTree, SettingDef } from "@mini/types";
-import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, Toggle, textPx } from "@mini/kit";
+import { Button, ErrorNote, Field, Locked, Pill, Radio, Section, SettingRow, Select, Table, TextArea, Toggle, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { capabilityInfo } from "../common/capabilities";
 import { CapabilityMap, useMapRevoke } from "../common/CapabilityMap";
-import { agentUse, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
+import { agentUse, andList, heldLines, heldSince, lastUsedByAgent } from "../common/touchMap";
 import { labTouch } from "../../state/labs";
-import { labPremended } from "../../state/labSignals";
+import { labPremended, labTypedFields } from "../../state/labSignals";
 import { appSettingError, planFix } from "../common/fixPlanners";
 import { bytes } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
@@ -21,7 +21,13 @@ import { POLICY_OPTIONS, historyText, policyText, policyValue, type HistoryRow }
 import { refreshUpdates } from "../../state/updates";
 import { insideApp, kindLabel, type Screenshot } from "./logic";
 import { HostAddOns } from "./AddOnLoad";
+import { AppAgentTouch } from "./AppAgentTouch";
+import { agentsFor, type AppAgentYes } from "./appAgentYeses";
+import { FourCells } from "./InstallFlow";
+import { installedCells } from "./reviewCells";
+import { DontAllowAll, useDontAllow } from "./DontAllowAll";
 import { agentAccess, buildSettings, grantUntil, initialValues, settingsChanged, sideEffectText, slotsOf, uninstallSub } from "./logic";
+import { isJsonDef, jsonError, rangeHint, typedBuildSettings, typedInitialValues } from "./typedFields";
 
 export function AppSettings(props: {
   appId: string; tree: ContextsTree | undefined; onBack: () => void; openApp: (id: string, view?: string, params?: unknown) => void; toast: (t: string) => void; onGone: () => void;
@@ -29,6 +35,8 @@ export function AppSettings(props: {
   focus?: { section: string; row?: string; at?: unknown };
   /** Open the usual Uninstall confirmation once the removal review has loaded (Apps that grow's "Remove…"). A new value asks again. */
   askUninstall?: unknown;
+  /** Open one line in the Trust ledger (Settings): an agent's yes this page can't revoke with Undo. */
+  openLedgerLine?: (lineId: string) => void;
 }) {
   const app = useLoad(() => api.app(props.appId), [props.appId, appsSignal.value]);
   const [values, setValues] = useState<Record<string, string | boolean>>({});
@@ -43,10 +51,14 @@ export function AppSettings(props: {
   const revoke = useAction();
   const uninstall = useAction();
   const updatePolicy = useAction();
+  // What it can touch, agents in this app: which exported actions an agent may run without asking, from the Trust ledger.
+  const [agentYeses, setAgentYeses] = useState<AppAgentYes[]>([]);
 
   const a = app.data;
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
+  // "Don't allow any of it": one press takes back every permission given on a request, with one Undo for 10 minutes.
+  const dontAllow = useDontAllow({ api, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); } });
   // "Last used" on lit tiles: the host logs capability calls made by an agent only (kind capability.call), so that is
   // what the line says. A host or app without such rows shows no line.
   // The same rows also give "Used versus allowed": how often agents used each capability in the last 30 days.
@@ -81,11 +93,13 @@ export function AppSettings(props: {
     const t = setTimeout(() => { lightAppSetting(document, f.section, f.row); }, 0);
     return () => clearTimeout(t);
   }, [loaded, props.focus?.section, props.focus?.row, props.focus?.at]);
+  // Typed fields (labs.typedfields, flow SET-34): JSON settings as JSON text, numbers held to their range.
+  const typed = labTypedFields.value;
   useEffect(() => {
     if (!a) return;
-    const v = initialValues(defs, a.settings);
+    const v = (typed ? typedInitialValues : initialValues)(defs, a.settings);
     setValues(v); setSaved(v); setErrors({});
-  }, [a?.id, a?.version, JSON.stringify(a?.settings)]);
+  }, [a?.id, a?.version, JSON.stringify(a?.settings), typed]);
   // Pre-mended: a saved choice that is no longer one of its options blocks Save; putting that one choice back to its
   // default in the form is staged (fixPlanners.ts). Nothing is saved until Save.
   const choiceErr = labPremended.value && a ? appSettingError(defs, values) : undefined;
@@ -107,7 +121,7 @@ export function AppSettings(props: {
   const slots = slotsOf(a);
 
   const doSave = async () => {
-    const { payload, errors: errs } = buildSettings(defs, values);
+    const { payload, errors: errs } = (typed ? typedBuildSettings : buildSettings)(defs, values);
     setErrors(errs);
     if (Object.keys(errs).length) return;
     const ok = await save.run(() => api.saveSettings(a.id, payload));
@@ -175,11 +189,18 @@ export function AppSettings(props: {
         <div data-app-section="granted"><Section title="Granted" sub="Revoking takes effect immediately.">
           {labTouch.value && (
             <div class="card" style={{ padding: "var(--sp-3) var(--sp-35)" }}>
-              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
+              <CapabilityMap lines={heldLines(m.capabilities, a.grants)} appName={m.name} busy={revoke.busy || mapRevoke.busy || dontAllow.busy} onRevoke={(id) => { void mapRevoke.revoke(id); }}
                 recent={mapRevoke.recent} lastUsed={lastUse.data?.last} use={lastUse.data?.use} heldSince={heldSince(a.grants)} />
+              {/* The Installed view's four cells (portal.html#touch): what a press here does, and what Mini can put back. Only says. */}
+              <FourCells testid="installed-cells" label="Revoking here, in four cells" cells={installedCells({
+                lines: heldLines(m.capabilities, a.grants), grants: a.grants, where: scopeLabel(a.scope, props.tree), scopeKind: a.scope.kind,
+                pending: mapRevoke.recent.filter((r) => r.onUndo && !r.undoing).map((r) => r.id), held: dontAllow.held,
+              })} />
+              <DontAllowAll appName={m.name} grants={a.grants} state={dontAllow} busy={revoke.busy || mapRevoke.busy} />
             </div>
           )}
           {labTouch.value && <ErrorNote error={mapRevoke.error} />}
+          {labTouch.value && <ErrorNote error={dontAllow.error} />}
           <ErrorNote error={revoke.error} />
           <Table
             empty={<div class="muted" style={{ padding: "var(--sp-25) var(--sp-05)", fontSize: textPx(12.5) }}>Nothing has been granted yet. It asks when it needs something.</div>}
@@ -197,7 +218,7 @@ export function AppSettings(props: {
           <div data-app-section="settings"><Section title="Settings" right={<Button kind="primary" size="sm" disabled={save.busy || !settingsChanged(defs, saved, values) && !defs.some((d) => d.type === "secret" && values[d.key])} onClick={doSave}>{save.busy ? "Saving..." : "Save"}</Button>}>
             {labPremended.value && choiceFix && <ErrorState title="A setting is no longer one of its options" error={choiceFix.message} fix={choiceFix} />}
             <div class="card" style={{ padding: "var(--sp-1) var(--sp-4) var(--sp-35)" }}>
-              {defs.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
+              {defs.map((d, i) => <div data-app-setting={d.key}><SettingField def={d} first={i === 0} typed={typed} value={values[d.key] ?? ""} error={errors[d.key]} onChange={(v) => setValues({ ...values, [d.key]: v })} /></div>)}
             </div>
             <ErrorNote error={save.error} />
           </Section></div>
@@ -208,11 +229,14 @@ export function AppSettings(props: {
             <div>
               {m.actions.map((act, i) => {
                 const acc = agentAccess(act.sideEffect);
+                // A standing yes makes "Asks" not the whole truth: say who may run it without asking (lab only).
+                const free = labTouch.value ? agentsFor(act.id, agentYeses) : [];
                 return (
                   <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", padding: "11px var(--sp-05)", borderTop: i ? "1px solid var(--hair)" : "1px solid var(--hair)" }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div class="mono" style={{ fontSize: textPx(12.5) }}>{act.id}</div>
                       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{act.title}{act.description ? ` · ${act.description}` : ""}</div>
+                      {free.length > 0 && <div data-testid="action-agent-free" style={{ fontSize: "var(--fs-sm)", color: "var(--warn-ink)" }}>{andList(free)} {free.length === 1 ? "runs" : "run"} it without asking, from your yes.</div>}
                     </div>
                     <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{sideEffectText(act.sideEffect)}</span>
                     <Pill kind={acc.kind}>{acc.text}</Pill>
@@ -222,6 +246,8 @@ export function AppSettings(props: {
             </div>
           )}
         </Section>
+
+        {labTouch.value && <AppAgentTouch appId={a.id} appName={m.name} actions={m.actions} onYeses={setAgentYeses} onOpenLine={props.openLedgerLine} />}
 
         <div data-app-section="data"><Section title="Data">
           <div class="card" style={{ padding: "var(--sp-05) var(--sp-4)" }}>
@@ -253,7 +279,19 @@ export function AppSettings(props: {
 }
 
 /** One generated settings field (L3). */
-export function SettingField({ def, value, error, first, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; onChange: (v: string | boolean) => void }) {
+export function SettingField({ def, value, error, first, typed, onChange }: { def: SettingDef; value: string | boolean; error?: string; first?: boolean; typed?: boolean; onChange: (v: string | boolean) => void }) {
+  if (typed && isJsonDef(def)) {
+    // The parse error shows as the text changes, so a stray comma is found before Save; Save's own error wins once there is one.
+    const shown = error ?? jsonError(String(value));
+    return (
+      <div>
+        <SettingRow first={first} title={def.title} sub={def.description ?? "JSON"} control={
+          <div style={{ width: 260 }}><TextArea ariaLabel={def.title} mono rows={4} value={String(value)} onInput={onChange} invalid={!!shown} /></div>} />
+        {shown && <div role="alert" data-testid="json-error" class="hint" style={{ color: "var(--danger-ink)", marginTop: "calc(-1 * var(--sp-2))", paddingBottom: "var(--sp-2)" }}>{shown}</div>}
+      </div>
+    );
+  }
+  const range = typed ? rangeHint(def) : undefined;
   if (def.type === "boolean") {
     return <SettingRow first={first} title={def.title} sub={def.description} control={<Toggle label={def.title} on={Boolean(value)} onChange={onChange} />} />;
   }
@@ -263,7 +301,7 @@ export function SettingField({ def, value, error, first, onChange }: { def: Sett
         placeholder={def.type === "secret" ? "Stored in the vault" : undefined} />;
   return (
     <div>
-      <SettingRow first={first} title={def.title} sub={def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
+      <SettingRow first={first} title={def.title} sub={range ? [def.description, range].filter(Boolean).join(" · ") : def.description ?? (def.type === "secret" ? "Stored in the vault. Leave empty to keep the current value." : undefined)} control={control} />
       {error && def.type === "enum" && <div class="hint" style={{ color: "var(--danger-ink)", marginTop: -8, paddingBottom: "var(--sp-2)" }}>{error}</div>}
     </div>
   );

@@ -216,6 +216,29 @@ it("keeps a private edit when an external save changes the opened file", async (
   }
 });
 
+it("keeps a Files draft and refuses the old Save after a workspace switch", async () => {
+  const { f, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "original A");
+    await act(async () => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("original A"));
+    await press("Edit");
+    const draft = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!draft) throw new Error("Missing file edit fixture");
+    await act(() => {
+      draft.value = "Only this workspace's draft";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    wired.context.workspace = "other-workspace";
+    await press("Save file");
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(await readFile(f, "utf8")).toBe("original A");
+    expect(draft.value).toBe("Only this workspace's draft");
+    expect(rootEl.textContent).toContain("The workspace changed.");
+  } finally { await cleanup(); }
+});
+
 it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {
   const { f, writes, rootEl, press, cleanup } = await diskFixture();
   try {

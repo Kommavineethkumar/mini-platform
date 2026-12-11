@@ -178,6 +178,18 @@ run('hand', async ({ page, openDoc, goto, topOf, until, widthOf, zoomMenu, settl
   await page.keyboard.press('r');
   await page.waitForSelector('article.reflow', { timeout: 10000 });
   try {
+    // The reading view re-places page 3 on its reading line while its sections take their real heights (the hold in
+    // useReflowScroll), so p0 is only meaningful once page 3 sits on the line and the pane has stood still for longer
+    // than the hold's own quiet spell.
+    const READING_LINE = srcConst('Reflow.tsx', 'READING_LINE'), STILL_FRAMES = srcConst('Reflow.tsx', 'QUIET_FRAMES') + 5;
+    await until('C7: the reading view to put page 3 on its reading line and stay there', ([line, frames]) => {
+      const s = document.querySelector('.stage'), sec = document.querySelector('.rpage[data-page="3"]');
+      if (!window.__c7) window.__c7 = { top: NaN, still: 0 };
+      const w = window.__c7;
+      const onLine = !!sec && Math.abs(sec.getBoundingClientRect().top - (s.getBoundingClientRect().top + line)) <= 1;
+      if (!onLine || s.scrollTop !== w.top) { w.still = 0; w.top = s.scrollTop; } else w.still++;
+      return new Promise((res) => requestAnimationFrame(() => res(w.still >= frames)));
+    }, [READING_LINE, STILL_FRAMES]);
     const para = await page.evaluate(() => {
       const v = window.__v.view();
       const p = [...document.querySelectorAll('article.reflow p')].find((e) => { const r = e.getBoundingClientRect(); return r.top > v.top + 120 && r.bottom < v.bottom && r.width > 200; });

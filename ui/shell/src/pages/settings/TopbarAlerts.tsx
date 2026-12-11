@@ -2,22 +2,54 @@
 // person's controls over them: Do Not Disturb, mute an app, allow its urgent alerts, switch single triggers off. The host enforces all of
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
-import { EmptyPanel, Locked, Toggle, textPx } from "@mini/kit";
+import { Banner, Button, EmptyPanel, Locked, Select, Toggle, textPx } from "@mini/kit";
 import { Setting, SettingGroup } from "./SettingsUi";
-import { dnd, overview, refreshOverview, setAppAlerts, setDnd, setTrigger, wireProactive } from "../../state/proactive";
-import { describeTrigger, droppedLine } from "../../state/proactiveModel";
+import { dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
+import { describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
 import { activityLabel } from "./topbarAlertsModel";
+
+type DndPick = DndChoiceId | "off" | "now";
+
+/**
+ * Do Not Disturb with a length (NTF-08): for an hour, until this evening, until tomorrow or until turned off. While it runs, a
+ * banner says until when, with Turn off. The choice is Mini's own `dnd.enabled` / `dnd.until`, as the Controls menu writes it.
+ */
+function DndSetting() {
+  const on = dnd.value;
+  const now = dndNow.value;
+  const ends = dndEnds.value;
+  const choices = dndChoices(Date.now());
+  const endText = dndEndText(ends, now);
+  const options: { value: DndPick; label: string }[] = on
+    ? [{ value: "now", label: `On ${endText}` }, ...choices.map((c) => ({ value: c.id as DndPick, label: c.label })), { value: "off", label: "Turn off" }]
+    : [{ value: "off", label: "Off" }, ...choices.map((c) => ({ value: c.id as DndPick, label: c.label }))];
+  const pick = (v: DndPick) => {
+    if (v === "now") return;
+    if (v === "off") { void setDnd(false); return; }
+    // Read the choices again at the moment of the pick, so "For 1 hour" is an hour from now.
+    void setDndUntil(dndChoices(Date.now()).find((c) => c.id === v)?.until);
+  };
+  return (
+    <>
+      {on && (
+        <Banner icon="bell" title={`Do Not Disturb is on ${endText}`} action={<Button size="sm" onClick={() => void setDnd(false)}>Turn off</Button>} attrs={{ "data-testid": "dnd-banner" }}>
+          Only urgent alerts come through until then.
+        </Banner>
+      )}
+      <Setting id="dnd" title="Do Not Disturb"
+        sub={on ? `On ${endText}: only urgent alerts come through.` : "Off: alerts show as they happen."}
+        help="For an hour, until this evening (6:00 pm), until tomorrow (8:00 am) or until you turn it off. The Controls menu in the top bar offers the same, and a chip there turns it off."
+        control={<Select<DndPick> ariaLabel="Do Not Disturb" value={on ? "now" : "off"} options={options} onChange={pick} width={200} />} />
+    </>
+  );
+}
 
 export function TopbarAlerts() {
   useEffect(() => { wireProactive(); void refreshOverview(); }, []);
   const o = overview.value;
-  const on = dnd.value;
   return (
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
-      <Setting id="dnd" title="Do Not Disturb"
-        sub={on ? "On: only urgent alerts come through." : "Off: alerts show as they happen."}
-        help="The Controls menu in the top bar turns Do Not Disturb on for an hour or more, and a chip there turns it off."
-        control={<Toggle label="Do Not Disturb" on={on} onChange={(v) => void setDnd(v)} />} />
+      <DndSetting />
       {o && !o.policyAllowed && (
         <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organization has turned alerts from apps off" /></div>
       )}

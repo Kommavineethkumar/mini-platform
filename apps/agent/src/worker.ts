@@ -2,6 +2,7 @@ import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
+import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
 import {
   admitDeadLetterRetry,
@@ -57,6 +58,7 @@ import {
   type BotDeadLetterInput,
   type BotDeadLetterOutput,
   type BotMemoryDoc,
+  type ContextAttachment,
   type BotMemoryEntry,
   type BotPersonaPreset,
   type BotRunEntry,
@@ -81,13 +83,15 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
+import { buildPrintout } from "./core/run-health-printout";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
+import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
@@ -122,6 +126,13 @@ interface AskInput {
    * Recipes or Bot Studio, or `agent`). Read only when Recipes itself (as the host verified it) is the caller.
    */
   heartbeat?: { routineId?: string; scheduledFor?: number; by?: string };
+  /**
+   * Files for this turn, from a headless caller that speaks for the owner (the channels bridge, D63): `{name, mimeType,
+   * data}` with the bytes as base64, and nothing else (`core/ask-files.ts` has the caps). Only the owner may pass them.
+   */
+  attachments?: unknown;
+  /** The id this run gets, so its caller can follow it with `agent.run.get.v1` before it ends. Only the owner may pass one. */
+  runId?: unknown;
 }
 
 const RECIPES_APP_ID = "dev.mini.recipes";
@@ -147,6 +158,10 @@ interface AskOutput {
   queuedId?: string;
   /** This heartbeat's window was started (or queued) already: nothing ran. */
   duplicate?: true;
+  /** The files the run wrote at a path, newest last, at most ten (`core/ask-files.ts`). Absent when it wrote none. */
+  files?: AskFile[];
+  /** How many more it wrote than `files` lists. */
+  filesOmitted?: number;
 }
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
@@ -222,6 +237,44 @@ function notOwner(ctx: WorkerCtx): string | undefined {
   return a?.kind === "app" && a.appId ? `app:${a.appId}` : a?.kind ?? "unknown";
 }
 
+/**
+ * What only the owner's own caller may add to `agent.ask.v1` (D63): files for the turn and the run's id. Checked before the
+ * gate and before anything is read or run, so a refusal costs nothing. Anyone else (another app, Voice, an agent's run, an
+ * external agent) is refused outright rather than gated: the work gate quotes a caller's words, and bytes cannot be quoted
+ * that way, and a run id is a name in the owner's storage. Absent, an ask is exactly what it was.
+ *
+ * A run id is taken with one compare-and-swap on `K.askRun` before the run's record is looked for, so of two asks made at
+ * once with the same id one is refused. It has to be in storage: every call of this worker runs in a context of its own
+ * (crates/mini-runtime), so nothing in memory is shared between them. The ask gives the claim back when it is over
+ * (`releaseAskRun`); by then the run's own record refuses the id.
+ */
+async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInternal, "attachments" | "runId">> {
+  const files = input?.attachments !== undefined, named = input?.runId !== undefined;
+  if (!files && !named) return {};
+  const caller = notOwner(ctx);
+  if (caller) throw Object.assign(new Error(`Only the owner's own ask may carry ${files ? "attachments" : "a run id"} (asked by ${caller}).`), { code: "forbidden" });
+  const attachments = files ? parseAskAttachments(input.attachments) : undefined;
+  if (!named) return { attachments };
+  const runId = parseAskRunId(input.runId);
+  const kv = createWorkerPlatform(ctx).store;
+  const taken = () => Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  if (!await swapOrSet(kv, K.askRun(runId), undefined, { at: Date.now() })) throw taken();
+  const exists = await new AgentStore(kv).getRun(runId).catch(async (e) => {
+    await releaseAskRun(ctx, runId);
+    throw e;
+  });
+  if (exists) {
+    await releaseAskRun(ctx, runId);
+    throw taken();
+  }
+  return { attachments, runId };
+}
+
+/** Give back the claim `ownerExtras` took on a run id. Best effort: a claim left behind only keeps that id refused. */
+async function releaseAskRun(ctx: WorkerCtx, runId: string | undefined): Promise<void> {
+  if (runId) await createWorkerPlatform(ctx).store.delete?.(K.askRun(runId))?.catch(() => undefined);
+}
+
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
 const quotedAsk = (prompt: unknown, caller: string) => `Do what this bot is for.\n\n${callerTextBlock(typeof prompt === "string" ? prompt : "", caller)}`;
 
@@ -254,6 +307,10 @@ interface AskOutcome {
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
   cause?: RunOptions["cause"];
+  /** The owner's files for this turn, already checked (`agent.ask.v1`'s `attachments`). */
+  attachments?: ContextAttachment[];
+  /** The run id the owner's caller chose, already checked (`agent.ask.v1`'s `runId`). */
+  runId?: string;
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -586,6 +643,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     text: prompt,
     conversationId,
     mustExist: input.mustExist === true,
+    ...(o.runId ? { runId: o.runId } : {}),
+    ...(o.attachments?.length ? { attachments: o.attachments } : {}),
     admission: scheduled && {
       runId: scheduled.runId,
       checkAdmission: async (current) => {
@@ -988,7 +1047,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const payload = parseTriggerPayload(input.payload);
   if (!payload.ok) throw invalid(payload.error);
   const dryRun = input.dryRun === true;
-  const kv = createWorkerPlatform(ctx).store;
+  const platform = createWorkerPlatform(ctx);
+  const kv = platform.store;
   const store = new AgentStore(kv);
   const conv = await store.getConversation(conversationId);
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
@@ -1085,6 +1145,24 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       await recordDeclinedRun(kv, { id, botId: conversationId, source: scheduleFire ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
     }
     return withAliases({ ...tagged, reason: "not_accepted" });
+  }
+  // A check the owner set on this schedule in Bot Studio (core/bot-precheck.ts): Mini's host delivering a window runs it
+  // first. Anything but exit 0 ends the firing here, before the owner's queue, the idempotency claim, a run-limit token or a
+  // model call. The window is settled, so the host delivering it again is a duplicate.
+  if (window && scheduleFire && trigger) {
+    const check = (await readPrechecks(kv, conversationId))[trigger.id];
+    if (check) {
+      // the worker platform always has a deadline (with its old-host fallback, platform/worker.ts); with none there is no time
+      const r = await runPrecheck(platform.runHookCommand, check, { budgetMs: (platform.deadlineAt ?? 0) - Date.now() - PRECHECK_RESERVE_MS, rules: conv.permissionRules });
+      await recordPrecheck(kv, conversationId, trigger.id, check, r, window.scheduledAt, Date.now(), (conv.botTriggers ?? []).map((t) => t.id))
+        .catch((e) => ctx.log("could not record the schedule's check", conversationId, errMessage(e)));
+      if (r.outcome !== "run") {
+        // the command's own output stays in the bot's storage (Bot Studio shows it); it is not copied to the host log
+        if (r.outcome === "failed") ctx.log("a schedule's check failed; the bot did not run", conversationId, trigger.id, r.timedOut ? "timed out" : `exit ${r.code ?? "none"}`);
+        await markWindow(kv, window.mark, window.scheduledAt);
+        return withAliases({ ...tagged, reason: r.outcome === "nothing" ? "precheck_nothing" : "precheck_failed" });
+      }
+    }
   }
   // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
   // schedule's trigger and due time, an app's idempotency key), never on the portal
@@ -1339,6 +1417,9 @@ interface BotWorkInput {
   host?: string;
   /** `post`: the report as the owner read it, posted exactly. */
   text?: string;
+  /** `mail` in a personal workspace: the account and organization of Mini's own portal, where its bots' mail is. */
+  account?: string;
+  org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
@@ -1594,9 +1675,12 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     });
     return { dismissed, id };
   }
-  const org = ctx.context?.org;
+  // A personal workspace has no team: its bots' mail is on the portal Mini keeps for itself, which the host names. Only
+  // the host and the Agent get this far (above), and a team workspace's own account is never replaced.
+  const own = op === "mail" && !ctx.context?.account && !ctx.context?.org ? { account: trimmed(input?.account, 200), org: trimmed(input?.org, 200) } : undefined;
+  const org = ctx.context?.org ?? (own?.account ? own.org : undefined);
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
-  const call = workerPortal(ctx);
+  const call = workerPortal(ctx, own?.account);
   const me = (await call("GET", "me"))?.user?.id;
   if (typeof me !== "string" || !me) throw Object.assign(new Error("Not signed in to this team's portal."), { code: "unauthorized" });
   if (op === "mail") return headlessMail(ctx, store, call, org, me);
@@ -2396,13 +2480,20 @@ export default {
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
-    const gate = await askGate(input, ctx);
-    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
-    if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled }).catch((e) => {
-      if (errCode(e) === "window_duplicate") return undefined;
+    const own = await ownerExtras(input, ctx);
+    const gate = await askGate(input, ctx).catch(async (e) => {
+      await releaseAskRun(ctx, own.runId);
       throw e;
     });
+    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
+    if ("answer" in gate) {
+      await releaseAskRun(ctx, own.runId);
+      return { ...gate.answer, runId: "", steps: 0 };
+    }
+    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled, ...own }).catch((e) => {
+      if (errCode(e) === "window_duplicate") return undefined;
+      throw e;
+    }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
     if (r.run.status === "error") {
@@ -2414,6 +2505,8 @@ export default {
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: r.run.steps.filter((x) => x.kind === "tool").length,
+      // what it wrote goes where its text goes: held results name no files
+      ...(gate.withhold ? {} : askFiles(r.run.files)),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
@@ -2542,14 +2635,20 @@ export default {
     const run = id ? await store.getRun(id) : undefined;
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
+    // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
+    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
       conversationId: run.conversationId,
       status: run.status,
       ...(run.paused ? { paused: true } : {}),
-      ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(held ? { resultsHeld: true as const } : {}),
+      ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: run.steps.filter((x) => x.kind === "tool").length,
+      // What it wrote, once it has finished: with its text, not before (D63).
+      ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };
@@ -2558,6 +2657,12 @@ export default {
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes.
+  async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const p = createWorkerPlatform(ctx);
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200) });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

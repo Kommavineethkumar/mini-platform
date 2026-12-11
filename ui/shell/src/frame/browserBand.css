@@ -5,7 +5,7 @@
 .bb-right { flex: none; }
 
 /* The domain pill: what the page is, never the whole address. Pressing it (or ⌘L) opens the address field. */
-.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
+.bb-pill { display: flex; align-items: center; min-width: 0; flex: 0 1 auto; height: 28px; margin-left: var(--sp-1); border-radius: var(--c-field-r, var(--r-md)); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink2);
   transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .bb-pill:hover, .bb-pill.open { background: var(--fill2, var(--fill)); box-shadow: inset 0 0 0 1px var(--hair2, var(--hair)); color: var(--ink); }
 .bb-pill.private { background: var(--private-wash, var(--fill)); box-shadow: inset 0 0 0 1px var(--private, var(--hair)); }
@@ -46,7 +46,7 @@
 /* The address field: floats over the middle of the band (over the island), with suggestions hanging below it. */
 .bb-addr { position: absolute; top: 6px; z-index: 30; }
 .bb-addr.centered { left: 50%; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); }
-.bb-field { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
+.bb-field { display: flex; align-items: center; gap: var(--sp-2); height: 36px; padding: 0 var(--sp-3); border-radius: var(--c-field-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pill-shadow), 0 0 0 1px var(--hair3, var(--hair)), 0 0 0 3px var(--hover); }
 .bb-field.private { background: var(--private-wash, var(--raised)); box-shadow: var(--pill-shadow), 0 0 0 1px var(--private, var(--hair)); }
 .bb-field.agent { box-shadow: var(--pill-shadow), 0 0 0 1px var(--agent-line, var(--hair)); }
 .bb-field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); height: 28px; padding: 0; }
@@ -57,7 +57,7 @@
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }
-.bb-btn { border-radius: var(--r-sm); color: var(--ink2); }
+.bb-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .bb-btn:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .bb-btn.on { background: var(--sel); color: var(--ink); }
 .bb-btn:disabled { opacity: var(--op-disabled); }
@@ -83,7 +83,7 @@
 .bb-zoom-v { border: 0; background: transparent; color: var(--ink); min-width: 42px; font-size: var(--fs-sm); }
 
 .bb-cust { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
-.bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--r-md); }
+.bb-cust-row { display: flex; align-items: center; gap: var(--sp-25); min-height: 40px; padding: var(--sp-05) var(--sp-1); border-radius: var(--c-row-r, var(--r-md)); }
 .bb-cust-row .t { flex: 1; min-width: 0; }
 .bb-cust-row .sub { color: var(--muted); font-size: var(--fs-sm); }
 .bb-seg { display: inline-flex; border-radius: 7px; box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }

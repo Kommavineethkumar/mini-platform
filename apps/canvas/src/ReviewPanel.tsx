@@ -4,16 +4,17 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { isCollabPermissionError } from "@mini/sdk";
-import { Button, ErrorNote, IconButton, Pill, Spinner } from "@mini/kit";
+import { Button, ErrorNote, IconButton, Pill, Segmented, Spinner } from "@mini/kit";
+import { clipChoice, clipOps } from "./clip";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type ThreadView } from "./feedback";
-import { FILLS, type Doc, type DocOp, type Fill, type Shape, type ShapeId } from "./model";
+import { FILLS, isBox, isConnector, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
 import type { Draft } from "./useVersions";
 import {
-  FILL_LABEL, KIND_LABEL, NUMBER_FIELDS, fieldValue, isFill, numberPatch, patchOps, shapeName, shared, textPatch,
-  type NumberField,
+  FILL_LABEL, KIND_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
+  type NumberField, type ShapePatch,
 } from "./review";
 
 const explain = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -38,12 +39,16 @@ export interface ReviewPanelProps {
   children?: ComponentChildren;
 }
 
+/** What a frame shows of what it holds (clip.ts): `on` is `BoxShape.clip`. */
+const CLIP_CHOICES: { value: "off" | "on"; label: string }[] = [{ value: "off", label: "Show all" }, { value: "on", label: "Clip to frame" }];
+
 type CommentDraft = { text: string; pending: boolean; problem?: string };
 const emptyComment: CommentDraft = { text: "", pending: false };
 
 export function ReviewPanel(p: ReviewPanelProps) {
   const shapes = p.selection.map((id) => p.doc.get(id)).filter((s): s is Shape => !!s);
   const one = shapes.length === 1 ? shapes[0] : undefined;
+  const lines = shapes.filter(isConnector);
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
   // An open inspector keeps private drafts only for its current room and author.
@@ -51,7 +56,9 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const [, redrawDrafts] = useState(0);
   const draftKey = JSON.stringify([p.frame, oneId]);
   useEffect(() => setProblem(null), [p.selection.join(",")]);
-  const write = (patch: Partial<Shape>) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const boxes = shapes.filter(isBox);
+  const write = (patch: ShapePatch) => { setProblem(null); p.onWrite(patchOps(p.doc, p.selection, patch)); };
+  const clips = clipChoice(p.doc, p.selection);
   const title = one ? shapeName(one) : shapes.length ? `${shapes.length} shapes` : "Inspect";
 
   return (
@@ -64,13 +71,14 @@ export function ReviewPanel(p: ReviewPanelProps) {
       <div class="chat-log review-body">
         {!shapes.length && <p class="chat-note">Select a shape to edit it here and see the comments pinned to it.</p>}
         {p.readOnly && shapes.length > 0 && <p class="chat-note" role="note">You can look but not edit: your access to this canvas is view only.</p>}
-        {one && one.kind === "text" && (
-          <Section title="Text">
+        {one && one.kind !== "frame" && (
+          <Section title={one.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={`${oneId}:${one.text ?? ""}`} value={one.text ?? ""} disabled={p.readOnly}
               onCommit={(t) => { const r = textPatch(t); if ("problem" in r) setProblem(r.problem); else write(r.patch); }} />
           </Section>
         )}
-        {one && oneId && (
+        {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
+        {one && oneId && isBox(one) && (
           <Section title="Position and size">
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
@@ -81,9 +89,16 @@ export function ReviewPanel(p: ReviewPanelProps) {
             {one.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
           </Section>
         )}
+        {clips !== undefined && !p.readOnly && (
+          <Section title="Frame">
+            <Segmented label={clips === "mixed" ? "Contents, mixed" : "Contents"} items={CLIP_CHOICES} value={clips}
+              onChange={(choice) => { if (choice !== "mixed") { setProblem(null); p.onWrite(clipOps(p.doc, p.selection, choice === "on")); } }} />
+            <p class="review-hint">Clipped, what reaches past the frame's edge is not drawn and cannot be clicked on the board. It is still listed in Layers.</p>
+          </Section>
+        )}
         {shapes.length > 0 && (
           <Section title="Colours">
-            <FillPick label="Fill" value={shared(shapes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />
+            {boxes.length > 0 && <FillPick label="Fill" value={shared(boxes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />}
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
           </Section>
         )}
@@ -157,6 +172,24 @@ function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string):
           else if (now !== p.value) p.onCommit(now);
         }} />
     </label>
+  );
+}
+
+const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
+const HEADS: { value: Head; label: string }[] = [{ value: "none", label: "None" }, { value: "arrow", label: "Arrow" }];
+
+/** The selected connectors' settings: how the line is drawn (for all of them), and for one connector how it runs and what each end is drawn with. */
+function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: ShapePatch): void }) {
+  const set = (patch: ShapePatch) => { if (!p.disabled) p.onWrite(patch); };
+  const one = p.lines.length === 1 ? p.lines[0] : undefined;
+  const style = lineChoice(p.lines);
+  return (
+    <Section title="Line">
+      {one && <Segmented label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
+      {one && <Segmented label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
+      {one && <Segmented label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
+      <Segmented label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
+    </Section>
   );
 }
 

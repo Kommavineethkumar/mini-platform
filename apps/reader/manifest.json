@@ -104,6 +104,10 @@
         "type": "object"
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Removes {path} and its place from your recent PDFs; the file itself is never touched"
+      },
       "handler": "worker"
     },
     {
@@ -191,6 +195,10 @@
         "type": "object"
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Saves reading preferences for every PDF; a Reader already open keeps its look until it opens again"
+      },
       "handler": "worker"
     },
     {
@@ -231,6 +239,10 @@
         "type": "object"
       },
       "sideEffect": "none",
+      "preview": {
+        "kind": "text",
+        "template": "Opens {path} in the Reader at page {page}, or where you left off; the PDF open now is put away with its place kept"
+      },
       "handler": "ui"
     },
     {
@@ -326,6 +338,10 @@
         "type": "object"
       },
       "sideEffect": "none",
+      "preview": {
+        "kind": "text",
+        "template": "Searches the open PDF for {query}, ignoring case and accents, and lists the matches without moving"
+      },
       "handler": "ui"
     },
     {
@@ -398,6 +414,10 @@
         "type": "object"
       },
       "sideEffect": "none",
+      "preview": {
+        "kind": "text",
+        "template": "Scrolls the open PDF to page {page}, or to the passage {blockId}; a page past the end stops at the last one"
+      },
       "handler": "ui"
     },
     {
@@ -437,6 +457,10 @@
         "type": "object"
       },
       "sideEffect": "none",
+      "preview": {
+        "kind": "text",
+        "template": "Switches between the pages and the text-only reading view, and keeps that view for every PDF"
+      },
       "handler": "ui"
     }
   ],

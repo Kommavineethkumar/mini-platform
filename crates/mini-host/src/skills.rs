@@ -18,7 +18,7 @@
 
 use crate::apps;
 use crate::state::S;
-use mini_contract::{Context, ErrorCode, MiniError, MiniResult};
+use mini_contract::{Actor, Context, ErrorCode, InstalledApp, MiniError, MiniResult};
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -59,7 +59,7 @@ impl Skill {
     }
 }
 
-fn valid_name(n: &str) -> bool {
+pub(crate) fn valid_name(n: &str) -> bool {
     let b = n.as_bytes();
     !b.is_empty()
         && b.len() <= MAX_NAME
@@ -67,7 +67,7 @@ fn valid_name(n: &str) -> bool {
         && b.iter().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'-' | b'_'))
 }
 
-fn one_line(s: &str, max: usize) -> String {
+pub(crate) fn one_line(s: &str, max: usize) -> String {
     let flat = s.split_whitespace().collect::<Vec<_>>().join(" ");
     flat.chars().take(max).collect()
 }
@@ -327,6 +327,131 @@ pub fn read_json(state: &S, ctx: &Context, id: &str) -> MiniResult<Value> {
     }
 }
 
+/// One save at a time: the name and count checks and the write happen under this lock.
+static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Who may use `skills.write` (CONTRACT § 3.9): the first-party Agent app's own window (the same test as the
+/// `skillsForResume` op, so a run, an external agent or any other app is refused whatever it declares), on this
+/// computer (`remote` is a call that came in over a remote session), in a context with no organisation.
+pub(crate) fn check_caller_context(app: &InstalledApp, actor: &Actor, ctx: &Context, remote: bool) -> MiniResult<()> {
+    if app.id != "dev.mini.agent" || !apps::is_first_party(app)
+        || !matches!(actor, Actor::App { app_id } if app_id == &app.id)
+    {
+        return Err(MiniError::forbidden("Only Mini Agent can save a skill."));
+    }
+    if remote {
+        return Err(MiniError::forbidden("A skill can only be saved on the computer itself.").with_detail(json!({ "reason": "remote_session" })));
+    }
+    if ctx.org.is_some() {
+        return Err(MiniError::forbidden("A skill can only be saved from your personal workspace.").with_detail(json!({ "reason": "org_context" })));
+    }
+    Ok(())
+}
+
+/// A real folder with nothing in it: what a save that was cut short leaves behind. It holds no skill, so its name is free.
+fn is_empty_dir(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+}
+
+fn name_taken() -> MiniError {
+    MiniError::new(ErrorCode::Conflict, "You already have a skill with that name. Choose another name.").with_detail(json!({ "reason": "name_taken" }))
+}
+
+/// A description the reader gives back unchanged: one line, and plain text that needs no quoting in the file header.
+fn plain_description(description: &str) -> MiniResult<String> {
+    if description.chars().any(char::is_control) {
+        return Err(MiniError::invalid("The description must be one line."));
+    }
+    let d = one_line(description, usize::MAX);
+    if d.is_empty() {
+        return Err(MiniError::invalid("The description is empty."));
+    }
+    if d.chars().count() > MAX_DESCRIPTION {
+        return Err(MiniError::invalid(format!("The description must be at most {MAX_DESCRIPTION} characters.")));
+    }
+    let quoted = |c: char| matches!(c, '"' | '\'');
+    let bad_start = |c: char| matches!(c, '[' | '{' | '&' | '*' | '!' | '|' | '>' | '@' | '%' | '-' | '?' | ',' | '`' | '#');
+    if d.starts_with(quoted) || d.ends_with(quoted) || d.starts_with(bad_start) || d.contains(": ") || d.contains(" #") {
+        return Err(MiniError::invalid(
+            "The description must be plain text: no quotes at the ends, no \": \" or \" #\", and not starting with a symbol.",
+        ));
+    }
+    Ok(d)
+}
+
+/// Create `<profile>/skills/<name>/SKILL.md` (never overwriting) and return the saved skill as the list shows it.
+/// The caller has already been checked ([`check_caller_context`]); `ctx` is the context whose app and team skills a
+/// name must not clash with.
+pub(crate) fn save(state: &S, ctx: &Context, name: &str, description: &str, body: &str) -> MiniResult<Value> {
+    if !valid_name(name) {
+        return Err(MiniError::invalid(format!(
+            "A skill name uses lowercase letters, digits, - and _, starts with a letter or digit, and has at most {MAX_NAME} characters."
+        )));
+    }
+    let description = plain_description(description)?;
+    let body = body.trim();
+    if body.is_empty() {
+        return Err(MiniError::invalid("The skill has no instructions."));
+    }
+    let text = format!("---\nname: {name}\ndescription: {description}\n---\n\n{body}\n");
+    if text.len() as u64 > MAX_FILE_BYTES {
+        return Err(MiniError::invalid(format!("A skill can be at most {} KB.", MAX_FILE_BYTES / 1024)));
+    }
+
+    let _lock = WRITE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = state.profile.join("skills");
+    match std::fs::symlink_metadata(&root) {
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => {
+            return Err(MiniError::invalid("Your skills folder is a link or not a folder, so Mini will not write to it.")
+                .with_detail(json!({ "reason": "skills_folder" })));
+        }
+        Ok(_) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(&root).map_err(|e| MiniError::internal(format!("Could not create the skills folder: {e}")))?;
+        }
+        Err(e) => return Err(MiniError::internal(format!("Could not read the skills folder: {e}"))),
+    }
+    // what the reader would list, and every folder name taken without regard to case
+    let folder_taken = std::fs::read_dir(&root)
+        .map_err(|e| MiniError::internal(format!("Could not read the skills folder: {e}")))?
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().to_ascii_lowercase() == name && !is_empty_dir(&e.path()));
+    if folder_taken || collect(state, ctx)?.iter().any(|s| s.name == name) {
+        return Err(name_taken());
+    }
+    if scan_root(&root, &root, "profile").len() >= MAX_PER_SOURCE {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("You already have {MAX_PER_SOURCE} skills. Remove one to save another."))
+            .with_detail(json!({ "reason": "limit_reached" })));
+    }
+
+    let dir = root.join(name);
+    match std::fs::create_dir(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && is_empty_dir(&dir) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Err(name_taken()),
+        Err(e) => return Err(MiniError::internal(format!("Could not create the skill folder: {e}"))),
+    }
+    let written = (|| -> MiniResult<Value> {
+        use std::io::Write;
+        let io = |e: std::io::Error| MiniError::internal(format!("Could not write the skill: {e}"));
+        // written beside the skill folder, so a save cut short leaves that folder empty (and its name free)
+        let mut tmp = tempfile::NamedTempFile::new_in(&root).map_err(io)?;
+        tmp.write_all(text.as_bytes()).map_err(io)?;
+        tmp.as_file().sync_all().map_err(io)?;
+        tmp.persist(dir.join("SKILL.md")).map_err(|e| io(e.error))?;
+        let id = format!("profile:{name}");
+        let back = read_json(state, ctx, &id).map_err(|_| MiniError::internal("The saved skill could not be read back."))?;
+        if back["id"] != id.as_str() || back["description"] != description.as_str() || back["body"] != body || back["bytes"] != text.len() {
+            return Err(MiniError::internal("The saved skill did not read back as written."));
+        }
+        Ok(json!({ "id": id, "name": name, "description": description, "source": "profile", "bytes": text.len() }))
+    })();
+    if written.is_err() {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    written
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -464,3 +589,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "skills_write_tests.rs"]
+mod write_tests;

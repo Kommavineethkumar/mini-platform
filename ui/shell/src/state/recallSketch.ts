@@ -8,10 +8,10 @@
 //
 // Nothing new is recorded and nothing leaves the device: a result only opens that one view again, beside the pane you are
 // in (state/layoutRecallStore.ts `openRecalledThing`, with Undo). Pure: the sketch form (frame/RecallSketch.tsx) calls it.
-import { whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
+import { recallChoices, whenWindow, type RecallEntry, type RecallRecord, type RecallView, type RecallWhenChip } from "./layoutRecall";
 import { SIDE_WORDS, WANT_WORDS, readBesideQuery, sideFit, sideOf, thingLabel, viewPlace, type BesideSide } from "./recallBeside";
-import { FILLER, FUZZY_MIN, bestFacet, describeWhen, timeFit, titlePhrase, viewFacets, viewsOf, wordFit, type TimeSpec } from "./recallMatch";
-import { readWho, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
+import { FILLER, FUZZY_MIN, bestFacet, describeWhen, paramFacets, timeFit, titleFacet, titlePhrase, viewFacets, viewsOf, wordFit, type Facet, type TimeSpec } from "./recallMatch";
+import { readWho, whoChoices, whoFit, whoLabel, whoMiss, whoOf, whoPhrase, type WhoClue } from "./recallWho";
 
 type AppName = (appId: string, recorded: string) => string;
 const keepName: AppName = (_a, r) => r;
@@ -56,18 +56,23 @@ export interface Sketch {
   when?: SketchWhen;
   /** Who put it on screen: the person ("me") or the app that sent or handed it over (state/recallWho.ts). */
   who?: WhoClue;
+  /**
+   * Words the person remembers from the thing's name ("budget", "q3"), read against its kept title (only with "Keep titles
+   * too" on), its kept file name or its site. Never page text.
+   */
+  name?: readonly string[];
   /** The clues marked sure (`sketchKey` values); every other placed clue is a maybe. */
   sure?: readonly string[];
 }
 export const emptySketch: Sketch = { thing: 0, near: [] };
 
 /** The key a clue's level is kept under. */
-export const sketchKey = { near: (cell: SketchCell) => `near:${cell}`, kind: "kind", when: "when", who: "who", place: "place" } as const;
+export const sketchKey = { near: (cell: SketchCell) => `near:${cell}`, kind: "kind", when: "when", who: "who", place: "place", name: "name" } as const;
 export const sketchLevel = (s: Sketch, key: string): "sure" | "maybe" => (s.sure?.includes(key) ? "sure" : "maybe");
 
 /** The clue keys the sketch holds (the place of the thing counts only beside another clue). */
 export function sketchKeys(s: Sketch): string[] {
-  return [...(s.kind ? [sketchKey.kind] : []), ...s.near.map((n) => sketchKey.near(n.cell)), ...(s.when ? [sketchKey.when] : []), ...(s.who ? [sketchKey.who] : [])];
+  return [...(s.kind ? [sketchKey.kind] : []), ...(s.name?.length ? [sketchKey.name] : []), ...s.near.map((n) => sketchKey.near(n.cell)), ...(s.when ? [sketchKey.when] : []), ...(s.who ? [sketchKey.who] : [])];
 }
 /** Does the sketch say anything to search by? The thing's place alone does not. */
 export const sketchHasClue = (s: Sketch): boolean => sketchKeys(s).length > 0;
@@ -122,6 +127,56 @@ export function setWho(s: Sketch, who: WhoClue | undefined): Sketch {
   const { who: _w, ...rest } = s;
   return pruneSure(who ? { ...rest, who } : rest);
 }
+/** Set the words of the thing's name (none takes the clue off). How sure it was is kept while words stay. */
+export function setName(s: Sketch, words: readonly string[] | undefined): Sketch {
+  const { name: _n, ...rest } = s;
+  return pruneSure(words?.length ? { ...rest, name: [...words] } : rest);
+}
+/** The most name words a sketch keeps. */
+export const NAME_WORDS_MAX = 6;
+/** Typed name words as the sketch keeps them: lower case, no joining words, no one-letter words, each once, at most six. */
+export function nameWords(text: string): string[] {
+  const ws = text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !FILLER.has(w));
+  return [...new Set(ws)].slice(0, NAME_WORDS_MAX);
+}
+/** How the sketch says name words: “budget q3”. */
+export const namePhrase = (words: readonly string[]): string => `“${words.join(" ")}”`;
+
+/**
+ * What a view's name can be found by: its kept title, and its kept file name or site (not the generic "a PDF" or "a
+ * table" a file's kind adds, and never an app id the host stamped as a sender).
+ */
+function nameFacets(v: RecallView): Facet[] {
+  const { from: _f, intent: _i, ...params } = v.params ?? {};
+  const t = titleFacet(v, 0);
+  return [...(t ? [t] : []), ...paramFacets({ ...v, params }, 0).filter((f) => !/^an? /.test(f.phrase) && f.phrase !== "code")];
+}
+/** The best a typed word fits any word of the facets, counted only from `wordFit` 0.75 (a typo or a beginning). */
+function nameWordFit(w: string, fs: readonly Facet[]): number {
+  let best = 0;
+  for (const f of fs) for (const x of f.words) best = Math.max(best, wordFit(w, x));
+  return best >= 0.75 ? best : 0;
+}
+/** How well a view's kept name holds the words: their mean fit, with the words found and missed. */
+export function nameFit(v: RecallView, words: readonly string[]): { fit: number; found: string[]; missed: string[] } {
+  const fs = nameFacets(v);
+  const found: string[] = [], missed: string[] = [];
+  let sum = 0;
+  for (const w of words) {
+    const f = nameWordFit(w, fs);
+    if (f > 0) { found.push(w); sum += f; } else missed.push(w);
+  }
+  return { fit: words.length ? sum / words.length : 0, found, missed };
+}
+/**
+ * Whether a typed word could be part of a kept name somewhere in the record: a word in some view's kept title, file name
+ * or site. Typed words that fit nothing kept are never made a name clue, so they cannot empty the list.
+ */
+export function keptNameFits(r: RecallRecord): (w: string) => boolean {
+  const fs = r.entries.flatMap((e) => viewsOf(e).flatMap((v) => nameFacets(v)));
+  return (w) => nameWordFit(w, fs) > 0;
+}
+
 /** A "Roughly when" chip as a window, read at `now`. */
 export function whenChip(chip: RecallWhenChip, label: string, now: number): SketchWhen {
   const [from, to] = whenWindow(chip, now);
@@ -263,6 +318,14 @@ export function sketchRecall(r: RecallRecord, s: Sketch, now: number, o: { limit
         if (f >= 1) (sure.has(sketchKey.kind) ? sureFits : fits).push(lower(label));
         else misses.push(`not ${lower(label)}`);
       }
+      if (s.name?.length) {
+        const nf = nameFit(v, s.name);
+        const isSure = sure.has(sketchKey.name);
+        if (isSure && nf.missed.length) continue;
+        sum += nf.fit; weight += 1;
+        if (nf.found.length) (isSure ? sureFits : fits).push(`${namePhrase(nf.found)} in its name`);
+        if (nf.missed.length) misses.push(`no ${namePhrase(nf.missed)} in its name`);
+      }
       const used = new Set<number>([a]);
       for (const n of s.near) {
         const want = sketchSide(s.thing, n.cell);
@@ -339,6 +402,7 @@ export function sketchLine(h: Pick<SketchHit, "reason" | "sure" | "misses">): st
 export function sketchClueName(s: Sketch, key: string, appName: (appId: string) => string = (id) => id): string {
   if (key === sketchKey.kind) return SKETCH_KINDS.find((k) => k.id === s.kind)?.label ?? "";
   if (key === sketchKey.when) return s.when?.label ?? "";
+  if (key === sketchKey.name) return s.name?.length ? `${namePhrase(s.name)} in its name` : "";
   // An id given back as its own name is an app that is not installed: whoLabel names it by its id's last part.
   if (key === sketchKey.who) return s.who ? whoLabel(s.who, (id) => { const n = appName(id); return n === id ? "" : n; }) : "";
   const n = s.near.find((x) => sketchKey.near(x.cell) === key);
@@ -351,17 +415,42 @@ export function loosenSketchClue(s: Sketch, key: string): Sketch {
   if (key === sketchKey.kind) return setKind(s, undefined);
   if (key === sketchKey.when) return setWhen(s, undefined);
   if (key === sketchKey.who) return setWho(s, undefined);
+  if (key === sketchKey.name) return setName(s, undefined);
   const cell = Number(key.slice("near:".length)) as SketchCell;
   return clearCell(s, cell);
 }
 
-/** A loosening: a sure clue made a maybe, a placed kept thing widened to any view of its app ("app"), or a clue taken off. */
-export interface SketchLoosening { key: string; to: "maybe" | "app" | "drop"; sketch: Sketch; back: number }
-const LOOSER: Record<SketchLoosening["to"], number> = { maybe: 0, app: 1, drop: 2 };
+/** The sketch with one word taken out of the name ("budget q4" becomes "budget"); how sure the name was is kept. */
+export function dropNameWord(s: Sketch, word: string): Sketch {
+  return setName(s, (s.name ?? []).filter((w) => w !== word));
+}
+
+/**
+ * The one word of a name of two words or more whose taking out brings the most things back, keeping the rest of the name
+ * at its level (a sure name stays sure of the words left). On a tie, the word typed last. Null when no single word does.
+ */
+export function nameWordLoosening(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): { word: string; sketch: Sketch; back: number } | null {
+  const words = s.name ?? [];
+  if (words.length < 2) return null;
+  let best: { word: string; sketch: Sketch; back: number } | null = null;
+  for (const word of words) {
+    const sketch = dropNameWord(s, word);
+    const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
+    if (back && (!best || back >= best.back)) best = { word, sketch, back };
+  }
+  return best;
+}
+
+/**
+ * A loosening: one word taken out of a name of several words ("word", the rest kept at its level), a sure clue made a
+ * maybe, a placed kept thing widened to any view of its app ("app"), or a clue taken off.
+ */
+export interface SketchLoosening { key: string; to: "word" | "maybe" | "app" | "drop"; sketch: Sketch; back: number; word?: string }
+const LOOSER: Record<SketchLoosening["to"], number> = { word: 0, maybe: 0, app: 1, drop: 2 };
 /**
  * When nothing is left (every result said "Not it", or the sure clues leave nothing): the one clue whose loosening brings
- * the most things back, a sure clue made a maybe before a placed thing is widened to its app, and either before any clue
- * is taken off. Null when no single loosening brings any back.
+ * the most things back, one word out of a name of several or a sure clue made a maybe before a placed thing is widened to
+ * its app, and any of these before a clue is taken off. Null when no single loosening brings any back.
  */
 export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): SketchLoosening | null {
   let best: SketchLoosening | null = null;
@@ -370,16 +459,64 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
     // A placed kept thing can first be widened to any view of its app, keeping its side.
     const cell = key.startsWith("near:") ? (Number(key.slice("near:".length)) as SketchCell) : undefined;
     const placed = cell !== undefined && s.near.some((n) => n.cell === cell && n.place);
-    const tries: SketchLoosening["to"][] = [...(sketchLevel(s, key) === "sure" ? ["maybe" as const] : []), ...(placed ? ["app" as const] : []), "drop"];
+    // A name of several words first loses only the one word that brings the most back, the rest kept as sure as it was:
+    // one word misremembered should not cost the words the person is sure of.
+    const several = key === sketchKey.name && (s.name?.length ?? 0) > 1;
+    const tries: SketchLoosening["to"][] = [...(several ? ["word" as const] : []), ...(sketchLevel(s, key) === "sure" ? ["maybe" as const] : []), ...(placed ? ["app" as const] : []), "drop"];
     for (const to of tries) {
-      const sketch = to === "maybe" ? setSketchLevel(s, key, "maybe")
-        : to === "app" && cell !== undefined ? widenNear(setSketchLevel(s, key, "maybe"), cell)
-        : loosenSketchClue(setSketchLevel(s, key, "maybe"), key);
-      const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
-      if (!back) continue;
-      if (!best || LOOSER[to] < LOOSER[best.to] || (best.to === to && back > best.back)) best = { key, to, sketch, back };
+      let found: SketchLoosening | null = null;
+      if (to === "word") {
+        const w = nameWordLoosening(r, s, now, o);
+        if (w) found = { key, to, sketch: w.sketch, back: w.back, word: w.word };
+      } else {
+        const sketch = to === "maybe" ? setSketchLevel(s, key, "maybe")
+          : to === "app" && cell !== undefined ? widenNear(setSketchLevel(s, key, "maybe"), cell)
+          : loosenSketchClue(setSketchLevel(s, key, "maybe"), key);
+        const back = sketchRecall(r, sketch, now, { ...o, limit: 50 }).length;
+        if (back) found = { key, to, sketch, back };
+      }
+      if (!found) continue;
+      if (!best || LOOSER[to] < LOOSER[best.to] || (LOOSER[to] === LOOSER[best.to] && found.back > best.back)) best = found;
       break;
     }
+  }
+  return best;
+}
+
+/** How many things a sketch is asked for when counting what a loosening adds: more than the record could ever fit. */
+const NOT_IT_WIDE = 1000;
+/**
+ * After "Not it", while things are still left (command.html#recall: "Not it loosens your weakest clue instead of starting
+ * over"; "a wrong guess teaches Mini which clue to relax"): the one sure clue whose loosening adds the most things that do
+ * not fit the sketch now, so the person can widen the search from the clues they set instead of starting over. A sure
+ * name of several words first loses one word, the rest kept sure; any other sure clue is made a maybe. A maybe only ranks,
+ * so it is never offered here, and nothing is ever taken off or widened to an app this way. `back` counts only things
+ * that are new to the list: ones already fitting, and ones said "Not it", are not counted. Null when no sure clue adds any.
+ * It only offers; the sketch changes on the person's press (frame/RecallSketch.tsx).
+ */
+export function notItLoosening(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): SketchLoosening | null {
+  const sureKeys = sketchKeys(s).filter((k) => sketchLevel(s, k) === "sure");
+  if (!sureKeys.length) return null;
+  const wide = { ...o, limit: NOT_IT_WIDE };
+  const fitting = new Set(sketchRecall(r, s, now, wide).map((h) => h.key));
+  const added = (sketch: Sketch) => sketchRecall(r, sketch, now, wide).filter((h) => !fitting.has(h.key)).length;
+  let best: SketchLoosening | null = null;
+  for (const key of sureKeys) {
+    let found: SketchLoosening | null = null;
+    if (key === sketchKey.name && (s.name?.length ?? 0) > 1) {
+      for (const word of s.name ?? []) {
+        const sketch = dropNameWord(s, word);
+        const back = added(sketch);
+        // On a tie, the word typed last, as when nothing is left (`nameWordLoosening`).
+        if (back && (!found || back >= found.back)) found = { key, to: "word", sketch, back, word };
+      }
+    }
+    if (!found) {
+      const sketch = setSketchLevel(s, key, "maybe");
+      const back = added(sketch);
+      if (back) found = { key, to: "maybe", sketch, back };
+    }
+    if (found && (!best || found.back > best.back)) best = found;
   }
   return best;
 }
@@ -398,8 +535,12 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
  *
  * A kept thing (`places`, from `sketchPlaces`): when the neighbour's words name a kept title, file or site by a word its
  * app's name does not have ("next to the Atlas notes", "left of q3-report"), that one thing is placed, not just its app.
+ *
+ * Words of its name (`nameFits`, from `keptNameFits`): the thing's words that are not a kind, not an app's name and fit
+ * some kept title, file name or site ("the budget table next to notes") become the name clue. A how-sure word marks the
+ * part it stands by: "definitely the budget table" is sure of the name, "the budget definitely table" of the kind.
  */
-export function sketchFromQuery(query: string, apps: readonly { id: string; name: string }[], now: number, senders: readonly { id: string; name: string }[] = [], places: readonly SketchPlaceChoice[] = []): Sketch | null {
+export function sketchFromQuery(query: string, apps: readonly { id: string; name: string }[], now: number, senders: readonly { id: string; name: string }[] = [], places: readonly SketchPlaceChoice[] = [], nameFits?: (w: string) => boolean): Sketch | null {
   const typedWho = senders.length ? readWho(query, senders) : null;
   const whoOnly = (): Sketch | null => {
     if (!typedWho) return null;
@@ -407,22 +548,28 @@ export function sketchFromQuery(query: string, apps: readonly { id: string; name
     const kind = SKETCH_KINDS.find((k) => words.some((w) => k.words.includes(w)))?.id;
     return { thing: 0, near: [], ...(kind ? { kind } : {}), who: typedWho.who, ...(typedWho.sure ? { sure: [sketchKey.who] } : {}) };
   };
-  const read = readBesideQuery(typedWho ? typedWho.rest : query, now);
+  const isKind = (w: string) => SKETCH_KINDS.some((k) => k.words.includes(w));
+  const isApp = (w: string) => apps.some((x) => wordsIn(x.name).some((n) => wordFit(w, n) >= 0.8));
+  const isName = (w: string) => !!nameFits && !isKind(w) && !isApp(w) && w.length > 1 && nameFits(w);
+  const read = readBesideQuery(typedWho ? typedWho.rest : query, now, undefined, (w) => (isName(w) ? "name" : "kind"));
   if (!read) return whoOnly();
   const { clue, time, levels } = read;
+  const parts = read.parts ?? new Map<string, "sure" | "maybe">();
   const kept = placeFromWords(clue.near, places, apps);
   const app = kept ? { id: kept.appId } : apps.map((x) => ({ x, fit: Math.max(0, ...clue.near.map((w) => Math.max(...x.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean).map((n) => wordFit(w, n)), 0))) }))
     .filter((y) => y.fit >= 0.75).sort((p, q) => q.fit - p.fit)[0]?.x;
   if (!app) return whoOnly();
   const [thing, cell]: [SketchCell, SketchCell] = clue.side === "right" ? [1, 0] : clue.side === "below" ? [SKETCH_DOCK, 0] : clue.side === "above" ? [0, SKETCH_DOCK] : [0, 1];
   const kind = SKETCH_KINDS.find((k) => clue.thing.some((w) => k.words.includes(w)))?.id;
+  const name = [...new Set(clue.thing.filter(isName))].slice(0, NAME_WORDS_MAX);
   const sure = [
-    ...(kind && levels.get("thing") === "sure" ? [sketchKey.kind] : []),
+    ...(kind && parts.get("kind") === "sure" ? [sketchKey.kind] : []),
+    ...(name.length && parts.get("name") === "sure" ? [sketchKey.name] : []),
     ...(clue.side !== "beside" && levels.get("near") === "sure" ? [sketchKey.near(cell)] : []),
     ...(time && levels.get("time") === "sure" ? [sketchKey.when] : []),
     ...(typedWho?.sure ? [sketchKey.who] : []),
   ];
-  return { thing, near: [{ cell, appId: app.id, ...(kept ? { place: kept.place } : {}) }], ...(kind ? { kind } : {}), ...(time ? { when: { ...time } } : {}), ...(typedWho ? { who: typedWho.who } : {}), ...(sure.length ? { sure } : {}) };
+  return { thing, near: [{ cell, appId: app.id, ...(kept ? { place: kept.place } : {}) }], ...(kind ? { kind } : {}), ...(name.length ? { name } : {}), ...(time ? { when: { ...time } } : {}), ...(typedWho ? { who: typedWho.who } : {}), ...(sure.length ? { sure } : {}) };
 }
 
 const wordsIn = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -444,4 +591,46 @@ function placeFromWords(near: readonly string[], places: readonly SketchPlaceCho
     if (n && (!best || n > best.n)) best = { p, n };
   }
   return best?.p;
+}
+
+/** What a typed search is read against when it starts a sketch: the apps, who put things on screen, kept things and kept name words. */
+export interface SketchSeedChoices {
+  apps: { id: string; name: string }[];
+  senders: { id: string; name: string }[];
+  places: SketchPlaceChoice[];
+  nameFits: (w: string) => boolean;
+}
+/** The choices a sketch reads a typed search with, from the record alone (frame/RecallSketch.tsx and the palette share them). */
+export function sketchSeedChoices(r: RecallRecord, appName: AppName = keepName): SketchSeedChoices {
+  const apps = recallChoices(r, appName).apps;
+  const senderName = (id: string) => apps.find((a) => a.id === id)?.name ?? appName(id, "");
+  return {
+    apps,
+    senders: whoChoices(r.entries).map((id) => ({ id, name: senderName(id) })),
+    places: sketchPlaces(r, appName, Number.POSITIVE_INFINITY),
+    nameFits: keptNameFits(r),
+  };
+}
+/** The sketch a typed search starts, exactly as the sketch itself starts it (`sketchFromQuery`). Null when it starts none. */
+export function seedSketch(r: RecallRecord, query: string, now: number, appName: AppName = keepName, c: SketchSeedChoices = sketchSeedChoices(r, appName)): Sketch | null {
+  return sketchFromQuery(query, c.apps, now, c.senders, c.places, c.nameFits);
+}
+
+/** The one word the sketch would offer to take out of a sure name typed in the search, with the name and how many come back. */
+export interface TypedWordLoosening { word: string; name: readonly string[]; back: number }
+/**
+ * For the palette's loosen row: when a typed search starts a sketch whose sure name of several words leaves nothing, and
+ * the sketch's own loosen line would offer to take one word out (`weakestSketchClue` "word"), that word. The row then names
+ * the same word the sketch offers ("Take “pricing” out of the name?"), instead of the whole thing. Nothing is loosened here;
+ * only the person's press in the sketch takes the word out. Null in every other case.
+ */
+export function typedWordLoosening(r: RecallRecord, query: string, now: number, o: { appName?: AppName } = {}): TypedWordLoosening | null {
+  if (!r.entries.length) return null;
+  const appName = o.appName ?? keepName;
+  const s = seedSketch(r, query, now, appName);
+  if (!s || (s.name?.length ?? 0) < 2 || sketchLevel(s, sketchKey.name) !== "sure") return null;
+  if (sketchRecall(r, s, now, { appName, limit: 1 }).length) return null;
+  const l = weakestSketchClue(r, s, now, { appName });
+  if (l?.to !== "word" || !l.word || !s.name) return null;
+  return { word: l.word, name: s.name, back: l.back };
 }

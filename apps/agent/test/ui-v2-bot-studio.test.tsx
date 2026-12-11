@@ -115,7 +115,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(root.querySelectorAll(".bs-bot .bs-dot.ok")).toHaveLength(2);
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.getAttribute("data-tpl"))).toEqual(ALL_BLUEPRINTS.map((b) => b.id));
     expect([...root.querySelectorAll(".bs-tpl")].map((b) => b.textContent)).toEqual(["Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest", "Code Reviewer", "PR & Test Watchdog", "Docs Maintainer", "Custom Bot"]);
-    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity"]);
+    expect(tabs().map((t) => t.textContent)).toEqual(["Profile", "Behaviour", "Automation", "Test", "Activity", "Memory"]);
     expect(tabs()[0]!.getAttribute("aria-selected")).toBe("true");
     expect(panel("overview").hidden).toBe(false);
     // Profile is who the bot is; its numbers are under Activity.
@@ -154,7 +154,7 @@ describe("Bot Studio v2: master-detail shell", () => {
     expect(made).toEqual({ ...identity, look: { seed: expect.any(String) } });
     // the face in the preview is the one the bot is saved with
     expect(previewHue).toBe(String(botLook(made?.look?.seed ?? "").hue));
-    expect(tabs()).toHaveLength(5);
+    expect(tabs()).toHaveLength(6);
   });
 
   it("The bot's header opens Bot Studio from its menu; Edit profile opens the same Studio on the Builder", async () => {
@@ -486,7 +486,9 @@ describe("agent.css", () => {
     const used = [...new Set([...css.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!))];
     // A property the sheet declares for itself (the hero card's glass, the artwork palette) is as defined as the kit's.
     const own = (v: string) => new RegExp(`${v}\\s*:`).test(css);
-    expect(used.filter((v) => !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
+    // A look variable (--c-*) is emitted by the shell and the SDK, not declared in the kit; each is read with a fallback (tools/check-look-adoption.mjs).
+    const look = (v: string) => v.startsWith("--c-");
+    expect(used.filter((v) => !look(v) && !tokens.includes(`${v}:`) && !tokens.includes(`${v} :`) && !own(v))).toEqual([]);
   });
 });
 

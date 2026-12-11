@@ -58,7 +58,7 @@ const assert = require('node:assert/strict');
         report();
         return () => document.removeEventListener('visibilitychange', report);
       }
-      export const mini = { theme:'light', get visible() { return shown && !document.hidden; }, settings:{renderer:'dom'}, view:{slot:'pane'}, ready:async()=>{}, onActive, on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:(name,fn)=>(handlers[name]=fn,()=>{}), updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
+      export const mini = { theme:'light', get visible() { return shown && !document.hidden; }, settings:{renderer:'dom'}, kv:{ get:async()=>undefined, set:async()=>{} }, view:{slot:'pane'}, ready:async()=>{}, onActive, on:(name,fn)=>(handlers[name]=fn,()=>{}), handle:(name,fn)=>(handlers[name]=fn,()=>{}), updateSettings:async()=>{}, wsUrl:()=> 'ws://mock',
         pty:{
           list: async () => {
             window.mock.listCalls++;

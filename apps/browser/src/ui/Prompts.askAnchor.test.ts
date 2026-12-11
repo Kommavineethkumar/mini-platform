@@ -226,7 +226,8 @@ describe("the mark on the page's own button lasts as long as the request, round 
 describe("round fourteen: the mark a yes leaves on the button, and a request held past 65 s", () => {
   const pageScript = (scripts: string[]) => vi.fn(async (s: string) => { scripts.push(s); return s.includes("WANT=") ? element : true; });
   const answer = async (label: string) => { await armed(); await click(label); };
-  const isMark = (s: string) => s.includes("ONCE=") && s.includes("PATHS=");
+  // A yes's mark; round fifty's struck chip after Don't allow is the same script with NO=true.
+  const isMark = (s: string) => s.includes("ONCE=") && s.includes("PATHS=") && !s.includes("NO=true");
   const isClearMark = (s: string) => s.includes("data-mini-ask-mark") && !s.includes("PATHS=");
 
   it("Allow once leaves a mark through the page script, takes the outline down, and the mark goes when the tab navigates", async () => {
@@ -373,7 +374,7 @@ describe("round twenty-nine: the page waits for the answer", () => {
 });
 
 describe("the mark in the address", () => {
-  it("shows what this tab's task allows and opens site information; nothing for a no, another tab, or the switch off", async () => {
+  it("shows what this tab's task allows and opens site information; nothing for another tab or the switch off (a no has its own mark)", async () => {
     const onOpen = vi.fn();
     A.taskAnswers.value = [
       { tabId: "t1", origin: "https://meet.example.com", permission: "camera+microphone", site: "example.com", decision: "allow", at: 1 },
@@ -388,10 +389,10 @@ describe("the mark in the address", () => {
     expect(onOpen).toHaveBeenCalledWith(mark);
     // Stopping it in site information takes the mark away.
     await act(() => { A.forgetTaskAnswer("t1", "https://meet.example.com", "camera+microphone"); });
-    expect(root.querySelector(".ask-mark")).toBeNull();
+    expect(root.querySelector(".ask-mark:not([data-own-no])")).toBeNull();
     A.noteTaskAnswer(tab(), "https://meet.example.com", "camera", "allow");
     await tick();
-    expect(root.querySelector(".ask-mark")).not.toBeNull();
+    expect(root.querySelector(".ask-mark:not([data-own-no])")).not.toBeNull();
     await act(() => { settings.value = { ...DEFAULT_SETTINGS }; });
     expect(root.querySelector(".ask-mark")).toBeNull();
   });

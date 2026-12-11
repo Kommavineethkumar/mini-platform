@@ -39,7 +39,7 @@ export interface ReviewPanelProps {
   onClose: () => void;
   draftKv?: DraftKv;
   draftWorkspace?: string;
-  isDraftScopeCurrent?: (account: string, workspace: string) => boolean;
+  isDraftScopeCurrent?: (account: string, workspace: string | undefined) => boolean;
 }
 
 type OpenDraft = Draft & { savedId?: string };
@@ -147,9 +147,19 @@ function ReviewPane(p: ReviewPanelProps) {
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
   const submitting = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
-    if (submitting.current) return;
+    if (closed.current || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -370,11 +380,11 @@ function ReviewPane(p: ReviewPanelProps) {
           e.stopPropagation();
           return;
         }
-        if (!e.repeat) p.onClose();
+        if (!e.repeat) close();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
@@ -572,6 +582,7 @@ function Share(p: ReviewPanelProps & { local: NonNullable<ReviewPanelProps["loca
   const send = () => p.run(async () => {
     const reviewedTitle = currentTitle.current.trim();
     if (reviewedDestination !== destinationRevision.current || (!existing && !reviewedTitle)) return;
+    if (p.isDraftScopeCurrent?.(p.client.account, p.draftWorkspace) === false) return;
     const body = uploadBody(plan, bytes, p.local.texts);
     const view = existing ? await p.client.revise(existing.id, existing.latestRevision, body) : await p.client.share(project, reviewedTitle, body);
     p.onChanged(view);

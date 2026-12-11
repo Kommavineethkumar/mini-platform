@@ -9,7 +9,7 @@ it("sizes Portal buttons to the vision with named properties, not bare literals"
   const rule = css.match(/\.portal-page \.btn:not\(\.sm\):not\(\.lg\)\s*\{([^}]*)\}/)?.[1] ?? "";
   expect(rule).toContain("min-height: var(--hit-lg)");
   expect(rule).toContain("border: var(--bw) solid var(--hair2)");
-  expect(rule).toContain("border-radius: var(--pt-btn-radius)");
+  expect(rule).toContain("border-radius: var(--c-btn-r, var(--pt-btn-radius))");
   expect(rule).toContain("font-weight: var(--pt-btn-weight)");
 });
 

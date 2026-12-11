@@ -395,7 +395,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // The shell shows Team board's icon and name; the live title is the view in use (where the board lives is in the head).
   const viewTitle = VIEW_TITLES[view];
-  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Team board"); } catch { /* not hosted */ } }, [viewTitle]);
+  useEffect(() => { try { mini.ui?.setTitle?.(viewTitle, "Board"); } catch { /* not hosted */ } }, [viewTitle]);
 
   const meId = me?.id ?? "";
   const can = data?.can ?? { write: false, delete: false, columns: false };
@@ -875,20 +875,26 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const empty = !!data && tasks.length === 0 && adding === null;
   const embedded = inShell();
   const headSub = personal ? <span class="tb-personal"><Pill icon="laptop">Personal board · On this device</Pill></span> : subtitle || (error ? undefined : <Skeleton width={150} height={11} />);
-  const headRight = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const newTask = can.write ? <Button kind="primary" icon="plus" onClick={() => startAdding(firstAddColumn)}>New task</Button> : data ? <Pill icon="lock">View only</Pill> : undefined;
+  const headRight = (
+    <>
+      <IconButton icon="mail" label="Open the inbox" onClick={() => mini.ui.openView({ view: "inbox" })} />
+      {newTask}
+    </>
+  );
 
   return (
     <div class={`tb mini-root${embedded ? " embedded" : ""}`}>
       <div class="tb-head" data-mini-region="header" data-mini-region-label="Header">
         {embedded ? (
           <div class="tb-head-row">
-            <h1 class="sr-only">Team board</h1>
+            <h1 class="sr-only">Board</h1>
             {data && <Badge>{tasks.length}</Badge>}
             <span class="tb-head-sub muted">{headSub}</span>
             {headRight}
           </div>
         ) : (
-          <PageHead icon="kanban" title="Team board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
+          <PageHead icon="kanban" title="Board" count={data ? tasks.length : undefined} sub={headSub} right={headRight} />
         )}
         {!personal && <><BoardCollaboration room={presenceRoom} onOpen={setOpenId} /><BoardMentions account={ctx.account??""} org={bare(ctx.org)} onOpen={setOpenId}/></>}
         {!!pendingChecks.length && data && (
@@ -953,7 +959,17 @@ export function Board({ ctx }: { ctx: Ctx }) {
             <Icon name="search" size={13} />
             <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
-              onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); if (query) setQuery(""); else (e.target as HTMLInputElement).blur(); } }} />
+              onKeyDown={(e) => {
+                if (e.key !== "Escape") return;
+                e.stopPropagation();
+                if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+                e.preventDefault();
+                if (e.repeat) return;
+                if (e.currentTarget.value) {
+                  e.currentTarget.value = "";
+                  setQuery("");
+                } else e.currentTarget.blur();
+              }} />
             {query && <IconButton icon="x" label="Clear search" size={12} onClick={() => { setQuery(""); searchRef.current?.focus(); }} />}
           </span>
           <ChipGroup label="Quick filters">

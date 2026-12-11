@@ -9,6 +9,7 @@ import { render } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { ICONS } from "../icons";
+import { stripHooks } from "../testing/lookHooks";
 import { Chip, ChipGroup, type ChipTone } from "./chip";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -265,7 +266,8 @@ describe("ChipGroup", () => {
 });
 
 describe("chip.css", () => {
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  // The look's hooks read as their fallbacks, so every shape check below holds with or without them.
+  const code = stripHooks(css.replace(/\/\*[\s\S]*?\*\//g, ""));
   const decls = [...code.matchAll(/([a-z-]+)\s*:\s*([^;{}]+);/g)].map(([, p, v]) => [p, v.trim()] as const);
 
   it("has no colour literal: no hex, rgb/hsl/oklch or named colour outside the forced-colours system colours", () => {
@@ -287,7 +289,7 @@ describe("chip.css", () => {
   });
 
   it("only uses tokens that tokens.css declares", () => {
-    const used = new Set([...code.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]));
+    const used = new Set([...code.matchAll(/var\((--[a-z0-9-]+)\)/g)].map((m) => m[1]).filter((t) => !t.startsWith("--c-"))); // --c-* are the look's own variables, declared nowhere in the kit
     const missing = [...used].filter((t) => !tokens.includes(`${t}:`));
     expect(missing).toEqual([]);
   });

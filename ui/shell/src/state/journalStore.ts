@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { announce } from "./announce";
 import {
   KEEP_LADDER, asItWasPlan, clearJournal, entryColumns, dissolve, draft, draftAgain, emptyJournal, keepEntry, noteText, notThis, parseJournal, parsePrefs, redoPane, sameArrangement, serializeJournal,
-  setKeepAll, setKeepFor, snapshotOf, tapeMomentFor, undoNotThis, unkeepEntry, type AsItWasPlan, type JournalEntry, type JournalPrefs, type JournalState, type KeepDays,
+  setKeepAll, setKeepFor, snapshotOf, tapeMomentFor, undoNotThis, unkeepEntry, type AsItWasPlan, type JournalEntry, type JournalPane, type JournalPrefs, type JournalState, type KeepDays,
 } from "./journal";
 import { addressLabel, momentToSaved, type TapeMoment } from "./deskTape";
 import { tapeRecord } from "./deskTapeStore";
@@ -277,6 +277,14 @@ export function redoEntry(id: string): boolean {
   const ok = p.app === CORE ? (openCore(p.view), true) : openView({ appId: p.app, viewId: p.view }) !== null;
   if (ok) toast(`Opened ${p.appName} again.`, { icon: "check" });
   return ok;
+}
+
+/** Everything: open one plain row, its address when it has one (the Browser for a Browser pane), else its app's view. */
+export function openJournalPane(p: JournalPane): boolean {
+  if (p.address) return openUrl(p.address, p.app === BROWSER_APP ? p.app : undefined);
+  if (p.app !== CORE) return openView({ appId: p.app, viewId: p.view }) !== null;
+  openCore(p.view);
+  return true;
 }
 
 async function copy(text: string): Promise<boolean> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IntentHandler } from "@mini/types";
-import { fitting, pickIndex, rememberedFor, summarize, withDefault } from "./intents";
+import { choiceNoun, defaultKey, fitting, handlerApp, linkChoices, linkKind, opensDirectly, pickIndex, rememberedChoice, rememberedFor, summarize, withDefault } from "./intents";
 import { parseAppMessage } from "./bridgeMsg";
 
 const h = (id: string, extra: Partial<IntentHandler> = {}): IntentHandler => ({ id, intent: "open.url", appId: id.split("/")[0]!, appName: id, title: id, kind: "view", icon: "", ...extra });
@@ -43,5 +43,48 @@ describe("intent chooser logic", () => {
     expect(parse({ mini: 1, type: "intent.send", id: "a1", intent: "Share URL", data: {} })).toBeNull();
     expect(parse({ mini: 1, type: "intent.send", id: "a1", intent: "share.url", data: "x" })).toBeNull();
     expect(parse({ mini: 1, type: "intent.send", id: "a1", intent: "share.text", data: { text: "x".repeat(3 * 1024 * 1024 + 1) } })).toBeNull();
+  });
+});
+
+describe("links from other apps (flow BRW-24)", () => {
+  it("knows the kind of a link by its scheme", () => {
+    expect(linkKind("https://a.example/x")).toBe("web");
+    expect(linkKind("HTTP://a.example")).toBe("web");
+    expect(linkKind("mailto:a@b.example")).toBe("mail");
+    expect(linkKind("file:///tmp/a.md")).toBe("file");
+    expect(linkKind("ftp://a.example")).toBeNull();
+    expect(linkKind(undefined)).toBeNull();
+  });
+  it("remembers a link choice per kind, and other intents per intent", () => {
+    expect(defaultKey("open.url", { url: "https://a.example" })).toBe("open.url:web");
+    expect(defaultKey("open.url", { url: "file:///a" })).toBe("open.url:file");
+    expect(defaultKey("open.url", { url: "gopher://a" })).toBe("open.url");
+    expect(defaultKey("share.url", { url: "https://a.example" })).toBe("share.url");
+    expect(choiceNoun("open.url", { url: "https://a.example" })).toBe("web links");
+    expect(choiceNoun("share.url", { url: "https://a.example" })).toBe("links");
+  });
+  it("uses the kind's choice first, then a choice made for every link before kinds", () => {
+    const list = [h("dev.mini.browser/view:main"), h("dev.mini.preview/view:main")];
+    const web = { url: "https://a.example" };
+    expect(rememberedChoice({ "open.url:web": "dev.mini.preview/view:main", "open.url": "dev.mini.browser/view:main" }, "open.url", web, list)?.id).toBe("dev.mini.preview/view:main");
+    expect(rememberedChoice({ "open.url": "dev.mini.browser/view:main" }, "open.url", web, list)?.id).toBe("dev.mini.browser/view:main");
+    expect(rememberedChoice({ "open.url:file": "dev.mini.preview/view:main" }, "open.url", web, list)).toBeUndefined();
+    expect(rememberedChoice({ "share.url": "dev.mini.browser/view:main" }, "share.url", web, list)?.id).toBe("dev.mini.browser/view:main");
+  });
+  it("opens a link directly when only one app can open it", () => {
+    expect(opensDirectly("open.url", [h("dev.mini.browser/view:main")])).toBe(true);
+    expect(opensDirectly("open.url", [h("a/x"), h("b/y")])).toBe(false);
+    expect(opensDirectly("share.url", [h("a/x")])).toBe(false);
+  });
+  it("lists the remembered link choices for Settings, kinds first", () => {
+    expect(handlerApp("dev.mini.browser/view:main")).toBe("dev.mini.browser");
+    expect(linkChoices({ "open.url": "x/view:main", "open.url:file": "dev.mini.editor/view:main", "open.url:web": "dev.mini.browser/view:main", "share.url": "n/a", "open.url:mail": 3 }))
+      .toEqual([
+        { key: "open.url:web", kind: "web", noun: "web links", handlerId: "dev.mini.browser/view:main", appId: "dev.mini.browser" },
+        { key: "open.url:file", kind: "file", noun: "file links", handlerId: "dev.mini.editor/view:main", appId: "dev.mini.editor" },
+        { key: "open.url", kind: null, noun: "every other link", handlerId: "x/view:main", appId: "x" },
+      ]);
+    expect(linkChoices(null)).toEqual([]);
+    expect(linkChoices([])).toEqual([]);
   });
 });

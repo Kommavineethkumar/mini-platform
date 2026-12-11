@@ -55,11 +55,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-view { display: flex; align-items: center; gap: var(--sp-05); }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-05); }
-.tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--r-sm); color: var(--ink2); }
-.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
-/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper. */
-.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); }
-.tb-layouts .ib[data-on="1"]:active:not(:disabled) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
+.tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
+.tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
+/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper.
+   A look that sets the selected fill replaces the whole value (as on the inactive selected row in sidebar.css), so it shows that fill in all three states. */
+.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 8%)); }
+.tb-layouts .ib[data-on="1"]:active:not(:disabled) { background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 14%)); }
 .tb-layouts .ib:disabled { opacity: var(--op-disabled); }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
 .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-width: 0; }
@@ -115,6 +116,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .isl-run:hover { background: var(--hover) !important; }
 .isl-need { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-lg); background: var(--agent-wash); font-size: calc(12.5px * var(--text-scale)); }
 .isl-need .s { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.isl-need-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
 /* ---------------------------------------------------------------- panes */
 .main { position: absolute; left: var(--sbw); right: 0; top: var(--band-h); bottom: 0; }
@@ -215,7 +217,7 @@ button { -webkit-tap-highlight-color: transparent; }
 /* ---------------------------------------------------------------- palette (S4)
    --pal-top: its top edge, clear of the notch; its height keeps 12 px clear of whatever covers the bottom (the home
    indicator, the on-screen keyboard: --bottom-inset), so the results stay above the keyboard while typing. */
-.pal-scrim { position: fixed; inset: 0; background: var(--scrim-dark); z-index: 60; animation: mini-fade var(--dur-base) var(--ease); }
+.pal-scrim { position: fixed; inset: 0; background: var(--scrim-picker); z-index: var(--z-picker-scrim); animation: mini-fade var(--dur-base) var(--ease); }
 /* Under macOS's window buttons (.shell.traffic) the palette's top keeps 8px below the frame's reservation for them
    (--frame-traffic-top, frames.css; Classic has none of its own, so the buttons' height): at narrow widths the palette
    spans the window and its search icon would otherwise sit under the buttons. */
@@ -231,9 +233,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-list { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-15); }
 .pal-detail { width: 320px; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
 .pal-sec { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-25) var(--sp-25) var(--sp-1); letter-spacing: .01em; }
-.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); min-height: max(40px, var(--hit)); box-sizing: border-box; }
-.pal-item:hover:not([aria-selected="true"]) { background: var(--hover); }
-.pal-item[aria-selected="true"] { background: var(--sel); }
+.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(40px, var(--hit)); box-sizing: border-box; }
+.pal-item:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .pal-item .tl { flex: 1; min-width: 0; }
 .pal-item .tl .a { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-family: var(--mono); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
@@ -245,6 +247,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
 .pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
+.pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-left-out > :first-child { flex: none; margin-top: var(--sp-05); }
 .pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
 .pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }
@@ -372,7 +377,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .shot { flex: none; width: 240px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; background: var(--fill); cursor: zoom-in; scroll-snap-align: start; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block; }
 .shot:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: 2px; }
-.lightbox { position: fixed; inset: 0; z-index: 3000; background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center;
+.lightbox { position: fixed; inset: 0; z-index: var(--z-lightbox); background: rgba(8, 10, 14, .78); display: flex; align-items: center; justify-content: center;
   padding: calc(40px + var(--safe-top)) calc(64px + var(--safe-right)) calc(40px + var(--safe-bottom)) calc(64px + var(--safe-left)); }
 .lightbox figure { margin: 0; max-width: 100%; max-height: 100%; display: flex; flex-direction: column; gap: var(--sp-2); align-items: center; }
 .lightbox img { max-width: min(1100px, 100%); max-height: calc(var(--vvh) - 140px - var(--safe-top) - var(--safe-bottom)); border-radius: var(--r-md); box-shadow: 0 10px 40px rgba(0,0,0,.5); background: var(--ground); }
@@ -406,6 +411,19 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
+/* A phone-width Settings drills down (flow SET-37, pages/settings/index.tsx): the section list alone, full height, each row with
+   a chevron; pick one and the section alone, under a "‹ Settings" back button. The list keeps its search. Wider, the back bar
+   is not drawn and both show, whatever was last picked. */
+.set-back-bar { display: none; }
+@container (max-width: 440px) {
+  .set-back-bar { display: flex; flex: none; padding: var(--sp-2) var(--sp-3) 0; }
+  .set-back { color: var(--accent); }
+  /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
+  .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
+  .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  .set-responsive[data-drill="page"] .set-layout > nav { display: none; }
+  .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+}
 /* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps
    only when its control does not fit beside the title, so a 180px dropdown stays on its row (D-31). */
 @container (max-width: 440px) {
@@ -417,8 +435,8 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .04em; }
-.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--r-md); cursor: default; }
-.set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
+.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+.set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .set-layout > nav .row[aria-current] { color: var(--ink) !important; }
@@ -431,10 +449,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-search-f .inp { height: calc(var(--field-h) - 2px); padding-left: 26px; font-size: var(--field-fs); width: 100%; box-sizing: border-box; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
-.set-hit:hover:not([aria-selected="true"]) { background: var(--hover); }
-.set-hit[aria-selected="true"] { background: var(--sel); }
+.set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
 .set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -647,15 +665,16 @@ body { overscroll-behavior: none; }
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
-.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: default; }
+.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-btn-r, var(--r-sm)); cursor: default; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
 .first-run h2 { margin: 0; font-size: var(--fs-title, 18px); color: var(--ink); }
-.first-run-hint { margin: 0; color: var(--muted); }
-.first-run-choices { display: flex; gap: var(--sp-25); flex-wrap: wrap; justify-content: center; margin-top: var(--sp-2); }
-.first-run-btn { min-width: 120px; min-height: var(--hit, 36px); padding: var(--sp-2) 18px; border-radius: var(--r-lg); border: 1px solid var(--hair2); background: var(--ground); color: var(--ink); font: inherit; cursor: default; }
+.first-run-hint { margin: var(--sp-2) 0 0; color: var(--muted); }
+.first-run-choices { list-style: none; margin: var(--sp-2) 0 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); align-items: stretch; min-width: 220px; }
+.first-run-btn { display: flex; align-items: baseline; gap: var(--sp-3); width: 100%; min-height: var(--hit, 36px); padding: var(--sp-1) var(--sp-3); border-radius: var(--r-lg); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-title, 18px); text-align: left; cursor: default; }
 .first-run-btn:hover { background: var(--sel); }
+.first-run-name { flex: 1; }
 
 /* Toasts clear each frame's own controls (kit .mini-toasts reads --toast-right / --toast-bottom / --toast-width).
    Defaults measured from where each frame keeps controls along the bottom edge; a frame may override them in its folder. */
@@ -725,5 +744,20 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 .phead .ph-ask { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--info-ink); font-size: var(--fs-meta); }
 .phead .ph-ask-dot { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
 .phead .ph-ask-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* SYN-09: a window bound to a remote environment marks each pane "· on studio-mac" with a link glyph. */
+.phead .ph-env { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.phead .ph-env-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.phead .ph-env[data-state="offline"], .phead .ph-env[data-state="revoked"], .phead .ph-env[data-state="mismatch"], .phead .ph-env[data-state="port-in-use"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .phead .ph-ask-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .phead .ph-ask-dot { animation: none; } }
+
+/* Labs Stain outside the approval card (pages/common/StainHint.tsx): a waiting request that carries a value a page showed says
+   so on the toast, the island, a pending list and the menu bar, with the card's hatch (frame/approvalCard.css .ac-stain-mark)
+   as a small mark. One line; a long one ends in an ellipsis. Display only. */
+.stain-hint { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; max-width: 100%; }
+.stain-hint-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stain-hint-mark { flex: none; width: 12px; height: 8px; border-radius: var(--r-2xs);
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, var(--warn) 45%, transparent) 0 2px, transparent 2px 4px);
+  box-shadow: inset 0 0 0 var(--bw) color-mix(in srgb, var(--warn) 55%, transparent); }
+@media (forced-colors: active) { .stain-hint-mark { background: repeating-linear-gradient(-45deg, CanvasText 0 1px, transparent 1px 4px); } }
+.toast-stain, .isl-need-stain, .inbox-stain, .req-row-stain { font-size: var(--fs-sm); color: var(--muted); }

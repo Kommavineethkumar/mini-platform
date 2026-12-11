@@ -29,6 +29,11 @@ const P = await import("./Pages");
 const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
 const { emptyBookmarks } = await import("../core/bookmarks");
+/** `v`, or a failed test when it is missing. */
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v == null) throw new Error(`missing ${what}`);
+  return v;
+};
 
 // ---------------------------------------------------------------- fixtures: real exports, trimmed
 
@@ -181,6 +186,15 @@ const mount = async (privateTab = false) => { await act(() => { render(<P.StartP
 const q = <T extends HTMLElement = HTMLElement>(s: string) => root.querySelector<T>(s);
 const byLabel = (l: string) => root.querySelector<HTMLElement>(`[aria-label="${l}"]`);
 const btn = (text: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
+/** The import preview (ONB-18), drawn on the page's body. */
+const preview = () => document.body.querySelector<HTMLElement>('[role="dialog"]');
+const dlgBtn = (text: string) => [...(preview()?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === text);
+/** Wait for the preview, then press its Import. */
+const importNow = async () => {
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(async () => { must(dlgBtn("Import"), "Import").click(); });
+  await flush();
+};
 const type = async (text: string) => {
   const input = q<HTMLInputElement>('input[aria-label="Search or enter address"]')!;
   await act(() => { input.value = text; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -346,9 +360,37 @@ describe("StartPage", () => {
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await flush();
+    expect(S.bookmarks.value.items).toEqual([]);
+    await importNow();
     expect(S.bookmarks.value.items.length).toBe(4);
     expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work", "Recipes"]);
     await vi.waitFor(() => expect(q('.imp-status[aria-live="polite"]')!.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
+  });
+
+  it("previews the file's folders first: an unticked folder stays out, Cancel imports nothing (ONB-18)", async () => {
+    await mount();
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
+    const pick = async () => {
+      Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+      await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+      await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    };
+    await pick();
+    await act(async () => { must(dlgBtn("Cancel"), "Cancel").click(); });
+    await flush();
+    expect(preview()).toBeNull();
+    expect(q(".imp-status")?.textContent).toBe("Nothing imported");
+    expect(S.bookmarks.value.items).toEqual([]);
+    await pick();
+    const rows = [...must(preview(), "the preview").querySelectorAll(".imp-tree label")].map((l) => l.textContent);
+    expect(rows).toEqual(["Bookmarks bar 3", "Work 2", "Deep 1", "Other bookmarks 1", "Recipes 1"]);
+    const recipes = must([...must(preview(), "the preview").querySelectorAll<HTMLLabelElement>(".imp-tree label")].find((l) => l.textContent?.startsWith("Recipes"))?.querySelector("input"), "the Recipes box");
+    await act(async () => { recipes.click(); });
+    await importNow();
+    expect(preview()).toBeNull();
+    expect(S.bookmarks.value.items.map((b) => b.title)).toEqual(["GitHub", "Linear & Co", "Deep link"]);
+    expect(S.bookmarks.value.folders.map((f) => f.name)).toEqual(["Work"]);
+    expect(q(".imp-status")?.textContent).toBe("Imported 3 bookmarks into 1 new folder");
   });
 
   it("says so when the file holds no bookmarks", async () => {
@@ -486,6 +528,33 @@ describe("StartPage", () => {
     } finally { saving.mockRestore(); }
   });
 
+  it("keeps a bookmark visible while removal is pending and preserves it on refusal", async () => {
+    const saved = { folders: [], items: [{ id: "bookmark", url: "https://fixture.test/stay", title: "Fixture bookmark", folder: null, addedAt: 1 }] };
+    S.bookmarks.value = saved;
+    await mini.kv.set("browser.bookmarks", saved);
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+    let refuse!: (error: Error) => void;
+    const held = new Promise<void>((_, reject) => { refuse = reject; });
+    const write = vi.spyOn(mini.kv, "set").mockReturnValueOnce(held);
+    const remove = () => byLabel("Remove bookmark Fixture bookmark") as HTMLButtonElement | null;
+    try {
+      const savedControl = must(remove(), "Remove bookmark");
+      await act(() => { savedControl.click(); savedControl.click(); });
+      await vi.waitFor(() => expect(write).toHaveBeenCalledTimes(1));
+      expect(remove()?.disabled).toBe(true);
+      expect(S.bookmarks.value).toEqual(saved);
+      await act(async () => { refuse(new Error("Fixture refused the write")); await held.catch(() => {}); });
+      await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("Couldn’t remove the bookmark"));
+      expect(S.bookmarks.value).toEqual(saved);
+      expect(remove()?.disabled).toBe(false);
+
+      await act(() => must(remove(), "Remove bookmark").click());
+      await vi.waitFor(() => expect(remove()).toBeNull());
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(S.bookmarks.value.items).toEqual([]);
+    } finally { refuse(new Error("Cleanup")); void held.catch(() => {}); write.mockRestore(); }
+  });
+
   it("puts Import bookmarks… in the Bookmarks page header", async () => {
     await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
     expect(btn("Import bookmarks…")).toBeTruthy();
@@ -519,12 +588,18 @@ it("finishes the selected bookmarks import before accepting another file", async
     expect(readFirst).toHaveBeenCalledTimes(1);
     expect(readSecond).not.toHaveBeenCalled();
     expect(btn("Import bookmarks…")?.disabled).toBe(true);
-    expect(q(".imp-status")?.textContent).toBe("Importing bookmarks…");
+    expect(q(".imp-status")?.textContent).toBe("Reading the file…");
     expect(S.bookmarks.value.items).toEqual([]);
   } finally { await act(async () => { finish(CHROME); await held; }); }
+  // While the preview waits for an answer, another file is not read either.
+  await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+  await act(() => { pick(second); });
+  expect(readSecond).not.toHaveBeenCalled();
+  await importNow();
   await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
   expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(false);
   await act(() => { pick(second); });
+  await importNow();
   await vi.waitFor(() => expect(S.bookmarks.value.items.some(row => row.url === "https://fixture.test/second")).toBe(true));
   expect(readSecond).toHaveBeenCalledTimes(1);
 });
@@ -544,10 +619,31 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     const file = new File([CHROME], "bookmarks.html");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
     await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
     expect(store.get(key)).toEqual(saved);
     expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
   } finally { spy.mockRestore(); }
+});
+
+it("reports bookmarks already saved by another view without rewriting them", async () => {
+  await mount();
+  const url = "https://fixture.test/saved";
+  const saved = { folders: [], items: [{ id: "other-view", url, title: "Already saved", folder: null, addedAt: 1 }] };
+  store.set("browser.bookmarks", saved);
+  expect(S.bookmarks.value.items).toEqual([]);
+  const write = vi.spyOn(mini.kv, "set");
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const file = new File([`<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="${url}">Import title</A></DL>`], "bookmarks.html");
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
+    await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Those bookmarks are already here"));
+    expect(write.mock.calls.filter(([key]) => key === "browser.bookmarks")).toEqual([]);
+    expect(store.get("browser.bookmarks")).toEqual(saved);
+    expect(S.bookmarks.value).toEqual(saved);
+  } finally { write.mockRestore(); }
 });
 
 it("merges an import with a bookmark saved after the first storage read", async () => {
@@ -566,9 +662,10 @@ it("merges an import with a bookmark saved after the first storage read", async 
   });
   try {
     await mount();
-    const input = q<HTMLInputElement>('input[type="file"]')!;
+    const input = must(q<HTMLInputElement>('input[type="file"]'), "the file input");
     Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
     await vi.waitFor(() => expect(q(".imp-status")?.textContent).toBe("Imported 4 bookmarks into 2 new folders"));
     expect(S.bookmarks.value.items).toHaveLength(5);
     expect(S.bookmarks.value.items).toContainEqual(concurrent.items[0]);
@@ -599,4 +696,85 @@ it("does not move a bookmark into a folder another view already deleted", async 
   await choose(other.id);
   await vi.waitFor(() => expect(store.get(key)).toEqual({ folders:[other], items:[{ ...bookmark, folder: other.id }] }));
   expect(q('[role="alert"]')).toBeNull();
+});
+
+describe("BRW-17: rename and search in the Bookmarks manager", () => {
+  const key = "browser.bookmarks";
+  const saved = () => store.get(key) as { items: { title: string }[]; folders: { name: string }[] };
+  const seed = async () => {
+    const saved = {
+      folders: [{ id: "f1", name: "Travel" }, { id: "f2", name: "Work" }],
+      items: [
+        { id: "b1", url: "https://ferry.example/times", title: "Ferry timetable", folder: "f1", addedAt: 1 },
+        { id: "b2", url: "https://docs.example/", title: "Team docs", folder: "f2", addedAt: 2 },
+      ],
+    };
+    S.bookmarks.value = saved;
+    store.set(key, structuredClone(saved));
+    await act(() => { render(<P.BookmarksPage onOpen={onOpen} />, root); });
+  };
+  const key_ = async (el: HTMLElement, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+  const statusText = () => [...root.querySelectorAll('[role="status"]')].map((e) => e.textContent).join(" | ");
+  const typeIn = async (el: HTMLInputElement, text: string) => act(() => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); });
+
+  it("renames a bookmark in place: the name opens selected, Enter saves, Undo puts it back", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    expect(field.value).toBe("Ferry timetable");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Ferry timetable".length]);
+    await typeIn(field, "  Ferries  ");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferries"));
+    expect(q('input[aria-label^="New name"]')).toBeNull();
+    await vi.waitFor(() => expect(statusText()).toContain("Renamed “Ferry timetable” to “Ferries”."));
+    await act(() => must(btn("Undo"), "Undo").click());
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("Ferry timetable"));
+    await vi.waitFor(() => expect(statusText()).not.toContain("Renamed"));
+  });
+
+  it("Escape leaves the name as it was and writes nothing", async () => {
+    await seed();
+    const write = vi.spyOn(mini.kv, "set");
+    try {
+      await act(() => must(byLabel("Rename bookmark Team docs"), "rename").click());
+      const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Team docs"]'), "field");
+      await typeIn(field, "Something else");
+      await key_(field, "Escape");
+      await flush();
+      expect(q('input[aria-label^="New name"]')).toBeNull();
+      expect(write).not.toHaveBeenCalled();
+      expect(btn("Team docsdocs.example")).toBeTruthy();
+    } finally { write.mockRestore(); }
+  });
+
+  it("renames a folder, and refuses a name another folder has", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    let field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "work");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(q('[role="alert"]')?.textContent).toContain("A folder with that name already exists."));
+    expect(saved().folders[0].name).toBe("Travel");
+    await act(() => must(byLabel("Rename folder Travel"), "rename").click());
+    field = must(q<HTMLInputElement>('input[aria-label="New name for folder Travel"]'), "field");
+    await typeIn(field, "Trips");
+    await key_(field, "Enter");
+    await vi.waitFor(() => expect(saved().folders[0].name).toBe("Trips"));
+    expect(byLabel("Delete folder Trips")).toBeTruthy();
+    expect(q('[role="alert"]')).toBeNull();
+    expect(statusText()).toContain("Renamed “Travel” to “Trips”.");
+  });
+
+  it("finds bookmarks by name or address", async () => {
+    await seed();
+    const search = must(q<HTMLInputElement>('input[placeholder="Search bookmarks"]'), "search");
+    await typeIn(search, "ferry");
+    expect(byLabel("Rename bookmark Ferry timetable")).toBeTruthy();
+    expect(byLabel("Rename bookmark Team docs")).toBeNull();
+    await typeIn(search, "docs.example");
+    expect(byLabel("Rename bookmark Team docs")).toBeTruthy();
+    await typeIn(search, "nothing like it");
+    expect(root.textContent).toContain("No matching bookmarks");
+  });
 });

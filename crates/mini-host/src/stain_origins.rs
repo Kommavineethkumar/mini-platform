@@ -6,8 +6,9 @@
 //! international `+` form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or
 //! `4155550132`), its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
 //! and length, kept only as a hash of their digits, see [`card_token`]) and its bank routing numbers (a US ABA routing
-//! number that passes its check or a UK sort code, each only where a label such as "routing number" or "sort code"
-//! introduces it, kept only as a hash of their digits, see [`routing_token`]) with the site they came from, per run.
+//! number that passes its check, nine digits in one or in three groups of three such as `021-000-021`, or a UK sort
+//! code, each only where a label such as "routing number" or "sort code" introduces it, kept only as a hash of their
+//! digits, see [`routing_token`]) with the site they came from, per run.
 //! When the same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher
 //! stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own
 //! check off) still gets the stained card. Addresses, account numbers and card numbers are looked for in every string
@@ -36,7 +37,9 @@
 //! a run (an Agent run resumed under the same run id, or a guest that comes back) keeps what the run read until a day
 //! after it read it; a row past a day is deleted (on the next read or send, and by the ten-minute housekeeping). Rows
 //! are keyed by the run key alone, so a run is matched only against its own app's run (or its own guest's), as in
-//! memory. A bound never hides a token: a site whose content held more addresses than are kept stains any address the
+//! memory; the one way a run takes in another's reads is a follow-up run of the same chat of the same app in the same
+//! workspace, which the app names with `actions.invoke/stainChat` and which only ever marks more (see [`Index::link`]).
+//! A bound never hides a token: a site whose content held more addresses than are kept stains any address the
 //! run sends later, one that held more amounts than are kept stains any amount the run sends later, one that held more
 //! account numbers than are kept any account number, one that held more phone numbers than are kept any phone number,
 //! one that held more card numbers than are kept any card number, one that held more routing numbers than are kept any
@@ -108,8 +111,30 @@ pub struct Origin {
     pub at: i64,
 }
 
-#[derive(Debug, Default)]
+/// The chat a run belongs to, as the app that made the run named it with `actions.invoke/stainChat` ([`link_chat`]): the
+/// app (verified by the host from the caller's token, never named by the caller), the workspace the call ran in (the host's
+/// own context for the call) and the app's own chat id. A run takes in what earlier runs of the same chat of the same app
+/// in the same workspace kept ([`Index::link`]); a chat named by any other app, or in another workspace, is another chat.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Chat {
+    pub app: String,
+    pub space: String,
+    pub id: String,
+}
+
+/// The longest chat id or workspace a link takes.
+pub const MAX_CHAT: usize = 200;
+
+/// A chat id or a workspace a link takes: 1 to [`MAX_CHAT`] characters, none of them a control character, not all spaces.
+pub fn chat_part_ok(s: &str) -> bool {
+    !s.trim().is_empty() && s.chars().count() <= MAX_CHAT && !s.chars().any(char::is_control)
+}
+
+#[derive(Debug, Default, Clone)]
 struct Run {
+    /// The chat the run belongs to, when its app named one ([`Index::link`]); kept in its row so a later run of the chat
+    /// still finds it after a restart.
+    chat: Option<Chat>,
     origins: Vec<Origin>,
     /// Sites whose content held more than the index keeps (too many tokens, too long a link, too much text), and when.
     /// A send by this run that carries any address is then stained from them: what was dropped cannot be told apart.
@@ -171,7 +196,7 @@ impl Run {
     /// [`card_token`], and a routing number as its hash, see [`routing_token`], never their digits).
     fn to_value(&self) -> Value {
         let pairs = |l: &Vec<(String, i64)>| Value::Array(l.iter().map(|(s, at)| serde_json::json!([s, at])).collect());
-        serde_json::json!({
+        let mut row = serde_json::json!({
             "v": 1,
             "last": self.last,
             "origins": self.origins.iter().map(|o| serde_json::json!([o.token, o.source, o.at])).collect::<Vec<_>>(),
@@ -181,7 +206,11 @@ impl Run {
             "phoneOverflow": pairs(&self.phone_overflow),
             "cardOverflow": pairs(&self.card_overflow),
             "routingOverflow": pairs(&self.routing_overflow),
-        })
+        });
+        if let Some(c) = &self.chat {
+            row["chat"] = serde_json::json!([c.app, c.space, c.id]);
+        }
+        row
     }
 
     /// A row read back, checked as strictly as the index keeps it: a token of at most [`MAX_TOKEN`] characters, a site that
@@ -196,6 +225,11 @@ impl Run {
         let at_of = |x: Option<&Value>| x.and_then(Value::as_i64).filter(|at| *at > 0).map(|at| at.min(now));
         let site = |x: Option<&Value>| x.and_then(Value::as_str).filter(|s| mini_contract::card::is_lower_host(s)).map(str::to_string);
         let mut run = Run { last: at_of(v.get("last")).unwrap_or(0), ..Default::default() };
+        // The chat, when the row names one in full ([`Index::absorb`] also checks that its app is the run key's).
+        let part = |i: usize| v.get("chat").and_then(|c| c.get(i)).and_then(Value::as_str).filter(|p| chat_part_ok(p)).map(str::to_string);
+        if let (Some(app), Some(space), Some(id)) = (part(0), part(1), part(2)) {
+            run.chat = Some(Chat { app, space, id });
+        }
         for (field, kind) in [
             ("overflow", Kind::Address),
             ("amountOverflow", Kind::Amount),
@@ -270,7 +304,7 @@ impl Run {
 const KINDS: usize = 6;
 
 /// The six kinds of token, each with its own bounds and its own overflow.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
     /// An email address or a link.
     Address = 0,
@@ -288,6 +322,9 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind, in order.
+    pub const ALL: [Kind; KINDS] = [Kind::Address, Kind::Amount, Kind::Iban, Kind::Phone, Kind::Card, Kind::Routing];
+
     /// The kind of a kept token: an amount has a space in it, an IBAN is upper-case letters and digits only (see
     /// [`is_iban`]), a phone number is digits only with at most a leading `+` (see [`is_phone`]), a card number is `card:`
     /// and a hash (see [`is_card`]), a routing number is `routing:` and a hash (see [`is_routing`]), anything else is an
@@ -515,6 +552,17 @@ pub struct Index {
     dirty: HashSet<String>,
     /// Runs dropped (forgotten after a day, or the one seen longest ago) whose rows are still to be deleted.
     gone: HashSet<String>,
+    /// The key an entry's id is made with ([`Index::kept`]): random, made on first use, never kept in the database. An id
+    /// then says nothing about the token it stands for (a card number's hash among them) to anyone who reads the list.
+    id_key: Option<[u8; 16]>,
+    /// Run key → the chat its app named for it and when ([`Index::link`]), for a run that has kept nothing yet: its first
+    /// read then carries the chat into its row. Forgotten a day after it was named, at most [`MAX_RUNS`].
+    chats: HashMap<String, (Chat, i64)>,
+}
+
+/// Whether `key` is a run of `app` (`agent:<app>:<run id>`).
+fn key_of_app(key: &str, app: &str) -> bool {
+    key.strip_prefix("agent:").and_then(|k| k.strip_prefix(app)).is_some_and(|k| k.starts_with(':'))
 }
 
 impl Index {
@@ -539,11 +587,13 @@ impl Index {
             }
             after > 0
         });
+        self.chats.retain(|_, (_, at)| *at > since);
     }
 
     /// Forget everything (the lab was turned off).
     pub fn clear(&mut self) {
         self.runs.clear();
+        self.chats.clear();
         self.dirty.clear();
         self.gone.clear();
     }
@@ -553,13 +603,22 @@ impl Index {
     fn absorb(&mut self, rows: Vec<(String, Value)>, now: i64) {
         for (key, v) in rows {
             let well_formed = (key.starts_with("agent:") || key.starts_with("external:")) && key.len() <= MAX_STORED_KEY;
-            let run = well_formed.then(|| Run::from_value(&v, now)).flatten();
+            let run = well_formed.then(|| Run::from_value(&v, now)).flatten().map(|mut r| {
+                // A row's chat counts only for the app its key names: no row can join another app's chat.
+                if r.chat.as_ref().is_some_and(|c| !key_of_app(&key, &c.app)) {
+                    r.chat = None;
+                }
+                r
+            });
             let Some(run) = run.filter(|_| !self.gone.contains(&key)) else {
                 self.gone.insert(key);
                 continue;
             };
             match self.runs.get_mut(&key) {
                 Some(mine) => {
+                    if mine.chat.is_none() {
+                        mine.chat = run.chat.clone();
+                    }
                     mine.absorb(run);
                     self.dirty.insert(key);
                 }
@@ -574,6 +633,11 @@ impl Index {
             self.runs.remove(&oldest);
             self.dirty.remove(&oldest);
             self.gone.insert(oldest);
+        }
+        // A run linked to its chat before the rows could be read takes in what they hold for that chat now.
+        let linked: Vec<(String, Chat)> = self.chats.iter().map(|(k, (c, _))| (k.clone(), c.clone())).collect();
+        for (k, c) in linked {
+            self.inherit(&k, c, now);
         }
     }
 
@@ -602,6 +666,9 @@ impl Index {
         self.dirty.insert(key.to_string());
         let run = self.runs.entry(key.to_string()).or_default();
         run.last = now;
+        if run.chat.is_none() {
+            run.chat = self.chats.get(key).map(|(c, _)| c.clone());
+        }
         // Per kind: [addresses, amounts, IBANs, phone numbers, card numbers, routing numbers].
         let mut dropped = [spill.addresses, spill.amounts, spill.ibans, spill.phones, spill.cards, spill.routings];
         let mut held = [0usize; KINDS];
@@ -646,6 +713,61 @@ impl Index {
         if dropped[Kind::Routing as usize] {
             note_overflow(&mut run.routing_overflow, source, now);
         }
+    }
+
+    /// Run `key` belongs to `chat` (the app that made the run named it, [`link_chat`]): it takes in, at once, what every
+    /// other run of that chat (the same app, workspace and chat id) still keeps, each token with its own site and the time
+    /// it was seen, so it is forgotten a day after an earlier run saw it, as there. The bounds hold: what does not fit in the
+    /// run is kept as that kind's overflow from its site, which stains more, never less. The chat goes into the run's row,
+    /// so a later run of the chat finds it after a restart too. `None` takes the run out of its chat: a later run no longer
+    /// takes in what it keeps (what this run took in already stays). How many entries (tokens and overflow sites) the run
+    /// holds now that it did not before.
+    pub fn link(&mut self, key: &str, chat: Option<Chat>, now: i64) -> usize {
+        self.prune(now);
+        let Some(chat) = chat else {
+            self.chats.remove(key);
+            if let Some(run) = self.runs.get_mut(key).filter(|r| r.chat.is_some()) {
+                run.chat = None;
+                self.dirty.insert(key.to_string());
+            }
+            return 0;
+        };
+        if !key_of_app(key, &chat.app) {
+            return 0;
+        }
+        if !self.chats.contains_key(key) && self.chats.len() >= MAX_RUNS {
+            if let Some(oldest) = self.chats.iter().min_by_key(|(_, (_, at))| *at).map(|(k, _)| k.clone()) {
+                self.chats.remove(&oldest);
+            }
+        }
+        self.chats.insert(key.to_string(), (chat.clone(), now));
+        self.inherit(key, chat, now)
+    }
+
+    /// What [`Index::link`] does once the link is noted: run `key` takes in what the other runs of `chat` keep.
+    fn inherit(&mut self, key: &str, chat: Chat, now: i64) -> usize {
+        let earlier: Vec<Run> = self.runs.iter().filter(|(k, r)| k.as_str() != key && key_of_app(k, &chat.app) && r.chat.as_ref() == Some(&chat)).map(|(_, r)| r.clone()).collect();
+        if earlier.is_empty() && !self.runs.contains_key(key) {
+            return 0;
+        }
+        if !self.runs.contains_key(key) && self.runs.len() >= MAX_RUNS {
+            if let Some(oldest) = self.runs.iter().min_by_key(|(_, r)| r.last).map(|(k, _)| k.clone()) {
+                self.runs.remove(&oldest);
+                self.dirty.remove(&oldest);
+                self.gone.insert(oldest);
+            }
+        }
+        self.gone.remove(key);
+        self.dirty.insert(key.to_string());
+        let run = self.runs.entry(key.to_string()).or_default();
+        let before = run.size();
+        run.chat = Some(chat);
+        for mut other in earlier {
+            other.chat = None;
+            run.absorb(other);
+        }
+        run.last = run.last.max(now);
+        run.size().saturating_sub(before)
     }
 
     /// The sites (in the order first seen, deduplicated) whose content gave run `key` any of `tokens`.
@@ -724,6 +846,90 @@ impl Index {
             }
         }
         (out, tokens)
+    }
+
+    fn id_key(&mut self) -> [u8; 16] {
+        *self.id_key.get_or_insert_with(|| {
+            use rand::RngCore;
+            let mut b = [0u8; 16];
+            rand::rng().fill_bytes(&mut b);
+            b
+        })
+    }
+
+    /// What the index keeps, as the person sees it in Settings › Labs › Stain: one entry for each token and site, whatever
+    /// runs read it (seen at the latest time any of them did), and one for each kind and site whose content held more than
+    /// is kept (an overflow, `display: None`). An entry's `overflowed` says whether its site's content held more of its
+    /// kind than is kept. Sorted by site, then the latest seen first. A card or routing number is shown masked only (its
+    /// hash is never listed), and every id is made with a key of this index's own, see [`Index::id_key`].
+    pub fn kept(&mut self, now: i64) -> Vec<Kept> {
+        self.prune(now);
+        let key = self.id_key();
+        let mut tokens: HashMap<(&str, &str), i64> = HashMap::new();
+        let mut spills: HashMap<(Kind, &str), i64> = HashMap::new();
+        for run in self.runs.values() {
+            for o in &run.origins {
+                let at = tokens.entry((o.token.as_str(), o.source.as_str())).or_insert(o.at);
+                *at = (*at).max(o.at);
+            }
+            for k in Kind::ALL {
+                for (site, seen) in run.overflows()[k as usize] {
+                    let at = spills.entry((k, site.as_str())).or_insert(*seen);
+                    *at = (*at).max(*seen);
+                }
+            }
+        }
+        let mut out: Vec<Kept> = tokens
+            .iter()
+            .map(|(&(token, site), &at)| Kept {
+                id: entry_id(&key, token_part(token, site)),
+                kind: value_kind(token),
+                display: Some(kept_shown(token)),
+                site: site.to_string(),
+                seen_at: at,
+                overflowed: spills.contains_key(&(Kind::of(token), site)),
+            })
+            .collect();
+        out.extend(spills.iter().map(|(&(k, site), &at)| Kept {
+            id: entry_id(&key, spill_part(k, site)),
+            kind: kind_value(k),
+            display: None,
+            site: site.to_string(),
+            seen_at: at,
+            overflowed: true,
+        }));
+        out.sort_by(|a, b| a.site.cmp(&b.site).then(b.seen_at.cmp(&a.seen_at)).then(a.display.is_none().cmp(&b.display.is_none())).then_with(|| a.display.cmp(&b.display)));
+        out
+    }
+
+    /// Forget the entry [`Index::kept`] listed as `id`, in every run that kept it: a token from a site, or a site's overflow
+    /// of one kind. A run left with nothing goes. Whether anything was forgotten; the rows to write or delete are marked
+    /// (see [`persist`]).
+    pub fn forget_entry(&mut self, id: &str, now: i64) -> bool {
+        self.prune(now);
+        let key = self.id_key();
+        let mut any = false;
+        for (run_key, run) in self.runs.iter_mut() {
+            let before = run.size();
+            run.origins.retain(|o| entry_id(&key, token_part(&o.token, &o.source)) != id);
+            for k in Kind::ALL {
+                run.overflow_of(k).retain(|(site, _)| entry_id(&key, spill_part(k, site)) != id);
+            }
+            if run.size() < before {
+                any = true;
+                self.dirty.insert(run_key.clone());
+            }
+        }
+        let (dirty, gone) = (&mut self.dirty, &mut self.gone);
+        self.runs.retain(|k, r| {
+            if r.size() > 0 {
+                return true;
+            }
+            dirty.remove(k);
+            gone.insert(k.clone());
+            false
+        });
+        any
     }
 
     /// Everything kept, as (run key, origin): for tests that check the index holds tokens only.
@@ -2275,7 +2481,8 @@ fn routing_glued_after(t: &str, j: usize) -> bool {
 }
 
 /// The US ABA routing number whose digits start at byte `i` of `t` (folded), as `(end, digits)`: a run of exactly nine
-/// digits, never part of a longer run or glued to one ([`routing_glued_before`], [`routing_glued_after`]), that passes
+/// digits, never part of a longer run or glued to one ([`routing_glued_before`], [`routing_glued_after`]), or three groups
+/// of three digits written as [`three_groups_at`] reads them (`021-000-021`, `021 000 021`); either way it passes
 /// [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
 fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
     let b = t.as_bytes();
@@ -2283,30 +2490,33 @@ fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
     while b.get(j).is_some_and(u8::is_ascii_digit) {
         j += 1;
     }
-    if j - i != 9 || routing_glued_before(t, i) || routing_glued_after(t, j) {
-        return None;
+    match j - i {
+        9 if !routing_glued_before(t, i) && !routing_glued_after(t, j) => {
+            let d = &t[i..j];
+            aba_valid(d).then(|| (j, d.to_string()))
+        }
+        3 => three_groups_at(t, i, 3).filter(|(_, d)| aba_valid(d)),
+        _ => None,
     }
-    let d = &t[i..j];
-    aba_valid(d).then(|| (j, d.to_string()))
 }
 
-/// The UK sort code whose digits start at byte `i` of `t` (folded), as `(end, digits)`: three pairs of digits with one
+/// Three groups of exactly `width` digits starting at byte `i` of `t` (folded), as `(end, their digits run together)`: one
 /// separator between them, single hyphens or single spaces (or a no-break or thin space), the same both times
-/// (`20-00-00`, `20 00 00`); never glued to more digits before or after, nor followed by the same separator and another
-/// digit (a fourth group). Its label is checked apart ([`routing_labelled`]).
-fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
+/// (`20-00-00`, `021 000 021`); never glued to more digits before or after ([`routing_glued_before`],
+/// [`routing_glued_after`]), nor followed by the same separator and another digit (a fourth group).
+fn three_groups_at(t: &str, i: usize, width: usize) -> Option<(usize, String)> {
     let b = t.as_bytes();
-    let pair = |j: usize| b.get(j).is_some_and(u8::is_ascii_digit) && b.get(j + 1).is_some_and(u8::is_ascii_digit);
-    if routing_glued_before(t, i) || !pair(i) {
+    let group = |j: usize| (j..j + width).all(|k| b.get(k).is_some_and(u8::is_ascii_digit));
+    if routing_glued_before(t, i) || !group(i) {
         return None;
     }
-    let sep = t[i + 2..].chars().next().filter(|c| *c == '-' || is_gap(*c))?;
+    let sep = t[i + width..].chars().next().filter(|c| *c == '-' || is_gap(*c))?;
     let w = sep.len_utf8();
-    let (p2, p3) = (i + 2 + w, i + 4 + 2 * w);
-    if !pair(p2) || t[p2 + 2..].chars().next() != Some(sep) || !pair(p3) {
+    let (g2, g3) = (i + width + w, i + 2 * (width + w));
+    if !group(g2) || !t[g2 + width..].starts_with(sep) || !group(g3) {
         return None;
     }
-    let end = p3 + 2;
+    let end = g3 + width;
     if routing_glued_after(t, end) {
         return None;
     }
@@ -2314,13 +2524,20 @@ fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
     if rest.next() == Some(sep) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
         return None;
     }
-    let d = format!("{}{}{}", &t[i..i + 2], &t[p2..p2 + 2], &t[p3..p3 + 2]);
-    sort_code_valid(&d).then_some((end, d))
+    Some((end, format!("{}{}{}", &t[i..i + width], &t[g2..g2 + width], &t[g3..g3 + width])))
 }
 
-/// Every routing number of `t` (folded), as its digits, in the order found: a US ABA routing number ([`aba_at`]) that a
-/// routing label introduces, and a UK sort code ([`sort_code_at`]) that a sort code label introduces
-/// ([`routing_labelled`]); except where its digits fall in an amount, an IBAN or a phone number the same text holds. A
+/// The UK sort code whose digits start at byte `i` of `t` (folded), as `(end, digits)`: three pairs of digits with one
+/// separator between them, single hyphens or single spaces (or a no-break or thin space), the same both times
+/// (`20-00-00`, `20 00 00`); never glued to more digits before or after, nor followed by the same separator and another
+/// digit (a fourth group), see [`three_groups_at`]. Its label is checked apart ([`routing_labelled`]).
+fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
+    three_groups_at(t, i, 2).filter(|(_, d)| sort_code_valid(d))
+}
+
+/// Every routing number of `t` (folded), as its digits, in the order found: a US ABA routing number ([`aba_at`]: nine
+/// digits in one, or in three groups of three) that a routing label introduces, and a UK sort code ([`sort_code_at`]) that
+/// a sort code label introduces ([`routing_labelled`], measured to the first group); except where its digits fall in an amount, an IBAN or a phone number the same text holds. A
 /// number with no label near it is never one, so an order number, a zip code or a date is not.
 fn scan_routings(t: &str, mut emit: impl FnMut(String)) {
     let b = t.as_bytes();
@@ -2681,6 +2898,159 @@ pub fn settings_changed(state: &HostState, app_id: &str) {
     if app_id == AGENT_APP && !lab_on(state) {
         forget(state);
     }
+}
+
+// ---------------------------------------------------------------- what the person sees and forgets
+
+/// The most entries [`list`] gives; the rest are counted.
+pub const MAX_LISTED: usize = 2000;
+
+/// One entry the index keeps, as `GET /api/v1/trust/stain-origins` lists it for the person (Settings › Labs › Stain): an
+/// opaque id to forget it by, its kind, how it is shown (`None` for a site's overflow, which names no token), the site
+/// whose content gave it, when a run last saw it there, and whether that site's content held more of its kind than is kept.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kept {
+    pub id: String,
+    pub kind: mini_contract::StainValueKind,
+    pub display: Option<String>,
+    pub site: String,
+    pub seen_at: i64,
+    pub overflowed: bool,
+}
+
+/// What an entry's id is made from: a token and its site.
+fn token_part<'a>(token: &'a str, site: &'a str) -> [&'a str; 3] {
+    ["token", token, site]
+}
+
+/// What an overflow entry's id is made from: its kind and its site.
+fn spill_part(k: Kind, site: &str) -> [&str; 3] {
+    const NAMES: [&str; KINDS] = ["address", "amount", "iban", "phone", "card", "routing"];
+    ["spill", NAMES[k as usize], site]
+}
+
+/// An entry's id: the first 128 bits of the SHA-256 of the index's own key and the entry's parts, in hex.
+fn entry_id(key: &[u8; 16], parts: [&str; 3]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new().chain_update(b"mini.stain-origins.entry.v1\0").chain_update(key);
+    for p in parts {
+        h = h.chain_update((p.len() as u64).to_be_bytes()).chain_update(p.as_bytes());
+    }
+    hex::encode(&h.finalize()[..16])
+}
+
+/// How a kept token is listed: as a stain's listed value shows it ([`cut`]), and a card or routing number masked with no
+/// digit at all, since the index keeps only their hash.
+fn kept_shown(token: &str) -> String {
+    if is_card(token) {
+        "••••".to_string()
+    } else if is_routing(token) {
+        "••••••".to_string()
+    } else {
+        cut(token)
+    }
+}
+
+/// The kind an overflow entry is listed as (an overflow of addresses covers links too, and is listed as `address`).
+fn kind_value(k: Kind) -> mini_contract::StainValueKind {
+    use mini_contract::StainValueKind as K;
+    match k {
+        Kind::Address => K::Address,
+        Kind::Amount => K::Amount,
+        Kind::Iban => K::Iban,
+        Kind::Phone => K::Phone,
+        Kind::Card => K::Card,
+        Kind::Routing => K::Routing,
+    }
+}
+
+fn lab_off() -> mini_contract::MiniError {
+    mini_contract::MiniError::not_found("No such route.")
+}
+
+/// What the index keeps, read back from the database first: at most [`MAX_LISTED`] entries (see [`Index::kept`]) and how
+/// many more there are. `not_found` with the lab off, as for every route of the lab.
+pub fn list(state: &HostState) -> mini_contract::MiniResult<(Vec<Kept>, usize)> {
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    if !lab_on(state) {
+        return Err(lab_off());
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    if !ix.loaded {
+        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+    }
+    let mut out = ix.kept(now);
+    persist(state, &mut ix);
+    let more = out.len().saturating_sub(MAX_LISTED);
+    out.truncate(MAX_LISTED);
+    Ok((out, more))
+}
+
+/// Forget one entry [`list`] gave (`Some(id)`), in every run that kept it, or everything (`None`), and write the database to
+/// match: the runs it changed are written again, a run left with nothing and, for everything, every row are deleted (a
+/// write or delete that fails is tried again with the next change and by the housekeeping, see [`persist`]). How many
+/// listed entries went. `not_found` with the lab off, and for an id that names nothing kept (`reason: "not_kept"`).
+pub fn forget_kept(state: &HostState, id: Option<&str>) -> mini_contract::MiniResult<usize> {
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    if !lab_on(state) {
+        return Err(lab_off());
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    let Some(id) = id else {
+        // Read first, so the count covers what the database held; forgetting all needs no read (every row is deleted).
+        let n = if ix.loaded { ix.kept(now).len() } else { 0 };
+        forget_locked(state, &mut ix);
+        return Ok(n);
+    };
+    if !ix.loaded {
+        // A forget before the rows were read back would be undone when they are.
+        return Err(mini_contract::MiniError::internal("Mini could not read what Stain kept. Try again."));
+    }
+    if !ix.forget_entry(id, now) {
+        return Err(mini_contract::MiniError::not_found("Stain keeps nothing by that id.").with_detail(serde_json::json!({ "reason": "not_kept" })));
+    }
+    persist(state, &mut ix);
+    Ok(1)
+}
+
+/// `actions.invoke/stainChat {task, chat}`: the app that made agent run `actor` says which of its chats the run belongs to
+/// (`chat`, its own id for it), or that it belongs to none (`None`). The host keeps the link against the run's key, with
+/// the app it verified from the caller's token and the workspace the call ran in, so a run can only ever join a chat of
+/// its own app in its own workspace; the run then starts with what earlier runs of that chat kept ([`Index::link`]). A
+/// link only ever makes the host mark more: nothing a run read itself is dropped, and a run taken out of its chat keeps
+/// what it took in. The caller checks that `actor` is the app's own run (`caps.rs`). `{linked, inherited}`: whether the
+/// link was kept (never with the lab off, or for a workspace too long to keep) and how many entries the run took in.
+pub fn link_chat(state: &HostState, actor: &Actor, space: &str, chat: Option<&str>) -> mini_contract::MiniResult<Value> {
+    let none = serde_json::json!({ "linked": false, "inherited": 0 });
+    let Actor::Agent { app_id, .. } = actor else { return Err(mini_contract::MiniError::forbidden("Only an agent run belongs to a chat.")) };
+    let Some(key) = run_key(actor, None) else { return Ok(none) };
+    if chat.is_some_and(|c| !chat_part_ok(c)) {
+        return Err(mini_contract::MiniError::invalid("chat must be 1 to 200 characters with no control characters.").with_detail(serde_json::json!({ "reason": "bad_chat" })));
+    }
+    if !lab_on(state) {
+        forget(state);
+        return Ok(none);
+    }
+    let chat = match chat {
+        Some(id) if chat_part_ok(space) => Some(Chat { app: app_id.clone(), space: space.to_string(), id: id.to_string() }),
+        Some(_) => return Ok(none),
+        None => None,
+    };
+    let linked = chat.is_some();
+    let mut ix = state.stain_origins.lock().map_err(|_| mini_contract::MiniError::internal("Stain's index is unavailable."))?;
+    // Asked again under the lock, as a read does: a link that raced the lab being turned off writes nothing.
+    if !lab_on(state) {
+        forget_locked(state, &mut ix);
+        return Ok(none);
+    }
+    let now = mini_contract::now_ms();
+    ensure_loaded(state, &mut ix, now);
+    let inherited = ix.link(&key, chat, now);
+    persist(state, &mut ix);
+    Ok(serde_json::json!({ "linked": linked, "inherited": inherited }))
 }
 
 /// A `net.fetch` response an agent run got: its body's tokens, from the host of the URL it ended at.
@@ -4064,6 +4434,14 @@ mod tests {
             ("{\"abaNumber\": \"021000021\"}", "021000021"),
             ("bankRouting=021000021", "021000021"),
             ("Routing: ０２１０００ ０２１".replace(' ', "").as_str(), "021000021"),
+            // a US routing number in three groups of three, with one separator used both times
+            ("Routing 021-000-021", "021000021"),
+            ("Routing 021 000 021", "021000021"),
+            ("ABA: 021 000 021", "021000021"),
+            ("RTN\u{a0}011\u{a0}000\u{a0}015", "011000015"),
+            ("Routing number: 021-000-021.", "021000021"),
+            ("Routing\u{2009}021\u{2009}000\u{2009}021", "021000021"),
+            ("Routing 021\u{202f}000\u{202f}021", "021000021"),
             // a UK sort code, with dashes or spaces
             ("Sort code: 20-00-00, account 12345678", "200000"),
             ("sort code 40 47 84", "404784"),
@@ -4100,8 +4478,21 @@ mod tests {
             "Routing 021000021abc",
             "Routing 9-021000021",
             "Routing 021000021.5",
-            "Routing 021-000-021",
-            "Routing 021 000 021",
+            // a US routing number in groups with no label, mixed or wrong separators, uneven groups, a fourth group,
+            // glued, failing its check, or inside an amount
+            "021-000-021",
+            "Order 021-000-021",
+            "Routing 021-000 021",
+            "Routing 021.000.021",
+            "Routing 021--000--021",
+            "Routing 0210-000-21",
+            "Routing 021-000-021-5",
+            "Routing 021 000 021 123",
+            "Routing 9-021-000-021",
+            "Routing x021-000-021",
+            "Routing 021-000-021abc",
+            "Routing 021-000-022",
+            "Routing fee €021 000 021",
             // a label that is part of another word
             "database 021000021",
             "abacus 021000021",
@@ -4187,6 +4578,12 @@ mod tests {
         ] {
             assert_eq!(found3(st, &run("r"), Some("r"), &input), vec!["news.example"], "{input}");
         }
+        // A page that writes it in groups stains it however the call writes it, where a label or a field says what it is.
+        note_action_output(st, &run("g"), Some("g"), &page("ACH routing: 021-000-021", &[]));
+        for input in [json!({ "routing": "021000021" }), json!({ "text": "routing 021000021" }), json!({ "text": "ABA 021 000 021" })] {
+            assert_eq!(found3(st, &run("g"), Some("g"), &input), vec!["news.example"], "{input}");
+        }
+        assert!(found3(st, &run("g"), Some("g"), &json!({ "text": "send to 021-000-021" })).is_empty(), "no label");
         for input in [
             json!({ "routing": "011000015" }),
             json!({ "routing": "021000022" }),
@@ -4494,6 +4891,118 @@ mod tests {
         assert_eq!((f.sites, f.values.len(), f.more), (vec!["flood.example".to_string()], 0, 0));
     }
 
+    /// The person's list (Settings › Labs › Stain): one entry per token and site whatever runs read it, each site's overflow
+    /// as its own entry, a card or routing number with no digit and no hash, ids that name no token, sorted by site.
+    #[test]
+    fn the_list_names_each_token_and_site_once_masks_cards_and_routings_and_lists_overflows() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let card = card_token("4242424242424242");
+        let routing = routing_token("021000021");
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string(), "EUR 22.00".to_string(), card.clone()], now - 5_000);
+        ix.record("agent:a:r2", "news.example", &["tips@news.example".to_string()], now - 1_000);
+        ix.record("agent:a:r2", "bank.example", &[routing.clone(), "+442079460958".to_string()], now - 2_000);
+        ix.record_from("agent:a:r3", "flood.example", &["https://flood.example/a".to_string()], Spill { addresses: true, ..Default::default() }, now - 3_000);
+        let kept = ix.kept(now);
+        assert_eq!(kept.len(), 7, "{kept:?}");
+        let shown: Vec<(String, Option<&str>, &str, bool)> =
+            kept.iter().map(|k| (serde_json::to_value(k.kind).unwrap().as_str().unwrap().to_string(), k.display.as_deref(), k.site.as_str(), k.overflowed)).collect();
+        assert_eq!(
+            shown,
+            vec![
+                ("phone".to_string(), Some("+442079460958"), "bank.example", false),
+                ("routing".to_string(), Some("••••••"), "bank.example", false),
+                ("link".to_string(), Some("https://flood.example/a"), "flood.example", true),
+                ("address".to_string(), None, "flood.example", true),
+                ("address".to_string(), Some("tips@news.example"), "news.example", false),
+                ("amount".to_string(), Some("EUR 22.00"), "news.example", false),
+                ("card".to_string(), Some("••••"), "news.example", false),
+            ]
+        );
+        // seen at the latest time any run saw it
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap();
+        assert_eq!(tips.seen_at, now - 1_000);
+        // nothing listed is a hash or a card's digits, and ids are stable, distinct and name nothing
+        let body = serde_json::to_string(&kept).unwrap();
+        for word in [card.as_str(), routing.as_str(), "card:", "routing:", "4242", "021000021"] {
+            assert!(!body.contains(word), "{word} in {body}");
+        }
+        let ids: HashSet<&str> = kept.iter().map(|k| k.id.as_str()).collect();
+        assert_eq!(ids.len(), kept.len());
+        assert!(kept.iter().all(|k| k.id.len() == 32 && !card.contains(&k.id)));
+        assert_eq!(ix.kept(now).iter().map(|k| k.id.clone()).collect::<Vec<_>>(), kept.iter().map(|k| k.id.clone()).collect::<Vec<_>>(), "stable");
+        assert_ne!(Index::default().kept(now), kept, "another index makes other ids");
+        // past a day, nothing is listed
+        assert!(ix.kept(now + TTL_MS).is_empty());
+    }
+
+    /// Forgetting one entry takes it out of every run that kept it, and only it; a run left with nothing goes; an overflow
+    /// forgotten stops staining every value of its kind; an id that names nothing forgets nothing.
+    #[test]
+    fn forgetting_one_entry_takes_it_from_every_run_and_nothing_else() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string(), "EUR 22.00".to_string()], now);
+        ix.record("agent:a:r2", "news.example", &["tips@news.example".to_string()], now);
+        ix.record_from("agent:a:r3", "flood.example", &[], Spill { amounts: true, ..Default::default() }, now);
+        ix.dirty.clear();
+        let id_of = |ix: &mut Index, display: Option<&str>| ix.kept(now).into_iter().find(|k| k.display.as_deref() == display).unwrap().id;
+        let tips = id_of(&mut ix, Some("tips@news.example"));
+        assert!(ix.forget_entry(&tips, now));
+        assert!(ix.dump().iter().all(|(_, o)| o.token != "tips@news.example"));
+        assert_eq!(ix.dump().len(), 1, "the amount stays");
+        assert!(ix.dirty.contains("agent:a:r1") && !ix.runs.contains_key("agent:a:r2") && ix.gone.contains("agent:a:r2"), "r2 had nothing else");
+        assert!(!ix.forget_entry(&tips, now), "already gone");
+        assert!(!ix.forget_entry("0123456789abcdef0123456789abcdef", now));
+        // the overflow stains any amount until it is forgotten
+        let pay = |ix: &mut Index| {
+            let mut w = Wanted::default();
+            w.add_amount(&["EUR".to_string()], "9.00".to_string());
+            ix.matched("agent:a:r3", &w, false, now)
+        };
+        assert_eq!(pay(&mut ix), ["flood.example"]);
+        let spill = id_of(&mut ix, None);
+        assert!(ix.forget_entry(&spill, now));
+        assert!(pay(&mut ix).is_empty());
+        assert!(!ix.runs.contains_key("agent:a:r3"));
+    }
+
+    /// Through the host: the list reads the database first; forgetting one rewrites its run's row and deletes an emptied
+    /// run's row, so a restart does not bring it back; forgetting all deletes every row; with the lab off neither is there.
+    #[test]
+    fn forgetting_persists_across_a_restart_and_the_lab_off_has_no_list() {
+        let (_d, h) = on();
+        let st = &h.state;
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to tips@news.example or pay 4242 4242 4242 4242.", &[]));
+        note_action_output(st, &run("r2"), Some("r2"), &page("Write to tips@news.example.", &[]));
+        restart(st);
+        let (kept, more) = list(st).unwrap();
+        assert_eq!((kept.len(), more), (2, 0), "{kept:?}");
+        let tips = kept.iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id.clone();
+        assert_eq!(forget_kept(st, Some(&tips)).unwrap(), 1);
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1"], "r2's row is deleted");
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:r1").unwrap().unwrap().to_string();
+        assert!(!row.contains("tips@news.example") && row.contains("card:"), "r1's row is written again: {row}");
+        restart(st);
+        let (kept, _) = list(st).unwrap();
+        assert_eq!(kept.iter().map(|k| k.display.as_deref()).collect::<Vec<_>>(), [Some("••••")]);
+        assert!(found3(st, &run("r1"), Some("r1"), &json!({ "to": "tips@news.example" })).is_empty(), "a forgotten address no longer stains");
+        assert_eq!(forget_kept(st, Some(&tips)).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+        // everything
+        note_action_output(st, &run("r3"), Some("r3"), &page("Text +44 20 7946 0958.", &[]));
+        assert_eq!(forget_kept(st, None).unwrap(), 2);
+        assert!(stored_keys(st).is_empty());
+        restart(st);
+        assert!(list(st).unwrap().0.is_empty());
+        // the index still records after forgetting all
+        note_action_output(st, &run("r4"), Some("r4"), &page("Write to new@news.example.", &[]));
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r4"]);
+        lab(st, false);
+        settings_changed(st, AGENT_APP);
+        assert_eq!(list(st).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+        assert_eq!(forget_kept(st, None).unwrap_err().code, mini_contract::ErrorCode::NotFound);
+    }
+
     /// At most eight values are listed, in input order, and the rest counted; a value or path past 120 characters is cut.
     #[test]
     fn at_most_eight_values_are_listed_and_long_ones_are_cut() {
@@ -4521,5 +5030,191 @@ mod tests {
         assert_eq!(f.values[0].at, "[1]");
         let f = found_values(st, &run("r"), Some("r"), &json!("u3@claims.example"), false, None, None);
         assert_eq!(f.values[0].at, "input");
+    }
+
+    // ------------------------------------------------------------ a follow-up run of the same chat
+
+    fn chat(app: &str, space: &str, id: &str) -> Option<Chat> {
+        Some(Chat { app: app.into(), space: space.into(), id: id.into() })
+    }
+
+    fn addr(t: &str) -> Vec<String> {
+        vec![t.to_string()]
+    }
+
+    /// A run linked to a chat starts with what earlier runs of that chat keep, each with its own site; a run of another chat,
+    /// of another app with the same chat id, in another workspace, or of a guest takes in nothing.
+    #[test]
+    fn a_follow_up_run_of_a_chat_starts_with_what_earlier_runs_of_it_kept() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        assert_eq!(ix.link("agent:a:r1", chat("a", "local:ws1", "c1"), now), 0, "nothing earlier");
+        ix.record("agent:a:r1", "news.example", &addr("tips@news.example"), now);
+        assert_eq!(ix.runs["agent:a:r1"].chat, chat("a", "local:ws1", "c1"), "the first read carries the chat into the run");
+        ix.record("agent:a:other", "evil.example", &addr("pay@evil.example"), now);
+        // The follow-up.
+        assert_eq!(ix.link("agent:a:r2", chat("a", "local:ws1", "c1"), now + 10), 1);
+        assert_eq!(ix.sources("agent:a:r2", &addr("tips@news.example"), now + 10), ["news.example"]);
+        assert!(ix.sources("agent:a:r2", &addr("pay@evil.example"), now + 10).is_empty(), "a run of no chat is not taken in");
+        assert_eq!(ix.runs["agent:a:r2"].origins[0].at, now, "the time an earlier run saw it is kept");
+        // Its own reads and the earlier runs' both reach the next one.
+        ix.record("agent:a:r2", "shop.example", &addr("sales@shop.example"), now + 20);
+        assert_eq!(ix.link("agent:a:r3", chat("a", "local:ws1", "c1"), now + 30), 2);
+        assert_eq!(ix.sources("agent:a:r3", &["tips@news.example".into(), "sales@shop.example".into()], now + 30), ["news.example", "shop.example"]);
+        // Another chat, another app naming the same chat, another workspace: nothing.
+        for (key, c) in [
+            ("agent:a:x1", chat("a", "local:ws1", "c2")),
+            ("agent:b:x2", chat("b", "local:ws1", "c1")),
+            ("agent:a:x3", chat("a", "local:ws2", "c1")),
+        ] {
+            assert_eq!(ix.link(key, c, now + 40), 0, "{key}");
+            assert!(ix.sources(key, &addr("tips@news.example"), now + 40).is_empty(), "{key}");
+        }
+        // A link that names another app than the run's own, and a guest's key, are refused.
+        assert_eq!(ix.link("agent:b:x4", chat("a", "local:ws1", "c1"), now + 40), 0);
+        assert_eq!(ix.link("external:g1", chat("a", "local:ws1", "c1"), now + 40), 0);
+        assert_eq!(ix.link("agent:ab:x5", chat("a", "local:ws1", "c1"), now + 40), 0, "an app whose id starts like another's");
+        assert!(!ix.runs.contains_key("agent:b:x4") && !ix.runs.contains_key("external:g1") && !ix.runs.contains_key("agent:ab:x5"));
+        // A run taken out of its chat keeps what it took in, and a later run no longer takes in what it keeps.
+        ix.record("agent:a:r3", "late.example", &addr("late@late.example"), now + 50);
+        assert_eq!(ix.link("agent:a:r3", None, now + 60), 0);
+        assert_eq!(ix.sources("agent:a:r3", &addr("tips@news.example"), now + 60), ["news.example"]);
+        assert_eq!(ix.runs["agent:a:r3"].chat, None);
+        ix.link("agent:a:r4", chat("a", "local:ws1", "c1"), now + 70);
+        assert!(ix.sources("agent:a:r4", &addr("late@late.example"), now + 70).is_empty());
+        assert_eq!(ix.sources("agent:a:r4", &addr("tips@news.example"), now + 70), ["news.example"]);
+        // Linking twice takes in nothing new.
+        assert_eq!(ix.link("agent:a:r4", chat("a", "local:ws1", "c1"), now + 80), 0);
+    }
+
+    /// What does not fit in the follow-up run is kept as that kind's overflow from its site (it marks more, never less), and
+    /// an earlier run's overflow comes along.
+    #[test]
+    fn a_follow_up_run_keeps_the_bounds_and_what_does_not_fit_overflows() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let c = chat("a", "local:ws1", "c1");
+        ix.link("agent:a:r1", c.clone(), now);
+        let prices: Vec<String> = (0..MAX_AMOUNTS_PER_RESPONSE).map(|i| format!("EUR {i}.00")).collect();
+        ix.record("agent:a:r1", "shop.example", &prices, now);
+        ix.record_from("agent:a:r1", "flood.example", &[], Spill { phones: true, ..Default::default() }, now);
+        // The follow-up had already read amounts of its own (a run resumed, then linked) up to near its bound.
+        let own: Vec<String> = (0..MAX_AMOUNTS_PER_RUN - 10).map(|i| format!("USD {i}.00")).collect();
+        for chunk in own.chunks(MAX_AMOUNTS_PER_RESPONSE) {
+            ix.record("agent:a:r2", "mine.example", chunk, now + 1);
+        }
+        assert!(ix.runs["agent:a:r2"].amount_overflow.is_empty());
+        ix.link("agent:a:r2", c, now + 2);
+        let r2 = &ix.runs["agent:a:r2"];
+        assert_eq!(r2.origins.iter().filter(|o| is_amount(&o.token)).count(), MAX_AMOUNTS_PER_RUN, "the run's bound holds");
+        assert_eq!(r2.amount_overflow, vec![("shop.example".to_string(), now)], "what did not fit overflows from its site, as seen then");
+        assert_eq!(r2.phone_overflow, vec![("flood.example".to_string(), now)], "an earlier run's overflow comes along");
+        assert!(r2.overflow.is_empty(), "no other kind overflows");
+        let mut w = Wanted::default();
+        w.add_amount(&["EUR".to_string()], "99999.00".to_string());
+        assert_eq!(ix.matched("agent:a:r2", &w, false, now + 2), ["shop.example"], "any amount is now stained from the site that did not fit");
+    }
+
+    /// What a follow-up run took in is forgotten a day after the earlier run saw it, not a day after the link.
+    #[test]
+    fn what_a_follow_up_run_took_in_is_forgotten_a_day_after_it_was_seen() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let c = chat("a", "local:ws1", "c1");
+        ix.link("agent:a:r1", c.clone(), now);
+        ix.record("agent:a:r1", "news.example", &addr("old@news.example"), now);
+        let later = now + TTL_MS - 1_000;
+        ix.link("agent:a:r2", c.clone(), later);
+        ix.record("agent:a:r2", "shop.example", &addr("new@shop.example"), later);
+        assert_eq!(ix.sources("agent:a:r2", &addr("old@news.example"), later), ["news.example"]);
+        let past = now + TTL_MS + 1;
+        assert!(ix.sources("agent:a:r2", &addr("old@news.example"), past).is_empty(), "past a day from when r1 saw it");
+        assert_eq!(ix.sources("agent:a:r2", &addr("new@shop.example"), past), ["shop.example"], "its own read stays");
+        assert!(!ix.runs.contains_key("agent:a:r1"));
+        // A link noted for a run that read nothing is forgotten after a day too.
+        ix.link("agent:a:r9", c, now);
+        assert!(ix.chats.contains_key("agent:a:r9"));
+        ix.prune(past);
+        assert!(!ix.chats.contains_key("agent:a:r9"));
+    }
+
+    /// Forgetting an entry from the kept-values sheet takes it from every run of the chat, and a later run does not bring
+    /// it back.
+    #[test]
+    fn forgetting_an_entry_takes_it_from_every_run_of_the_chat() {
+        let mut ix = Index::default();
+        let now = 1_796_256_000_000;
+        let c = chat("a", "local:ws1", "c1");
+        ix.link("agent:a:r1", c.clone(), now);
+        ix.record("agent:a:r1", "news.example", &["tips@news.example".to_string(), "EUR 22.00".to_string()], now);
+        ix.link("agent:a:r2", c.clone(), now + 1);
+        assert_eq!(ix.kept(now + 1).len(), 2, "listed once whatever runs keep it");
+        let tips = ix.kept(now + 1).into_iter().find(|k| k.display.as_deref() == Some("tips@news.example")).unwrap().id;
+        assert!(ix.forget_entry(&tips, now + 2));
+        assert!(ix.dump().iter().all(|(_, o)| o.token != "tips@news.example"), "gone from both runs");
+        ix.link("agent:a:r3", c, now + 3);
+        assert!(ix.sources("agent:a:r3", &addr("tips@news.example"), now + 3).is_empty());
+        assert_eq!(ix.dump().iter().filter(|(_, o)| o.token == "EUR 22.00").count(), 3);
+    }
+
+    /// The chat is kept in the run's row and read back with it; a row whose chat names another app than its key is read
+    /// without it, and a malformed chat is dropped.
+    #[test]
+    fn a_runs_chat_is_kept_in_its_row_and_checked_when_read_back() {
+        let now = 1_796_256_000_000;
+        let mut ix = Index::default();
+        ix.link("agent:a:r1", chat("a", "local:ws1", "c1"), now);
+        ix.record("agent:a:r1", "news.example", &addr("tips@news.example"), now);
+        let row = ix.runs["agent:a:r1"].to_value();
+        assert_eq!(row["chat"], json!(["a", "local:ws1", "c1"]));
+        assert_eq!(Run::from_value(&row, now).unwrap().chat, chat("a", "local:ws1", "c1"));
+        for bad in [json!(["a", "local:ws1"]), json!(["a", "", "c1"]), json!(["a", "local:ws1", "c\u{1}"]), json!(["a", "local:ws1", "x".repeat(MAX_CHAT + 1)]), json!("c1")] {
+            let mut r = row.clone();
+            r["chat"] = bad.clone();
+            assert_eq!(Run::from_value(&r, now).unwrap().chat, None, "{bad}");
+        }
+        let mut back = Index::default();
+        back.absorb(vec![("agent:a:r1".into(), row.clone()), ("agent:b:r1".into(), row)], now);
+        assert_eq!(back.runs["agent:a:r1"].chat, chat("a", "local:ws1", "c1"));
+        assert_eq!(back.runs["agent:b:r1"].chat, None, "another app's key cannot carry a's chat");
+        assert_eq!(back.link("agent:b:r2", chat("b", "local:ws1", "c1"), now), 0);
+    }
+
+    /// Through the host: a follow-up run of a chat is stained by what an earlier run of it read, across a restart of Mini;
+    /// a run linked before the rows were read back takes them in once they are; with the lab off nothing is linked.
+    #[test]
+    fn a_follow_up_run_is_stained_by_an_earlier_runs_reads_across_a_restart() {
+        let (_d, h) = on();
+        let st = &h.state;
+        let ws = "local:ws1";
+        assert_eq!(link_chat(st, &run("r1"), ws, Some("c1")).unwrap(), json!({ "linked": true, "inherited": 0 }));
+        note_action_output(st, &run("r1"), Some("r1"), &page("Write to refunds@claims.example", &[]));
+        let row = st.store.kv_get(NS, "agent:dev.test.agent:r1").unwrap().unwrap();
+        assert_eq!(row["chat"], json!(["dev.test.agent", ws, "c1"]));
+        restart(st);
+        assert_eq!(link_chat(st, &run("r2"), ws, Some("c1")).unwrap(), json!({ "linked": true, "inherited": 1 }));
+        assert_eq!(mail(st, &run("r2"), "refunds@claims.example"), ["news.example"], "the follow-up run is stained");
+        assert_eq!(stored_keys(st), ["agent:dev.test.agent:r1", "agent:dev.test.agent:r2"]);
+        // Another chat, another workspace, another app, and a run that named no chat are not.
+        link_chat(st, &run("r3"), ws, Some("c2")).unwrap();
+        link_chat(st, &run("r4"), "local:ws2", Some("c1")).unwrap();
+        let other_app = Actor::Agent { app_id: "dev.other.agent".into(), run_id: "r5".into() };
+        link_chat(st, &other_app, ws, Some("c1")).unwrap();
+        for a in [run("r3"), run("r4"), other_app, run("r6")] {
+            assert!(mail(st, &a, "refunds@claims.example").is_empty(), "{a:?}");
+        }
+        // Only an agent run belongs to a chat; a chat id that is no id is refused.
+        assert_eq!(link_chat(st, &Actor::External { agent_id: "g".into(), name: "G".into() }, ws, Some("c1")).unwrap_err().code, mini_contract::ErrorCode::Forbidden);
+        assert_eq!(link_chat(st, &run("r7"), ws, Some("a\nb")).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
+        // A link made before the rows could be read back takes them in once they are.
+        restart(st);
+        st.stain_origins.lock().unwrap().load_after = i64::MAX;
+        assert_eq!(link_chat(st, &run("r8"), ws, Some("c1")).unwrap()["inherited"], 0);
+        st.stain_origins.lock().unwrap().load_after = 0;
+        assert_eq!(mail(st, &run("r8"), "refunds@claims.example"), ["news.example"]);
+        // Off: nothing is linked or kept.
+        lab(st, false);
+        assert_eq!(link_chat(st, &run("r9"), ws, Some("c1")).unwrap(), json!({ "linked": false, "inherited": 0 }));
+        assert!(stored_keys(st).is_empty() && dump(st).is_empty());
     }
 }

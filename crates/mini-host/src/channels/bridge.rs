@@ -3,22 +3,39 @@
 //!
 //! The security boundary is [`route`]: a connected account runs the agent as the owner (`Actor::User`), so
 //! the allowlist there, checked again in [`answer`] just before the run, is the only barrier. Text from
-//! anyone else never reaches a [`Runner`].
+//! anyone else never reaches a [`Runner`], and a file from anyone else is never fetched.
+//!
+//! Files in: a connected sender's attachments are checked in [`route`] against what the agent takes, on what
+//! the platform declares, then fetched in [`answer`] under the same caps and handed to the agent with the
+//! caption as the prompt. The bytes are held in memory for that one call and nowhere else.
+//!
+//! Files out: the files a run wrote follow its answer into the chat ([`Link::send_files`]), each read through
+//! [`Runner::file`], which confines the path to the Workspace folder, and sent only to the account whose
+//! message started the run. A file that cannot be read or sent is named in one line and waits in Mini.
+//!
+//! Every ask carries a run id made here ([`new_run_id`]) and kept for the chat while the ask is in flight. It
+//! is how `/stop` cancels that run and no other, and how a long run's progress is read for the status message
+//! of a platform that can edit one ([`ChannelAdapter::edits`]).
+//!
+//! Approvals in chat: a request the bridge's own `agent.ask.v1` call was handed back, and a request the run
+//! of that call raises while the chat waits for it ([`Runner::raised`]: its `task` is the run id made here,
+//! matched exactly). The older note follows; it holds for the first kind.
 //!
 //! Approvals in chat: only a request the bridge's own `agent.ask.v1` call was handed back
 //! (`InvokeResponse::Pending`) is offered, because only that one is tied to the chat's message by the host
 //! itself. See [`HostRunner`] for why requests raised inside a run are not.
-use super::adapter::{Batch, BoxFut, ChannelAdapter, ChannelError, Inbound, MAX_RETRY_AFTER};
+use super::adapter::{is_media_type, Attachment, AttachmentKind, Batch, BoxFut, ChannelAdapter, ChannelError, FileOut, Inbound, MAX_RETRY_AFTER};
 use super::pairing::Redeem;
 use super::state::MAX_ACCOUNTS;
 use super::text::{self, MAX_INBOUND_CHARS};
 use super::{lock, rejected, Core, Inner, RunState, Slot, PENDING_TTL_MS};
 use crate::dispatch;
 use crate::state::S;
-use mini_contract::{now_ms, Actor, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, Risk};
+use base64::Engine as _;
+use mini_contract::{now_ms, Actor, ApprovalRequest, Decision, ErrorCode, Event, InvokeRequest, InvokeResponse, MiniError, RequestKind, RequestStatus, Risk};
 use serde_json::{json, Value};
-use std::{collections::VecDeque, future::Future, pin::Pin, sync::Arc, time::Duration};
-use tokio::sync::watch;
+use std::{collections::VecDeque, future::Future, io::Read as _, path::Path, pin::Pin, sync::Arc, time::Duration};
+use tokio::sync::{broadcast, mpsc, watch};
 
 /// At most this many messages of one chat are outstanding (the one being answered included).
 pub const MAX_QUEUE: usize = 5;
@@ -27,7 +44,11 @@ const PRIVATE: &str = "This bot is private. Its owner can connect you from Mini'
 const LOCKED_OUT: &str = "Too many wrong codes. Try again in an hour.";
 const QUEUE_FULL: &str = "Still working on your earlier messages. Send this again in a moment.";
 const TOO_LONG: &str = "That message is too long for me to take in one go.";
-const NO_FILES: &str = "I can't take files or photos here yet. Send it as text.";
+const FILE_UNSUPPORTED: &str = "I can take images (PNG, JPEG, WebP, GIF) and plain text files here. That is another kind of file, so nothing was run.";
+const FILE_TOO_LARGE: &str = "That is too large for me: an image can be up to 4 MB and a text file up to 256 KB, 6 MB in one message. Nothing was run.";
+const TOO_MANY_FILES: &str = "That is too many files for one message: I can take 6. Nothing was run.";
+/// The prompt for a file sent with no caption.
+const NO_CAPTION: &str = "Here is a file.";
 const OFFER: &str = "Reply YES to allow once or NO to deny.";
 const OPEN_MINI: &str = "Mini needs your approval. Open Mini to approve.";
 const HELP: &str = "Send a message and Mini's agent answers it. /new starts a fresh conversation. /stop drops the messages that are waiting.";
@@ -35,6 +56,12 @@ const NEW_CONVERSATION: &str = "Starting a fresh conversation.";
 const NOT_ALLOWED: &str = "Okay. Not allowed.";
 const NOTHING_RUNNING: &str = "Nothing is running.";
 const STOP_WAITING: &str = "Dropped the messages that were waiting.";
+const ALLOWED: &str = "Okay. Allowed once.";
+// Said when the agent took the cancel. A cancel is a flag the run reads at its next step, so the chat is told
+// the run is stopping, not that it has stopped: what it was doing at that moment may still finish.
+const STOPPING: &str = "Stopping. The step it is on may still finish.";
+const STOPPING_DROPPED: &str = "Stopping. The step it is on may still finish. Dropped the messages that were waiting.";
+// Said when the agent could not carry out the cancel.
 const STOP_RUNNING: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it.";
 const STOP_RUNNING_DROPPED: &str = "I can't stop the answer I'm working on from here. Open Mini to stop it. Dropped the messages that were waiting.";
 
@@ -52,6 +79,8 @@ const MAX_AGE_MS: i64 = 10 * 60 * 1000;
 const TYPING_EVERY: Duration = Duration::from_secs(4);
 /// A typing call still unanswered after this is dropped. Shorter than `TYPING_EVERY`: at most one per chat is in flight.
 const TYPING_TIMEOUT: Duration = Duration::from_secs(3);
+/// A "received" mark still unanswered after this is dropped.
+const RECEIVED_TIMEOUT: Duration = Duration::from_secs(3);
 /// The longest one `poll` may take. An adapter is asked to come back within 30 seconds (Telegram's long poll
 /// is 25, its request timeout 40); one that has not by now is dropped and counts as having no news, so the
 /// tick every poll gives the bridge (`accept_from`) cannot be held up by a platform that never answers.
@@ -66,6 +95,60 @@ const AVAILABLE_AGAIN_EVERY: Duration = if cfg!(test) { Duration::from_millis(50
 /// Longest wait before the one retry of a rate-limited send.
 const MAX_SEND_WAIT: Duration = Duration::from_secs(30);
 
+/// How many of the files a run wrote follow its answer into the chat. The rest are counted in one line.
+const MAX_FILES_OUT: usize = 5;
+/// The largest file sent to a chat: under what every platform here takes for any kind of file (the lowest
+/// is WhatsApp's 5 MB for an image).
+const MAX_FILE_OUT_BYTES: u64 = 4 * 1024 * 1024;
+/// The longest one file may take to send.
+const FILE_SEND_LIMIT: Duration = Duration::from_secs(60);
+/// How many files of one answer are looked at, at most; the agent lists ten.
+const MAX_FILES_LISTED: usize = 16;
+/// The longest path a listed file may have (`outPath` of `ASK_FILE_LIMITS`).
+const MAX_FILE_OUT_PATH: usize = 1024;
+/// The longest file name a chat is shown or a platform is given.
+const MAX_FILE_NAME_CHARS: usize = 80;
+
+/// The event a new approval request is announced with (`dispatch::create_request`).
+const REQUEST_CREATED: &str = "request.created";
+/// How many requests of one run may wait to be said in its chat. One more than that is decided in Mini.
+const RAISED_BUFFER: usize = 8;
+const CANCEL_ACTION: &str = "agent.run.cancel.v1";
+const PROGRESS_ACTION: &str = "agent.run.get.v1";
+/// The longest `/stop` waits for the agent to take the cancel: the poll loop does not move meanwhile.
+const CANCEL_LIMIT: Duration = Duration::from_secs(10);
+/// How long a run takes before a chat that can be edited is sent a status message.
+const PROGRESS_AFTER: Duration = if cfg!(test) { Duration::from_millis(100) } else { Duration::from_secs(10) };
+/// The status message is edited at most this often, and only when it has something new to say.
+const PROGRESS_EVERY: Duration = if cfg!(test) { Duration::from_millis(40) } else { Duration::from_secs(5) };
+/// The longest one step of a status message may take: asking the agent, sending, editing or deleting.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(3);
+/// What a status message that cannot be deleted is left saying.
+const PROGRESS_DONE: &str = "Done.";
+
+/// What `agent.ask.v1` takes as `attachments` (`ASK_FILE_LIMITS` in apps/agent/src/core/ask-files.ts, D63). The
+/// agent checks them again; they are checked here first so that nothing it would refuse is fetched.
+const MAX_FILES_IN: usize = 6;
+/// One image, decoded.
+const MAX_IMAGE_BYTES: u64 = 4 * 1024 * 1024;
+/// One text document, decoded.
+const MAX_TEXT_BYTES: u64 = 256 * 1024;
+/// All the files of one message together, decoded.
+const MAX_FILES_IN_BYTES: u64 = 6 * 1024 * 1024;
+/// The longest the files of one message may take to fetch, all together.
+const FETCH_LIMIT: Duration = Duration::from_secs(60);
+/// Types beside `text/*` the agent takes as plain text (`TEXT_TYPES`, same file).
+const TEXT_TYPES: [&str; 8] = [
+    "application/json",
+    "application/x-ndjson",
+    "application/xml",
+    "application/yaml",
+    "application/x-yaml",
+    "application/toml",
+    "application/csv",
+    "application/javascript",
+];
+
 const ASK_ACTION: &str = "agent.ask.v1";
 /// How a chat's calls and decisions are marked in the dispatcher (`release.rs`, `DECIDE_SURFACES`).
 const VIA: &str = "channel";
@@ -79,35 +162,213 @@ fn code_accepted(account_label: &str, sender_id: &str) -> String {
     format!("Almost there. Open Mini and press Connect to finish. Your {account_label} is {sender_id}: check it matches what Mini shows.")
 }
 
+/// What a sender is told when their file could not be fetched. The platform's error is not repeated to the
+/// chat: it goes to the log, where a `ChannelError` never carries a credential.
+fn not_fetched(platform: &str) -> String {
+    format!("I couldn't get that file from {platform}, so nothing was run.")
+}
+
 pub type RunFut<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// One file that came with a chat message, fetched: what `agent.ask.v1` takes as an attachment.
+#[derive(Clone, PartialEq, Eq)]
+pub struct FileIn {
+    /// As the sender's app named it, if it did. The agent keeps it as a label only.
+    pub name: Option<String>,
+    /// `image/png`, `image/jpeg`, `image/webp` or `image/gif`, as the bytes say; or the text type the
+    /// platform declared, without its parameters.
+    pub mime: String,
+    pub bytes: Vec<u8>,
+}
+
+impl std::fmt::Debug for FileIn {
+    /// Without the bytes: they are a sender's file and have no place in a log line.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FileIn({:?}, {}, {} bytes)", self.name, self.mime, self.bytes.len())
+    }
+}
+
+/// One chat message as the agent is asked it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ask {
+    pub prompt: String,
+    /// A new conversation when `None`.
+    pub conversation_id: Option<String>,
+    /// The files that came with the message, within the agent's caps.
+    pub files: Vec<FileIn>,
+    /// The id the run is to have ([`new_run_id`]): the bridge names the run, so it can ask after it and
+    /// stop it while the ask is in flight.
+    pub run_id: String,
+}
+
+/// A new run id, in the form `agent.ask.v1` takes (`^run_[a-z0-9]{12,60}$`): 96 random bits as 24 hex digits.
+fn new_run_id() -> String {
+    let bytes: [u8; 12] = rand::random();
+    bytes.iter().fold(String::from("run_"), |mut id, byte| {
+        id.push_str(&format!("{byte:02x}"));
+        id
+    })
+}
+
+/// How far a run in flight has come, as far as a chat is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// It waits for the person (an approval or a question).
+    pub waiting: bool,
+    /// How many tool steps it has taken.
+    pub steps: u64,
+}
+
+/// A run's progress out of what `agent.run.get.v1` returns; `None` once the run is no longer in flight.
+///
+/// Only `status` and the step count are read. What the run wrote, its plan's titles and the names of the
+/// actions it took are left where they are: a chat is told a count, in the bridge's own words.
+fn read_progress(output: &Value) -> Option<Progress> {
+    let waiting = match output.get("status").and_then(Value::as_str)? {
+        "running" => false,
+        "waiting" => true,
+        _ => return None,
+    };
+    Some(Progress { waiting, steps: output.get("steps").and_then(Value::as_u64).unwrap_or(0) })
+}
+
+/// The status message for a run in flight. Every word of it is written here.
+fn progress_line(progress: Option<Progress>) -> String {
+    match progress {
+        Some(Progress { waiting: true, .. }) => "Waiting for your answer.".to_owned(),
+        Some(Progress { steps: 1, .. }) => "Still working: 1 step so far.".to_owned(),
+        Some(Progress { steps, .. }) if steps > 1 => format!("Still working: {steps} steps so far."),
+        _ => "Still working\u{2026}".to_owned(),
+    }
+}
 
 /// What became of one chat message given to the agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AskResult {
-    /// The run ended; `text` is what the chat is told.
-    Answer { text: String, conversation_id: Option<String> },
+    /// The run ended; `text` is what the chat is told. `files`: what the run wrote, to send after it;
+    /// `files_omitted`: how many more it wrote and did not list.
+    Answer { text: String, conversation_id: Option<String>, files: Vec<FileRef>, files_omitted: u64 },
     /// The call itself waits for the person. `offer`: a YES or NO in the chat may decide it, until the
     /// request expires at `expires_at_ms` (zero or less when the runner cannot say).
     Pending { request: String, summary: String, offer: bool, expires_at_ms: i64 },
     Failed { reason: String },
 }
 
+/// A file a run wrote, as the agent lists it. Every field is the run's own word: the path is confined before
+/// anything is read ([`Runner::file`]), the name and type are made plain before they are used ([`file_name`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRef {
+    pub name: String,
+    /// Relative to the Workspace folder unless absolute.
+    pub path: String,
+    pub mime: String,
+}
+
+/// The files of an `agent.ask.v1` output (`files` and `filesOmitted`, D63).
+fn read_files(output: &Value) -> (Vec<FileRef>, u64) {
+    let listed: Vec<FileRef> = output
+        .get("files")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let field = |name: &str| file.get(name).and_then(Value::as_str).filter(|value| !value.trim().is_empty());
+            let path = field("path").filter(|path| path.len() <= MAX_FILE_OUT_PATH)?;
+            let name = field("name").unwrap_or_else(|| path.rsplit(['/', '\\']).next().unwrap_or(""));
+            Some(FileRef { name: name.to_owned(), path: path.to_owned(), mime: file_mime(field("mimeType").unwrap_or("")) })
+        })
+        .collect();
+    let omitted = output.get("filesOmitted").and_then(Value::as_u64).unwrap_or(0);
+    let over = listed.len().saturating_sub(MAX_FILES_LISTED) as u64;
+    (listed.into_iter().take(MAX_FILES_LISTED).collect(), omitted.saturating_add(over))
+}
+
+/// The name a chat is shown and a platform is given for a file: the last part of what the run called it,
+/// as one plain line.
+fn file_name(file: &FileRef) -> String {
+    let named = if file.name.trim().is_empty() { &file.path } else { &file.name };
+    let last = named.rsplit(['/', '\\']).next().unwrap_or("");
+    text::label(last, MAX_FILE_NAME_CHARS).unwrap_or_else(|| "file".to_owned())
+}
+
+/// A media type as a platform is given it: lower case, without parameters, and `application/octet-stream`
+/// for anything that is not a bare `type/subtype`.
+fn file_mime(mime: &str) -> String {
+    let mime = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    if is_media_type(&mime) {
+        mime
+    } else {
+        "application/octet-stream".to_owned()
+    }
+}
+
+/// The one line said after an answer about the files that did not follow it: those named, which could not be
+/// read or sent, and `more` that were not tried. `None` when every file was sent.
+fn files_waiting(names: &[String], more: u64) -> Option<String> {
+    let files = if more == 1 { "file" } else { "files" };
+    match (names.is_empty(), more) {
+        (true, 0) => None,
+        (true, 1) => Some("1 more file is waiting for you in Mini.".to_owned()),
+        (true, _) => Some(format!("{more} more files are waiting for you in Mini.")),
+        (false, 0) => Some(format!("Waiting for you in Mini: {}.", names.join(", "))),
+        (false, _) => Some(format!("Waiting for you in Mini: {} and {more} more {files}.", names.join(", "))),
+    }
+}
+
+/// The bytes of the file at `path` in the Workspace folder `folder`, when it is a file inside that folder
+/// of at most `max_bytes` (and not empty). `path` is a run's word: it goes through the confinement every
+/// folder-confined action uses (`mini_caps::file_within`, which is `Roots::resolve`), so an absolute path
+/// outside the folder, a symlink that leads out of it and any `..` are refused before anything is opened.
+/// Blocking: call it from `spawn_blocking`.
+fn read_workspace_file(folder: &Path, path: &str, max_bytes: u64) -> Option<Vec<u8>> {
+    let file = mini_caps::file_within(folder, path).ok()?;
+    let size = std::fs::metadata(&file).ok()?.len();
+    if size == 0 || size > max_bytes {
+        return None;
+    }
+    // The file may have grown since: no more than the cap is read, and one byte past it is a refusal.
+    let mut bytes = Vec::new();
+    std::fs::File::open(&file).ok()?.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes).ok()?;
+    (!bytes.is_empty() && bytes.len() as u64 <= max_bytes).then_some(bytes)
+}
+
+/// A request the run of an `ask` raised while the ask was in flight (one of the agent's own tool calls).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raised {
+    pub request: String,
+    pub summary: String,
+    /// A YES or NO in the chat may decide it, by the rule of [`AskResult::Pending`].
+    pub offer: bool,
+    /// When the request expires (zero or less when the runner cannot say).
+    pub expires_at_ms: i64,
+}
+
 /// The agent, as the bridge sees it. Tests use a fake; the host's is [`HostRunner`].
 pub trait Runner: Send + Sync {
-    /// Run the agent on `prompt` in `conversation_id` (a new conversation when `None`) for channel `channel`.
-    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult>;
+    /// Run the agent on `ask` for channel `channel`.
+    fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult>;
     /// Decide a request an `ask` returned as `Pending { offer: true }`: allow once, or deny.
     fn decide(&self, request: &str, allow: bool) -> Result<(), String>;
+    /// The bytes of a file a run wrote ([`FileRef::path`]), when it is a file inside the Workspace folder of
+    /// at most `max_bytes`. `None` for anything else: nothing outside that folder is ever read.
+    fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>>;
+    /// The requests run `run_id` raises from now on, and no other run's. Called before the `ask` that
+    /// starts the run, so none is missed; dropping the receiver ends it.
+    fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised>;
+    /// Stop the run an `ask` in flight was given as [`Ask::run_id`]. `false`: it was not stopped.
+    fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool>;
+    /// How far the run of an `ask` in flight has come; `None` when that cannot be said.
+    fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>>;
 }
 
 /// The real runner: `agent.ask.v1` through the dispatcher as the owner, the way Remote's `invoke_action`
 /// does it (remote.rs).
 ///
-/// Requests raised *inside* a run (the agent's own tool calls) are not offered in chat. They carry the
-/// run id (`ApprovalRequest::task`, `Actor::Agent::run_id`), but that id is made in the agent's worker and
-/// comes back only in the finished call's output, and `triggerSource` is caller-supplied input, so the
-/// host cannot tie such a request to a chat's run with certainty while it is pending. The person decides
-/// those in Mini; the run waits for them as any headless run does.
+/// Requests raised *inside* a run (the agent's own tool calls) carry the run id (`ApprovalRequest::task`).
+/// The bridge makes that id itself and hands it to the agent ([`Ask::run_id`]), so a pending request whose
+/// `task` is exactly that id is the chat's run's, with certainty, and [`raised`](Runner::raised) passes it on.
+/// Nothing else ties a request to a chat: not the app that raised it, not `triggerSource` (caller-supplied
+/// input), not when it came.
 pub(crate) struct HostRunner {
     state: S,
 }
@@ -130,33 +391,74 @@ impl HostRunner {
         self.state.emit(Event::new("app.event", event).for_app(crate::remote::AGENT_APP_ID));
     }
 
-    /// The request the call was handed back, and whether a chat reply may decide it: low risk, the
-    /// person's own to decide, and not a question (a chat line is not an answer form).
+    /// One of the agent's own actions, called as the owner the way `ask` is; its output if it ran. One that
+    /// would need a decision is not waited for.
+    async fn call(&self, action: &str, input: Value) -> Option<Value> {
+        let context = self.state.current_context().ok()?;
+        let request = InvokeRequest { action: action.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+        match dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await {
+            Ok(InvokeResponse::Ok { output, .. }) => Some(output),
+            _ => None,
+        }
+    }
+
+    /// The request the call was handed back, and whether a chat reply may decide it ([`offerable`]).
     fn pending(&self, request: String, expires_at_ms: i64) -> AskResult {
         match dispatch::get_request(&self.state, &request) {
-            Ok(r) => {
-                let risk = crate::card::of(&r).map_or(r.risk, |card| card.risk.max(r.risk));
-                let offer = risk == Risk::Low && r.routed_to == DECIDER && r.kind != RequestKind::Question;
-                AskResult::Pending { request, summary: short(&r.summary), offer, expires_at_ms }
-            }
+            Ok(r) => AskResult::Pending { request, summary: short(&r.summary), offer: offerable(&r), expires_at_ms },
             Err(_) => AskResult::Pending { request, summary: String::new(), offer: false, expires_at_ms },
         }
     }
 }
 
+/// Whether a chat reply may decide a request: low risk, the person's own to decide (not routed to an org
+/// admin), and not a question (a chat line is not an answer form).
+fn offerable(request: &ApprovalRequest) -> bool {
+    let risk = crate::card::of(request).map_or(request.risk, |card| card.risk.max(request.risk));
+    risk == Risk::Low && request.routed_to == DECIDER && request.kind != RequestKind::Question
+}
+
+/// The request a `request.created` event announces, if run `run_id` raised it and it is pending.
+///
+/// The event says which request; the request itself is read from the store, and its `task` must be exactly
+/// the run's id. A request of another run, of no run, or one already decided is nothing to this chat.
+///
+/// `task` is the caller's to choose, so it is not enough: the request's actor must be the Agent app acting as
+/// this run, which the dispatcher derives from the caller's own token ([`dispatch::effective_actor`]). Another
+/// app that names the run in `task` is itself, never the Agent app, and its request waits in Mini.
+fn raised_by(state: &S, event: &Event, run_id: &str) -> Option<Raised> {
+    if event.kind != REQUEST_CREATED {
+        return None;
+    }
+    let announced = event.payload.get("request")?;
+    if announced.get("task").and_then(Value::as_str) != Some(run_id) {
+        return None;
+    }
+    let request = dispatch::get_request(state, announced.get("id")?.as_str()?).ok()?;
+    if request.task.as_deref() != Some(run_id) || request.status != RequestStatus::Pending {
+        return None;
+    }
+    if !matches!(&request.actor, Actor::Agent { run_id: run, app_id } if run == run_id && app_id == crate::remote::AGENT_APP_ID) {
+        return None;
+    }
+    Some(Raised { summary: short(&request.summary), offer: offerable(&request), expires_at_ms: request.expires_at, request: request.id })
+}
+
 impl Runner for HostRunner {
-    fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, channel: &'a str) -> RunFut<'a, AskResult> {
+    fn ask<'a>(&'a self, ask: Ask, channel: &'a str) -> RunFut<'a, AskResult> {
         Box::pin(async move {
             let context = match self.state.current_context() {
                 Ok(context) => context,
                 Err(e) => return failed(&e),
             };
-            let input = ask_input(&prompt, conversation_id.as_deref(), channel);
+            let input = ask_input(&ask, channel);
+            // The files are in `input` now, and go with it when the call is over.
+            let Ask { conversation_id, run_id, .. } = ask;
             // `wait_ms: 0`: a call that needs the person's yes comes straight back as `Pending`, so the chat
             // can be told; the run itself is awaited however long it takes (the dispatcher's 600 s cap).
             let request =
-                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None };
-            self.follow("start", conversation_id.as_deref(), None);
+                InvokeRequest { action: ASK_ACTION.into(), input, context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+            self.follow("start", conversation_id.as_deref(), Some(&run_id));
             let response = dispatch::invoke_via(&self.state, Actor::User, request, None, Some(VIA)).await;
             let (conversation, run) = match &response {
                 Ok(InvokeResponse::Ok { output, .. }) => (output["conversationId"].as_str(), output["runId"].as_str()),
@@ -179,10 +481,58 @@ impl Runner for HostRunner {
             .map(drop)
             .map_err(|e| short(&e.message))
     }
+
+    fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>> {
+        Box::pin(async move {
+            let context = self.state.current_context().ok()?;
+            let folder = crate::env::host_env(&self.state).workspace_folder(&context)?;
+            let path = path.to_owned();
+            tokio::task::spawn_blocking(move || read_workspace_file(&folder, &path, max_bytes)).await.ok().flatten()
+        })
+    }
+
+    fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
+        // Subscribed here, before the run exists, so its first request is not missed.
+        let mut events = self.state.events.subscribe();
+        let (raises, raised) = mpsc::channel(RAISED_BUFFER);
+        let (state, run_id) = (self.state.clone(), run_id.to_owned());
+        tokio::spawn(async move {
+            loop {
+                let event = tokio::select! {
+                    // The ask is over: nobody is listening.
+                    () = raises.closed() => return,
+                    event = events.recv() => event,
+                };
+                match event {
+                    Ok(event) => {
+                        // A full buffer drops the request from the chat; it waits in Mini like any other.
+                        if let Some(raised) = raised_by(&state, &event, &run_id) {
+                            let _ = raises.try_send(raised);
+                        }
+                    }
+                    // Events were missed: a request among them waits in Mini like any other.
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        });
+        raised
+    }
+
+    fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
+        Box::pin(async move {
+            let output = self.call(CANCEL_ACTION, json!({ "task": run_id })).await;
+            output.is_some_and(|output| output.get("cancelled").and_then(Value::as_bool) == Some(true))
+        })
+    }
+
+    fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>> {
+        Box::pin(async move { read_progress(&self.call(PROGRESS_ACTION, json!({ "task": run_id })).await?) })
+    }
 }
 
 /// What the chat is told when a run hit the dispatcher's 10 minute limit. In `ask` mode that is how a run ends
-/// that waited for an approval nobody gave: the agent's own requests are decided in Mini, not in the chat.
+/// that waited for an approval nobody gave, in the chat or in Mini.
 const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run take, and was stopped. \
     If it was waiting for your approval, open Mini to approve it, then send your message again.";
 
@@ -193,12 +543,124 @@ const RAN_TOO_LONG: &str = "it ran for 10 minutes, the longest Mini lets a run t
 /// "stricter only" (apps/agent/src/worker.ts, `effectiveMode`), so it tightens `full` to `ask` and leaves
 /// `read` as it is. It goes in the input, which is what sets the run's mode; the `mode` argument of
 /// `dispatch::invoke_via` caps how this one call is judged and does nothing for a call made as the owner.
-fn ask_input(prompt: &str, conversation_id: Option<&str>, channel: &str) -> Value {
-    let mut input = json!({ "prompt": prompt, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
-    if let Some(conversation) = conversation_id {
+///
+/// `attachments` (D63): each file as `{name, mimeType, data}` with `data` its bytes as padded base64, the one
+/// form the agent takes. It is absent when the message had no file, so such an ask is what it always was.
+fn ask_input(ask: &Ask, channel: &str) -> Value {
+    let mut input = json!({ "prompt": ask.prompt, "runId": ask.run_id, "triggerSource": format!("channel:{channel}"), "mode": "ask" });
+    if let Some(conversation) = &ask.conversation_id {
         input["conversationId"] = json!(conversation);
     }
+    if !ask.files.is_empty() {
+        let attachment = |file: &FileIn| {
+            let mut entry = json!({ "mimeType": file.mime, "data": base64::engine::general_purpose::STANDARD.encode(&file.bytes) });
+            if let Some(name) = &file.name {
+                entry["name"] = json!(name);
+            }
+            entry
+        };
+        input["attachments"] = ask.files.iter().map(attachment).collect();
+    }
     input
+}
+
+/// How the agent takes a file, going by what the platform declares of it. `None`: it takes no such file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Taken {
+    /// One of the four image types; which one is read from the bytes ([`image_type`]).
+    Image,
+    /// Plain text, with the type to give the agent.
+    Text(String),
+}
+
+impl Taken {
+    fn cap(&self) -> u64 {
+        match self {
+            Taken::Image => MAX_IMAGE_BYTES,
+            Taken::Text(_) => MAX_TEXT_BYTES,
+        }
+    }
+}
+
+/// A declared type decides: an image of the four kinds, or plain text (`text/*` and [`TEXT_TYPES`]). With no
+/// type declared, what the platform called a photo is an image if its bytes turn out to be one, and anything
+/// else is not taken. A PDF, audio, video, an archive: none of them.
+fn taken(attachment: &Attachment) -> Option<Taken> {
+    let Some(mime) = &attachment.mime else {
+        return (attachment.kind == AttachmentKind::Image).then_some(Taken::Image);
+    };
+    let mime = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match mime.as_str() {
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" => Some(Taken::Image),
+        text if text.starts_with("text/") || TEXT_TYPES.contains(&text) => Some(Taken::Text(mime)),
+        _ => None,
+    }
+}
+
+/// Which of the four image types `bytes` begin as, by the same first bytes the agent checks (`isImageOf`).
+fn image_type(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]) {
+        Some("image/png")
+    } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        Some("image/jpeg")
+    } else if bytes.starts_with(b"GIF8") {
+        Some("image/gif")
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
+        Some("image/webp")
+    } else {
+        None
+    }
+}
+
+/// Why the files of a message cannot go to the agent, going by what the platform declares and before any of
+/// them is fetched; `None` when they can. A size nobody declared is found out as the file is fetched.
+fn files_refused(attachments: &[Attachment]) -> Option<&'static str> {
+    if attachments.len() > MAX_FILES_IN {
+        return Some(TOO_MANY_FILES);
+    }
+    let mut total: u64 = 0;
+    for attachment in attachments {
+        let Some(taken) = taken(attachment) else {
+            return Some(FILE_UNSUPPORTED);
+        };
+        let size = attachment.size.unwrap_or(0);
+        total = total.saturating_add(size);
+        if size > taken.cap() || total > MAX_FILES_IN_BYTES {
+            return Some(FILE_TOO_LARGE);
+        }
+    }
+    None
+}
+
+/// Fetch the files of a connected sender's message, each under its own cap and all of them under the cap for
+/// one message. `Err` is what the chat is told; nothing is run then.
+///
+/// Called only from [`answer`], after the allowlist: nobody else's file is ever asked for.
+async fn fetch_files(adapter: &dyn ChannelAdapter, token: &str, attachments: &[Attachment]) -> Result<Vec<FileIn>, String> {
+    let mut files = Vec::with_capacity(attachments.len());
+    let mut room = MAX_FILES_IN_BYTES;
+    for attachment in attachments {
+        let Some(taken) = taken(attachment) else {
+            return Err(FILE_UNSUPPORTED.to_owned());
+        };
+        let cap = taken.cap().min(room);
+        let bytes = match adapter.fetch(token, attachment, cap).await {
+            // An adapter is not trusted to have kept to the cap, and the agent takes no empty file.
+            Ok(bytes) if !bytes.is_empty() && bytes.len() as u64 <= cap => bytes,
+            Ok(_) => return Err(not_fetched(adapter.name())),
+            Err(e) => {
+                tracing::debug!(channel = adapter.id(), "could not fetch a file: {e}");
+                return Err(not_fetched(adapter.name()));
+            }
+        };
+        room = room.saturating_sub(bytes.len() as u64);
+        let mime = match taken {
+            Taken::Image => image_type(&bytes).ok_or_else(|| FILE_UNSUPPORTED.to_owned())?.to_owned(),
+            Taken::Text(mime) => mime,
+        };
+        files.push(FileIn { name: attachment.name.clone(), mime, bytes });
+    }
+    Ok(files)
 }
 
 fn failed(error: &MiniError) -> AskResult {
@@ -209,13 +671,15 @@ fn failed(error: &MiniError) -> AskResult {
     AskResult::Failed { reason }
 }
 
-/// The first line of `text`, at most `MAX_REASON_CHARS` characters.
+/// The first line of `text` as one plain line of at most `MAX_REASON_CHARS` characters, empty when nothing
+/// visible is left.
+///
+/// A request's summary and an error's message carry words someone else chose (an app's name, a file's, a
+/// recipient's), and the chat shows them above "Reply YES". So they are cleaned as a sender's name is
+/// ([`text::label`]): no bidirectional controls or invisible characters, and no control character that a chat
+/// app would draw as a second line.
 fn short(text: &str) -> String {
-    let line = text.lines().next().unwrap_or("").trim();
-    if line.chars().count() <= MAX_REASON_CHARS {
-        return line.to_owned();
-    }
-    line.chars().take(MAX_REASON_CHARS).chain(['…']).collect()
+    text::label(text.lines().next().unwrap_or(""), MAX_REASON_CHARS).unwrap_or_default()
 }
 
 /// What the chat is told for an `agent.ask.v1` output (`AskOutput` in apps/agent/src/worker.ts).
@@ -241,7 +705,9 @@ fn read_output(output: &Value) -> AskResult {
         }
         .to_owned(),
     };
-    AskResult::Answer { text, conversation_id: field("conversationId").map(str::to_owned) }
+    // A result that is held back for the person to see in Mini takes its files with it.
+    let (files, files_omitted) = if held { (Vec::new(), 0) } else { read_files(output) };
+    AskResult::Answer { text, conversation_id: field("conversationId").map(str::to_owned), files, files_omitted }
 }
 
 /// The kinds of refusal a sender who is not connected can be sent, each at most once an hour.
@@ -261,6 +727,10 @@ pub(crate) struct Chat {
     current: bool,
     /// The message whose call waits for a YES or NO in this chat.
     awaiting: Option<Awaiting>,
+    /// The id of the run the worker is waiting on, from the moment the agent is asked until it answers.
+    run: Option<String>,
+    /// `/stop` cancelled that run: its closing line is not sent, the chat was already told.
+    cancelled: bool,
 }
 
 impl Chat {
@@ -276,14 +746,17 @@ struct Job {
     conversation: Option<Option<String>>,
 }
 
-/// An offer made to a chat. It is the account's that sent `message`, and it is good until `expires_at_ms` or
+/// An offer made to a chat. It is the account's that sent the message, and it is good until `expires_at_ms` or
 /// until anything but a YES or NO is said in the chat, whichever is first: a later "yes" is then an answer to
-/// whatever the conversation has moved on to, not to this.
+/// whatever the conversation has moved on to, not to this. A chat has at most one.
 struct Awaiting {
     request: String,
-    message: Inbound,
-    conversation: Option<String>,
+    /// The id of the account it was offered to: the sender of the message that was asked.
+    sender: String,
     expires_at_ms: i64,
+    /// For a call that itself waits: the message and its conversation, to ask again after a YES. `None`
+    /// for a request raised by a run in flight, which goes on by itself once decided and ends with it.
+    again: Option<(Inbound, Option<String>)>,
 }
 
 /// Withdraw the offer made to a chat, if there is one.
@@ -373,6 +846,165 @@ impl Link {
         }
     }
 
+    /// The files of one message, fetched within [`FETCH_LIMIT`], or what the chat is told instead.
+    async fn fetch(&self, attachments: &[Attachment]) -> Result<Vec<FileIn>, String> {
+        let adapter = self.slot.adapter.as_ref();
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return Err(not_fetched(adapter.name()));
+        };
+        match tokio::time::timeout(FETCH_LIMIT, fetch_files(adapter, &token, attachments)).await {
+            Ok(fetched) => fetched,
+            Err(_) => {
+                tracing::debug!(channel = adapter.id(), "fetching a message's files took too long");
+                Err(not_fetched(adapter.name()))
+            }
+        }
+    }
+
+    /// Send the files a run wrote after its answer: the first [`MAX_FILES_OUT`], each of at most
+    /// [`MAX_FILE_OUT_BYTES`], read through the runner, which confines the path to the Workspace folder. Then
+    /// one line for those that did not follow: named if they could not be read or sent, counted if they were
+    /// not tried. On a platform that takes no files nothing is read, and they are all named.
+    ///
+    /// Only for the account whose message started the run, while it is connected and the channel on: the
+    /// allowlist is looked at again before every file.
+    async fn send_files(&self, chat_id: &str, answered: &Answered) {
+        let adapter = self.slot.adapter.as_ref();
+        let connected = || {
+            let inner = lock(&self.slot.inner);
+            inner.state.enabled && inner.state.connected(&answered.sender).is_some() && !stopping(&self.stop)
+        };
+        let mut waiting = Vec::new();
+        let mut more = answered.files_omitted;
+        for (at, file) in answered.files.iter().enumerate() {
+            if at >= MAX_FILES_OUT {
+                more = more.saturating_add(1);
+                continue;
+            }
+            let name = file_name(file);
+            if !adapter.sends_files() {
+                waiting.push(name);
+                continue;
+            }
+            if !connected() {
+                return;
+            }
+            let Some(bytes) = self.runner.file(&file.path, MAX_FILE_OUT_BYTES).await else {
+                tracing::debug!(channel = adapter.id(), "a file a run wrote was not sent: not a file in the Workspace folder, or too large");
+                waiting.push(name);
+                continue;
+            };
+            // Reading took time, and the bytes are the owner's: the allowlist once more.
+            if !connected() {
+                return;
+            }
+            let Ok(Some(token)) = self.core.token(&self.slot).await else {
+                return;
+            };
+            let out = FileOut { name: &name, mime: &file_mime(&file.mime), bytes: &bytes, caption: None };
+            match tokio::time::timeout(FILE_SEND_LIMIT, adapter.send_file(&token, chat_id, out)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => {
+                    tracing::debug!(channel = adapter.id(), "could not send a file: {e}");
+                    waiting.push(name);
+                }
+                Err(_) => {
+                    tracing::debug!(channel = adapter.id(), "sending a file took too long");
+                    waiting.push(name);
+                }
+            }
+        }
+        if let Some(line) = files_waiting(&waiting, more).filter(|_| connected()) {
+            self.reply(chat_id, &line).await;
+        }
+    }
+
+    /// Say in the chat that its run raised a request, and offer the decision there if a chat may make it
+    /// and no other offer is outstanding; otherwise say where it is decided. Said only to the account whose
+    /// message started the run (`sender`), while it is connected and the channel on.
+    async fn offer(&self, chat_id: &str, sender: &str, raised: Raised) {
+        let Raised { request, summary, offer, expires_at_ms } = raised;
+        let line = {
+            let mut inner = lock(&self.slot.inner);
+            if !inner.state.enabled || inner.state.connected(sender).is_none() {
+                return;
+            }
+            let now = self.core.now();
+            let Some(chat) = inner.chats.get_mut(chat_id) else {
+                return;
+            };
+            if chat.awaiting.as_ref().is_some_and(|awaiting| now >= awaiting.expires_at_ms) {
+                chat.awaiting = None;
+            }
+            if offer && chat.awaiting.is_none() {
+                // The offer ends when the request does, so a late YES is never spent on a request that is gone.
+                let expires_at_ms = if expires_at_ms > 0 { expires_at_ms } else { now.saturating_add(OFFER_TTL_MS) };
+                chat.awaiting = Some(Awaiting { request, sender: sender.to_owned(), expires_at_ms, again: None });
+                OFFER
+            } else {
+                OPEN_MINI
+            }
+        };
+        self.reply(chat_id, &if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }).await;
+    }
+
+    /// Tell the chat how far run `run_id` has come: send the status message the first time, edit it after
+    /// that, and only when there is something new to say. A courtesy: each step is bounded by
+    /// [`STATUS_TIMEOUT`] and a failure is worth a debug line.
+    async fn report(&self, chat_id: &str, run_id: &str, status: &mut Option<Status>) {
+        let adapter = self.slot.adapter.as_ref();
+        let progress = tokio::time::timeout(STATUS_TIMEOUT, self.runner.progress(run_id)).await.ok().flatten();
+        let line = progress_line(progress);
+        if status.as_ref().is_some_and(|status| status.id.is_none() || status.line == line) {
+            return;
+        }
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return;
+        };
+        match status {
+            None => {
+                let sent = tokio::time::timeout(STATUS_TIMEOUT, adapter.send_returning_id(&token, chat_id, &line)).await;
+                let id = match sent {
+                    Ok(Ok(id)) => id,
+                    // It may have been sent all the same, so it is not sent again.
+                    Ok(Err(e)) => {
+                        tracing::debug!(channel = adapter.id(), "could not send a status message: {e}");
+                        None
+                    }
+                    Err(_) => None,
+                };
+                *status = Some(Status { id, line });
+            }
+            Some(Status { id: Some(id), line: said }) => {
+                match tokio::time::timeout(STATUS_TIMEOUT, adapter.edit(&token, chat_id, id, &line)).await {
+                    Ok(Ok(())) => *said = line,
+                    Ok(Err(e)) => tracing::debug!(channel = adapter.id(), "could not edit a status message: {e}"),
+                    Err(_) => {}
+                }
+            }
+            Some(Status { id: None, .. }) => {}
+        }
+    }
+
+    /// The run is over: take the status message away, or failing that leave it saying so.
+    async fn settle(&self, chat_id: &str, status: Option<Status>) {
+        let Some(Status { id: Some(id), line }) = status else {
+            return;
+        };
+        let adapter = self.slot.adapter.as_ref();
+        let Ok(Some(token)) = self.core.token(&self.slot).await else {
+            return;
+        };
+        if matches!(tokio::time::timeout(STATUS_TIMEOUT, adapter.delete(&token, chat_id, &id)).await, Ok(Ok(()))) || line == PROGRESS_DONE {
+            return;
+        }
+        match tokio::time::timeout(STATUS_TIMEOUT, adapter.edit(&token, chat_id, &id, PROGRESS_DONE)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => tracing::debug!(channel = adapter.id(), "could not close a status message: {e}"),
+            Err(_) => tracing::debug!(channel = adapter.id(), "closing a status message took too long"),
+        }
+    }
+
     /// Show the chat that an answer is being written. Only a courtesy, so it is never waited for: it runs
     /// on its own and is dropped if the platform has not answered in `TYPING_TIMEOUT`.
     fn typing(&self, chat_id: &str) {
@@ -385,6 +1017,39 @@ impl Link {
             })
             .await;
         });
+    }
+
+    /// Show the sender that their message landed. Only a courtesy, so it is never waited for: it runs on its
+    /// own beside the agent, and [`courtesy`] bounds it and swallows its failure.
+    fn received(&self, chat_id: &str, message_id: &str) {
+        let (link, chat_id, message_id) = (self.clone(), chat_id.to_owned(), message_id.to_owned());
+        tokio::spawn(async move {
+            let adapter = link.slot.adapter.as_ref();
+            let mark = async {
+                match link.core.token(&link.slot).await {
+                    Ok(Some(token)) => adapter.received(&token, &chat_id, &message_id).await,
+                    _ => Ok(()),
+                }
+            };
+            courtesy(adapter.id(), mark).await;
+        });
+    }
+}
+
+/// The status message of a run in flight: the platform's id for it (`None`: sent, or tried, and it cannot be
+/// edited) and what it says now.
+struct Status {
+    id: Option<String>,
+    line: String,
+}
+
+/// Wait for a "received" mark for at most `RECEIVED_TIMEOUT`. It is only a courtesy: a failure is worth one
+/// debug line (a `ChannelError` never carries a credential) and nothing else.
+async fn courtesy(channel: &'static str, mark: impl Future<Output = Result<(), ChannelError>>) {
+    match tokio::time::timeout(RECEIVED_TIMEOUT, mark).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => tracing::debug!(channel, "could not mark a message as received: {e}"),
+        Err(_) => tracing::debug!(channel, "marking a message as received took too long"),
     }
 }
 
@@ -400,6 +1065,8 @@ enum Step {
     Queued { start: bool },
     /// A YES or NO to the request this chat was offered.
     Decide { awaiting: Box<Awaiting>, allow: bool },
+    /// `/stop` while the chat's own run `run` is in flight. `waiting`: queued messages were dropped with it.
+    Stop { run: String, waiting: bool },
 }
 
 /// The rules of the inbound flow, in one place and without I/O. Only a connected sender's private
@@ -417,15 +1084,19 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     if inner.state.connected(&message.sender.id).is_none() {
         return stranger(inner, &message, now, quiet);
     }
-    // The agent takes a prompt and nothing else (DECISIONS.md D62), so a file is refused in words. Its
-    // caption is not run without it, and is not a YES or NO: like anything
-    // else said in the chat, it moves the conversation on from what was offered.
-    if !message.attachments.is_empty() {
-        withdraw_offer(inner, &message.chat_id);
-        return Step::Reply(NO_FILES);
+    // A message with a file is its file and a caption. The caption is the prompt and nothing else: never a
+    // YES or NO and never a command. Like anything else said in the chat, it moves the conversation on from
+    // what was offered. A file the agent would not take (DECISIONS.md D63) is refused in words here, on what
+    // the platform declares of it, so it is never fetched and its caption is not run without it.
+    let with_files = !message.attachments.is_empty();
+    if with_files {
+        if let Some(refusal) = files_refused(&message.attachments) {
+            withdraw_offer(inner, &message.chat_id);
+            return Step::Reply(refusal);
+        }
     }
     // Anything said in the chat that is not a YES or NO moves the conversation on from what was offered.
-    let decision = yes_or_no(&message.text);
+    let decision = if with_files { None } else { yes_or_no(&message.text) };
     if decision.is_none() {
         withdraw_offer(inner, &message.chat_id);
     }
@@ -434,7 +1105,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
     }
     let text = message.text.trim();
     // Telegram sends a command as `/new`, `/new@the_bot`, or `/start <payload>`.
-    let command = text.split_whitespace().next().and_then(|word| word.split('@').next()).unwrap_or("");
+    let command = if with_files { "" } else { text.split_whitespace().next().and_then(|word| word.split('@').next()).unwrap_or("") };
     match command {
         "/start" | "/help" => return Step::Reply(HELP),
         "/new" => {
@@ -442,8 +1113,14 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
             return Step::Saved(NEW_CONVERSATION);
         }
         "/stop" => {
-            let (waiting, running) = inner.chats.get(&message.chat_id).map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
+            let chat = inner.chats.get(&message.chat_id);
+            let (waiting, running) = chat.map_or((false, false), |chat| (!chat.queue.is_empty(), chat.current));
+            // The run this chat is waiting on, and no other: the id was made here and is kept with the chat.
+            let run = chat.filter(|chat| chat.current).and_then(|chat| chat.run.clone());
             drop_chat(inner, &message.chat_id);
+            if let Some(run) = run {
+                return Step::Stop { run, waiting };
+            }
             return Step::Reply(match (running, waiting) {
                 (true, true) => STOP_RUNNING_DROPPED,
                 (true, false) => STOP_RUNNING,
@@ -460,7 +1137,7 @@ fn route(inner: &mut Inner, message: Inbound, now: i64, quiet: bool) -> Step {
         if chat.awaiting.as_ref().is_some_and(|awaiting| now >= awaiting.expires_at_ms) {
             chat.awaiting = None;
         }
-        if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.message.sender.id == message.sender.id) {
+        if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.sender == message.sender.id) {
             if let Some(awaiting) = chat.awaiting.take() {
                 return Step::Decide { awaiting: Box::new(awaiting), allow };
             }
@@ -563,7 +1240,7 @@ fn stale(link: &Link, generation: u64) -> bool {
 }
 
 async fn inbound(link: &Link, generation: u64, message: Inbound) {
-    let (chat_id, sender_id) = (message.chat_id.clone(), message.sender.id.clone());
+    let (chat_id, sender_id, message_id) = (message.chat_id.clone(), message.sender.id.clone(), message.message_id.clone());
     let step = {
         let mut inner = lock(&link.slot.inner);
         if stale(link, generation) {
@@ -584,16 +1261,23 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
             link.reply(&chat_id, text).await;
         }
         Step::Queued { start } => {
+            // The one place a message is taken for the agent, and so the one place it is marked: `route`
+            // queues only a connected account's private message.
+            link.received(&chat_id, &message_id);
             if start {
                 tokio::spawn(work(link.clone(), chat_id));
             }
         }
         Step::Decide { awaiting, allow } => match link.runner.decide(&awaiting.request, allow) {
             Ok(()) if allow => {
+                // A request raised by a run in flight: the run goes on, and there is nothing to ask again.
+                let Some((message, conversation)) = awaiting.again else {
+                    link.reply(&chat_id, ALLOWED).await;
+                    return;
+                };
                 let start = {
                     let mut inner = lock(&link.slot.inner);
                     let chat = inner.chats.entry(chat_id.clone()).or_default();
-                    let Awaiting { message, conversation, .. } = *awaiting;
                     chat.queue.push_front(Job { message, conversation: Some(conversation) });
                     !std::mem::replace(&mut chat.working, true)
                 };
@@ -604,6 +1288,22 @@ async fn inbound(link: &Link, generation: u64, message: Inbound) {
             Ok(()) => link.reply(&chat_id, NOT_ALLOWED).await,
             Err(reason) => link.reply(&chat_id, &format!("That didn't work: {reason}")).await,
         },
+        Step::Stop { run, waiting } => {
+            let stopped = matches!(tokio::time::timeout(CANCEL_LIMIT, link.runner.cancel(&run)).await, Ok(true));
+            if stopped {
+                let mut inner = lock(&link.slot.inner);
+                if let Some(chat) = inner.chats.get_mut(&chat_id).filter(|chat| chat.run.as_deref() == Some(run.as_str())) {
+                    chat.cancelled = true;
+                }
+            }
+            let said = match (stopped, waiting) {
+                (true, true) => STOPPING_DROPPED,
+                (true, false) => STOPPING,
+                (false, true) => STOP_RUNNING_DROPPED,
+                (false, false) => STOP_RUNNING,
+            };
+            link.reply(&chat_id, said).await;
+        }
     }
 }
 
@@ -617,6 +1317,8 @@ async fn work(link: Link, chat_id: String) {
                 return;
             };
             chat.current = false;
+            chat.run = None;
+            chat.cancelled = false;
             match chat.queue.pop_front().filter(|_| !stopping(&stop)) {
                 Some(job) => {
                     chat.current = true;
@@ -632,15 +1334,26 @@ async fn work(link: Link, chat_id: String) {
                 }
             }
         };
-        if let Some(reply) = answer(&link, &chat_id, job, &mut stop).await {
-            link.reply(&chat_id, &reply).await;
+        if let Some(answered) = answer(&link, &chat_id, job, &mut stop).await {
+            link.reply(&chat_id, &answered.text).await;
+            link.send_files(&chat_id, &answered).await;
         }
     }
 }
 
+/// What a chat is told for one message: the text, and then the files the run wrote.
+struct Answered {
+    text: String,
+    files: Vec<FileRef>,
+    files_omitted: u64,
+    /// The id of the account whose message it answers.
+    sender: String,
+}
+
 /// Run the agent on one message. `None`: nothing is to be said (the account is gone, or the host is stopping).
-async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver<bool>) -> Option<String> {
+async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver<bool>) -> Option<Answered> {
     let Job { message, conversation } = job;
+    let sender = message.sender.id.clone();
     // The allowlist again, at the last moment before the agent: the account may have been disconnected
     // while this message waited.
     let conversation = {
@@ -652,29 +1365,86 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
         }
         conversation.unwrap_or_else(|| inner.state.conversations.get(chat_id).cloned())
     };
+    let files = if message.attachments.is_empty() {
+        Vec::new()
+    } else {
+        link.typing(chat_id);
+        let fetching = link.fetch(&message.attachments);
+        let fetched = tokio::select! {
+            biased;
+            _ = stop.changed() => return None,
+            fetched = fetching => fetched,
+        };
+        match fetched {
+            Ok(files) => files,
+            Err(text) => return still_connected(link, &message).then_some(Answered { text, files: Vec::new(), files_omitted: 0, sender }),
+        }
+    };
+    // The allowlist once more when files were fetched, which took time: the bytes go to the agent for an
+    // account that is connected now, on a channel that is on now.
+    if !files.is_empty() && !still_connected(link, &message) {
+        return None;
+    }
+    let prompt = match message.text.trim() {
+        "" if !files.is_empty() => NO_CAPTION.to_owned(),
+        _ if !files.is_empty() => message.text.trim().to_owned(),
+        _ => message.text.clone(),
+    };
+    let run_id = new_run_id();
+    if let Some(chat) = lock(&link.slot.inner).chats.get_mut(chat_id) {
+        chat.run = Some(run_id.clone());
+    }
     let result = {
-        let asking = link.runner.ask(message.text.clone(), conversation.clone(), link.slot.adapter.id());
+        // Before the ask, so the run's first request is not missed.
+        let mut raises = link.runner.raised(&run_id);
+        let mut raising = true;
+        let asking = link.runner.ask(Ask { prompt, conversation_id: conversation.clone(), files, run_id: run_id.clone() }, link.slot.adapter.id());
         tokio::pin!(asking);
         let mut typing = tokio::time::interval(TYPING_EVERY);
-        loop {
+        // Only a platform that can edit a message is sent one to edit; the others see "typing" as before.
+        let edits = link.slot.adapter.edits();
+        let mut progress = tokio::time::interval_at(tokio::time::Instant::now() + PROGRESS_AFTER, PROGRESS_EVERY);
+        progress.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        let mut status = None;
+        let result = loop {
             tokio::select! {
                 biased;
                 _ = stop.changed() => return None,
                 result = &mut asking => break result,
+                raised = raises.recv(), if raising => match raised {
+                    Some(raised) => link.offer(chat_id, &message.sender.id, raised).await,
+                    None => raising = false,
+                },
+                _ = progress.tick(), if edits => {
+                    if still_connected(link, &message) {
+                        link.report(chat_id, &run_id, &mut status).await;
+                    }
+                }
                 _ = typing.tick() => link.typing(chat_id),
             }
-        }
+        };
+        link.settle(chat_id, status).await;
+        result
     };
-    let (reply, save) = {
+    let (text, files, files_omitted, save) = {
         let mut inner = lock(&link.slot.inner);
+        // The run is over, and `/stop` may have ended it: the chat was told so then.
+        let cancelled = inner.chats.get_mut(chat_id).is_some_and(|chat| {
+            chat.run = None;
+            // An offer of a request the run raised ends with the run.
+            if chat.awaiting.as_ref().is_some_and(|awaiting| awaiting.again.is_none()) {
+                chat.awaiting = None;
+            }
+            std::mem::take(&mut chat.cancelled)
+        });
         // Disconnected while the agent ran: the answer is not theirs to have.
         inner.state.connected(&message.sender.id)?;
         // Turned off while the agent ran: a channel that is off sends nothing.
-        if !inner.state.enabled {
+        if !inner.state.enabled || cancelled {
             return None;
         }
         match result {
-            AskResult::Answer { text, conversation_id } => {
+            AskResult::Answer { text, conversation_id, files, files_omitted } => {
                 // Kept unless `/new` cleared the conversation while this ran.
                 let unchanged = inner.state.conversations.get(chat_id) == conversation.as_ref();
                 let save = match conversation_id {
@@ -684,24 +1454,31 @@ async fn answer(link: &Link, chat_id: &str, job: Job, stop: &mut watch::Receiver
                     }
                     _ => false,
                 };
-                (text, save)
+                (text, files, files_omitted, save)
             }
             AskResult::Pending { request, summary, offer, expires_at_ms } => {
                 if offer {
                     // The offer ends when the request does, so a late YES is never spent on a request that is gone.
                     let expires_at_ms = if expires_at_ms > 0 { expires_at_ms } else { link.core.now().saturating_add(OFFER_TTL_MS) };
-                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, message, conversation, expires_at_ms });
+                    let sender = message.sender.id.clone();
+                    inner.chats.entry(chat_id.to_owned()).or_default().awaiting = Some(Awaiting { request, sender, expires_at_ms, again: Some((message, conversation)) });
                 }
                 let line = if offer { OFFER } else { OPEN_MINI };
-                (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, false)
+                (if summary.is_empty() { line.to_owned() } else { format!("{summary}\n\n{line}") }, Vec::new(), 0, false)
             }
-            AskResult::Failed { reason } => (format!("That didn't work: {reason}"), false),
+            AskResult::Failed { reason } => (format!("That didn't work: {reason}"), Vec::new(), 0, false),
         }
     };
     if save {
         link.core.persist(&link.slot).await;
     }
-    Some(reply)
+    Some(Answered { text, files, files_omitted, sender })
+}
+
+/// Whether the account that sent `message` is connected and its channel on, now.
+fn still_connected(link: &Link, message: &Inbound) -> bool {
+    let inner = lock(&link.slot.inner);
+    inner.state.enabled && inner.state.connected(&message.sender.id).is_some()
 }
 
 fn stopping(stop: &watch::Receiver<bool>) -> bool {
@@ -909,6 +1686,12 @@ mod tests {
         sent: Mutex<Vec<(String, String)>>,
         /// When set, a `typing` call never comes back: the platform is down.
         typing_hangs: std::sync::atomic::AtomicBool,
+        /// Every message the bridge asked to be marked as received: `(chat_id, message_id)`.
+        received: Mutex<Vec<(String, String)>>,
+        /// When set, a `received` call never comes back.
+        received_hangs: std::sync::atomic::AtomicBool,
+        /// When set, a `received` call fails.
+        received_fails: std::sync::atomic::AtomicBool,
         /// The credential fields, when not the one bot token every platform has unless it says otherwise.
         fields: Option<&'static [CredentialField]>,
         /// Why it cannot run here, if it cannot.
@@ -923,6 +1706,24 @@ mod tests {
         keeps_elsewhere: std::sync::atomic::AtomicBool,
         /// When set, `forget` fails: what it keeps elsewhere cannot be reached.
         out_of_reach: std::sync::atomic::AtomicBool,
+        /// When set, the platform can be sent a file.
+        sends_files: std::sync::atomic::AtomicBool,
+        /// Every file sent: the chat, name, type and bytes, and how many texts had been sent before it.
+        files_sent: Mutex<Vec<SentFile>>,
+        /// A file of this name is refused by the platform.
+        refuses_file: Mutex<Option<String>>,
+        /// When set, the platform can edit a message it sent.
+        edits: std::sync::atomic::AtomicBool,
+        /// Every edit: the id of the message and its new text.
+        edited: Mutex<Vec<(String, String)>>,
+        /// The ids of the messages it deleted.
+        deleted: Mutex<Vec<String>>,
+        /// When set, a message cannot be deleted.
+        keeps_messages: std::sync::atomic::AtomicBool,
+        /// The bytes `fetch` hands over for an attachment id. An id that is not here cannot be fetched.
+        files: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+        /// Every attachment `fetch` was asked for, with the cap it was given.
+        fetched: Mutex<Vec<(String, u64)>>,
     }
 
     const ONE: &[CredentialField] = &[CredentialField { key: "token", label: "Bot token", help: "" }];
@@ -1003,6 +1804,45 @@ mod tests {
                 Ok(())
             })
         }
+        fn edits(&self) -> bool {
+            self.edits.load(Ordering::SeqCst)
+        }
+        fn sends_files(&self) -> bool {
+            self.sends_files.load(Ordering::SeqCst)
+        }
+        fn send_file<'a>(&'a self, _token: &'a str, chat_id: &'a str, file: FileOut<'a>) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                if lock(&self.refuses_file).as_deref() == Some(file.name) {
+                    return Err(ChannelError::Transient("no such files here".into()));
+                }
+                let texts = lock(&self.sent).len();
+                lock(&self.files_sent).push((chat_id.to_owned(), file.name.to_owned(), file.mime.to_owned(), file.bytes.to_vec(), texts));
+                Ok(())
+            })
+        }
+        /// The id is the message's place among those sent: `m1` for the first.
+        fn send_returning_id<'a>(&'a self, _token: &'a str, chat_id: &'a str, text: &'a str) -> BoxFut<'a, Option<String>> {
+            Box::pin(async move {
+                let mut sent = lock(&self.sent);
+                sent.push((chat_id.to_owned(), text.to_owned()));
+                Ok(Some(format!("m{}", sent.len())))
+            })
+        }
+        fn edit<'a>(&'a self, _token: &'a str, _chat_id: &'a str, message_id: &'a str, text: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                lock(&self.edited).push((message_id.to_owned(), text.to_owned()));
+                Ok(())
+            })
+        }
+        fn delete<'a>(&'a self, _token: &'a str, _chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                if self.keeps_messages.load(Ordering::SeqCst) {
+                    return Err(ChannelError::Transient("no deleting here".into()));
+                }
+                lock(&self.deleted).push(message_id.to_owned());
+                Ok(())
+            })
+        }
         fn typing<'a>(&'a self, _token: &'a str, _chat_id: &'a str) -> BoxFut<'a, ()> {
             Box::pin(async move {
                 if self.typing_hangs.load(Ordering::SeqCst) {
@@ -1011,16 +1851,57 @@ mod tests {
                 Ok(())
             })
         }
+        fn received<'a>(&'a self, _token: &'a str, chat_id: &'a str, message_id: &'a str) -> BoxFut<'a, ()> {
+            Box::pin(async move {
+                lock(&self.received).push((chat_id.to_owned(), message_id.to_owned()));
+                if self.received_hangs.load(Ordering::SeqCst) {
+                    std::future::pending::<()>().await;
+                }
+                if self.received_fails.load(Ordering::SeqCst) {
+                    return Err(ChannelError::Transient("no reactions here".into()));
+                }
+                Ok(())
+            })
+        }
+        fn fetch<'a>(&'a self, _token: &'a str, attachment: &'a Attachment, max_bytes: u64) -> BoxFut<'a, Vec<u8>> {
+            Box::pin(async move {
+                lock(&self.fetched).push((attachment.id.clone(), max_bytes));
+                let bytes = lock(&self.files).get(&attachment.id).cloned();
+                match bytes {
+                    Some(bytes) if bytes.len() as u64 <= max_bytes => Ok(bytes),
+                    Some(_) => Err(ChannelError::Transient(format!("the Fake file is larger than {max_bytes} bytes"))),
+                    None => Err(ChannelError::Transient("Fake files cannot be fetched: not supported".into())),
+                }
+            })
+        }
     }
 
     #[derive(Default)]
     struct FakeRunner {
         asks: Mutex<Vec<(String, Option<String>)>>,
+        /// The files each `ask` came with.
+        files: Mutex<Vec<Vec<FileIn>>>,
         /// What each `ask` returns, in order; after the last, an echo in conversation `conv-1`.
         answers: Mutex<VecDeque<AskResult>>,
         /// When set, every `ask` waits here for a permit.
         gate: Option<Arc<Semaphore>>,
         decisions: Mutex<Vec<(String, bool)>>,
+        /// The run id each `ask` came with.
+        runs: Mutex<Vec<String>>,
+        /// The run ids `cancel` was asked to stop.
+        cancelled: Mutex<Vec<String>>,
+        /// When set, `cancel` stops nothing.
+        cannot_cancel: bool,
+        /// Wakes an `ask` waiting at the gate when its run is cancelled.
+        stopped: tokio::sync::Notify,
+        /// The Workspace folder, as `file` sees it: what is at a path, and every path it was asked for.
+        disk: Mutex<std::collections::HashMap<String, Vec<u8>>>,
+        read: Mutex<Vec<String>>,
+        /// Where a request raised by a run in flight goes, by the run's id.
+        raises: Mutex<std::collections::HashMap<String, mpsc::Sender<Raised>>>,
+        /// What `progress` says of a run in flight, and the run ids it was asked about.
+        progress: Mutex<Option<Progress>>,
+        progress_asked: Mutex<Vec<String>>,
     }
 
     impl FakeRunner {
@@ -1030,14 +1911,25 @@ mod tests {
     }
 
     impl Runner for FakeRunner {
-        fn ask<'a>(&'a self, prompt: String, conversation_id: Option<String>, _channel: &'a str) -> RunFut<'a, AskResult> {
+        fn ask<'a>(&'a self, ask: Ask, _channel: &'a str) -> RunFut<'a, AskResult> {
             Box::pin(async move {
+                let Ask { prompt, conversation_id, files, run_id } = ask;
                 lock(&self.asks).push((prompt.clone(), conversation_id.clone()));
+                lock(&self.files).push(files);
+                lock(&self.runs).push(run_id);
                 if let Some(gate) = &self.gate {
-                    gate.acquire().await.unwrap().forget();
+                    tokio::select! {
+                        permit = gate.acquire() => permit.unwrap().forget(),
+                        // As the agent ends a run that was cancelled.
+                        () = self.stopped.notified() => {
+                            return AskResult::Answer { text: STOPPED_RUN.into(), conversation_id: None, files: Vec::new(), files_omitted: 0 };
+                        }
+                    }
                 }
                 let scripted = lock(&self.answers).pop_front();
                 scripted.unwrap_or_else(|| AskResult::Answer {
+                    files: Vec::new(),
+                    files_omitted: 0,
                     text: format!("re: {prompt}"),
                     conversation_id: conversation_id.or_else(|| Some("conv-1".into())),
                 })
@@ -1048,6 +1940,48 @@ mod tests {
             lock(&self.decisions).push((request.to_owned(), allow));
             Ok(())
         }
+
+        fn file<'a>(&'a self, path: &'a str, max_bytes: u64) -> RunFut<'a, Option<Vec<u8>>> {
+            Box::pin(async move {
+                lock(&self.read).push(path.to_owned());
+                lock(&self.disk).get(path).filter(|bytes| bytes.len() as u64 <= max_bytes).cloned()
+            })
+        }
+
+        fn raised(&self, run_id: &str) -> mpsc::Receiver<Raised> {
+            let (raises, raised) = mpsc::channel(8);
+            lock(&self.raises).insert(run_id.to_owned(), raises);
+            raised
+        }
+
+        fn cancel<'a>(&'a self, run_id: &'a str) -> RunFut<'a, bool> {
+            Box::pin(async move {
+                lock(&self.cancelled).push(run_id.to_owned());
+                if self.cannot_cancel {
+                    return false;
+                }
+                self.stopped.notify_one();
+                true
+            })
+        }
+
+        fn progress<'a>(&'a self, run_id: &'a str) -> RunFut<'a, Option<Progress>> {
+            Box::pin(async move {
+                lock(&self.progress_asked).push(run_id.to_owned());
+                *lock(&self.progress)
+            })
+        }
+    }
+
+    /// A file the fake platform was sent: chat, name, type, bytes, and the texts sent before it.
+    type SentFile = (String, String, String, Vec<u8>, usize);
+
+    /// What the agent's answer says of a run that was stopped ([`read_output`]).
+    const STOPPED_RUN: &str = "The run was stopped before it answered.";
+
+    fn run_id_ok(id: &str) -> bool {
+        let rest = id.strip_prefix("run_").unwrap_or("");
+        (12..=60).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
     }
 
     struct Rig {
@@ -1194,10 +2128,31 @@ mod tests {
         }
     }
 
-    /// [`message`] with one file on it; `text` is its caption.
+    /// The first bytes of a JPEG, and enough after them to be a file.
+    const JPEG: &[u8] = &[0xff, 0xd8, 0xff, 0xe0, 0, 16, b'J', b'F', b'I', b'F', 0, 1];
+
+    /// [`message`] with one photo on it; `text` is its caption. The platform hands it over once [`has_file`] says so.
     fn file(id: &str, sender: &str, text: &str) -> Inbound {
         let photo = Attachment { kind: AttachmentKind::Image, name: Some("cat.jpg".into()), size: Some(2048), id: "file-1".into(), ..Default::default() };
-        Inbound { attachments: vec![photo], ..message(id, sender, text) }
+        with_files(message(id, sender, text), [photo])
+    }
+
+    fn with_files<const N: usize>(message: Inbound, attachments: [Attachment; N]) -> Inbound {
+        Inbound { attachments: attachments.into(), ..message }
+    }
+
+    /// A document as a platform reports one: `mime` and `size` are what it declares.
+    fn document(id: &str, name: &str, mime: &str, size: Option<u64>) -> Attachment {
+        Attachment { kind: AttachmentKind::from_mime(mime), name: Some(name.into()), mime: Some(mime.into()), size, id: id.into() }
+    }
+
+    /// The platform can hand over attachment `id`, and these are its bytes.
+    fn has_file(rig: &Rig, id: &str, bytes: &[u8]) {
+        lock(&rig.adapter.files).insert(id.into(), bytes.to_vec());
+    }
+
+    fn fetched(rig: &Rig) -> Vec<(String, u64)> {
+        lock(&rig.adapter.fetched).clone()
     }
 
     fn batch<const N: usize>(messages: [Inbound; N]) -> Batch {
@@ -1243,50 +2198,213 @@ mod tests {
         assert!(rig.channels.snapshot()[0].accounts.is_empty());
     }
 
-    /// The agent takes no files (`agent.ask.v1` has a prompt and nothing else), so a file is said to be
-    /// unsupported, where an adapter used to drop it without a word. Its caption is not run without it.
+    /// A connected sender's photo is fetched under the agent's cap and handed to the agent with its caption
+    /// as the prompt, or a neutral one when there is none.
     #[tokio::test]
-    async fn a_connected_senders_file_is_refused_plainly_and_is_not_run() {
+    async fn a_connected_senders_photo_reaches_the_agent_with_its_caption() {
         let rig = rig().await;
         pair(&rig, "owner").await;
-        let sent = rig.adapter.sent().len();
-        accept(&rig.link, batch([file("1", "owner", ""), file("2", "owner", "what is in this picture?")])).await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", ""), file("2", "owner", " what is in this picture? ")])).await;
         idle(&rig).await;
-        assert_eq!(rig.adapter.sent()[sent..], [NO_FILES.to_owned(), NO_FILES.to_owned()]);
-        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
-        // The chat goes on as before.
+        assert_eq!(prompts(&rig), vec![NO_CAPTION, "what is in this picture?"]);
+        let photo = FileIn { name: Some("cat.jpg".into()), mime: "image/jpeg".into(), bytes: JPEG.to_vec() };
+        assert_eq!(*lock(&rig.runner.files), vec![vec![photo.clone()], vec![photo]]);
+        assert_eq!(fetched(&rig), vec![("file-1".to_owned(), MAX_IMAGE_BYTES); 2], "fetched under the cap for an image");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: what is in this picture?"));
+        // A message without a file carries none.
         accept(&rig.link, batch([message("3", "owner", "hello")])).await;
         idle(&rig).await;
-        assert_eq!(prompts(&rig), vec!["hello"]);
+        assert_eq!(lock(&rig.runner.files).last(), Some(&Vec::new()));
     }
 
+    /// A text document goes with the type the platform declared (without its parameters), under the cap for text.
     #[tokio::test]
-    async fn an_unconnected_senders_file_is_refused_like_any_other_message() {
+    async fn a_text_document_is_fetched_under_the_cap_for_text() {
         let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "doc-1", b"a,b\n1,2\n");
+        has_file(&rig, "doc-2", b"{}");
+        let files = [document("doc-1", "sums.csv", "Text/CSV; charset=utf-8", Some(8)), document("doc-2", "x.json", "application/json", None)];
+        accept(&rig.link, batch([with_files(message("1", "owner", "add these up"), files)])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["add these up"]);
+        let got = lock(&rig.runner.files)[0].clone();
+        assert_eq!(got.iter().map(|file| (file.name.as_deref(), file.mime.as_str())).collect::<Vec<_>>(), [(Some("sums.csv"), "text/csv"), (Some("x.json"), "application/json")]);
+        assert_eq!(fetched(&rig), vec![("doc-1".to_owned(), MAX_TEXT_BYTES), ("doc-2".to_owned(), MAX_TEXT_BYTES)]);
+    }
+
+    /// The allowlist comes first: a file from anyone who is not connected, or in a group, is never fetched.
+    #[tokio::test]
+    async fn an_unconnected_senders_file_is_never_fetched_and_is_refused_like_any_other_message() {
+        let rig = rig().await;
+        has_file(&rig, "file-1", JPEG);
         accept(&rig.link, batch([file("1", "eve", ""), file("2", "eve", "look at this")])).await;
+        // A sender who typed the code and was not yet connected by the owner.
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("p1", "pending", &code), file("p2", "pending", "look at this")])).await;
         // A group is refused before anything is looked at, a connected account's file included.
         pair(&rig, "owner").await;
         let mut group = file("3", "owner", "");
         group.private = false;
         accept(&rig.link, batch([group])).await;
         idle(&rig).await;
-        assert_eq!(rig.adapter.count(PRIVATE), 1, "one refusal an hour, and no word about files");
-        assert_eq!(rig.adapter.count(NO_FILES), 0);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(fetched(&rig), [], "a file was fetched for someone who is not connected");
+        assert_eq!(rig.adapter.count(PRIVATE), 2, "one refusal an hour each, and no word about files");
         assert!(rig.runner.asked().is_empty());
+        assert_eq!(*lock(&rig.runner.files), Vec::<Vec<FileIn>>::new());
+    }
+
+    /// What the agent would refuse is refused here, on what the platform declares, before anything is fetched.
+    #[tokio::test]
+    async fn a_pdf_an_oversized_file_and_too_many_files_are_refused_with_nothing_fetched_or_run() {
+        const MIB: u64 = 1024 * 1024;
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        let photo = |id: &str, size: u64| Attachment { kind: AttachmentKind::Image, size: Some(size), id: id.into(), ..Default::default() };
+        let said = [
+            (with_files(message("1", "owner", "read this"), [document("d1", "scan.pdf", "application/pdf", Some(900))]), FILE_UNSUPPORTED),
+            (with_files(message("2", "owner", ""), [document("d2", "song.ogg", "audio/ogg", Some(900))]), FILE_UNSUPPORTED),
+            // A file that says nothing about what it is.
+            (with_files(message("3", "owner", ""), [Attachment { id: "d3".into(), ..Default::default() }]), FILE_UNSUPPORTED),
+            (with_files(message("4", "owner", ""), [photo("p1", 4 * MIB + 1)]), FILE_TOO_LARGE),
+            (with_files(message("5", "owner", ""), [document("d4", "log.txt", "text/plain", Some(256 * 1024 + 1))]), FILE_TOO_LARGE),
+            // Each within its own cap, together past the cap for one message.
+            (with_files(message("6", "owner", ""), [photo("p2", 4 * MIB), photo("p3", 2 * MIB + 1)]), FILE_TOO_LARGE),
+            (with_files(message("7", "owner", "yes"), [(); 7].map(|()| photo("p4", 10))), TOO_MANY_FILES),
+        ];
+        for (message, line) in said {
+            let id = message.message_id.clone();
+            accept(&rig.link, batch([message])).await;
+            assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(line), "message {id}");
+        }
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().len(), sent + 7, "one plain reply each");
+        assert_eq!(fetched(&rig), [], "a refused file was fetched");
+        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
+        assert_eq!(marked(&rig), [], "a refused message is not marked as received");
+        // The chat goes on as before.
+        accept(&rig.link, batch([message("8", "owner", "hello")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["hello"]);
+    }
+
+    /// The sizes the refusal names are read as decimal units (4 MB is 4,000,000 bytes) and the caps are the
+    /// binary ones, a little larger: a file of exactly a size the copy says is allowed is never refused.
+    #[test]
+    fn a_file_of_exactly_the_size_the_refusal_names_is_taken() {
+        for stated in ["up to 4 MB", "up to 256 KB", "6 MB in one message"] {
+            assert!(FILE_TOO_LARGE.contains(stated), "the copy no longer says {stated:?}: check its new sizes here");
+        }
+        let photo = |size: u64| Attachment { kind: AttachmentKind::Image, size: Some(size), id: "p".into(), ..Default::default() };
+        let text = |size: u64| document("d", "log.txt", "text/plain", Some(size));
+        assert_eq!(files_refused(&[photo(4_000_000)]), None);
+        assert_eq!(files_refused(&[text(256_000)]), None);
+        assert_eq!(files_refused(&[photo(4_000_000), photo(2_000_000)]), None, "6 MB in one message");
+        assert_eq!(files_refused(&[photo(4_000_000), photo(1_744_000), text(256_000)]), None, "6 MB in one message");
+    }
+
+    /// A platform whose files cannot be fetched, a file that turns out larger than it said, and bytes that are
+    /// not the image they were called: each is said once, and the caption is not run without its file.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_had_is_said_plainly_and_nothing_is_run() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        let sent = rig.adapter.sent().len();
+        accept(&rig.link, batch([file("1", "owner", "what is this?")])).await;
+        idle(&rig).await;
+        // No size declared, and more bytes than an image may have.
+        has_file(&rig, "big", &vec![0xff; MAX_IMAGE_BYTES as usize + 1]);
+        let big = Attachment { kind: AttachmentKind::Image, id: "big".into(), ..Default::default() };
+        accept(&rig.link, batch([with_files(message("2", "owner", "and this?"), [big])])).await;
+        idle(&rig).await;
+        has_file(&rig, "file-1", b"<html>not a picture</html>");
+        accept(&rig.link, batch([file("3", "owner", "and this?")])).await;
+        idle(&rig).await;
+        let could_not = "I couldn't get that file from Fake, so nothing was run.";
+        assert_eq!(rig.adapter.sent()[sent..], [could_not.to_owned(), could_not.to_owned(), FILE_UNSUPPORTED.to_owned()]);
+        assert!(rig.runner.asked().is_empty(), "a caption was run without its file");
+        assert!(!rig.adapter.sent().iter().any(|text| text.contains(TOKEN) || text.contains("AAH-secret")));
     }
 
     /// A file is not a decision, whatever its caption says, and like any other message it ends the offer.
     #[tokio::test]
     async fn a_file_captioned_yes_decides_nothing_and_withdraws_the_offer() {
         let rig = offered(None).await;
+        has_file(&rig, "file-1", JPEG);
         accept(&rig.link, batch([file("2", "owner", "yes")])).await;
         idle(&rig).await;
         assert!(lock(&rig.runner.decisions).is_empty(), "a file's caption allowed a request");
-        assert_eq!(rig.adapter.count(NO_FILES), 1);
         accept(&rig.link, batch([message("3", "owner", "yes")])).await;
         idle(&rig).await;
         assert!(lock(&rig.runner.decisions).is_empty(), "a yes after a file allowed the old request");
-        assert_eq!(prompts(&rig), vec!["send the invoice", "yes"]);
+        assert_eq!(prompts(&rig), vec!["send the invoice", "yes", "yes"]);
+        assert_eq!(lock(&rig.runner.files).iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 0], "the caption ran with its file");
+    }
+
+    /// A command is typed, not captioned: a file's caption is the prompt, whatever it says.
+    #[tokio::test]
+    async fn a_files_caption_is_never_a_command() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", "/new")])).await;
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["/new"]);
+        assert_eq!(rig.adapter.count(NEW_CONVERSATION), 0);
+    }
+
+    /// A caption too long to take is refused before its file is fetched.
+    #[tokio::test]
+    async fn an_over_long_caption_is_refused_before_its_file_is_fetched() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([file("1", "owner", &"x".repeat(MAX_INBOUND_CHARS + 1))])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(TOO_LONG));
+        assert_eq!(fetched(&rig), []);
+        assert!(rig.runner.asked().is_empty());
+    }
+
+    /// The account was removed while its file waited behind another message: the file is not fetched.
+    #[tokio::test]
+    async fn a_file_queued_by_an_account_that_is_then_removed_is_not_fetched() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        has_file(&rig, "file-1", JPEG);
+        accept(&rig.link, batch([message("1", "owner", "one"), file("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.remove_account("fake", "owner").unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(fetched(&rig), [], "a file was fetched for an account that is no longer connected");
+        assert_eq!(prompts(&rig), vec!["one"]);
+    }
+
+    #[test]
+    fn a_file_is_typed_by_what_its_bytes_are_and_what_the_platform_declares() {
+        let image = |mime: Option<&str>| Attachment { kind: AttachmentKind::Image, mime: mime.map(str::to_owned), ..Default::default() };
+        assert_eq!(taken(&image(None)), Some(Taken::Image));
+        assert_eq!(taken(&image(Some("image/PNG"))), Some(Taken::Image));
+        assert_eq!(taken(&image(Some("image/heic"))), None);
+        assert_eq!(taken(&image(Some("image/svg+xml"))), None);
+        assert_eq!(taken(&document("d", "a.md", "text/markdown; charset=utf-8", None)), Some(Taken::Text("text/markdown".into())));
+        assert_eq!(taken(&document("d", "a.toml", "application/toml", None)), Some(Taken::Text("application/toml".into())));
+        assert_eq!(taken(&document("d", "a.pdf", "application/pdf", None)), None);
+        assert_eq!(taken(&document("d", "a.zip", "application/zip", None)), None);
+        assert_eq!(taken(&Attachment { kind: AttachmentKind::Video, ..Default::default() }), None);
+
+        assert_eq!(image_type(JPEG), Some("image/jpeg"));
+        assert_eq!(image_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_type(b"GIF89a...."), Some("image/gif"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_type(b"RIFF\0\0\0\0WAVEfmt "), None);
+        assert_eq!(image_type(b"%PDF-1.7"), None);
+        assert_eq!(image_type(b""), None);
     }
 
     #[tokio::test]
@@ -1432,7 +2550,7 @@ mod tests {
         let rig = rig().await;
         pair(&rig, "owner").await;
         let sent = rig.adapter.sent().len();
-        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "a".repeat(9_000), conversation_id: None });
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "a".repeat(9_000), conversation_id: None, files: Vec::new(), files_omitted: 0 });
         accept(&rig.link, batch([message("1", "owner", "write a lot")])).await;
         idle(&rig).await;
         let chunks = rig.adapter.sent().split_off(sent);
@@ -1589,30 +2707,596 @@ mod tests {
         assert_eq!(rig.adapter.sent().len(), sent, "a channel that is off sent an answer");
     }
 
+    /// `/stop` cancels the run the chat is waiting on, by the id the bridge gave it, and says so once: the
+    /// stopped run's own closing line is not sent after it.
     #[tokio::test]
-    async fn stop_during_an_answer_says_the_waiting_messages_were_dropped() {
-        let (runner, gate) = gated();
+    async fn stop_cancels_the_running_answer_and_drops_the_waiting_messages() {
+        let (runner, _gate) = gated();
         let rig = rig_with(runner).await;
         pair(&rig, "owner").await;
         accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
         until("the first ask", || rig.runner.asked().len() == 1).await;
         accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
-        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED)).await;
-        gate.add_permits(10);
         idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.cancelled), *lock(&rig.runner.runs), "the run that was cancelled is the one that was asked");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPING_DROPPED));
+        assert_eq!(rig.adapter.count(STOPPED_RUN), 0, "the stop was said twice");
         assert_eq!(rig.runner.asked(), vec![("one".to_owned(), None)], "a dropped message ran");
 
-        // With nothing waiting, it says only that it cannot stop the answer.
+        // With nothing waiting, it says only that it is stopping. The chat goes on.
         let (runner, gate) = gated();
         let rig = rig_with(runner).await;
         pair(&rig, "owner").await;
         accept(&rig.link, batch([message("1", "owner", "one")])).await;
         until("the ask", || rig.runner.asked().len() == 1).await;
         accept(&rig.link, batch([message("2", "owner", "/stop")])).await;
-        until("the reply to /stop", || rig.adapter.sent().iter().any(|text| text == STOP_RUNNING)).await;
-        assert!(!rig.adapter.sent().iter().any(|text| text == STOP_RUNNING_DROPPED));
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOPPING));
+        // A cancel is a flag the run reads at its next step: the chat is told it is stopping, never that it has stopped.
+        for said in [STOPPING, STOPPING_DROPPED] {
+            assert!(said.starts_with("Stopping.") && !said.contains("Stopped"), "{said}");
+        }
+        gate.add_permits(10);
+        accept(&rig.link, batch([message("3", "owner", "two")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: two"));
+        assert_eq!(lock(&rig.runner.cancelled).len(), 1);
+    }
+
+    /// The agent could not stop it: the chat is told where it can be stopped, and the answer still comes.
+    #[tokio::test]
+    async fn a_stop_the_agent_cannot_carry_out_says_to_open_mini() {
+        let (runner, gate) = gated();
+        let rig = rig_with(FakeRunner { cannot_cancel: true, ..runner }).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        until("the first ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("3", "owner", "/stop")])).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(STOP_RUNNING_DROPPED));
         gate.add_permits(10);
         idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+        assert_eq!(rig.runner.asked().len(), 1, "a dropped message ran");
+    }
+
+    /// A chat stops its own run and no other: another connected account's `/stop` cancels nothing.
+    #[tokio::test]
+    async fn a_stop_in_another_chat_cancels_nothing() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        pair(&rig, "friend").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        accept(&rig.link, batch([message("2", "friend", "/stop"), message("3", "eve", "/stop")])).await;
+        assert_eq!((rig.adapter.count(NOTHING_RUNNING), rig.adapter.count(PRIVATE)), (1, 1));
+        assert_eq!(*lock(&rig.runner.cancelled), Vec::<String>::new());
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    #[tokio::test]
+    async fn every_ask_carries_a_new_run_id_the_agent_takes() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one"), message("2", "owner", "two")])).await;
+        idle(&rig).await;
+        let runs = lock(&rig.runner.runs).clone();
+        assert_eq!(runs.len(), 2);
+        assert!(runs.iter().all(|id| run_id_ok(id)), "{runs:?}");
+        assert_ne!(runs[0], runs[1]);
+        assert!((0..200).all(|_| run_id_ok(&new_run_id())));
+    }
+
+    fn wrote(name: &str, path: &str, mime: &str) -> FileRef {
+        FileRef { name: name.into(), path: path.into(), mime: mime.into() }
+    }
+
+    /// A connected owner on a platform that takes files when `sends`; the next answer is "done" with `files`.
+    async fn answering_with(sends: bool, files: Vec<FileRef>, files_omitted: u64) -> Rig {
+        let rig = rig().await;
+        rig.adapter.sends_files.store(sends, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "done".into(), conversation_id: None, files, files_omitted });
+        rig
+    }
+
+    /// The files a run wrote follow its answer into the chat that asked, read through the runner (which
+    /// confines the path) under the cap for one file.
+    #[tokio::test]
+    async fn the_files_a_run_wrote_are_sent_after_its_answer() {
+        let rig = answering_with(true, vec![wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "chart.png", "image/png")], 0).await;
+        lock(&rig.runner.disk).extend([("out/notes.md".to_owned(), b"# notes".to_vec()), ("chart.png".to_owned(), b"\x89PNG".to_vec())]);
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        let answered = rig.adapter.sent().len();
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("done"), "nothing is said after files that were sent");
+        assert_eq!(
+            *lock(&rig.adapter.files_sent),
+            [
+                ("chat-owner".to_owned(), "notes.md".to_owned(), "text/markdown".to_owned(), b"# notes".to_vec(), answered),
+                ("chat-owner".to_owned(), "chart.png".to_owned(), "image/png".to_owned(), b"\x89PNG".to_vec(), answered),
+            ]
+        );
+        assert_eq!(*lock(&rig.runner.read), ["out/notes.md", "chart.png"]);
+    }
+
+    /// A platform that takes no files: nothing is read, and one line names what waits in Mini.
+    #[tokio::test]
+    async fn a_platform_that_takes_no_files_is_told_what_waits_in_mini() {
+        let rig = answering_with(false, vec![wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "chart.png", "image/png")], 0).await;
+        lock(&rig.runner.disk).insert("out/notes.md".to_owned(), b"# notes".to_vec());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        let sent = rig.adapter.sent();
+        assert_eq!(sent[sent.len() - 2..], ["done".to_owned(), "Waiting for you in Mini: notes.md, chart.png.".to_owned()]);
+        assert_eq!(*lock(&rig.runner.read), Vec::<String>::new(), "a file was read that could not be sent");
+        assert!(lock(&rig.adapter.files_sent).is_empty());
+    }
+
+    /// A file that is not there, is outside the Workspace or is too large (the runner hands over nothing), or
+    /// that the platform refuses, is named; the others are sent.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_or_sent_is_named_and_the_rest_are_sent() {
+        let files = vec![
+            wrote("passwd", "/etc/passwd", "text/plain"),
+            wrote("big.bin", "big.bin", "application/octet-stream"),
+            wrote("ok.txt", "ok.txt", "text/plain"),
+            wrote("odd.txt", "odd.txt", "text/plain"),
+        ];
+        let rig = answering_with(true, files, 0).await;
+        lock(&rig.runner.disk).extend([
+            ("big.bin".to_owned(), vec![0; MAX_FILE_OUT_BYTES as usize + 1]),
+            ("ok.txt".to_owned(), b"ok".to_vec()),
+            ("odd.txt".to_owned(), b"odd".to_vec()),
+        ]);
+        *lock(&rig.adapter.refuses_file) = Some("odd.txt".into());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("Waiting for you in Mini: passwd, big.bin, odd.txt."));
+        let names: Vec<String> = lock(&rig.adapter.files_sent).iter().map(|sent| sent.1.clone()).collect();
+        assert_eq!(names, ["ok.txt"]);
+    }
+
+    /// At most `MAX_FILES_OUT` files follow an answer; the rest, and those the agent left out, are counted.
+    #[tokio::test]
+    async fn files_past_the_count_are_counted_not_sent() {
+        let files: Vec<FileRef> = (0..MAX_FILES_OUT + 2).map(|n| wrote(&format!("f{n}.txt"), &format!("f{n}.txt"), "text/plain")).collect();
+        let rig = answering_with(true, files, 3).await;
+        for n in 0..MAX_FILES_OUT + 2 {
+            lock(&rig.runner.disk).insert(format!("f{n}.txt"), b"x".to_vec());
+        }
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        idle(&rig).await;
+        assert_eq!(lock(&rig.adapter.files_sent).len(), MAX_FILES_OUT);
+        assert_eq!(lock(&rig.runner.read).len(), MAX_FILES_OUT);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("5 more files are waiting for you in Mini."));
+    }
+
+    /// The files are the account's whose message started the run: gone with the account.
+    #[tokio::test]
+    async fn no_file_is_read_or_sent_for_an_account_removed_while_the_run_was_in_flight() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.sends_files.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        lock(&rig.runner.answers).push_back(AskResult::Answer { text: "done".into(), conversation_id: None, files: vec![wrote("ok.txt", "ok.txt", "text/plain")], files_omitted: 0 });
+        lock(&rig.runner.disk).insert("ok.txt".to_owned(), b"ok".to_vec());
+        accept(&rig.link, batch([message("1", "owner", "write it up")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        rig.channels.remove_account("fake", "owner").unwrap();
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.runner.read), Vec::<String>::new());
+        assert!(lock(&rig.adapter.files_sent).is_empty());
+    }
+
+    /// The confinement itself: nothing outside the Workspace folder is ever read, however it is named.
+    #[test]
+    fn a_path_outside_the_workspace_is_never_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("workspace");
+        std::fs::create_dir_all(workspace.join("out")).unwrap();
+        std::fs::write(workspace.join("out/notes.md"), b"# notes").unwrap();
+        std::fs::write(workspace.join("empty.txt"), b"").unwrap();
+        std::fs::write(dir.path().join("secret.txt"), b"secret").unwrap();
+        let read = |path: &str| read_workspace_file(&workspace, path, 64);
+
+        assert_eq!(read("out/notes.md").as_deref(), Some(b"# notes".as_slice()));
+        let inside = workspace.join("out/notes.md");
+        assert_eq!(read(inside.to_str().unwrap()).as_deref(), Some(b"# notes".as_slice()), "an absolute path inside is read");
+
+        let outside = dir.path().join("secret.txt");
+        for path in ["../secret.txt", "out/../../secret.txt", "out/../out/notes.md", outside.to_str().unwrap(), "/etc/hosts", "", "out", "missing.txt", "empty.txt", "out/notes.md\0"] {
+            assert_eq!(read(path), None, "{path:?}");
+        }
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&outside, workspace.join("link.txt")).unwrap();
+            std::os::unix::fs::symlink(dir.path(), workspace.join("up")).unwrap();
+            std::os::unix::fs::symlink(workspace.join("out/notes.md"), workspace.join("near.md")).unwrap();
+            assert_eq!(read("link.txt"), None, "a link to a file outside was followed");
+            assert_eq!(read("up/secret.txt"), None, "a link to a folder outside was followed");
+            assert_eq!(read("near.md").as_deref(), Some(b"# notes".as_slice()), "a link that stays inside is read");
+        }
+        // Larger than the cap, and a Workspace that has no folder.
+        assert_eq!(read_workspace_file(&workspace, "out/notes.md", 6), None);
+        assert_eq!(read_workspace_file(&dir.path().join("nowhere"), "out/notes.md", 64), None);
+    }
+
+    #[test]
+    fn the_files_of_an_answer_are_read_out_of_the_output_and_named_plainly() {
+        let output = json!({
+            "status": "done",
+            "text": "done",
+            "files": [
+                { "name": "notes.md", "path": "out/notes.md", "mimeType": "text/markdown", "size": 7, "created": true },
+                { "name": "x", "mimeType": "text/plain" },
+                { "path": "deep/dir/chart.png" },
+                "junk",
+            ],
+            "filesOmitted": 2,
+        });
+        let AskResult::Answer { files, files_omitted, .. } = read_output(&output) else { panic!("not an answer") };
+        assert_eq!(files, [wrote("notes.md", "out/notes.md", "text/markdown"), wrote("chart.png", "deep/dir/chart.png", "application/octet-stream")]);
+        assert_eq!(files_omitted, 2);
+        // A result that is held back takes its files with it.
+        let held = json!({ "status": "done", "resultsHeld": true, "files": [{ "name": "a", "path": "a" }] });
+        assert!(matches!(read_output(&held), AskResult::Answer { files, .. } if files.is_empty()));
+
+        // What the chat and the platform are given as a name and a type is plain, whatever the run wrote.
+        assert_eq!(file_name(&wrote("a\u{202e}b\r\n.txt", "x", "")), "ab .txt");
+        assert_eq!(file_name(&wrote("", "deep/dir/", "")), "file");
+        assert_eq!(file_name(&wrote("../../etc/passwd", "x", "")), "passwd");
+        assert_eq!(file_mime("Text/Markdown; charset=utf-8"), "text/markdown");
+        for odd in ["", "text", "text/pl ain", "text/plain\r\nX: 1", "/plain"] {
+            assert_eq!(file_mime(odd), "application/octet-stream", "{odd:?}");
+        }
+
+        assert_eq!(files_waiting(&[], 0), None);
+        assert_eq!(files_waiting(&["a.txt".to_owned()], 0).as_deref(), Some("Waiting for you in Mini: a.txt."));
+        assert_eq!(files_waiting(&["a.txt".to_owned(), "b.png".to_owned()], 1).as_deref(), Some("Waiting for you in Mini: a.txt, b.png and 1 more file."));
+        assert_eq!(files_waiting(&[], 1).as_deref(), Some("1 more file is waiting for you in Mini."));
+        assert_eq!(files_waiting(&[], 4).as_deref(), Some("4 more files are waiting for you in Mini."));
+    }
+
+    /// A connected owner whose message "one" is with the agent, which will not answer until the gate opens.
+    async fn running() -> (Rig, Arc<Semaphore>) {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the ask", || rig.runner.asked().len() == 1).await;
+        (rig, gate)
+    }
+
+    /// The owner's run in flight (the first there was) raises `request`: low risk and theirs to decide when `offer`.
+    async fn raise(rig: &Rig, request: &str, offer: bool, expires_in: Option<Duration>) {
+        let run = lock(&rig.runner.runs).first().cloned().unwrap();
+        let raises = lock(&rig.runner.raises).get(&run).cloned().unwrap();
+        let expires_at_ms = expires_in.map_or(0, |after| rig.link.core.now() + after.as_millis() as i64);
+        let sent = rig.adapter.sent().len();
+        raises.send(Raised { request: request.into(), summary: format!("Send {request}"), offer, expires_at_ms }).await.unwrap();
+        if lock(&rig.link.slot.inner).state.connected("owner").is_some() {
+            until("the request to be said in the chat", || rig.adapter.sent().len() > sent).await;
+        }
+    }
+
+    /// A request the run raises while the chat waits is offered there, and YES decides it: it is not queued
+    /// as a message, and the run goes on to its answer.
+    #[tokio::test]
+    async fn a_request_raised_by_the_chats_run_is_offered_there_and_yes_allows_it_once() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_7\n\n{OFFER}")));
+        accept(&rig.link, batch([message("2", "owner", " Yes ")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), true)]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(ALLOWED));
+        // Spent: a second YES is a message like any other.
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        assert_eq!(lock(&rig.runner.decisions).len(), 1);
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one", "yes"], "the YES that decided was also asked");
+        assert_eq!(marked(&rig).len(), 2, "a decision is not marked as a message taken for the agent");
+    }
+
+    #[tokio::test]
+    async fn no_to_a_request_raised_by_the_run_denies_it() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "owner", "NO")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), false)]);
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some(NOT_ALLOWED));
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one"]);
+    }
+
+    /// Above low risk, a question, or an org admin's to decide: the chat is told where to decide it, and a
+    /// YES decides nothing. With no offer outstanding it is an ordinary message.
+    #[tokio::test]
+    async fn a_raised_request_a_chat_may_not_decide_is_sent_to_mini_and_yes_is_an_ordinary_message() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", false, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_7\n\n{OPEN_MINI}")));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a chat decided a request it was not offered");
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+    }
+
+    /// Anything else said in the chat withdraws the offer, as it does the offer of a call that waits.
+    #[tokio::test]
+    async fn another_message_withdraws_the_offer_of_a_raised_request() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "owner", "what is it for?")])).await;
+        accept(&rig.link, batch([message("3", "owner", "yes")])).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a late yes allowed the old request");
+        assert_eq!(prompts(&rig), vec!["one", "what is it for?", "yes"]);
+    }
+
+    #[tokio::test]
+    async fn the_offer_of_a_raised_request_expires_with_the_request_and_ends_with_the_run() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, Some(Duration::from_secs(60))).await;
+        rig.channels.advance(Duration::from_secs(61));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after the request expired decided it");
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+
+        // The run answers with its offer still open: the offer is gone with it.
+        let (rig, gate) = running().await;
+        raise(&rig, "req_8", true, None).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        idle(&rig).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "a yes after the run ended decided its request");
+        assert_eq!(prompts(&rig), vec!["one", "yes"]);
+    }
+
+    /// One offer to a chat at a time: a second request is decided in Mini, and YES decides the first.
+    #[tokio::test]
+    async fn a_second_raised_request_is_not_offered_while_the_first_is() {
+        let (rig, gate) = running().await;
+        raise(&rig, "req_7", true, None).await;
+        raise(&rig, "req_8", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_8\n\n{OPEN_MINI}")));
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        assert_eq!(*lock(&rig.runner.decisions), vec![("req_7".to_owned(), true)]);
+        // The first is decided, so the next is offered.
+        raise(&rig, "req_9", true, None).await;
+        assert_eq!(rig.adapter.sent().last().cloned(), Some(format!("Send req_9\n\n{OFFER}")));
+        gate.add_permits(10);
+        idle(&rig).await;
+    }
+
+    /// Only the account whose message started the run is offered its requests, and only while connected.
+    #[tokio::test]
+    async fn a_raised_request_is_not_said_to_an_account_that_was_removed_nor_decided_by_another() {
+        let (rig, gate) = running().await;
+        pair(&rig, "friend").await;
+        raise(&rig, "req_7", true, None).await;
+        accept(&rig.link, batch([message("2", "friend", "yes")])).await;
+        until("the friend's own ask", || rig.runner.asked().len() == 2).await;
+        assert!(lock(&rig.runner.decisions).is_empty(), "another account decided the request");
+        rig.channels.remove_account("fake", "owner").unwrap();
+        let sent = rig.adapter.sent().len();
+        raise(&rig, "req_8", true, None).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(rig.adapter.sent().len(), sent, "a request was said to an account that is no longer connected");
+        gate.add_permits(10);
+        idle(&rig).await;
+    }
+
+    /// The real runner: only a pending request whose `task` is exactly the run's id, raised by the Agent app
+    /// acting as that run, is passed on.
+    #[tokio::test]
+    async fn the_host_runner_passes_on_only_requests_raised_by_that_run() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        let mut raised = runner.raised(&run);
+        let create_as = |actor: Actor, risk, task: Option<&str>| {
+            let request = dispatch::new_request(RequestKind::Action, &actor, None, Some("mail.send.v1"), None, "Send the invoice".into(), json!({}), risk, task);
+            dispatch::create_request(&host.state, request).unwrap().id
+        };
+        let agent = |run: &str| Actor::Agent { run_id: run.to_owned(), app_id: crate::remote::AGENT_APP_ID.to_owned() };
+        let create = |risk, task: Option<&str>| create_as(agent(task.unwrap_or("run_none")), risk, task);
+        // Another run's, one longer by a character, one with no task: never this chat's.
+        let other = new_run_id();
+        create(Risk::Low, Some(&other));
+        create(Risk::Low, Some(&format!("{run}0")));
+        create(Risk::Low, Some(&run[..run.len() - 1]));
+        create(Risk::Low, None);
+        // `task` is the caller's to choose. Another app that names this run (as an agent, as itself), an
+        // outside agent and the person's own call are not the Agent app's run: never this chat's either.
+        create_as(Actor::Agent { run_id: run.clone(), app_id: "dev.test.other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::App { app_id: "dev.test.other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::External { agent_id: "agent_1".into(), name: "Other".into() }, Risk::Low, Some(&run));
+        create_as(Actor::User, Risk::Low, Some(&run));
+        let low = create(Risk::Low, Some(&run));
+        let next = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((next.request.as_str(), next.summary.as_str(), next.offer), (low.as_str(), "Send the invoice", true));
+        assert!(next.expires_at_ms > 0);
+        let medium = create(Risk::Medium, Some(&run));
+        let next = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((next.request.as_str(), next.offer), (medium.as_str(), false));
+        assert!(raised.try_recv().is_err(), "a request of another run was passed on");
+
+        // A YES in the chat is a decision made through `channel`, at low risk only.
+        runner.decide(&low, true).unwrap();
+        assert_eq!(dispatch::get_request(&host.state, &low).unwrap().detail["decidedVia"], json!("channel"));
+        assert!(runner.decide(&medium, true).is_err());
+    }
+
+    /// The real runner against the real dispatcher: asking after a run every few seconds writes no Activity
+    /// row, while the ask, a stop, and the same read made from anywhere but a channel are all recorded.
+    #[tokio::test]
+    async fn the_host_runners_progress_polls_do_not_fill_the_activity_log() {
+        struct Worker;
+        impl mini_contract::WorkerExecutor for Worker {
+            fn run(
+                &self,
+                _app: mini_contract::InstalledApp,
+                action: String,
+                _input: Value,
+                _actor: Actor,
+                _context: mini_contract::Context,
+                _task: Option<String>,
+                _env: std::sync::Arc<dyn mini_contract::HostEnv>,
+            ) -> mini_contract::BoxFuture<'static, mini_contract::MiniResult<Value>> {
+                Box::pin(async move {
+                    Ok(match action.as_str() {
+                        PROGRESS_ACTION => json!({ "status": "running", "steps": 2 }),
+                        CANCEL_ACTION => json!({ "cancelled": true }),
+                        _ => json!({ "text": "done", "conversationId": "c1", "runId": "run_1" }),
+                    })
+                })
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).worker(std::sync::Arc::new(Worker)).build().unwrap();
+        let app = dir.path().join("agent-app");
+        std::fs::create_dir(&app).unwrap();
+        let text = json!({ "type": "string" });
+        let manifest = json!({
+            "schema": "mini.app/v1", "id": "dev.test.agent", "name": "Agent fixture", "version": "1.0.0",
+            "publisher": { "id": "test", "name": "Test" }, "entry": { "ui": "index.html", "worker": "worker.js" },
+            "views": [{ "id": "main", "title": "Test", "slots": ["pane"], "default": "pane" }],
+            "actions": [
+                { "id": ASK_ACTION, "title": "Ask Mini's agent", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "prompt": text, "runId": text } } },
+                { "id": CANCEL_ACTION, "title": "Stop the agent's current run", "sideEffect": "local", "handler": "worker", "input": { "type": "object", "properties": { "task": text } } },
+                { "id": PROGRESS_ACTION, "title": "Get one agent run", "sideEffect": "none", "handler": "worker", "input": { "type": "object", "properties": { "task": text } } }
+            ]
+        });
+        std::fs::write(app.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(app.join("index.html"), "agent fixture").unwrap();
+        std::fs::write(app.join("worker.js"), "export default {};").unwrap();
+        crate::apps::dev_link(&host.state, &app).unwrap();
+        let rows = |action: &str| {
+            let all = host.state.store.activity_query(&mini_store::ActivityQuery { limit: 200, ..Default::default() }).unwrap();
+            all.into_iter().filter(|row| row.kind == "action.invoke" && row.action.as_deref() == Some(action)).count()
+        };
+
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        for _ in 0..3 {
+            assert!(runner.progress(&run).await.is_some(), "the poll did not reach the agent");
+        }
+        assert_eq!(rows(PROGRESS_ACTION), 0, "a progress poll wrote an Activity row");
+
+        // What acts is still recorded: the ask itself and a stop, both made through the channel.
+        let ask = Ask { prompt: "hello".into(), conversation_id: None, files: Vec::new(), run_id: run.clone() };
+        assert!(matches!(runner.ask(ask, "fake").await, AskResult::Answer { .. }));
+        assert_eq!(rows(ASK_ACTION), 1, "an ask through a channel was not recorded");
+        assert!(runner.cancel(&run).await);
+        assert_eq!(rows(CANCEL_ACTION), 1, "a stop through a channel was not recorded");
+
+        // The same read made by the person from anywhere else is a row, as it always was.
+        let context = host.state.current_context().unwrap();
+        let request = InvokeRequest { action: PROGRESS_ACTION.into(), input: json!({ "task": run }), context: Some(context), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+        assert!(matches!(dispatch::invoke_via(&host.state, Actor::User, request, None, None).await, Ok(InvokeResponse::Ok { .. })));
+        assert_eq!(rows(PROGRESS_ACTION), 1, "the person's own read from Mini was not recorded");
+    }
+
+    /// The status messages a chat was sent: everything that is not an answer or a pairing line.
+    fn statuses(rig: &Rig) -> Vec<String> {
+        rig.adapter.sent().into_iter().filter(|text| text.starts_with("Still working") || text.starts_with("Waiting")).collect()
+    }
+
+    /// A long run on a platform that can edit: one status message, edited as the run goes, gone when the
+    /// answer comes.
+    #[tokio::test]
+    async fn a_long_run_gets_one_status_message_that_is_edited_and_then_removed() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        let before = rig.adapter.sent().len();
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the status message", || statuses(&rig).len() == 1).await;
+        assert_eq!(statuses(&rig), ["Still working\u{2026}"]);
+        let id = format!("m{}", before + 1);
+        *lock(&rig.runner.progress) = Some(Progress { waiting: false, steps: 3 });
+        until("the first edit", || lock(&rig.adapter.edited).len() == 1).await;
+        *lock(&rig.runner.progress) = Some(Progress { waiting: true, steps: 3 });
+        until("the second edit", || lock(&rig.adapter.edited).len() == 2).await;
+        // Nothing new to say: nothing is edited.
+        tokio::time::sleep(PROGRESS_EVERY * 4).await;
+        assert_eq!(*lock(&rig.adapter.edited), [(id.clone(), "Still working: 3 steps so far.".to_owned()), (id.clone(), "Waiting for your answer.".to_owned())]);
+        assert!(lock(&rig.runner.progress_asked).iter().all(|run| *run == lock(&rig.runner.runs)[0]), "asked about another run");
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(*lock(&rig.adapter.deleted), [id]);
+        assert_eq!(statuses(&rig).len(), 1, "one status message for one run");
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    #[tokio::test]
+    async fn a_status_message_that_cannot_be_deleted_is_edited_to_say_it_is_done() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        rig.adapter.keeps_messages.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        until("the status message", || statuses(&rig).len() == 1).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(lock(&rig.adapter.edited).last().map(|(_, text)| text.clone()).as_deref(), Some(PROGRESS_DONE));
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    /// A platform that cannot edit is sent no status message however long the run takes, and a run that
+    /// answers before the threshold is sent none either.
+    #[tokio::test]
+    async fn no_status_message_without_editing_or_for_a_quick_answer() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        tokio::time::sleep(PROGRESS_AFTER * 3).await;
+        gate.add_permits(10);
+        idle(&rig).await;
+        assert_eq!(statuses(&rig), Vec::<String>::new());
+        assert_eq!(*lock(&rig.runner.progress_asked), Vec::<String>::new());
+
+        let rig = rig_with(FakeRunner::default()).await;
+        rig.adapter.edits.store(true, Ordering::SeqCst);
+        pair(&rig, "owner").await;
+        accept(&rig.link, batch([message("1", "owner", "one")])).await;
+        idle(&rig).await;
+        assert_eq!(statuses(&rig), Vec::<String>::new());
+        assert_eq!(rig.adapter.sent().last().map(String::as_str), Some("re: one"));
+    }
+
+    /// The status line is made of these words and a count, and of nothing the run wrote.
+    #[test]
+    fn a_status_line_says_only_a_count_and_whether_it_waits() {
+        assert_eq!(progress_line(None), "Still working\u{2026}");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 0 })), "Still working\u{2026}");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 1 })), "Still working: 1 step so far.");
+        assert_eq!(progress_line(Some(Progress { waiting: false, steps: 12 })), "Still working: 12 steps so far.");
+        assert_eq!(progress_line(Some(Progress { waiting: true, steps: 12 })), "Waiting for your answer.");
+
+        let running = json!({ "runId": "run_x", "status": "running", "steps": 4, "text": "secret words", "card": { "title": "rm -rf", "lastAction": "files.write.v1" } });
+        assert_eq!(read_progress(&running), Some(Progress { waiting: false, steps: 4 }));
+        assert_eq!(read_progress(&json!({ "status": "waiting" })), Some(Progress { waiting: true, steps: 0 }));
+        // A run that is over has no progress to report.
+        for status in ["done", "stopped", "error", "queued"] {
+            assert_eq!(read_progress(&json!({ "status": status, "steps": 4 })), None, "{status}");
+        }
+        assert_eq!(read_progress(&json!({})), None);
     }
 
     /// Turning a channel on can bring a day of backlog with it: what was sent long ago is not acted on now.
@@ -1648,6 +3332,105 @@ mod tests {
         gate.add_permits(1);
         until("the answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: are you there?")).await;
         idle(&rig).await;
+    }
+
+    fn marked(rig: &Rig) -> Vec<(String, String)> {
+        lock(&rig.adapter.received).clone()
+    }
+
+    #[tokio::test]
+    async fn a_connected_senders_message_is_marked_as_received_once_when_it_is_queued() {
+        let (runner, gate) = gated();
+        let rig = rig_with(runner).await;
+        pair(&rig, "owner").await;
+        assert!(marked(&rig).is_empty(), "the pairing code is not a message for the agent");
+        accept(&rig.link, batch([message("1", "owner", "first"), message("2", "owner", "second")])).await;
+        // Both are marked while the first is still being answered: the mark says "landed", not "answered".
+        until("the marks", || marked(&rig).len() == 2).await;
+        assert_eq!(marked(&rig), [("chat-owner".to_owned(), "1".to_owned()), ("chat-owner".to_owned(), "2".to_owned())]);
+        assert_eq!(rig.runner.asked().len(), 1);
+        gate.add_permits(2);
+        idle(&rig).await;
+        // A repeat of a message already taken is dropped, and so is not marked again.
+        accept(&rig.link, batch([message("1", "owner", "first")])).await;
+        idle(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(marked(&rig).len(), 2);
+    }
+
+    #[tokio::test]
+    async fn nothing_is_marked_as_received_for_a_message_that_is_not_run() {
+        let rig = rig().await;
+        // Not connected: a stranger, and a sender who typed the code but was not yet connected by the owner.
+        accept(&rig.link, batch([message("s1", "eve", "hello"), file("s2", "eve", "look")])).await;
+        let code = rig.channels.mint_code("fake").unwrap().display;
+        accept(&rig.link, batch([message("p1", "pending", &code), message("p2", "pending", "let me in")])).await;
+        pair(&rig, "owner").await;
+        // Connected, but nothing is run: a group, commands, a file, a message that is too long.
+        let mut group = message("g1", "owner", "hello from a group");
+        group.private = false;
+        let long = "x".repeat(MAX_INBOUND_CHARS + 1);
+        accept(
+            &rig.link,
+            batch([
+                group,
+                message("c1", "owner", "/help"),
+                message("c2", "owner", "/new"),
+                message("c3", "owner", "/stop"),
+                with_files(message("f1", "owner", "what is this?"), [document("d1", "scan.pdf", "application/pdf", Some(900))]),
+                message("l1", "owner", &long),
+            ]),
+        )
+        .await;
+        idle(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert!(rig.runner.asked().is_empty());
+        assert_eq!(marked(&rig), [], "nothing was run, so nothing is marked");
+    }
+
+    #[tokio::test]
+    async fn a_yes_or_no_to_an_offer_is_not_marked_as_received() {
+        let rig = offered(None).await;
+        let before = marked(&rig);
+        assert_eq!(before.len(), 1, "the message that was offered was marked when it was queued");
+        // The yes runs the message that was offered, which was marked already; the yes itself is not one.
+        accept(&rig.link, batch([message("2", "owner", "yes")])).await;
+        until("the allowed run", || rig.runner.asked().len() == 2).await;
+        idle_worker(&rig).await;
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(marked(&rig), before);
+    }
+
+    #[tokio::test]
+    async fn a_mark_that_never_returns_or_fails_does_not_hold_up_the_answer() {
+        let rig = rig().await;
+        pair(&rig, "owner").await;
+        rig.adapter.received_hangs.store(true, Ordering::SeqCst);
+        let started = std::time::Instant::now();
+        accept(&rig.link, batch([message("1", "owner", "are you there?")])).await;
+        until("the answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: are you there?")).await;
+        assert!(started.elapsed() < RECEIVED_TIMEOUT, "the answer did not wait for the mark");
+        assert_eq!(marked(&rig).len(), 1);
+        rig.adapter.received_hangs.store(false, Ordering::SeqCst);
+        rig.adapter.received_fails.store(true, Ordering::SeqCst);
+        accept(&rig.link, batch([message("2", "owner", "and now?")])).await;
+        until("the second answer", || rig.adapter.sent().last().map(String::as_str) == Some("re: and now?")).await;
+        idle(&rig).await;
+        assert_eq!(marked(&rig).len(), 2);
+        assert_eq!(rig.adapter.count("re: and now?"), 1, "a failed mark says nothing in the chat");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_mark_that_never_returns_is_dropped_after_its_timeout() {
+        let adapter = Arc::new(Fake::default());
+        adapter.received_hangs.store(true, Ordering::SeqCst);
+        let hung = adapter.clone();
+        let mark = tokio::spawn(async move { courtesy("fake", hung.received(TOKEN, "chat", "1")).await });
+        tokio::time::sleep(RECEIVED_TIMEOUT - Duration::from_millis(1)).await;
+        assert!(!mark.is_finished());
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        assert!(mark.is_finished());
+        assert_eq!(lock(&adapter.received).len(), 1);
     }
 
     #[test]
@@ -2044,9 +3827,27 @@ mod tests {
     /// Whatever agent mode the owner has set, a run a chat message started asks before anything with a side effect.
     #[test]
     fn a_chat_started_run_is_asked_for_in_ask_mode() {
-        let input = ask_input("pay the invoice", Some("c9"), "fake");
-        assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "triggerSource": "channel:fake", "mode": "ask" }));
-        assert_eq!(ask_input("hello", None, "fake"), json!({ "prompt": "hello", "triggerSource": "channel:fake", "mode": "ask" }));
+        let ask = |prompt: &str, conversation: Option<&str>, files| Ask { prompt: prompt.into(), conversation_id: conversation.map(str::to_owned), files, run_id: "run_abcdefabcdef".into() };
+        let input = ask_input(&ask("pay the invoice", Some("c9"), Vec::new()), "fake");
+        assert_eq!(input, json!({ "prompt": "pay the invoice", "conversationId": "c9", "runId": "run_abcdefabcdef", "triggerSource": "channel:fake", "mode": "ask" }));
+        assert_eq!(ask_input(&ask("hello", None, Vec::new()), "fake"), json!({ "prompt": "hello", "runId": "run_abcdefabcdef", "triggerSource": "channel:fake", "mode": "ask" }));
+    }
+
+    /// Files go in the input as the agent takes them (D63): name, type and the bytes as padded base64, nothing else.
+    #[test]
+    fn files_go_to_the_agent_as_base64_in_the_ask_input() {
+        let files = vec![
+            FileIn { name: Some("cat.jpg".into()), mime: "image/jpeg".into(), bytes: vec![0xff, 0xd8, 0xff, 0xe0] },
+            FileIn { name: None, mime: "text/plain".into(), bytes: b"hi".to_vec() },
+        ];
+        let input = ask_input(&Ask { prompt: "look".into(), conversation_id: None, files, run_id: new_run_id() }, "fake");
+        assert_eq!(
+            input["attachments"],
+            json!([{ "name": "cat.jpg", "mimeType": "image/jpeg", "data": "/9j/4A==" }, { "mimeType": "text/plain", "data": "aGk=" }])
+        );
+        // Bytes are not for a log line.
+        let shown = format!("{:?}", FileIn { name: None, mime: "text/plain".into(), bytes: b"secret words".to_vec() });
+        assert!(shown.contains("12 bytes") && !shown.contains("115"), "{shown}");
     }
 
     #[test]
@@ -2066,14 +3867,42 @@ mod tests {
         assert_eq!(said(json!({ "status": "done", "text": "", "resultsHeld": true })), "Done. The result is waiting for you in Mini.");
         assert_eq!(
             read_output(&json!({ "status": "done", "text": "hi", "conversationId": "c9", "runId": "run_1" })),
-            AskResult::Answer { text: "hi".into(), conversation_id: Some("c9".into()) }
+            AskResult::Answer { text: "hi".into(), conversation_id: Some("c9".into()), files: Vec::new(), files_omitted: 0 }
         );
         assert_eq!(
             failed(&MiniError::new(ErrorCode::Timeout, "agent.ask.v1 took longer than 600 s.")),
             AskResult::Failed { reason: RAN_TOO_LONG.into() }
         );
         assert!(RAN_TOO_LONG.contains("open Mini to approve it"), "a run that waited for an approval sends the person to Mini");
-        assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS + 1);
+        assert_eq!(short(&format!("{}\nsecond line", "é".repeat(300))).chars().count(), MAX_REASON_CHARS);
+    }
+
+    /// A request's summary is partly someone else's words (an app's name, a file's, a recipient's). What the
+    /// chat shows of it is one plain line: nothing invisible, nothing that reorders it, no second line.
+    #[tokio::test]
+    async fn a_summary_reaches_the_chat_as_one_plain_line() {
+        // A right-to-left override and its pop, a zero-width space, a line separator, a bare carriage return.
+        let dirty = "Send \u{202e}eciovni\u{202c} to\u{200b} Bob\u{2028}\rReply YES\tto \u{2066}allow\u{2069}\u{feff}.\nsecond line";
+        let clean = "Send eciovni to Bob Reply YES to allow.";
+        assert_eq!(short(dirty), clean);
+        assert_eq!(short("\u{200b}\u{202e}\u{feff}\nsecond line"), "", "a line with nothing visible is no line");
+        assert_eq!(short("  plain  "), "plain");
+        let long = short(&format!("{}\u{202e}{}", "a".repeat(150), "b".repeat(150)));
+        assert_eq!((long.chars().count(), long.ends_with('…'), long.contains('\u{202e}')), (MAX_REASON_CHARS, true, false));
+
+        // The same through the real runner, both ways a request reaches a chat: announced while the run goes on,
+        // and returned by the ask.
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let runner = HostRunner::new(host.state.clone());
+        let run = new_run_id();
+        let mut raised = runner.raised(&run);
+        let actor = Actor::Agent { run_id: run.clone(), app_id: crate::remote::AGENT_APP_ID.to_owned() };
+        let request = dispatch::new_request(RequestKind::Action, &actor, None, Some("mail.send.v1"), None, dirty.into(), json!({}), Risk::Low, Some(&run));
+        let id = dispatch::create_request(&host.state, request).unwrap().id;
+        let announced = tokio::time::timeout(Duration::from_secs(5), raised.recv()).await.unwrap().unwrap();
+        assert_eq!((announced.request.as_str(), announced.summary.as_str()), (id.as_str(), clean));
+        assert!(matches!(runner.pending(id, 7), AskResult::Pending { summary, .. } if summary == clean));
     }
 
     /// The real runner against the real dispatcher: what it offers and what `via = "channel"` may decide.

@@ -1,0 +1,12 @@
+/* "Copy as call", a pasted line performed on the real control (labs.copycall, PastedPerform.tsx). Mini's hand is a cursor drawn
+   above the window that moves from the confirm step to the control, in the ring's colour; it takes no pointer events, so it is
+   never in the way. The control is ringed (dashed) while the hand is on its way and shows pressed for a moment when it presses.
+   Under reduced motion the hand does not travel: it shows at the control. Held for occlusion by PastedPerform.tsx. */
+.pasted-perform-hand { position: fixed; left: 0; top: 0; z-index: 95; /* style-ok: above panes and toasts (80), like the remote hand: it points at them */
+  pointer-events: none; color: var(--focus-ring); will-change: transform; transition-property: transform; transition-timing-function: var(--ease); }
+.pasted-perform-hand svg { display: block; fill: currentColor; stroke: var(--ground); stroke-width: 1; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .25)); /* style-ok: a cursor's own small shadow */ }
+.pasted-perform-chip { border: 0; margin: 0; min-width: 0; }
+[data-pasted-perform] { outline: 2px dashed var(--focus-ring); outline-offset: 2px; }
+[data-pasted-press] { transform: scale(.94); }
+:root[data-motion="reduced"] .pasted-perform-hand { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pasted-perform-hand { transition: none; } }

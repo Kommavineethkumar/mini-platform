@@ -26,8 +26,8 @@ export const TYPE_REPLY_MS = 4000;
 /** At most one line in this long. */
 export const TYPE_GAP_MS = 500;
 
-/** The iframe of `ctx` in this document, if any. */
-function frameEl(ctx: Pick<FrameCtx, "itemId" | "win">, doc: Document): HTMLIFrameElement | null {
+/** The iframe of `ctx` in this document, if any. Also used by pastedDash.ts. */
+export function frameEl(ctx: Pick<FrameCtx, "itemId" | "win">, doc: Document): HTMLIFrameElement | null {
   for (const f of doc.querySelectorAll("iframe")) if (f.contentWindow === ctx.win || (!!ctx.itemId && f.dataset.item === ctx.itemId)) return f;
   return null;
 }
@@ -44,6 +44,8 @@ function drawn(el: Element): boolean {
 let shownCheck: (el: Element) => boolean = drawn;
 /** Test hook: how a frame's iframe is judged on screen (happy-dom draws nothing). Null puts the real check back. */
 export function setShownCheck(fn: ((el: Element) => boolean) | null): void { shownCheck = fn ?? drawn; }
+/** Is a frame's iframe drawn on screen (the check above, so tests can stand in for it)? Also used by pastedDash.ts. */
+export const frameShown = (el: Element): boolean => shownCheck(el);
 
 /** The Terminal frame on screen to type into, with its iframe: the one with the keyboard, else the first drawn. Null when none. */
 export function terminalOnScreen(doc: Document = document): { ctx: FrameCtx; el: HTMLIFrameElement } | null {

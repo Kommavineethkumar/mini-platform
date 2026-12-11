@@ -24,7 +24,8 @@ interface Notice { text: string; removed: boolean }
 
 function setup(opts: { exists?: () => Promise<boolean> } = {}) {
   const sockets: FakeWs[] = [];
-  const open = () => new PtyLink(URL_OF("7"), (u) => { const w = new FakeWs(u); sockets.push(w); return w; });
+  // As in App.tsx: the first link names no position, a replacement names the one the screen reached.
+  const link = (after?: number | null) => new PtyLink(URL_OF("7") + (after != null ? `?after=${after}` : ""), (u) => { const w = new FakeWs(u); sockets.push(w); return w; });
   const notices: Notice[] = [];
   vi.stubGlobal("document", {
     createElement: () => {
@@ -50,10 +51,11 @@ function setup(opts: { exists?: () => Promise<boolean> } = {}) {
     term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
     search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} },
     o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
-    track() {}, id: "", ended: false, exitCode: null,
+    track() {}, id: "", ended: false, exitCode: null, at: null,
   });
+  const open = () => link(session.resumeAt);
   const exists = opts.exists ?? (() => Promise.resolve(true));
-  const first = open();
+  const first = link();
   session.bind("7", first, { open, exists });
   const live = () => notices.filter((n) => !n.removed);
   const sock = (i: number): FakeWs => { const w = sockets[i]; if (!w) throw new Error(`no socket ${i}`); return w; };
@@ -304,5 +306,139 @@ describe("reattach", () => {
     expect(t.sock(1).sent.filter((x) => typeof x !== "string")).toEqual([]);
     t.applyWrites();
     expect(t.live()).toEqual([]);
+  });
+
+  describe("on a host with stream positions", () => {
+    const hello = (start: number, delta: boolean) => JSON.stringify({ type: "hello", protocol: 2, flow: { high: 2097152, step: 32768 }, resume: { start, delta } });
+    const acks = (w: FakeWs) => w.sent.filter((x): x is string => typeof x === "string").map((x) => JSON.parse(x) as { type: string; bytes?: number }).filter((x) => x.type === "ack");
+    /** A first link that showed `text` from the start of the stream and was then lost; the replacement is open. */
+    const lostAfter = async (text: string) => {
+      const t = setup();
+      t.sock(0).open();
+      t.sock(0).recv(hello(0, false));
+      t.sock(0).recv(bytes(text));
+      t.sock(0).drop();
+      await vi.advanceTimersByTimeAsync(250);
+      t.sock(1).open();
+      return t;
+    };
+
+    it("reopens with the position the screen reached", async () => {
+      const t = await lostAfter("old screen");
+      expect(t.sock(0).url).toBe(URL_OF("7")); // an empty screen names no position
+      expect(t.sock(1).url).toBe(`${URL_OF("7")}?after=10`);
+      expect(t.session.resumeAt).toBe(10);
+    });
+
+    it("a delta reattach appends and does not reset the screen", async () => {
+      const t = await lostAfter("old screen");
+      t.sock(1).recv(hello(10, true));
+      expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]); // the hello alone settles nothing
+      t.sock(1).recv(bytes(" and more"));
+      await flush();
+      expect(t.written).toEqual(["old screen", " and more"]);
+      expect(t.session.resumeAt).toBe(19);
+      expect(t.live()).toEqual([]);
+    });
+
+    it("a delta reattach with nothing new ends Reconnecting after the grace period, and a later exit is a plain exit", async () => {
+      const t = await lostAfter("old screen");
+      t.sock(1).recv(hello(10, true));
+      await vi.advanceTimersByTimeAsync(249);
+      expect(t.live().map((n) => n.text)).toEqual(["Reconnecting…"]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(t.live()).toEqual([]);
+      expect(t.written).toEqual(["old screen"]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      t.sock(1).recv('{"type":"exit","code":0}');
+      await flush();
+      const out = t.written.join("");
+      expect(out).toContain("process exited");
+      expect(out).not.toContain("ended while disconnected");
+    });
+
+    it("a delta chunk that overlaps what the screen already has is written once", async () => {
+      const t = await lostAfter("old screen");
+      t.sock(1).recv(hello(7, true)); // three bytes before the position this screen reached
+      t.sock(1).recv(bytes("een and more"));
+      await flush();
+      expect(t.written).toEqual(["old screen", " and more"]);
+      expect(t.session.resumeAt).toBe(19);
+      expect(t.live()).toEqual([]);
+      // The whole chunk is acknowledged, not only the part that was written.
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(acks(t.sock(1)).reduce((n, a) => n + (a.bytes ?? 0), 0)).toBe(12);
+    });
+
+    it("a delta chunk the screen already has in full is dropped, acknowledged and still settles", async () => {
+      const t = await lostAfter("old screen");
+      t.sock(1).recv(hello(4, true));
+      t.sock(1).recv(bytes("screen"));
+      await flush();
+      expect(t.written).toEqual(["old screen"]);
+      expect(t.session.resumeAt).toBe(10);
+      expect(t.live()).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(acks(t.sock(1)).reduce((n, a) => n + (a.bytes ?? 0), 0)).toBe(6);
+      t.sock(1).recv(bytes("!"));
+      expect(t.written).toEqual(["old screen", "!"]);
+      expect(t.session.resumeAt).toBe(11);
+    });
+
+    it("a snapshot reattach still resets, once", async () => {
+      const t = await lostAfter("old screen");
+      expect(t.written).toEqual(["old screen"]); // the first snapshot landed on an empty screen: no reset
+      t.sock(1).recv(hello(300, false));
+      expect(t.written).toEqual(["old screen"]); // kept until the snapshot really arrives
+      t.sock(1).recv(bytes("snapshot"));
+      t.sock(1).recv(bytes(" then live"));
+      await flush();
+      expect(t.written).toEqual(["old screen", "<reset>", "snapshot", " then live"]);
+      expect(t.session.resumeAt).toBe(318);
+      expect(t.live()).toEqual([]);
+    });
+
+    it("a reset frame mid-stream resets before the snapshot is written", async () => {
+      const t = setup();
+      t.sock(0).open();
+      t.sock(0).recv(hello(0, false));
+      t.sock(0).recv(bytes("old screen"));
+      t.sock(0).recv('{"type":"reset","start":500}');
+      expect(t.written).toEqual(["old screen"]);
+      t.sock(0).recv(bytes("caught up"));
+      t.sock(0).recv(bytes(" live"));
+      expect(t.written).toEqual(["old screen", "<reset>", "caught up", " live"]);
+      expect(t.session.resumeAt).toBe(514);
+      expect(t.live()).toEqual([]);
+      expect(t.sockets).toHaveLength(1);
+    });
+
+    it("an abandoned attempt does not move the position", async () => {
+      const t = await lostAfter("old screen");
+      t.sock(1).drop(); // opened, lost before it carried anything
+      await flush();
+      expect(t.session.resumeAt).toBe(10);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(t.sock(2).url).toBe(`${URL_OF("7")}?after=10`);
+      expect(t.written).toEqual(["old screen"]);
+    });
+
+    it("an attempt that timed out after receiving data does not move the position", async () => {
+      const t = setup();
+      t.sock(0).open();
+      t.sock(0).recv(hello(0, false));
+      t.sock(0).recv(bytes("old screen"));
+      t.sock(0).drop();
+      await vi.advanceTimersByTimeAsync(250);
+      // Never opens, so it is never wired; what it was sent stays in the link and is thrown away with it.
+      t.sock(1).recv(hello(10, true));
+      t.sock(1).recv(bytes(" lost bytes"));
+      await vi.advanceTimersByTimeAsync(ATTEMPT_TIMEOUT_MS);
+      expect(t.sock(1).closed).toBe(true);
+      expect(t.session.resumeAt).toBe(10);
+      expect(t.written).toEqual(["old screen"]);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(t.sock(2).url).toBe(`${URL_OF("7")}?after=10`);
+    });
   });
 });

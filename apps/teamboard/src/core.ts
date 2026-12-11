@@ -473,7 +473,7 @@ export function explain(e: unknown): string {
   switch (code) {
     case "capability_not_granted":
     case "capability_not_declared":
-      return "Team board is not allowed to reach your organisation's portal. Reinstall it, or allow portal access in the app's settings.";
+      return "Board is not allowed to reach your organisation's portal. Reinstall it, or allow portal access in the app's settings.";
     case "unauthenticated": return "Your sign-in to the portal has expired. Sign in again under Settings › Accounts.";
     case "network_error":
     case "upstream_error": return "The portal could not be reached. Check your connection and try again.";

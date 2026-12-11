@@ -1,7 +1,7 @@
 // The canvas's feedback panel: comment threads on frames (feedback.ts), kept in the `canvas-feedback` room beside
 // the canvas room. With one frame selected it shows that frame's threads and a composer; otherwise every thread,
 // those whose frame was removed marked as such. Read-only members see everything and are told why they cannot add.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { CollabConflictError, isCollabPermissionError, mini, type Kv } from "@mini/sdk";
 import { Button, ErrorNote, IconButton, Pill, Spinner, type CollabRoomState } from "@mini/kit";
 import { COLLAB_LIMITS } from "@mini/types";
@@ -69,7 +69,12 @@ export function FeedbackPanel(p: FeedbackProps) {
       return { room, frames };
     });
   };
-  const [replying, setReplying] = useState<ThreadId | null>(null);
+  const [replying, paintReply] = useState<{ thread: ThreadId } | null>(null);
+  const liveReply = useRef<typeof replying>(null);
+  const setReplying = (thread: ThreadId | null) => {
+    liveReply.current = thread === null ? null : { thread };
+    paintReply(liveReply.current);
+  };
   const composer = useRef<HTMLTextAreaElement>(null);
   const roomFull = !roomHas(state.entries.length);
   const draftStorage = room && p.draftStorage && (room.scope.kind === "personal" || room.scope.self?.id === me.id)
@@ -80,18 +85,25 @@ export function FeedbackPanel(p: FeedbackProps) {
   const liveScope = useRef(scope);
   liveScope.current = scope;
   const request = useRef(0);
-  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; page?: RemovedFrameDrafts; failedOffset?: number }>();
+  const draftAction = useRef(0);
+  const reviewedDrafts = draftAction.current;
+  const closed = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const canSend = () => !closed.current && liveRoom.current === room && liveFocus.current === focus;
+  const [removalDrafts, setRemovalDrafts] = useState<{ scope: string; room: FeedbackRoom; offset: number; page?: RemovedFrameDrafts; failedOffset?: number }>();
   const removal = removalDrafts?.scope === scope && removalDrafts?.room === room ? removalDrafts : undefined;
   useEffect(() => () => { request.current++; }, [scope, room]);
-  async function showRemovedDrafts(offset = 0) {
-    if (!prefix || !scope || !room || !draftStorage) return;
+  async function showRemovedDrafts(reviewed: number, offset = 0) {
+    if (reviewed !== draftAction.current || closed.current || liveFocus.current || liveScope.current !== scope ||
+        liveRoom.current !== room || !prefix || !scope || !room || !draftStorage) return;
+    draftAction.current++;
     const id = ++request.current;
-    setRemovalDrafts({ scope, room });
+    setRemovalDrafts({ scope, room, offset });
     try {
       const page = await readRemovedFrameDrafts(draftStorage.kv, draftStorage.workspace, prefix, p.frameExists, offset);
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, page });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, page });
     } catch {
-      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, failedOffset: offset });
+      if (request.current === id && liveScope.current === scope && liveRoom.current === room) setRemovalDrafts({ scope, room, offset, failedOffset: offset });
     }
   }
   const copyable = removal?.page?.drafts.filter(({ frame }) => !p.frameExists(frame));
@@ -101,10 +113,10 @@ export function FeedbackPanel(p: FeedbackProps) {
 
   /** One write. A refusal is said, never swallowed: a view-only member hears why. */
   const write = async (go: (r: FeedbackRoom) => Promise<unknown>): Promise<boolean> => {
-    if (!room) return false;
+    if (!room || !canSend()) return false;
     setProblem(null);
     try { await go(room); return true; } catch (e) {
-      if (liveRoom.current !== room || liveFocus.current !== focus) return false;
+      if (!canSend()) return false;
       setProblem(isCollabPermissionError(e) ? "Your access to this canvas is view only, so the comment was not saved." : explain(e));
       return false;
     }
@@ -126,16 +138,16 @@ export function FeedbackPanel(p: FeedbackProps) {
   const revisions = new Map(state.entries.map(entry => [entry.id, {
     seq: entry.seq, pending: "pending" in entry && entry.pending === true,
   }]));
-  const closed = useRef(false);
   const close = () => {
     if (closed.current) return;
     closed.current = true;
+    request.current++;
     p.onClose();
   };
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
     const pending = resolving.current.get(room) ?? new Set<ThreadId>();
     if (pending.has(v.id)) return;
     pending.add(v.id);
@@ -183,17 +195,20 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading comments</p>}
       {room && state.status !== "loading" && (
         <div class="chat-log">
+          {state.status === "offline" && <p class="chat-note" role="status">You’re offline. Comments may be out of date.</p>}
           {shown.length > 0 && <p class="chat-note" role="status">{unconfirmed ? `${open} open, ${resolved} resolved, ${unconfirmed} awaiting confirmation` : <>{open ? plural(open, "open thread") : "Every thread is resolved"}{resolved ? `, ${resolved} resolved` : ""}</>}</p>}
-          {!shown.length && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
+          {!shown.length && state.status !== "offline" && <p class="chat-note">{focus ? "No comments on this frame yet." : "No comments yet. Select a frame to comment on it."}</p>}
           <ol aria-label="Threads">
             {ordered.map((v) => (
-              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying === v.id}
+              <ThreadItem key={v.id} view={v} overview={!focus} frameName={p.frameName} me={me} readOnly={readOnly} replying={replying?.thread === v.id}
                 {...(draftStorage && room ? { localReply: { room, storage: draftStorage } } : {})}
                 resolutionPending={revisions.get(v.id)?.pending === true || (!!room && resolving.current.get(room)?.has(v.id) === true)}
                 {...(tags ? { tags } : {})} {...(p.tagBots?.status.get(v.id)?.length ? { tagStatus: p.tagBots.status.get(v.id) } : {})}
                 {...(p.pinnedName && v.value.shape ? { pinned: p.pinnedName(v.value.shape) } : {})}
                 resolutionReady={state.status === "live" && revisions.get(v.id)?.pending !== true && Number.isSafeInteger(revisions.get(v.id)?.seq)}
-                onReplying={(on) => setReplying(current => on ? v.id : current === v.id ? null : current)} onReply={(t) => addReply(v.id, t)}
+                canSend={() => canSend() && replying?.thread === v.id && liveReply.current === replying}
+                onReplying={(on) => { if (on || liveReply.current === replying) setReplying(on ? v.id : null); }}
+                onReply={(t) => replying?.thread === v.id && liveReply.current === replying ? addReply(v.id, t) : Promise.resolve(false)}
                 onResolve={(done) => setResolved(v, revisions.get(v.id)?.seq, done)} onShow={() => p.onShow(v.value.frame)} />
             ))}
           </ol>
@@ -204,7 +219,7 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && focus && !roomFull && (
         draftKey && draftStorage
           ? <SavedFeedbackComposer key={JSON.stringify([draftStorage.workspace, draftKey])} storageKey={draftKey} storage={draftStorage} room={room}
-              target={{ kind: "frame", id: focus }} me={me} frameExists={p.frameExists} {...(tags ? { tags } : {})}
+              target={{ kind: "frame", id: focus }} me={me} canSend={canSend} frameExists={p.frameExists} {...(tags ? { tags } : {})}
               inputRef={composer} label={`Comment on ${p.frameName(focus)}`}
               copyLabel={readOnly ? `Saved draft for ${p.frameName(focus)}` : undefined} />
           : !readOnly && <Composer {...(tags ? { tags } : {})} inputRef={composer} label={`Comment on ${p.frameName(focus)}`} draft={draft} setDraft={setDraft} submit="Comment"
@@ -213,20 +228,20 @@ export function FeedbackPanel(p: FeedbackProps) {
       {room && !readOnly && !focus && views.length > 0 && <p class="chat-note">Select a frame to add a comment.</p>}
       {scope && !focus && <section aria-label="Private drafts for removed frames" class="chat-note">
         {removal
-          ? <Button size="sm" kind="ghost" class="flush" onClick={() => { request.current++; setRemovalDrafts(undefined); }}>Hide drafts for removed frames</Button>
-          : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts()}>View drafts for removed frames</Button>}
+          ? <Button size="sm" kind="ghost" class="flush" onClick={() => { if (reviewedDrafts === draftAction.current) { draftAction.current++; request.current++; setRemovalDrafts(undefined); } }}>Hide drafts for removed frames</Button>
+          : <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts)}>View drafts for removed frames</Button>}
         {removal?.failedOffset !== undefined && <>
           <ErrorNote error="Mini could not read your saved drafts." />
-          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(removal.failedOffset)}>Retry reading removed-frame drafts</Button>
+          <Button size="sm" kind="ghost" class="flush" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.failedOffset)}>Retry reading removed-frame drafts</Button>
         </>}
         {removal && !removal.page && removal.failedOffset === undefined && <p role="status">Reading drafts on this device…</p>}
         {copyable && <div>
-          {copyable.length === 0 && <p role="status">No saved drafts for removed frames.</p>}
+          {copyable.length === 0 && <p role="status">{removal?.offset || removal?.page?.nextOffset !== undefined ? "No saved drafts on this page." : "No saved drafts for removed frames."}</p>}
           {copyable.map(({ frame, text, pending }) => <label key={frame} class="chat-input">
             {pending ? "Delivery not confirmed" : "Only on this device"}
             <textarea class="inp" rows={2} aria-label="Saved comment for a removed frame" readOnly value={text} />
           </label>)}
-          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(removal.page?.nextOffset)}>More removed-frame drafts</Button>}
+          {removal?.page?.nextOffset !== undefined && <Button size="sm" kind="ghost" onClick={() => void showRemovedDrafts(reviewedDrafts, removal.page?.nextOffset)}>More removed-frame drafts</Button>}
         </div>}
       </section>}
     </aside>
@@ -238,7 +253,7 @@ type DraftTarget = { kind: "frame"; id: ShapeId } | { kind: "reply"; id: ThreadI
 /** Frame comments and thread replies share the same private draft and exact-receipt checks. */
 function SavedFeedbackComposer(p: {
   storageKey: string; storage: { kv: Kv; workspace: string }; room: FeedbackRoom; target: DraftTarget; me: Author;
-  frameExists?(id: ShapeId): boolean;
+  canSend(): boolean; frameExists?(id: ShapeId): boolean;
   inputRef?: { current: HTMLTextAreaElement | null }; label: string; onCancel?(): void; visible?: boolean; copyLabel?: string | undefined;
   tags?: readonly BoardBot[];
 }) {
@@ -289,9 +304,11 @@ function SavedFeedbackComposer(p: {
       : <Composer {...(p.tags ? { tags: p.tags } : {})} {...(p.inputRef ? { inputRef: p.inputRef } : {})} {...(p.onCancel ? { onCancel: p.onCancel, cancelLabel: "Close reply", autoFocus: true } : {})}
         label={p.label} draft={d.text} setDraft={text => { confirmDiscard(); d.edit(text); }} submit={kind === "reply" ? "Reply" : "Comment"}
         readOnly={!d.ready || !!d.sending || d.discarding} onSubmit={async (text) => {
+          if (!p.canSend()) return;
           const target = p.target;
           const id = noteId(target.kind === "reply" ? "r" : "t");
           const verify = () => {
+            if (!p.canSend()) throw new Error("The comment editor closed or changed. Your draft was kept.");
             if (feedbackDraftKey(p.room, p.room.scope.self?.id ?? p.me.id, target.id, target.kind) !== p.storageKey || p.room.readOnly) {
               throw new Error("The comment was not submitted because the canvas or your access changed.");
             }
@@ -335,7 +352,7 @@ function ThreadItem(p: {
   localReply?: { room: FeedbackRoom; storage: { kv: Kv; workspace: string } };
   resolutionPending: boolean; resolutionReady: boolean;
   tags?: readonly BoardBot[]; tagStatus?: readonly TagStatus[]; pinned?: string | null;
-  onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
+  canSend(): boolean; onReplying(on: boolean): void; onReply(text: string): Promise<boolean>; onResolve(done: boolean): Promise<void>; onShow(): void;
 }) {
   const { view: v } = p;
   const [draft, setDraft] = useState("");
@@ -381,7 +398,7 @@ function ThreadItem(p: {
       )}
       {editorKey && localKey && p.localReply
         ? (showReply || showSavedReply || openedKey === editorKey) && <SavedFeedbackComposer key={editorKey} storageKey={localKey}
-            storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} {...(p.tags ? { tags: p.tags } : {})}
+            storage={p.localReply.storage} room={p.localReply.room} target={{ kind: "reply", id: v.id }} me={p.me} canSend={p.canSend} {...(p.tags ? { tags: p.tags } : {})}
             visible={showReply || showSavedReply} label={`Reply to ${name(v.value.author)}`}
             copyLabel={showSavedReply ? `Saved reply to ${name(v.value.author)}` : undefined} onCancel={() => p.onReplying(false)} />
         : showReply && <Composer {...(p.tags ? { tags: p.tags } : {})} label={`Reply to ${name(v.value.author)}`} draft={draft}

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, IconButton, Segmented, Select, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, SearchBox, StatusPill, Who, confirmDialog, run, useBusy, useDebounced, useResource, useWidth, PageHead } from "../kitx";
-import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, type OrgRole } from "../perms";
+import { ORG_ROLES, ROLE_BLURB, ROLE_LABEL, can, roleChangeReview, type OrgRole } from "../perms";
 import { useSession, type Session } from "../session";
 import { bare, fmtDate, inviteWhen, parseEmails, restoreRefusal } from "../util";
 import { mini, plainText, toPortalError } from "../host";
@@ -79,6 +79,7 @@ export function Members() {
   const inviteScopeRef = useRef({ key: inviteScope });
   if (inviteScopeRef.current.key !== inviteScope) inviteScopeRef.current = { key: inviteScope };
   const inviteGeneration = inviteScopeRef.current;
+  const revoking = useRef(new WeakMap<typeof inviteGeneration, Set<string>>());
   const invitations = useResource(async () => ({ generation: inviteGeneration, rows: await api.invites(org) }), [inviteGeneration], !manage, ["members"]);
   const inv = { ...invitations, data: invitations.data?.generation === inviteGeneration ? invitations.data : undefined };
   const inviteReview = useRef<{ controller: AbortController; generation: typeof inviteGeneration; invite: Invite } | null>(null);
@@ -129,7 +130,8 @@ export function Members() {
 
   const changeRole = async (m: Member, next: string) => {
     if (next === m.role) return;
-    if ((m.role === "owner" || next === "owner") && !(await confirmMember(m, { title: `Change ${memberLabel(m)}'s role to ${ROLE_LABEL[next as OrgRole] ?? next}?`, body: next === "owner" ? "Owners have full control of the organisation." : "They lose owner rights straight away.", confirmLabel: "Change role", danger: false }))) return;
+    // Every change asks first and says what the new role lets them do (PTL-26). The portal still refuses a last owner.
+    if (!(await confirmMember(m, { ...roleChangeReview(memberLabel(m), m.role, next), confirmLabel: "Change role", danger: false }))) return;
     await wrap(() => run({ done: `${m.name} is now ${ROLE_LABEL[next as OrgRole] ?? next}` }, () => api.setMemberRole(org, m.userId, next), refresh));
   };
 
@@ -148,14 +150,18 @@ export function Members() {
   const restoreButton = (m: Member) => <Button size="sm" disabled={busy} onClick={() => wrap(() => restore(m))}>Restore</Button>;
   const revokeButton = (i: Invite) => i.state === "pending" ? <Button size="sm" kind="danger" onClick={async () => {
     const review = { controller: new AbortController(), generation: inviteGeneration, invite: i };
-    if (!canRevoke(review)) return;
+    const claimed = revoking.current.get(inviteGeneration) ?? new Set<string>();
+    revoking.current.set(inviteGeneration, claimed);
+    if (!canRevoke(review) || claimed.has(i.id)) return;
     inviteReview.current?.controller.abort();
     inviteReview.current = review;
     const confirmed = await confirmDialog({ signal: review.controller.signal, title: `Revoke the invitation for ${i.email}?`, body: "The link stops working immediately.", confirmLabel: "Revoke invite" });
     if (inviteReview.current !== review) return;
     inviteReview.current = null;
     if (!confirmed || review.controller.signal.aborted || !canRevoke(review)) return;
-    await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+    claimed.add(i.id);
+    const ok = await run({ done: `Invitation for ${i.email} revoked` }, () => api.revokeInvite(org, i.id), refresh);
+    if (!ok) claimed.delete(i.id);
   }}>Revoke</Button> : null;
 
   return (
@@ -318,7 +324,12 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [attempts, setAttempts] = useState<InviteAttempt[] | null>(null);
-  const [saved, setSaved] = useState<InviteBatch | null>(null);
+  const [saved, paintSaved] = useState<InviteBatch | null>(null);
+  const visibleSaved = useRef<InviteBatch | null>(null);
+  const setSaved = (next: InviteBatch | null) => {
+    visibleSaved.current = next;
+    paintSaved(next);
+  };
   const [checks, setChecks] = useState<Record<string, string>>({});
   const [contextMoved, setContextMoved] = useState(false);
   const originalScope = useRef(scope);
@@ -352,7 +363,10 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
   const close = () => {
     if (running.current || disposed.current) return;
-    if (checkOnly) { setSaved(null); setChecks({}); setSendError(null); }
+    if (checkOnly) {
+      if (!saved || visibleSaved.current !== saved) return;
+      setSaved(null); setChecks({}); setSendError(null);
+    }
     else {
       disposed.current = true;
       onClose();
@@ -508,7 +522,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
   };
   const readSaved = async (operation: string) => {
     const shown = saved;
-    if (!shown || !begin()) return;
+    if (!shown || visibleSaved.current !== shown || !begin()) return;
     let notice = "";
     try {
       if (!await checkActor()) throw new Error("The Portal account or permission changed.");
@@ -560,7 +574,7 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
     finally { if (isCurrent() && notice) setChecks(prev => ({ ...prev, [operation]: notice })); end(); }
   };
   const forget = async (record: InviteBatch | undefined, closeAfter: boolean) => {
-    if (!record || !begin()) return;
+    if (!record || (!closeAfter && visibleSaved.current !== record) || !begin()) return;
     try {
       if (!await checkActor()) throw new Error("The Portal account or permission changed.");
       const removed = await journal().discard(record);

@@ -101,8 +101,8 @@ h1, h2, h3, p { margin: 0; }
   font: 500 11.5px var(--mono);
   font-variant-numeric: tabular-nums;
   color: var(--muted);
-  background: var(--fill2);
-  border-radius: 5px;
+  background: var(--c-badge-c, var(--fill2));
+  border-radius: var(--c-badge-r, 5px);
   padding: 1px var(--sp-15);
 }
 .heading-actions {
@@ -129,10 +129,10 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   gap: var(--sp-2);
   padding: 0 var(--sp-25);
-  border-radius: var(--r-md);
+  border-radius: var(--c-field-r, var(--r-md));
   color: var(--faint);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 .search:focus-within {
   color: var(--ink2);
@@ -156,7 +156,7 @@ h1, h2, h3, p { margin: 0; }
   gap: var(--sp-05);
   background: var(--fill);
   box-shadow: inset 0 0 0 1px var(--hair);
-  border-radius: 7px;
+  border-radius: var(--c-seg-r, 7px);
 }
 .segments button {
   border: 0;
@@ -166,13 +166,13 @@ h1, h2, h3, p { margin: 0; }
   padding: 0 9px;
   font-size: 11.5px;
   font-weight: var(--fw-medium);
-  border-radius: 5px;
+  border-radius: var(--c-thumb-r, 5px);
 }
 .segments button:hover { color: var(--ink); }
 .segments button.active {
-  background: var(--raised);
+  background: var(--c-thumb-c, var(--raised));
   color: var(--ink);
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--c-thumb-sh, var(--card-shadow));
 }
 
 /* List + detail */
@@ -187,13 +187,13 @@ h1, h2, h3, p { margin: 0; }
 .item-list {
   display: flex;
   flex-direction: column;
-  background: var(--raised);
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   overflow: hidden;
 }
 .item-row + .item-row { border-top: 1px solid var(--hair); }
-.item-row.selected { background: var(--sel); }
+.item-row.selected { background: var(--c-row-sel-c, var(--sel)); }
 .item {
   width: 100%;
   display: flex;
@@ -206,7 +206,7 @@ h1, h2, h3, p { margin: 0; }
   padding: var(--sp-2) var(--sp-3);
   min-height: 44px;
 }
-.item:hover { background: var(--hover); }
+.item:hover { background: var(--c-row-hov-c, var(--hover)); }
 .item-row.selected .item:hover { background: transparent; }
 .item > svg:last-child { color: var(--faint); flex: none; }
 .item-icon {
@@ -215,15 +215,15 @@ h1, h2, h3, p { margin: 0; }
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 7px;
+  border-radius: var(--c-tile-r, 7px);
   background: var(--fill2);
   color: var(--ink2);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
 }
 .item-icon.lg {
   width: 32px;
   height: 32px;
-  border-radius: var(--r-md);
+  border-radius: var(--c-tile-r, var(--r-md));
 }
 .item-text { flex: 1; min-width: 0; }
 .item-text strong, .item-text small {
@@ -239,9 +239,9 @@ h1, h2, h3, p { margin: 0; }
 .detail {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
-  background: var(--raised);
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
   line-height: 1.45;
   min-width: 0;
@@ -270,9 +270,9 @@ h1, h2, h3, p { margin: 0; }
 }
 .fields {
   margin: 0 0 var(--sp-25);
-  border-radius: var(--r-md);
+  border-radius: var(--c-group-r, var(--r-md));
   background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-group-sh, inset 0 0 0 1px var(--hair));
 }
 .fields > div {
   display: grid;
@@ -320,16 +320,16 @@ h1, h2, h3, p { margin: 0; }
   font-size: var(--fs-lg);
   width: 26px;
   height: 26px;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-btn-r, var(--r-sm));
 }
 .close:hover { background: var(--hover); color: var(--ink); }
 
 .totp-card {
   margin-top: var(--sp-3);
   padding: var(--sp-3);
-  border-radius: var(--r-md);
+  border-radius: var(--c-card-r, var(--r-md));
   background: var(--wash);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, inset 0 0 0 1px var(--hair));
 }
 .totp-heading {
   display: flex;
@@ -369,9 +369,9 @@ h1, h2, h3, p { margin: 0; }
 .create-card {
   position: relative;
   padding: var(--sp-35) var(--sp-4);
-  background: var(--raised);
-  border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  border-radius: var(--c-card-r, var(--r-lg));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
 }
 .card-head {
   display: flex;
@@ -394,12 +394,12 @@ h1, h2, h3, p { margin: 0; }
   width: 100%;
   margin-top: 5px;
   border: 0;
-  border-radius: 7px;
+  border-radius: min(var(--c-field-r, 7px), 16px);
   background: var(--field);
   color: var(--ink);
   padding: 7px var(--sp-25);
   font-size: 12.5px;
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 .field > input:focus-visible, .field textarea:focus-visible, .input-action input:focus-visible {
   outline: none;
@@ -416,13 +416,13 @@ h1, h2, h3, p { margin: 0; }
   margin-top: 5px;
   height: 31px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--c-btn-r, 7px);
   padding: 0 var(--sp-25);
   font-size: 11.5px;
   font-weight: var(--fw-medium);
   color: var(--ink);
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair2));
 }
 .use-generated:hover:not(:disabled) { background: var(--hover); }
 .use-generated:disabled { cursor: not-allowed; opacity: 0.5; }
@@ -439,9 +439,9 @@ h1, h2, h3, p { margin: 0; }
 
 /* Compact Password Generator panel */
 .studio {
-  background: var(--raised);
-  border-radius: var(--r-xl);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  border-radius: var(--c-card-r, var(--r-xl));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   padding: var(--sp-35) var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -464,9 +464,9 @@ h1, h2, h3, p { margin: 0; }
   align-items: center;
   gap: var(--sp-15);
   padding: 0 5px 0 var(--sp-3);
-  border-radius: var(--r-md);
+  border-radius: min(var(--c-field-r, var(--r-md)), 16px);
   background: var(--field);
-  box-shadow: 0 0 0 1px var(--hair2);
+  box-shadow: var(--c-field-sh, 0 0 0 1px var(--hair2));
 }
 .secret-box input {
   flex: 1;
@@ -490,7 +490,7 @@ h1, h2, h3, p { margin: 0; }
   min-height: 26px;
   padding: 0 var(--sp-2);
   border: 0;
-  border-radius: var(--r-sm);
+  border-radius: var(--c-btn-r, var(--r-sm));
   background: var(--fill2);
   color: var(--ink2);
   font-size: 11.5px;
@@ -498,7 +498,7 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   align-items: center;
   gap: var(--sp-1);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair));
 }
 .inline-btn:hover, .secret-inline-actions .mk-swap:hover {
   background: var(--hover);
@@ -553,17 +553,17 @@ h1, h2, h3, p { margin: 0; }
   justify-content: center;
   height: 26px;
   padding: 0 var(--sp-2);
-  border-radius: var(--r-sm);
+  border-radius: var(--c-chip-r, var(--r-sm));
   font: 500 11.5px var(--mono);
   color: var(--muted);
   background: var(--fill);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair));
   cursor: pointer;
 }
 .checks input:checked + span {
   background: var(--sel);
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--hair3);
+  box-shadow: var(--c-chip-sh, inset 0 0 0 1px var(--hair3));
 }
 .checks input:disabled + span { cursor: not-allowed; opacity: 0.6; }
 .checks input:focus-visible + span { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
@@ -596,4 +596,11 @@ h1, h2, h3, p { margin: 0; }
      second line before the password gets narrower than 12 characters. */
   .secret-box input { height: 28px; flex: 1 1 12ch; min-width: 12ch; }
   .input-action { flex-direction: column; align-items: stretch; }
+}
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .use-generated:hover:not(:disabled) { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .inline-btn:hover { background: var(--sel-strong); }
+  :where(:root[data-look]:not([data-contrast="more"])) .secret-inline-actions .mk-swap:hover { background: var(--sel-strong); }
 }

@@ -101,6 +101,8 @@ export interface Settings {
   tabStrip: TabStripMode;
   /** Ask before a site rule ("Always open in Chromium") opens a tab in another engine. */
   askBeforeEngineSwitch: boolean;
+  /** Flow BRW-33 (core/pdfLinks.ts): a PDF a link downloads opens in Reader, is offered, or is only kept as a download. */
+  pdfLinks: "reader" | "ask" | "keep";
   /** Labs, Visible hands (core/hands.ts): press the agent's cursor to pause the run, and a short trail of its last targets. Off by default. */
   labsHands: boolean;
   /** Labs, Look again (core/lookAgain.ts): keep the Reader text of pages you visit on this device for 30 days. Off by default; off = nothing read or kept. */
@@ -124,6 +126,10 @@ export interface Settings {
   labsLens: boolean;
   /** Labs, The extension-shaped hole (core/extHole.ts): on a store listing, a dashed toolbar piece says what the extension does and what in Mini does the same job. Off by default. */
   labsExtHole: boolean;
+  /** Labs, Point it out to the Agent (core/designPick.ts): pick a part of a page, write what should change, and hand it to the Agent as a draft. Off by default. */
+  labsDesignPick: boolean;
+  /** Labs, This site does not allow embedding (frameRefused.ts, flow SET-39): when pages open in a frame, a site that refuses to be embedded gets a note with Open in a new tab instead of a blank frame. Off by default. */
+  labsFrameRefused: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -134,6 +140,7 @@ export const DEFAULT_SETTINGS: Settings = {
   blockThirdPartyCookies: true,
   tabStrip: "auto",
   askBeforeEngineSwitch: true,
+  pdfLinks: "reader",
   labsHands: false,
   labsLookAgain: false,
   labsAskWhere: false,
@@ -146,6 +153,8 @@ export const DEFAULT_SETTINGS: Settings = {
 
   labsLens: false,
   labsExtHole: false,
+  labsDesignPick: false,
+  labsFrameRefused: false,
 };
 
 export const KV = {
@@ -180,6 +189,8 @@ export const KV = {
   xrayPaused: "browser.xrayPaused",
   /** Labs, X-ray: sites cut on every site, not just one (xrayCuts.ts). Never from private tabs. */
   xrayEverywhere: "browser.xrayEverywhere",
+  /** Labs, X-ray: per page site, the sites cut on every site that its pages may still load from (xrayCuts.ts). Never from private tabs. */
+  xrayLetThrough: "browser.xrayLetThrough",
   /** Remembered permission answers by origin. */
   sitePerms: "browser.sitePerms.v2",
   /** Labs, Ask from where it asked: where on the page each remembered answer asked from (a control's name or a frame's site), by the same keys. */
@@ -194,6 +205,10 @@ export const KV = {
   newTabProfile: "browser.newTabProfile",
   /** Site rules: host -> engine ("Always open meet.google.com in Chromium"). */
   siteEngines: "browser.siteEngines",
+  /** ENG-06: site rules the person answered "Always open … in …" on the question for: host -> that engine. No question for them. */
+  siteEnginesAlways: "browser.siteEnginesAlways",
+  /** BRW-06: zoom by site (host name → factor; 100% is no entry). Never from private or agent tabs (siteZoom.ts). */
+  siteZoom: "browser.siteZoom",
 } as const;
 
 export const HISTORY_CAP = 5000;

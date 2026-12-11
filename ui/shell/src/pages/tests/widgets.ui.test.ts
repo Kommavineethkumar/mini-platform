@@ -307,6 +307,23 @@ describe("the sidebar widget block", () => {
     expect(layout.value.items.some((item) => item.appId === NOTES.id)).toBe(true);
   });
 
+  it("keeps the tile of a turned-off app's widget in place and says it is paused, with Turn on (LIB-13)", async () => {
+    apps.value = [app(NOTES.id, "Notes", NOTES.manifest.widgets ?? [], false), SYS, BOARD];
+    await mountBlock(st({ status: "off", data: null, reason: "disabled" }));
+    expect(root.querySelector(".sw-subtitle")?.textContent).toBe("Paused");
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")?.textContent).toBe("Recent notes is paused while Notes is off.");
+    expect(root.querySelector(".sw-status")?.textContent).toContain("Notes is off.");
+    expect(button(root, "Turn on")).toBeDefined();
+  });
+
+  it("does not call a widget paused when it is gone rather than off", async () => {
+    await mountBlock(st({ status: "off", data: null, reason: "no_widget" }));
+    expect(root.querySelector(".sw-subtitle")).toBeNull();
+    await act(async () => { root.querySelector<HTMLButtonElement>(".sw-title")?.click(); });
+    expect(root.querySelector("[data-widget-paused]")).toBeNull();
+  });
+
   it("only offers details without data when the audience permits interaction", async () => {
     apps.value = [app(NOTES.id, "Notes", [def("recent", "Recent notes", { detailAction: "recent.detail" })])];
     const detail = vi.spyOn(api, "widgetDetail").mockResolvedValue({ data: null } as never);

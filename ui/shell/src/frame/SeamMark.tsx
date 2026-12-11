@@ -40,14 +40,33 @@
 // What the Agent moved (round thirty-one, state/seamsAgent.ts): an action the Agent called in the app of the pane across
 // the seam is a crossing too. Its row says it in the app's own words for that action ("The Agent changed Notes: Update a
 // note (you said yes to it)", "The Agent read from Notes: Search notes"), never what it put in or got back.
+//
+// What the Agent carried (round forty-three): in one run it read from the app of one pane and then changed the app of
+// another, wherever the Agent itself sits. The seam between those two panes lists it ("The Agent read from Browser, then
+// changed Notes: Read the page, then Update a note"), with its bead, glow and live region, and Go to where it came from
+// focuses the pane it read from. No Undo: the change is the app's, and only the app can take it back.
+//
+// What a cable moved (round forty-six): the hub's "the seam is the ledger of what cables and the agent moved", with its
+// "undo one item". A Patch cable's crossing (cablesStore.ts) is on the seam with the id the cable's own list gave it, never
+// the words. While that list still holds it as landed, the row offers Undo, and only that press runs the cable's own Undo
+// (`cable.undo` to the pane it went into, the words kept by the cable store as before). Either Undo, here or in the cable's
+// list, marks the row "Taken back out"; a refusal shows the app's reason beside the row. Unplugging the cable, or Patch
+// cables going off, forgets its list, and the row then offers no Undo (what crossed stays where it landed).
+//
+// Every seam a crossing went over (round forty-eight): a crossing between panes that are not neighbours (left and right of
+// three columns, or the first column's dock and the second column) is on each divider between them. Its row names both
+// ends ("Link dropped from Browser into Notes") and the line names every pane that crossed by side ("Browser and Editor →
+// Notes"); Go to where it came from, Undo and Take the change work as for any row. A screen reader hears it once: the
+// marks it is on say the same sentence under one key.
 import type { RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
 import { announce } from "../state/announce";
+import { crossings as cableCrossings, undoCrossing as undoCableCrossing } from "../state/cablesStore";
 import { labSeams } from "../state/labs";
 import { desktopHeld, lifted, liftsAtRest, occlude, occluded, snapshots, unliftableHeld } from "../state/occlusion";
 import {
-  actionTitleWords, agentOtherSide, agentRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineFrom, sessionLine,
+  actionTitleWords, agentOtherSide, agentRowLine, carryRowLine, changedCount, dockChangedCount, dockLedgerLine, dockLedgerRows, crossedFar, kindsLine, ledgerLine, ledgerRows, namesLine, quietIn, rowLine, rowLineBoth, rowLineFrom, sessionLine, spanLedgerLine,
   type DividerSeam, type DockSeam, type LedgerRow, type ShownPane,
 } from "../state/seamDivider";
 import { clearSeams, seamLog, seamTotal } from "../state/seamsSession";
@@ -115,7 +134,7 @@ export function goToSource(row: Pick<LedgerRow, "source" | "place">): void {
 }
 
 /** One crossing's kind in words, for Undo's label. */
-const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture", change: "change", read: "read" };
+const CONTENT_WORD: Record<LedgerRow["content"], string> = { text: "text", link: "link", file: "file", image: "picture", change: "change", read: "read", carry: "change" };
 
 /** The title the app of pane `pane` gives action `action` in its manifest, fit for a row; "" when it declares none. */
 export function actionTitleIn(shown: readonly ShownPane[], pane: string, action: string | undefined): string {
@@ -154,24 +173,36 @@ interface SeamWords { between: string; line: string; nameOf: (pane: string) => s
 
 function wordsOf(seam: DividerSeam | DockSeam, leftName: string, rightName: string, names: Readonly<Record<string, string>>, at: string, shown: readonly ShownPane[]): SeamWords {
   const dock = "edge" in seam;
-  const nameOf = dock ? (pane: string) => names[pane] ?? "a pane" : (pane: string) => (pane === (seam as DividerSeam).left ? leftName : rightName);
-  const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source)) : (r: LedgerRow) => rowLine(r, leftName, rightName);
+  const div = seam as DividerSeam;
+  // A divider names its two neighbours as given; a pane further off (a crossing that went over it) by `names`.
+  const nameOf = dock ? (pane: string) => names[pane] ?? "a pane"
+    : (pane: string) => (pane === div.left ? leftName : pane === div.right ? rightName : names[pane] ?? "a pane");
+  // Between the two neighbours a row names the side it came from; between panes further apart, both ends.
+  const near = (r: LedgerRow) => (r.source === div.left && r.target === div.right) || (r.source === div.right && r.target === div.left);
+  const plainRow = dock ? (r: LedgerRow) => rowLineFrom(r, nameOf(r.source))
+    : (r: LedgerRow) => (near(r) ? rowLine(r, leftName, rightName) : rowLineBoth(r, nameOf(r.source), nameOf(r.target)));
   // The Agent's own crossings say what it did in the other pane's app, by that app's title for the action.
-  const agentRow = (r: LedgerRow) => { const other = agentOtherSide(r); return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action)); };
+  const agentRow = (r: LedgerRow) => {
+    if (r.content === "carry") return carryRowLine(r, nameOf(r.source), nameOf(r.target), actionTitleIn(shown, r.source, r.readAction), actionTitleIn(shown, r.target, r.action));
+    const other = agentOtherSide(r);
+    return agentRowLine(r, nameOf(other), actionTitleIn(shown, other, r.action));
+  };
   const rowOf = (r: LedgerRow) => (r.kind === "agent" ? agentRow(r) : plainRow(r));
-  const heardOf = (r: LedgerRow) => (r.kind === "agent" ? `${agentRow(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
+  const heardOf = (r: LedgerRow) => (r.kind === "agent" || (!dock && !near(r)) ? `${rowOf(r)}.` : `${plainRow(r)} into ${nameOf(r.target)}.`);
   if (dock) {
     const d = seam as DockSeam;
     const dockName = nameOf(d.dock);
     const withNames = d.with.map(nameOf);
     return { between: `${dockName} and ${namesLine(withNames)}`, line: dockLedgerLine(d, dockName, withNames, at), nameOf, rowOf, heardOf };
   }
-  return { between: `${leftName} and ${rightName}`, line: ledgerLine(seam as DividerSeam, leftName, rightName, at), nameOf, rowOf, heardOf };
+  // Something went over this divider between panes further apart: the line names every pane that crossed it, by side.
+  const line = crossedFar(div) ? spanLedgerLine(div, nameOf, at) : ledgerLine(div, leftName, rightName, at);
+  return { between: `${leftName} and ${rightName}`, line, nameOf, rowOf, heardOf };
 }
 
 export function SeamMark({ seam, leftName = "", rightName = "", names = {}, style, shown = [] }: {
   seam: DividerSeam | DockSeam; leftName?: string; rightName?: string;
-  /** The dock's edge only: what to call each pane at it, by layout item (`dockNames`). */
+  /** What to call each pane by layout item: at the dock's edge, every pane there (`dockNames`); on a divider, panes beyond its two neighbours (`paneNames`). */
   names?: Readonly<Record<string, string>>;
   style: Record<string, string | number>; shown?: readonly ShownPane[];
 }) {
@@ -264,6 +295,13 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
     if (out.ok) announce(`Took the change into ${toName}.`);
     else { setUndoNotes((n) => ({ ...n, [key]: out.note })); announce(out.note); }
   };
+  // A cable's crossing goes back through the cable's own Undo, which says the outcome to screen readers itself.
+  const [cableUndoing, setCableUndoing] = useState<ReadonlySet<string>>(new Set());
+  const undoCable = async (id: string) => {
+    setCableUndoing((u) => new Set(u).add(id));
+    try { await undoCableCrossing(id); }
+    finally { setCableUndoing((u) => { const next = new Set(u); next.delete(id); return next; }); }
+  };
   const clear = () => {
     // The mark goes with the log, so the keyboard moves to this divider's grip first.
     const grip = dock ? ref.current?.parentElement?.querySelector<HTMLElement>(".grip.h") : ref.current?.parentElement?.querySelectorAll<HTMLElement>(".grip.v")[(seam as DividerSeam).index];
@@ -302,7 +340,11 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
               const key = r.landing ? `${r.target}|${r.landing}` : "";
               const waiting = !!key && (undoing.has(key) || taking.has(key));
               const canTake = !!r.changed && !!r.lift && !!key && !r.undone;
-              const note = key ? undoNotes[key] : undefined;
+              const cx = r.cable ? cableCrossings.value.find((x) => x.id === r.cable) : undefined;
+              const cableDone = !!r.cable && (!!r.undone || cx?.state === "undone");
+              const cableUndo = !!r.cable && !cableDone && cx?.state === "landed";
+              const cableWaiting = !!r.cable && cableUndoing.has(r.cable);
+              const note = key ? undoNotes[key] : cableUndo ? cx?.note : undefined;
               return (
                 <li key={`${r.at}:${i}`} class="lg-row" data-by={r.kind === "agent" ? "agent" : undefined}>
                   <span class="lg-what">{line}, {clock(r.at)}</span>
@@ -317,6 +359,13 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
                         {undoing.has(key) ? "Undoing" : "Undo"}
                       </button>
                     ))}
+                  {cableDone && <span class="lg-done">Taken back out</span>}
+                  {cableUndo && r.cable && (
+                    <button type="button" class="lg-undo" data-cable="" aria-label={`Undo: take this ${CONTENT_WORD[r.content]} back out of ${to}`} aria-disabled={cableWaiting ? "true" : undefined}
+                      onClick={() => { if (!cableWaiting && r.cable) void undoCable(r.cable); }}>
+                      {cableWaiting ? "Undoing" : "Undo"}
+                    </button>
+                  )}
                   {r.changed && <span class="lg-changed">Changed where it came from</span>}
                   {canTake && (
                     <button type="button" class="lg-take" aria-label={`Take the change: replace this ${CONTENT_WORD[r.content]} in ${to} with how it reads in ${from} now`} aria-disabled={waiting ? "true" : undefined}
@@ -324,7 +373,7 @@ export function SeamMark({ seam, leftName = "", rightName = "", names = {}, styl
                       {taking.has(key) ? "Taking the change" : "Take the change"}
                     </button>
                   )}
-                  {note && !r.undone && <span class="lg-undo-note">{note}</span>}
+                  {note && !r.undone && !cableWaiting && <span class="lg-undo-note">{note}</span>}
                 </li>
               );
             })}

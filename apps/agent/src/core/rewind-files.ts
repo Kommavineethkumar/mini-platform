@@ -1,6 +1,7 @@
 // Conflict-checked file restore for a checkpoint: put back what a run changed, newest change first, from the full
 // out-of-band copies `snapshots.ts` keeps. Before overwriting anything it reads the file (or note) again and compares
 // it with what the run left behind; a file changed since then is reported as a conflict and left alone unless `force`.
+import { diffLines, splitLines } from "./diff";
 import { PATH_WRITERS } from "./files";
 import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RunContext } from "./types";
@@ -46,6 +47,30 @@ function groupFiles(files: readonly FileSnapshot[]): FileGroup[] {
     else groups.set(fileKey(f), { first: f, last: f });
   }
   return [...groups.values()].sort((a, b) => b.last.at - a.last.at);
+}
+
+/** What a run did to its files, for the one-line receipt under a turn. `lines` is absent when any copy was stored shortened. */
+export interface RunReceipt {
+  files: number;
+  lines?: { added: number; removed: number };
+}
+
+/** Counts the files a run changed and, when every full copy is kept inline, the lines added and removed. */
+export function runReceipt(files: readonly FileSnapshot[]): RunReceipt {
+  const groups = groupFiles(files);
+  let added = 0;
+  let removed = 0;
+  let exact = true;
+  for (const { first, last } of groups) {
+    const before = first.existed ? first.beforeContent : "";
+    const after = last.afterContent;
+    if (before === undefined || after === undefined || first.truncated || first.contentRef || last.afterRef) { exact = false; continue; }
+    for (const op of diffLines(splitLines(before), splitLines(after))) {
+      if (op.kind === "insert") added++;
+      else if (op.kind === "delete") removed++;
+    }
+  }
+  return { files: groups.length, ...(exact ? { lines: { added, removed } } : {}) };
 }
 
 /** What the run left behind, as a hash; undefined when the snapshot does not tell. */
@@ -179,4 +204,30 @@ export async function restoreSnapshots(
     }
   }
   return result;
+}
+
+const NOTE_PATHS = 12;
+const NOTE_LINES = 6;
+
+/** Names the files in a note: the first few, then how many more. */
+const nameFiles = (paths: readonly string[]) => (paths.length > NOTE_PATHS ? `${paths.slice(0, NOTE_PATHS).join(", ")} and ${paths.length - NOTE_PATHS} more` : paths.join(", "));
+
+/**
+ * Remember, on the chat, that the person put files back (`back`) or wrote them again as the agent left them (`again`), so
+ * the agent's next message says so. Nothing is added when no file changed. Only the newest few lines are kept.
+ */
+export function noteFileChange(conv: Conversation, how: "back" | "again", changed: readonly string[]): void {
+  const paths = [...new Set(changed)];
+  if (!paths.length) return;
+  const line = how === "back"
+    ? `The person took back some of your earlier changes. These files were put back to how they were before: ${nameFiles(paths)}.`
+    : `The person undid that. These files were written again as you left them: ${nameFiles(paths)}.`;
+  conv.fileNotes = [...(conv.fileNotes ?? []), line].slice(-NOTE_LINES);
+}
+
+/** The note for the agent's next message, and clears it from the chat; undefined when there is none. */
+export function takeFileNotes(conv: Conversation): string | undefined {
+  const notes = conv.fileNotes;
+  delete conv.fileNotes;
+  return notes?.length ? `[Mini: ${notes.join(" ")} Read them again before relying on what you saw earlier.]` : undefined;
 }

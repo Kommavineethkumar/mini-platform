@@ -407,22 +407,101 @@ const LEFT_UP: usize = 2;
 const RIGHT_DOWN: usize = 3;
 const RIGHT_UP: usize = 4;
 const MOUSE_MOVED: usize = 5;
+const LEFT_DRAGGED: usize = 6;
+const RIGHT_DRAGGED: usize = 7;
 const KEY_DOWN: usize = 10;
 const KEY_UP: usize = 11;
 const FLAGS_CHANGED: usize = 12;
 const OTHER_DOWN: usize = 25;
 const OTHER_UP: usize = 26;
+const OTHER_DRAGGED: usize = 27;
+
+thread_local! {
+    /// The button native input is holding down, kept between calls: a drag arrives as a press, moves and a release in separate batches.
+    static HELD: std::cell::Cell<Option<Button>> = const { std::cell::Cell::new(None) };
+}
+
+/// The event AppKit sends for a pointer move: a drag of the held button, or a plain move with none held. WebKit reports a plain
+/// move with no button pressed, so a page that draws or drags on `buttons` would see a press, nothing, and a release.
+fn move_kind(held: Option<Button>) -> usize {
+    match held {
+        None => MOUSE_MOVED,
+        Some(Button::Left) => LEFT_DRAGGED,
+        Some(Button::Right) => RIGHT_DRAGGED,
+        Some(Button::Middle) => OTHER_DRAGGED,
+    }
+}
+
+/// The held button after a press or a release of `button`.
+fn held_after(held: Option<Button>, button: Button, down: bool) -> Option<Button> {
+    match (down, held) {
+        (true, _) => Some(button),
+        (false, Some(h)) if h == button => None,
+        (false, h) => h,
+    }
+}
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGEventCreateScrollWheelEvent2(source: *const std::ffi::c_void, units: u32, count: u32, vertical: i32, horizontal: i32, third: i32) -> *mut std::ffi::c_void;
     fn CGEventSetLocation(event: *mut std::ffi::c_void, point: NSPoint);
     fn CGEventSetFlags(event: *mut std::ffi::c_void, flags: u64);
+    fn CGEventCreateKeyboardEvent(source: *const std::ffi::c_void, virtual_key: u16, key_down: bool) -> *mut std::ffi::c_void;
+    fn CGEventPostToPid(pid: i32, event: *mut std::ffi::c_void);
+    fn CGPreflightPostEventAccess() -> bool;
 }
 
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
     fn CFRelease(object: *const std::ffi::c_void);
+}
+
+/// Why [`post_os_key`] sent nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OsKeyRefusal {
+    /// macOS has not let this process post events (Privacy & Security > Accessibility).
+    NotPermitted,
+    /// The key has no hardware code on a Mac keyboard.
+    NoKeyCode(String),
+    /// The OS did not make the event.
+    NotCreated,
+}
+
+impl std::fmt::Display for OsKeyRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            OsKeyRefusal::NotPermitted => f.write_str("macOS has not allowed this process to post key events (System Settings > Privacy & Security > Accessibility)."),
+            OsKeyRefusal::NoKeyCode(code) => write!(f, "The key {code} has no hardware code on macOS."),
+            OsKeyRefusal::NotCreated => f.write_str("macOS could not create the key event."),
+        }
+    }
+}
+
+/// Press and release one key through the OS, held modifiers included: a Quartz event posted to this process, which
+/// arrives in the app's event queue like a key from the keyboard and takes AppKit's own route from there (key
+/// equivalents, the menu bar, then the first responder). [`send_input`] cannot stand in for that: it decides the route
+/// itself. Only this process receives the event, whatever is in front. Tests and tools only.
+pub fn post_os_key(key: &automation::Key, mods: automation::Mods) -> Result<(), OsKeyRefusal> {
+    let code = mackeys::key_code(&key.code).ok_or_else(|| OsKeyRefusal::NoKeyCode(key.code.clone()))?;
+    // SAFETY: a plain query with no arguments.
+    if !unsafe { CGPreflightPostEventAccess() } {
+        return Err(OsKeyRefusal::NotPermitted);
+    }
+    let flags = mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta) as u64;
+    let pid = std::process::id() as i32;
+    for down in [true, false] {
+        // SAFETY: a null source is allowed; the event is ours until released, and posting copies it.
+        unsafe {
+            let event = CGEventCreateKeyboardEvent(std::ptr::null(), code, down);
+            if event.is_null() {
+                return Err(OsKeyRefusal::NotCreated);
+            }
+            CGEventSetFlags(event, flags);
+            CGEventPostToPid(pid, event);
+            CFRelease(event.cast_const());
+        }
+    }
+    Ok(())
 }
 
 fn wheel_delta(value: f64) -> Option<i32> {
@@ -483,9 +562,17 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
     for e in events {
         match e {
             RawEvent::MouseMove { x, y, mods } => {
-                if let Some(ev) = mouse(MOUSE_MOVED, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
-                    // SAFETY: NSResponder.mouseMoved: takes the event.
-                    unsafe { msg_send![wk, mouseMoved: &*ev] }
+                let kind = move_kind(HELD.get());
+                if let Some(ev) = mouse(kind, *x, *y, 0, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    // SAFETY: the NSResponder move and drag methods take the event.
+                    unsafe {
+                        match kind {
+                            LEFT_DRAGGED => msg_send![wk, mouseDragged: &*ev],
+                            RIGHT_DRAGGED => msg_send![wk, rightMouseDragged: &*ev],
+                            OTHER_DRAGGED => msg_send![wk, otherMouseDragged: &*ev],
+                            _ => msg_send![wk, mouseMoved: &*ev],
+                        }
+                    }
                 } else {
                     return Err(mini_contract::MiniError::internal("Could not create a native mouse event."));
                 }
@@ -501,6 +588,7 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
                     (Button::Middle, false) => OTHER_UP,
                 };
                 if let Some(ev) = mouse(kind, *x, *y, *count as isize, mackeys::modifier_flags(mods.shift, mods.ctrl, mods.alt, mods.meta)) {
+                    HELD.set(held_after(HELD.get(), *button, down));
                     // SAFETY: the NSResponder mouse methods take the event.
                     unsafe {
                         match kind {
@@ -531,7 +619,29 @@ pub fn send_input(wk: &AnyObject, events: &[RawEvent]) -> MiniResult<()> {
                         if key.is_modifier() {
                             let () = msg_send![wk, flagsChanged: &*ev];
                         } else if down {
-                            let () = msg_send![wk, keyDown: &*ev];
+                            // A Command chord from a real keyboard is offered as a key
+                            // equivalent first: to the window's views (the page gets it
+                            // there), then to the menu bar, which is where Edit > Paste
+                            // and the rest live. Only an unclaimed one is a plain key press.
+                            // A window that is not the key window gets no key equivalents
+                            // from the OS either, so there the chord goes to the page as is.
+                            let mut claimed = false;
+                            let key_window: Bool = msg_send![&*window, isKeyWindow];
+                            if mods.meta && key_window.as_bool() {
+                                let by_window: Bool = msg_send![&*window, performKeyEquivalent: &*ev];
+                                claimed = by_window.as_bool();
+                                if !claimed {
+                                    let app: Retained<AnyObject> = msg_send![class!(NSApplication), sharedApplication];
+                                    let menu: Option<Retained<AnyObject>> = msg_send![&*app, mainMenu];
+                                    if let Some(menu) = menu {
+                                        let by_menu: Bool = msg_send![&*menu, performKeyEquivalent: &*ev];
+                                        claimed = by_menu.as_bool();
+                                    }
+                                }
+                            }
+                            if !claimed {
+                                let () = msg_send![wk, keyDown: &*ev];
+                            }
                         } else {
                             let () = msg_send![wk, keyUp: &*ev];
                         }
@@ -573,5 +683,18 @@ mod input_tests {
         assert_eq!(super::wheel_delta(-25.0), Some(25));
         assert_eq!(super::wheel_delta(0.5), None);
         assert_eq!(super::wheel_delta(f64::INFINITY), None);
+    }
+
+    #[test]
+    fn a_move_with_a_button_held_is_a_drag_of_that_button() {
+        use super::{held_after, move_kind, Button, LEFT_DRAGGED, MOUSE_MOVED, OTHER_DRAGGED, RIGHT_DRAGGED};
+        assert_eq!(move_kind(None), MOUSE_MOVED);
+        let held = held_after(None, Button::Left, true);
+        assert_eq!(move_kind(held), LEFT_DRAGGED);
+        assert_eq!(move_kind(held_after(None, Button::Right, true)), RIGHT_DRAGGED);
+        assert_eq!(move_kind(held_after(None, Button::Middle, true)), OTHER_DRAGGED);
+        // Releasing another button leaves the drag going; releasing the held one ends it.
+        assert_eq!(move_kind(held_after(held, Button::Right, false)), LEFT_DRAGGED);
+        assert_eq!(move_kind(held_after(held, Button::Left, false)), MOUSE_MOVED);
     }
 }

@@ -10,6 +10,8 @@ import { DashWriter } from "./dashWriter";
 import { App } from "./ui/App";
 import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
+import { wirePastedTile } from "./ui/pastedTile";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -24,10 +26,14 @@ mini.ready().then(async () => {
   store.writer = writer;
   bridge.onDashWrite((v) => writer.fromShell(v));
   render(<App store={store} writer={writer} />, root);
+  // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
+  watchPointParts();
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
   // Copy as call (labs.copycall): the shell says whether the lab is on and calls are shown; the tiles tell their line, never run it.
   watchCopyCall({ on: (ev, fn) => mini.on(ev, fn), actions: () => host.actions(), send: (show) => bridge.send("calls.show", { show }) });
+  // ...and a pasted line's confirm step may name a pinned tile here: the shell asks which, and marks it; nothing here runs it.
+  wirePastedTile({ handle: (name, fn) => mini.handle(name, fn), on: (ev, fn) => mini.on(ev, fn), send: (tile, rect) => bridge.send("calls.tile", { tile, rect }), store });
   // The catalog: Library widgets come from the shell; "Add to sidebar" and "Get app" go back to it (`widget.place`).
   bridge.onLibrary((w) => { store.library.value = parseWidgets({ widgets: Array.isArray(w) ? w : [] }).map((d) => ({ ...d, library: true })); });
   if (window.parent !== window) store.toShell = (m) => bridge.send("widget.place", m);

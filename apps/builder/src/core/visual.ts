@@ -210,3 +210,17 @@ export function applyVisual(draft: Draft, visual: VisualProject): Draft {
     files: { ...draft.files, view, skill, bot, worker },
   };
 }
+
+/** One file the canvas writes, as the Visual studio's code panel shows it. */
+export interface GeneratedFile { name: string; text: string }
+
+/**
+ * BLD-06: the files the canvas generates for what is being made, exactly as `applyVisual` writes them (an app: its view and worker;
+ * a skill: SKILL.md; a bot: the bot pack and the skill it follows). Pure: the panel recomputes it on every canvas change.
+ */
+export function generatedFiles(draft: Draft, visual: VisualProject = visualOf(draft)): GeneratedFile[] {
+  const f = applyVisual(draft, visual).files;
+  if (visual.intent === "skill") return [{ name: "skills/SKILL.md", text: f.skill }];
+  if (visual.intent === "bot") return [{ name: "bot.json", text: f.bot }, { name: "skills/SKILL.md", text: f.skill }];
+  return [{ name: "src/main.tsx", text: f.view }, { name: "src/worker.ts", text: f.worker }];
+}

@@ -14,9 +14,12 @@ export interface Note {
    */
   editedBy?: "agent";
   /**
-   * Kin: the entry this note was saved from, when another app captured it into Notes and named its own sidebar entry
-   * (the Browser's "Save page to Notes" names the tab). The app is the sender the host vouched for, never a value the data
-   * claims. Ids only: published as a `cites` link to that entry, so the tab shows "Cited in" this note.
+   * Kin: the Browser tab this note was saved from, when the Browser captured it into Notes and named the tab's sidebar id
+   * ("Save page to Notes", "Save selection to Notes"; worker.ts `captureSource` takes it from no other app). The app is the
+   * sender the host vouched for, never a value the data claims. Published as a `cites` link to that tab, so the tab shows
+   * "Cited in" this note. With it, `page`: the page the tab showed when it was saved (origin and path, from `kinPage`), so the
+   * Highlights rail says "Cited in" only while the tab still shows that page. Kept through edits, pins and Trash; it stays
+   * after the tab closes (drawn as closed).
    */
   source?: NoteSource;
   /**
@@ -33,8 +36,11 @@ export interface Note {
   forkedFrom?: string;
 }
 
-/** Where a captured note came from, or the chat that made it: a sidebar entry of another app, by ids only. */
-export interface NoteSource { appId: string; id: string }
+/**
+ * Where a captured note came from, or the chat that made it: a sidebar entry of another app, by ids. A capture from the
+ * Browser may also keep `page`, the web page the tab showed then, as origin and path (worker.ts `captureSource`).
+ */
+export interface NoteSource { appId: string; id: string; page?: string }
 
 /** A note as returned by the actions: the stored fields plus derived `title`. */
 export interface NoteView extends Note { title: string }
@@ -44,10 +50,10 @@ export const KEY_PREFIX = "note:";
 export const MAX_TEXT = 200_000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; forkOf?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; forkOf?: string }; output: { id: string; note: NoteView; undo?: UndoHint } };
   "notes.list.v1": { input: { pinned?: boolean; limit?: number } | undefined; output: { notes: NoteView[] } };
   "notes.search.v1": { input: { query: string; limit?: number }; output: { notes: SearchHit[] } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { limit?: number } | undefined; output: { notes: NoteView[] } };
@@ -165,7 +171,7 @@ export function extractActionItems(markdown: string): string[] {
 export function buildAgentActionPrompt(noteTitle: string, items: string[], context?: { org?: string; workspace?: string; project?: string }): string {
   const location = [context?.org && `Organisation: ${context.org}`, context?.workspace && `Workspace: ${context.workspace}`, context?.project && `Project: ${context.project}`].filter(Boolean);
   return [
-    `Please review or create Team board tasks for these unchecked action items from the note "${noteTitle}" in the current workspace and project.`,
+    `Please review or create Board tasks for these unchecked action items from the note "${noteTitle}" in the current workspace and project.`,
     ...(location.length ? ["", ...location] : []),
     "",
     ...items.map((item) => `- ${item}`),
@@ -365,10 +371,16 @@ export function citesOf(note: Pick<Note, "id" | "text">, among: Note[]): { rel: 
   return out;
 }
 
-/** A captured note's link to the entry it was saved from, first among its Kin links (as an opener comes first). */
-export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: string; appId: string }[] {
+/**
+ * A captured note's link to the entry it was saved from, first among its Kin links (as an opener comes first), with the page
+ * the tab showed then when the note kept a valid one (so the Browser's Highlights rail can tell the tab still shows it).
+ */
+export function sourceLinks(note: Pick<Note, "source">): { rel: "cites"; id: string; appId: string; page?: string }[] {
   const s = note.source;
-  return s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id ? [{ rel: "cites", id: s.id, appId: s.appId }] : [];
+  if (!(s && typeof s.appId === "string" && typeof s.id === "string" && s.appId && s.id)) return [];
+  // Checked when it was kept (worker.ts `captureSource`) and again by the host when published.
+  const page = typeof s.page === "string" && s.page ? s.page : undefined;
+  return [page ? { rel: "cites", id: s.id, appId: s.appId, page } : { rel: "cites", id: s.id, appId: s.appId }];
 }
 
 /** A note an Agent run created: its `made` link to that run's chat, first among its Kin links (as an opener comes first). */

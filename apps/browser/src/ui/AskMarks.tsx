@@ -2,8 +2,9 @@
 // field does not load the prompts. The rules are in core/askAnchor.ts and core/askBefore.ts; the answers in askWhere.ts and live.ts.
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { answeredAsBefore, askWhereOn, taskAnswersOf } from "../askWhere";
-import { markLabel, markPermissions, permissionIcon } from "../core/askAnchor";
+import { agentNoesOf, answeredAsBefore, askWhereOn, taskAnswersOf } from "../askWhere";
+import { markLabel, markNoun, markPermissions, noMarkLabel, permissionIcon } from "../core/askAnchor";
+import { agentNoLabel } from "../core/agentNo";
 import { AS_BEFORE_MS, asBeforeFresh, asBeforeLine, asBeforeShort, siteMarkLabel, siteMarks } from "../core/askBefore";
 import { permissionSiteKey, sitePerms } from "../live";
 
@@ -26,8 +27,44 @@ export function TaskMarks({ tabId, tab, onOpen }: { tabId: string; tab?: MarkTab
           {perms.map((p) => <Icon key={p} name={permissionIcon(p)} size={12} />)}
         </button>
       )}
+      <OwnNoMarks tabId={tabId} onOpen={onOpen} />
       {tab && <SiteMarks tab={tab} onOpen={onOpen} />}
+      <AgentNoMarks tabId={tabId} onOpen={onOpen} />
     </>
+  );
+}
+
+/**
+ * Round fifty: what the person said Don't allow to on this tab, as one struck icon per permission (at most three), so a button that
+ * does nothing after a no has a visible reason in the address too. It opens site information, where the answer is listed as "Not this
+ * time" with where it asked from, and where Always block makes it lasting. It lasts as long as that row: until the task ends (the
+ * tab closes or leaves the site, the run lets go) or the person answers the same request again. It only shows: the no was already
+ * sent, and the page asks again next time.
+ */
+function OwnNoMarks({ tabId, onOpen }: { tabId: string; onOpen(el: HTMLElement): void }) {
+  const perms = markPermissions(taskAnswersOf(tabId).filter((r) => r.decision === "deny").map((r) => r.permission));
+  if (perms.length === 0) return null;
+  const label = noMarkLabel(perms);
+  return (
+    <button type="button" class="ask-mark ask-mark-own" data-own-no="" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
+      {perms.map((p) => <span key={p} class="ask-mark-p no"><Icon name={permissionIcon(p)} size={12} /></span>)}
+    </button>
+  );
+}
+
+/**
+ * Round forty-one (core/agentNo.ts): what the agent said no to on this page, as one struck icon per permission (at most three) in
+ * the address, so a button that did nothing has a visible reason. It opens site information, which says where each one asked
+ * from. It only shows: the agent's no was already sent, and the page asks again next time.
+ */
+function AgentNoMarks({ tabId, onOpen }: { tabId: string; onOpen(el: HTMLElement): void }) {
+  const perms = markPermissions(agentNoesOf(tabId).map((r) => r.permission));
+  if (perms.length === 0) return null;
+  const label = agentNoLabel(perms.map(markNoun));
+  return (
+    <button type="button" class="ask-mark ask-mark-agent" data-agent-no="" aria-label={label} title={label} onMouseDown={(e) => e.preventDefault()} onClick={(e) => onOpen(e.currentTarget as HTMLElement)}>
+      {perms.map((p) => <span key={p} class="ask-mark-p no"><Icon name={permissionIcon(p)} size={12} /></span>)}
+    </button>
   );
 }
 

@@ -27,7 +27,17 @@ const hash = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64
 export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ctx; portfolio: string; owner: string; onClose: () => void }) {
   const [options, setOptions] = useState<Options>();
   const [selected, setSelected] = useState<Choice[]>([]);
+  const currentSelection = useRef<Choice[]>([]);
+  const changeSelection = (row: Choice, on: boolean) => {
+    const old = currentSelection.current;
+    if (on && (old.length >= 24 || old.some(r => r.workOrderId === row.workOrderId))) return;
+    const next = on ? [...old, row] : old.filter(r => r.workOrderId !== row.workOrderId);
+    currentSelection.current = next;
+    setSelected(next);
+  };
   const [text, setText] = useState("");
+  const currentText = useRef("");
+  const changeText = (value: string) => { currentText.current = value; setText(value); };
   const [review, showReview] = useState<{ draft: Draft; preview: Preview }>();
   const activeReview = useRef<typeof review>();
   const setReview = (next: typeof review) => {
@@ -111,7 +121,8 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
   };
   const preview = () => run(async () => {
     setReview(undefined);
-    const draft = { proposedGoal: text.trim(), requestingWorkspaceId: workspace, workOrderIds: selected.map(r => r.workOrderId).sort() };
+    const draft = { proposedGoal: currentText.current.trim(), requestingWorkspaceId: workspace, workOrderIds: currentSelection.current.map(r => r.workOrderId).sort() };
+    if (!draft.proposedGoal || !draft.workOrderIds.length) return;
     const found = await client.request<Preview>("POST", `${root}/goal-change-preview`, draft);
     checkScope();
     if (found?.portfolioId !== portfolio || found.requestingWorkspaceId !== workspace || found.proposedGoal !== draft.proposedGoal ||
@@ -180,12 +191,12 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
               !matches(saved, { requestId: saved.requestId, binding: saved.preview.reviewBinding, revision: saved.proposalRevision })) throw new Error("Portal did not return the latest proposal for this workspace.");
           setResult(saved);
         })}>Open latest proposal</Button>
-        <TextArea label="Proposed goal" value={text} onInput={setText} disabled={busy} maxLength={1800} />
+        <TextArea label="Proposed goal" value={text} onInput={changeText} disabled={busy} maxLength={1800} />
         <p>{selected.length} selected (up to 24)</p>
         {options && <ul aria-label="Work orders available to review">{options.orders.map(row => <li key={row.workOrderId}>
           <Checkbox label={`${row.label} · ${row.recipient.name} · ${row.status} · ${row.workOrderId.slice(-8)}`}
             checked={selected.some(r => r.workOrderId === row.workOrderId)} disabled={busy}
-            onChange={on => setSelected(old => on ? old.length < 24 ? [...old, row] : old : old.filter(r => r.workOrderId !== row.workOrderId))} />
+            onChange={on => changeSelection(row, on)} />
         </li>)}</ul>}
         {options?.next && <Button disabled={busy} onClick={() => void run(() => showOptions(options.next ?? undefined))}>More work orders</Button>}
         <Button disabled={busy} onClick={() => void run(() => showOptions())}>First work-order page</Button>

@@ -74,7 +74,7 @@
 /* Keys: 44×44, radius 14. */
 :root[data-frame="sheet"] .mt-key {
   position: relative; z-index: 1; display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--frame-key-radius);
-  background: none; color: var(--muted); cursor: default; transition: background .16s, color .16s, transform .12s;
+  background: none; color: var(--muted); cursor: default; transition: background var(--t-swap), color var(--t-swap), transform .12s;
 }
 :root[data-frame="sheet"] .mt-key svg { width: 22px; height: 22px; }
 :root[data-frame="sheet"] .mt-key:hover { background: var(--x-hover); color: var(--ink); }
@@ -124,7 +124,7 @@
 :root[data-frame="sheet"] .mt-lit {
   position: absolute; left: var(--mt-apps-pad); top: 0; z-index: 0; width: 44px; height: var(--i-size, 0); border-radius: var(--frame-key-radius); background: var(--mt-lit);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22); pointer-events: none; transform: translateY(var(--i-pos, 0));
-  transition: transform .55s var(--mt-spring), background-color .16s;
+  transition: transform .55s var(--mt-spring), background-color var(--t-swap);
 }
 /* The current app's key is already lit, so its hover and press show in the lit square itself: a step toward black, in both schemes, so the white
    on it keeps 4.5:1 (it is 4.5:1 at rest in dark, so a step toward the light ink broke it: 3.7:1 hovered, 3.0:1 pressed) and it stays 3:1 off the
@@ -152,7 +152,7 @@
 :root[data-frame="sheet"] .mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--x-lit), #000 20%); } /* style-ok: the same black mix the kit's on switch uses for hover and press (tokens.css) */
 :root[data-frame="sheet"] .mt-me b { font-weight: var(--fw-medium); }
 /* The mock's key states on the account well: ink on hover, the key's scale(.93) on press. */
-:root[data-frame="sheet"] .mt-me { transition: color .16s, transform .12s; }
+:root[data-frame="sheet"] .mt-me { transition: color var(--t-swap), transform .12s; }
 :root[data-frame="sheet"] .mt-me:hover { color: var(--ink); }
 :root[data-frame="sheet"] .mt-me:active { transform: scale(.93); }
 :root[data-frame="sheet"] .mt-me:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }
@@ -181,7 +181,7 @@
 :root[data-frame="sheet"] .mt-rw { position: relative; display: flex; align-items: center; }
 :root[data-frame="sheet"] .mt-row {
   position: relative; display: flex; align-items: center; gap: 11px; flex: 1; min-width: 0; height: 48px; padding: 0 var(--sp-2) 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius);
-  background: none; color: var(--muted); text-align: left; cursor: default; transition: background .16s, color .16s;
+  background: none; color: var(--muted); text-align: left; cursor: default; transition: background var(--t-swap), color var(--t-swap);
 }
 :root[data-frame="sheet"] .mt-row:hover { background: var(--x-hover); color: var(--ink); }
 :root[data-frame="sheet"] .mt-row[aria-current="true"] { background: var(--raised); color: var(--ink); box-shadow: var(--mt-rim), var(--mt-lift); }
@@ -199,7 +199,7 @@
 /* Closing a tab: a 28px key at the row's right, shown on hover or focus. */
 :root[data-frame="sheet"] .mt-x {
   --hit: 24px; --draw: 28px; position: absolute; right: 8px; top: 10px; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 9px;
-  background: none; color: var(--faint); opacity: 0; cursor: default; transition: opacity .15s, background .15s;
+  background: none; color: var(--faint); opacity: 0; cursor: default; transition: opacity .15s, background var(--t-swap);
 }
 :root[data-frame="sheet"] .mt-rw:hover .mt-x, :root[data-frame="sheet"] .mt-x:focus-visible { opacity: 1; }
 :root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
@@ -317,7 +317,7 @@
   display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; height: 28px; padding: 0 var(--sp-25); border: 0; border-radius: var(--frame-key-radius); background: none; color: var(--ink);
   cursor: grab; touch-action: none; font-size: calc(13px * var(--text-scale, 1)); font-weight: var(--fw-medium);
 }
-:root[data-frame="sheet"] .mt-tag { transition: background .16s; }
+:root[data-frame="sheet"] .mt-tag { transition: background var(--t-swap); }
 :root[data-frame="sheet"] .mt-tag:hover { background: var(--x-hover); }
 :root[data-frame="sheet"] .mt-tag:active { cursor: grabbing; }
 :root[data-frame="sheet"] .mt-tag:focus-visible { outline: 2px solid var(--focus-ring, var(--mt-ring)); outline-offset: 2px; }

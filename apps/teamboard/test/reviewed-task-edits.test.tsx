@@ -433,6 +433,38 @@ it("compares the current proposal pair and applies only its latest conflict choi
   ]);
 });
 
+it("does not apply Team Board proposals after closing their comparison", async () => {
+  const left = { id: "a", createdAt: 1, createdBy: { id: "1", name: "First" } };
+  const right = { id: "b", createdAt: 1, createdBy: { id: "2", name: "Second" } };
+  const request = vi.fn(async (_method: string, path: string, _body?: unknown) => {
+    if (path.endsWith("/edit-proposals")) return { proposals: [left, right] };
+    if (path.endsWith("/preview")) return { taskId: task.id, left, right, mergeRevision: first, safePatch: { notes: "Reviewed notes" }, conflicts: [] };
+    if (path.endsWith("/apply")) return { applied: true, task: { ...task, notes: "Reviewed notes" } };
+    if (path.endsWith("/comments")) return { comments: [] };
+    return {};
+  });
+  await show(request as PortalClient["request"], { initial: { ...task, projectId: "p1" } });
+  const review = async () => {
+    await click("Compare proposals");
+    await vi.waitFor(() => expect(root.querySelector('option[value="a"]')).not.toBeNull());
+    await useProposal("First proposal", left.id);
+    await useProposal("Second proposal", right.id);
+    await click("Compare");
+    await vi.waitFor(() => expect(resolvedText()).toContain("Reviewed notes"));
+  };
+  const applies = () => request.mock.calls.filter(call => call[1].endsWith("/apply"));
+  await review();
+  const close = must(root.querySelector<HTMLButtonElement>('[role="dialog"][aria-label="Compare task proposals"] button[aria-label="Close"]'));
+  await act(() => { close.click(); must(button("Apply compared edits")).click(); });
+  expect(applies()).toEqual([]);
+
+  await review();
+  const apply = must(button("Apply compared edits"));
+  await act(() => { apply.click(); apply.click(); });
+  expect(applies()).toEqual([["POST", "/tasks/t1/edit-proposals/apply",
+    { leftId: left.id, rightId: right.id, mergeRevision: first, choices: {} }]]);
+});
+
 it("stops an apply preview being reused when its selected pair changes", async () => {
   const a = { id: "a", createdAt: 1, createdBy: { id: "1", name: "First" } };
   const b = { id: "b", createdAt: 1, createdBy: { id: "2", name: "Second" } };

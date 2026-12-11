@@ -142,9 +142,9 @@ try {
 
   await check("the setup checklist can be dismissed, and stays dismissed after a reload", async () => {
     await frame.getByRole("button", { name: "Dismiss setup" }).click();
-    await frame.getByText("Get your dashboard ready").waitFor({ state: "detached" });
+    await frame.getByText("Finish setting up").waitFor({ state: "detached" });
     await reopen();
-    assert.equal(await frame.getByText("Get your dashboard ready").count(), 0);
+    assert.equal(await frame.getByText("Finish setting up").count(), 0);
   });
 
   // ── Edit mode and the catalog ────────────────────────────────────────────────────────────────────────────────
@@ -361,7 +361,7 @@ try {
     page = again.page; frame = again.frame;
     await settle(page, 800);
     assert.deepEqual(await labels(frame), want);
-    assert.equal(await frame.getByText("Get your dashboard ready").count(), 0, "a dismissed checklist stays dismissed");
+    assert.equal(await frame.getByText("Finish setting up").count(), 0, "a dismissed checklist stays dismissed");
   });
 
   // ── Console ──────────────────────────────────────────────────────────────────────────────────────────────────

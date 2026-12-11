@@ -30,3 +30,36 @@ export function originLine(status: BundleStatus | undefined, appId: string, vers
   if (!o) return null;
   return `Imported from ${o.source || "a signed bundle"} · signed by ${o.signer.slice(0, 12)}…`;
 }
+
+// ---- BLD-21: the Server page's Private catalog section
+
+/** One of the checks the portal runs on a bundle, in the order it runs them (crates/mini-portal/src/catalog_bundle). */
+export interface VerifyStep { label: string; state: "passed" | "failed" | "not_reached" }
+
+const STEPS: { label: string; fails: string[] }[] = [
+  { label: "Signature matches the key this portal trusts", fails: ["broken_signature"] },
+  { label: "Signed manifest reads, and this portal runs a new enough Mini", fails: ["malformed", "unsupported_host"] },
+  { label: "Every package is in the bundle and matches its sha256", fails: ["missing_package", "package_digest_mismatch"] },
+  { label: "Newer than the last bundle, not expired, no version changed", fails: ["expired", "superseded", "version_conflict"] },
+];
+
+/** The checks as the last import left them: every one passed for an accepted bundle; for a refusal, the one that refused it and those it never reached. */
+export function verifySteps(outcome: string): VerifyStep[] {
+  if (outcome === "valid") return STEPS.map((s) => ({ label: s.label, state: "passed" }));
+  const at = STEPS.findIndex((s) => s.fails.includes(outcome));
+  // An outcome this portal does not name yet: say it failed without pretending to know at which check.
+  if (at < 0) return STEPS.map((s) => ({ label: s.label, state: "not_reached" }));
+  return STEPS.map((s, i) => ({ label: s.label, state: i < at ? "passed" : i === at ? "failed" : "not_reached" }));
+}
+
+/** A shell argument as the operator can paste it: plain words as they are, anything else in single quotes. */
+const arg = (v: string) => (/^[\w./@:+-]+$/.test(v) ? v : `'${v.replace(/'/g, `'\\''`)}'`);
+
+/** The command that imports a bundle on the server (docs/PORTAL_API.md § Private catalog). Empty fields stay as placeholders. */
+export function importCommand(o: { dir: string; key: string; email: string }): string {
+  const dir = o.dir.trim() || "BUNDLE_DIR", key = o.key.trim() || "TRUSTED_KEY_HEX", email = o.email.trim() || "OPERATOR_EMAIL";
+  return `mini portal import-bundle ${arg(dir)} --trusted-key ${arg(key)} --operator ${arg(email)}`;
+}
+
+/** A trusted key is an Ed25519 public key: 64 hex characters. */
+export const keyLooksRight = (k: string) => /^[0-9a-fA-F]{64}$/.test(k.trim());

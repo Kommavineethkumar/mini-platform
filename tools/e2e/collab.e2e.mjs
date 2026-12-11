@@ -96,6 +96,23 @@ async function check(name, fn) {
   }
 }
 const must = (cond, message, detail) => { if (!cond) { const e = new Error(message); e.detail = detail; throw e; } };
+/**
+ * Resize a page whose apps run in frames. `setViewportSize` on headless Chrome sets the window to the viewport's size, but the
+ * window keeps its own bars (and a 500 px minimum width), so the page is laid out taller than the area that takes input: a click
+ * in the bottom strip lands on the shell's <iframe> element and never reaches the app inside it, and Playwright retries until
+ * it times out. Make the window larger than the viewport; the layout stays exactly the size asked for.
+ */
+const WINDOW_BARS = 200;
+async function resizeViewport(page, size) {
+  await page.setViewportSize(size);
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    const { windowId } = await cdp.send("Browser.getWindowForTarget");
+    await cdp.send("Browser.setWindowBounds", { windowId, bounds: { width: Math.max(size.width, 500), height: size.height + WINDOW_BARS } });
+  } finally { await cdp.detach().catch(() => {}); }
+  const laidOut = await page.evaluate(() => [innerWidth, innerHeight]);
+  must(laidOut[0] === size.width && laidOut[1] === size.height, `the page is laid out at ${laidOut.join("x")}, not ${size.width}x${size.height}`);
+}
 const until = async (what, fn, ms = 20000, step = 100) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what}`); await sleep(step); } };
 const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil((p / 100) * s.length) - 1)] : null; };
 const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
@@ -245,7 +262,7 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     const res = await client.raw(method, path, body);
     if (count && path.startsWith("/api/v1/collab/")) {
       if (method === "POST" && path.includes("/ops?")) { count.posts++; count.ops += body?.ops?.length ?? 0; }
-      if (method === "GET" && /[?&]since=/.test(path)) count.refetches++;
+      if (method === "GET" && /[?&]since=/.test(path)) { count.refetches++; count.since?.push(Number(path.match(/[?&]since=(\d+)/)?.[1])); }
       if (res.status === 429) count.http429++;
       if (res.status >= 500) count.http5xx++;
     }
@@ -281,7 +298,11 @@ async function sdkRoom(h, room, { bareWorkspaceId = false, count, trace, options
     const [legacy, rows] = await Promise.all([
       kv.get(`${prefix}/q`, act.workspace), sdk.readKvPrefix(kv, `${prefix}/q2/`, act.workspace),
     ]);
-    return [...(Array.isArray(legacy) ? legacy : []), ...rows.map(([, record]) => record?.op).filter(Boolean)];
+    // Replay order is the record's `id`, not its kv key (collabOutbox's compareOrder): a write that supersedes a queued one
+    // is swapped into the old row's key under a new, later id, so the keys alone list it at the superseded position.
+    const records = rows.map(([, record]) => record).filter((record) => typeof record?.id === "string" && record.op);
+    records.sort((a, b) => (a.id < b.id ? -1 : a.id === b.id ? 0 : 1));
+    return [...(Array.isArray(legacy) ? legacy : []), ...records.map((record) => record.op)];
   };
   return { room: r, scope, statuses, queue, close: () => { r.close(); events.close(); } };
 }
@@ -577,10 +598,10 @@ async function offlineReconnect() {
       must(r.pending === true, `offline write ${id}=${v} was not queued`);
     }
     must(sb.room.get("k1")?.value?.v === "final", "B's own view does not show its latest pending value");
-    // the in-memory queue is saved to kv without waiting (saveQueue is fire-and-forget): give the last save a moment
+    // update() resolves once its row is in kv, so this is normally true on the first read; the wait covers a slow kv read only
     const want = ["k2=only", "k1=final", "k3=third"];
     const q = await until("the persisted queue to settle", async () => { const x = (await sb.queue()).map((o) => `${o.id}=${o.value?.v}`); m.queueWhileDown = x; return JSON.stringify(x) === JSON.stringify(want) ? x : null; }, 3000, 50).catch(() => null);
-    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (the in-memory queue is right; the kv copy is a stale snapshot, likely from unawaited concurrent kv.set calls landing out of order; a reload while offline would read this copy — not exercised here)`);
+    if (!q) problems.push(`the queue persisted in kv is ${JSON.stringify(m.queueWhileDown)} 3 s after the writes, not ${JSON.stringify(want)} (rows in replay order, which is what a reload while offline would send — the reload itself is not exercised here)`);
     await sleep(2000);
     await startPortal();
     const tUp = now();
@@ -592,7 +613,10 @@ async function offlineReconnect() {
     const ids = (inc.ops ?? []).map((o) => o.id);
     if (JSON.stringify(ids) !== JSON.stringify(["k2", "k1", "k3"])) problems.push(`portal ops after the outage: ${JSON.stringify(m.portalOpsAfterOutage)}`);
     if ((inc.ops ?? []).some((o) => o.value?.v === "first")) problems.push("the superseded offline value reached the portal");
-    if ((await sb.queue()).length !== 0) problems.push("B's queue is not empty after the flush");
+    // The SDK deletes each sent row from kv after the portal answers the POST (flushQueue's cleanCompleted), one kv call per row,
+    // so A can read the writes from the portal before B's last row is gone: wait for the queue to empty instead of reading it once.
+    const left = await until("B's queue to empty after the flush", async () => { const x = await sb.queue(); m.queueAfterFlush = x.map((o) => `${o.id}=${o.value?.v}`); return x.length === 0; }, 5000, 50).catch(() => null);
+    if (!left) problems.push(`B's queue is not empty 5 s after the flush reached the portal: ${JSON.stringify(m.queueAfterFlush)}`);
     // what A's open room shows (live feed or resync): the final value, never the superseded one
     const shown = await until("A's SDK room to show k1=final", () => (sa.room.get("k1")?.value?.v === "final" ? aSaw.at(-1) ?? { at: now() } : null), Math.min(CONVERGE_MS, 30000), 50).catch(() => null);
     m.aSdkRoomShowedFinalMs = shown ? r1(shown.at - tUp) : null;
@@ -1236,15 +1260,18 @@ async function canvasFeedback() {
     must(resolved?.resolved?.by?.id === bob, "the thread is not resolved by Bob", resolved);
     await a.page.screenshot({ path: join(out, "canvas-feedback-A-resolved.png") });
 
-    // Alice drags X; Bob's marker moves with it and stays on X.
+    // Alice drags X; Bob's marker moves with it and stays on X. A dropped shape snaps to the grid or to a neighbour's
+    // edge (apps/canvas/src/snap.ts: GRID 8, SNAP_PX 6), so the frame lands near the pointer rather than exactly under
+    // it: the frame must be within a grid step of the drag, and the marker must have moved exactly as far as the frame.
     const before = await pinBox(b, X);
     const [sx, sy] = at(80, 360);
     await a.page.mouse.move(sx, sy); await a.page.mouse.down(); await a.page.mouse.move(sx + 60, sy + 40, { steps: 10 }); await a.page.mouse.up();
-    const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - 60) <= 3 && Math.abs(p.y - before.y - 40) <= 3 ? p : null; }, 10000, 50).catch(() => null);
-    m.pinFollow = { before: before && { x: r1(before.x), y: r1(before.y) }, after: moved && { x: r1(moved.x), y: r1(moved.y) } };
+    const xNow = await until("Alice's drop of X in the room", async () => { const v = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value; return v && (v.x !== 0 || v.y !== 300) ? v : null; }, 10000, 50).catch(() => null);
+    must(xNow && Math.abs(xNow.x - 60) <= 8 && Math.abs(xNow.y - 340) <= 8 && xNow.parent?.id === "root", "frame X is not where the drag left it (within a grid step of 60, 340)", xNow);
+    const dx = xNow.x, dy = xNow.y - 300;
+    const moved = await until("Bob's marker to follow X", async () => { const p = await pinBox(b, X); return p && Math.abs(p.x - before.x - dx) <= 3 && Math.abs(p.y - before.y - dy) <= 3 ? p : null; }, 10000, 50).catch(() => null);
+    m.pinFollow = { before: before && { x: r1(before.x), y: r1(before.y) }, after: moved && { x: r1(moved.x), y: r1(moved.y) }, frame: { dx, dy } };
     must(moved, "Bob's marker on X did not move with the frame", { ...m.pinFollow, now: await pinBox(b, X) });
-    const xNow = (await getRoom(A, CANVAS_ROOM_NAME)).entries?.[X]?.value;
-    must(xNow?.x === 60 && xNow?.y === 340 && xNow?.parent?.id === "root", "frame X is not where the drag left it", xNow);
     await b.page.screenshot({ path: join(out, "canvas-feedback-B-moved.png") });
 
     // Vera (viewer) sees the marker and the thread, has no way to add, and the portal refuses her raw write.
@@ -1306,7 +1333,7 @@ async function bigMove(variant) {
   const room = roomName(`bigmove-${variant}`);
   const N = 300, EVERY = 250, FOR = 3000, STEP = 7;
   const m = { variant, shapes: N, commitEveryMs: EVERY, dragMs: FOR };
-  const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0 });
+  const tally = () => ({ posts: 0, ops: 0, http429: 0, http5xx: 0, refetches: 0, since: [] });
   const ca = tally(), cb = tally();
   const sa = await sdkRoom(A, room, { count: ca, options: { validate: sdk.validShape } });
   const sb = await sdkRoom(B, room, { count: cb, options: { validate: sdk.validShape } });
@@ -1324,6 +1351,10 @@ async function bigMove(variant) {
     await until(`B to hold the ${created.size} shapes`, () => [...created.keys()].every((id) => sb.room.get(id)), 20000, 50);
     const seqsOnB = new Map(ids.map((id) => [id, sb.room.get(id).seq]));
     Object.assign(m, { createRequests: ca.posts, createRefetchesOnB: cb.refetches });
+    // The drag is everything numbered after the last create. The clock cannot draw that line: B's SDK and the
+    // recorder listen on separate sockets, so B can hold every shape while the recorder's frame for the last
+    // create, or the SDK's last `?since=` for the creates, is still on its way and would be counted as the drag's.
+    const createHead = Math.max(...[...created.keys()].map((id) => sb.room.get(id).seq));
     for (const c of [ca, cb]) Object.assign(c, tally());
     // The drag: every 250 ms the app commits the move so far, without waiting for the last commit.
     const layout = new sdk.Layout(sdk.readRoom(sa.room).doc), dragged = inFrame ? [frameId] : ids;
@@ -1350,7 +1381,10 @@ async function bigMove(variant) {
     const docB = (await getRoom(B, room)).entries ?? {};
     const wrongInDoc = dragged.filter((id) => docB[id]?.value?.x !== layout.doc.get(id).x || docB[id]?.value?.y !== layout.doc.get(id).y).length;
     // How each commit reached B: inline in its event, or an event without ops that sends B back for them (`?since=`).
-    const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`);
+    const frames = B.rec.since(t0).filter((f) => f.ev.type === "portal.collab.ops" && f.ev.target?.id === `${APP}/${room}`)
+      .filter((f) => !Array.isArray(f.ev.data?.ops) || roomOps(f.ev, room).some((o) => o.seq > createHead));
+    // A refetch from at or past the last create asks for a drag commit; one from before it is still fetching creates.
+    const createTail = cb.since.filter((s) => s < createHead).length, refetches = cb.refetches - createTail;
     const inline = frames.filter((f) => Array.isArray(f.ev.data?.ops)).length;
     // Each frame's (id@seq) set: a frame whose set repeats an earlier one is the same commit delivered again, not a new write.
     const frameKeys = frames.map((f) => roomOps(f.ev, room).map((o) => `${o.id}@${o.seq}`).sort().join(","));
@@ -1358,7 +1392,7 @@ async function bigMove(variant) {
     const frameLog = frames.map((f, i) => ({ at: r1(f.at - t0), n: roomOps(f.ev, room).length, seqs: [...new Set(roomOps(f.ev, room).map((o) => o.seq))], repeat: frameKeys.indexOf(frameKeys[i]) < i }));
     Object.assign(m, {
       commits: k + 1, entriesPerCommit: [...new Set(perCommit)], dragWallMs: r1(tUp - t0), settledOnAMs: settledOnA, convergedOnBMs: converged,
-      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches: cb.refetches, http429: cb.http429, http5xx: cb.http5xx },
+      a: { ...ca, requestsPerSec: r1(ca.posts / ((tUp - t0) / 1000)) }, b: { inline, withoutOps: frames.length - inline, refetches, createTailRefetches: createTail, http429: cb.http429, http5xx: cb.http5xx },
       refused: refused.length, conflicts: conflicts.length, pendingOnA: sa.room.entries().filter((e) => e.pending).length, wrongInDocB: wrongInDoc, wrongInRoomB: wrongOn(sb.room).length,
       shapesRewrittenOnB: ids.filter((id) => sb.room.get(id)?.seq !== seqsOnB.get(id)).length,
       repeatedFrames, bSocketReconnects: B.rec.opens ?? null, ...(inline !== k + 1 ? { frameLog } : {}),
@@ -1369,7 +1403,7 @@ async function bigMove(variant) {
     if (inFrame) {
       must(perCommit.every((n) => n === 1) && ca.ops === m.commits && ca.posts === m.commits, `moving the frame wrote ${ca.ops} entries in ${ca.posts} requests over ${m.commits} commits, not one each`, m);
       must(m.shapesRewrittenOnB === 0, `${m.shapesRewrittenOnB} of the frame's shapes were written though only the frame moved`, m);
-      must(cb.refetches === 0 && inline === m.commits, `B got ${inline} of ${m.commits} commits inline and refetched ${cb.refetches} times`, m);
+      must(refetches === 0 && inline === m.commits, `B got ${inline} of ${m.commits} commits inline and refetched ${refetches} times`, m);
     }
     return m;
   } finally { sa.close(); sb.close(); }
@@ -1650,11 +1684,11 @@ async function portalMessagesUi() {
     must(m.remoteRefused, "the new-mail dialog did not refuse a remote address on a portal without federation", m);
     await dlg.getByRole("button", { name: "Cancel", exact: true }).click();
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.setViewportSize({ width: 560, height: 820 });
+    await resizeViewport(page, { width: 560, height: 820 });
     await sleep(800);
     await shot(page, "portal-messages-560-dark.png");
     await page.emulateMedia({ colorScheme: "light" });
-    await page.setViewportSize({ width: 320, height: 700 });
+    await resizeViewport(page, { width: 320, height: 700 });
     await sleep(800);
     await shot(page, "portal-messages-320.png");
     await f.getByRole("button", { name: "All conversations" }).click();
@@ -2041,7 +2075,8 @@ async function botTaskColleague() {
   const call = w.model.calls.find((c) => c.user.includes(title));
   must(call?.user.includes("not from your owner") && call.user.includes(`from="user:`), "the colleague's words did not reach the model quoted as someone else's", call);
   must(!(await w.task(made.id)).comments.some((c) => c.from === w.bots.solo.address), "the report went to Cole before Hana said yes", m);
-  // Hana reads the held report (the Work page shows it) and posts exactly what she read
+  // Hana reads the held report (the Work page shows it) and posts exactly what she read, naming it by the run and hash
+  // "held" returned: the worker refuses a post that does not say which report was reviewed
   const held = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: made.id, host: "harness" }, waitMs: 30000 })).json;
   const shown = held.output?.held?.text;
   must(typeof shown === "string" && shown.length > 0, `the held report could not be read: ${JSON.stringify(held).slice(0, 300)}`, m);
@@ -2050,7 +2085,7 @@ async function botTaskColleague() {
   const coleSees = JSON.stringify(await pcall("GET", `/tasks/${enc(made.id)}`, w.cole.token));
   m.heldOnPortal = onPortal === shown;
   must(onPortal === shown && !coleSees.includes(shown), "the held report is not on the portal for the owner alone", m);
-  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness", text: shown }, waitMs: 30000 })).json;
+  const post = (await w.H.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: made.id, host: "harness", text: shown, reviewed: held.output.held.reviewed }, waitMs: 30000 })).json;
   m.post = post.output?.outcome;
   const after = await w.task(made.id);
   m.final = after.task.work.state;
@@ -2302,7 +2337,7 @@ async function botSettingsAppStart() {
   const capital = secret((await w.H.call("POST", "/api/v1/apps/dev.mini.capital/token", {})).json.token);
   const write = async (title) => {
     const { json } = await w.H.call("POST", "/api/v1/actions/invoke", { action: "teamboard.task.create.v1", input: { title, notes: "Plan the next hour.", assignee: w.bots.writer.address }, waitMs: 30000 }, { token: capital, allow: ["*"] });
-    must(json.status === "ok" && json.output?.task?.id, `Capital could not write a task through Team board: ${JSON.stringify(json).slice(0, 300)}`, m);
+    must(json.status === "ok" && json.output?.task?.id, `Capital could not write a task through Board: ${JSON.stringify(json).slice(0, 300)}`, m);
     return json.output.task.id;
   };
   // by default, an app's task waits for the owner
@@ -2897,9 +2932,11 @@ async function companyEndToEnd() {
     const run1 = model.calls.find((c) => c.user.includes(`Outline for ${title}`));
     must(run1 && run1.user.includes("Your answer is posted on the task only once your owner approves it"), "the run did not read the part as someone else's words held for Rae", run1);
     must(!held.comments.some((c) => c.from === bot), "the report went on the task before Rae said yes", m);
-    const shown = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: part.id, host: "harness" }, waitMs: 30000 })).json.output?.held?.text;
+    // Posting names the report that was read (its run and hash, as "held" returns them): the worker refuses a post without it
+    const heldNow = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "held", taskId: part.id, host: "harness" }, waitMs: 30000 })).json.output?.held;
+    const shown = heldNow?.text;
     must(typeof shown === "string" && shown.length > 0, "Rae could not read the held report", m);
-    const post = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: part.id, host: "harness", text: shown }, waitMs: 30000 })).json;
+    const post = (await R.call("POST", "/api/v1/actions/invoke", { action: "agent.bot.work.v1", input: { op: "post", taskId: part.id, host: "harness", text: shown, reviewed: heldNow.reviewed }, waitMs: 30000 })).json;
     must(post.status === "ok" && post.output?.outcome === "done", `the report Rae let go did not land: ${JSON.stringify(post).slice(0, 300)}`, m);
     const after = await task(part.id);
     const reports = after.comments.filter((c) => c.from === bot);
@@ -3029,7 +3066,9 @@ async function browserWalkthrough() {
       await v.f().locator('[aria-label="Start a walkthrough"]').waitFor({ timeout: 10000 });
     };
     const barText = async (v) => ((await v.f().locator('.prompt-t[role="status"]').first().textContent({ timeout: 2000 }).catch(() => "")) ?? "").trim();
-    const alertText = async (v) => ((await v.f().locator('[aria-label="Live walkthrough"] [role="alert"]').first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
+    // The bar's notices are kit Banners, which announce through an assertive live region and carry no role="alert";
+    // the dialog's own error line still does. Read whichever is showing.
+    const alertText = async (v) => ((await v.f().locator('[aria-label="Live walkthrough"] :is([role="alert"], [aria-live="assertive"])').first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
     const bob = (path, after) => site.seen.filter((s) => s.path === path && !s.signedIn && s.t >= after);
     const alice = (path) => site.seen.filter((s) => s.path === path && s.signedIn);
     // nothing reaches Bob's Browser for `ms`: the site sees no signed-out request for `path`
@@ -3050,11 +3089,34 @@ async function browserWalkthrough() {
     must(/^walkthrough:/.test(code), "the copied text is not an invite code", { code: redact(code) });
     must(!code.includes(site.cookie) && !code.includes(site.token), "the invite code carries a site secret");
     const room = decodeURIComponent(code.slice("walkthrough:".length).split("/")[0]);
+    // Alice shares the page she is on. The site seeing her request does not mean her Browser has finished the load, and the
+    // presenter bar refuses to share a page that is still loading ("Wait for this page to finish loading…") or that changed
+    // under the click. A person reads that note and clicks again; so does this, and it says how often it had to.
+    const stepMark = async () => { const s = (await getRoom(A, room)).entries?.step; return s && !s.tomb ? `${s.value?.seq}@${s.value?.at}` : ""; };
+    const shareNote = async () => ((await va.f().locator(".br-note").first().textContent({ timeout: 500 }).catch(() => "")) ?? "").trim();
+    const sharePage = async () => {
+      const before = await stepMark();
+      const share = va.f().getByRole("button", { name: "Share this page" });
+      await share.click();
+      let clicks = 1;
+      const refusals = [];
+      await until("Alice's shared step reaching the room", async () => {
+        if ((await stepMark()) !== before) return true;
+        const note = await shareNote();
+        if (/^(Wait for this page|The page changed)/.test(note)) {
+          refusals.push(note);
+          await sleep(400);
+          if ((await stepMark()) === before) { await share.click(); clicks += 1; }
+        }
+        return false;
+      }, 20000, 250);
+      if (clicks > 1) say(`browser-walkthrough: share needed ${clicks} clicks: ${JSON.stringify([...new Set(refusals)])}`);
+    };
     let t0 = Date.now();
     // The "Invite code copied" toast is drawn by the shell over the bottom of the app frame, on top of this button. Playwright's
     // hit check stays inside the frame, so a click now would land on the toast: wait for it to go, as a person would.
     await noToast(va);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("the first step in the room", async () => Object.entries((await getRoom(A, room)).entries ?? {}).some(([k]) => k === "step"), 15000, 250)
       .catch(async (e) => {
         await shot(va, "A-no-first-step");
@@ -3082,7 +3144,14 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await va.f().getByRole("button", { name: /^Invite / }).first().click();
     await until("Bob's Browser opening the guide", () => bob("/guide", t0).length > 0, 30000, 200);
-    const hl = await until("the highlight selected in Bob's page", () => site.seen.find((s) => s.path === "/sel" && !s.signedIn && s.t >= t0), 20000, 200);
+    const hl = await until("the highlight selected in Bob's page", () => site.seen.find((s) => s.path === "/sel" && !s.signedIn && s.t >= t0), 20000, 200)
+      .catch(async (e) => {
+        // What Bob's side did instead: which pages his Browser asked the site for, and what his bar says (a refused or failed step is named there).
+        const shotError = await vb.page.screenshot({ path: join(out, "browser-walkthrough-B-no-highlight.png"), timeout: 10000 }).then(() => "", (x) => String(x.message).split("\n")[0]);
+        const asked = site.seen.filter((s) => !s.signedIn && s.t >= t0).map((s) => `${s.path}${s.search} +${s.t - t0}ms`);
+        const dialog = vb.f() ? (await vb.f().locator('[aria-label="Live walkthrough"]').first().textContent({ timeout: 2000 }).catch((x) => `(unreadable: ${String(x.message).split("\n")[0]})`) ?? "").replace(/\s+/g, " ").slice(0, 900) : "(no Browser frame)";
+        throw new Error(`${e.message} (Bob's requests since the invite: ${asked.join(", ") || "none"}; Bob's bar: ${await barText(vb)}; his walkthrough panel: ${dialog}${shotError ? `; screenshot failed: ${shotError}` : ""})`);
+      });
     const hlText = new URLSearchParams(hl.search).get("t");
     await until("Bob's bar showing the step", async () => /Following/.test(await barText(vb)), 10000, 250);
     claim("followWithHighlight", { bobRequests: bob("/guide", t0).map((s) => s.path + s.search), highlightSelectedInBobsPage: hlText, bobBar: await barText(vb) });
@@ -3103,11 +3172,17 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/next");
     await until("Alice's next page", () => alice("/next").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     const exploringQuiet = await quiet("/next", t0, 5000);
     const exploringBar = await barText(vb);
     await vb.f().getByRole("button", { name: "Rejoin presenter" }).click();
-    await until("Bob's Browser opening the next page after rejoining", () => bob("/next", t0).length > 0, 20000, 200);
+    await until("Bob's Browser opening the next page after rejoining", () => bob("/next", t0).length > 0, 20000, 200)
+      .catch(async (e) => {
+        // say which side stopped: whether the step is in the room, and what each bar shows
+        await shot(vb, "B-no-rejoin");
+        const step = (await getRoom(B, room).catch(() => null))?.entries?.step?.value ?? null;
+        throw new Error(`${e.message} (room step: ${JSON.stringify(step)}; Bob's bar: ${JSON.stringify(await barText(vb))}; Bob's notice: ${JSON.stringify(await alertText(vb))}; Alice's note: ${JSON.stringify(await shareNote())})`);
+      });
     claim("exploreThenRejoin", { movedWhileExploring: !exploringQuiet, barWhileExploring: exploringBar, openedOnRejoin: bob("/next", t0).length });
     must(exploringQuiet, "Bob's Browser followed a step while he was exploring");
 
@@ -3115,7 +3190,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/members");
     await until("Alice's members page", () => alice("/members").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("Bob's signed-out request for the members page", () => bob("/members", t0).length > 0, 20000, 200);
     const signInAlert = await until("Bob's can't-open notice for the sign-in redirect", async () => { const a = await alertText(vb); return a || null; }, 25000, 250).catch(() => "");
     await sleep(3000);
@@ -3129,7 +3204,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/report");
     await until("Alice's report page", () => alice("/report").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     await until("Bob's signed-out request for the report", () => bob("/report", t0).length > 0, 20000, 200);
     const forbiddenAlert = await until("Bob's can't-open notice for the 403", async () => { const a = await alertText(vb); return /403/.test(a) ? a : null; }, 25000, 250).catch(() => "");
     const forbiddenBar = await barText(vb);
@@ -3142,7 +3217,7 @@ async function browserWalkthrough() {
     t0 = Date.now();
     await openTab(A, "/later");
     await until("Alice's later page", () => alice("/later").length > 0, 30000, 200);
-    await va.f().getByRole("button", { name: "Share this page" }).click();
+    await sharePage();
     const revokedQuiet = await quiet("/later", t0, 5000);
     // the room is readable by every workspace member: revocation is enforced by Bob's Browser, not by the room
     const laterInRoom = (await getRoom(B, room)).entries?.step?.value?.url ?? null;
@@ -3170,7 +3245,7 @@ async function browserWalkthrough() {
 }
 
 /** Two real host profiles, the packaged Team board, and one Portal review rule. */
-async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } = {}) {
+async function boardReviewRun({ workerOnly = false, settingsOnly = false } = {}) {
   const CHROME = process.env.CHROME ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome");
   if (!workerOnly && !existsSync(CHROME)) throw new Inconclusive("Chrome is required for the Team board review UI");
   const { chromium } = await import("playwright-core");
@@ -3214,7 +3289,7 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
       const openBoard = async (h) => {
         const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
         await page.goto(h.url);
-        await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Team board", exact: true }).click({ timeout: 15000 });
+        await page.getByRole("toolbar", { name: "Favourites and apps" }).getByRole("button", { name: "Board", exact: true }).click({ timeout: 15000 });
         const f = await until("Team board iframe", () => page.frames().find((f) => !f.isDetached() && f.url().includes(`/apps/${key}/`)), 20000);
         await f.getByRole("button", { name: /Confirm release notes/ }).first().waitFor({ timeout: 15000 });
         return { f, page, label: h.label };
@@ -3230,7 +3305,9 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
       if (settingsOnly) {
         const b = await openBoard(B);
         await b.f.getByRole("button", { name: "Board settings" }).click({ timeout: 5000 });
-        await b.f.getByText("Require review before Done", { exact: true }).click({ timeout: 5000 });
+        // The kit checkbox widens its hit area with a layer over the label (controls.css `.mini-check::before`), so a click aimed at the
+        // label's text is never the hit target. Tick the checkbox itself, the way the label hands a person's click to it.
+        await b.f.getByRole("checkbox", { name: "Require review before Done", exact: true }).check({ timeout: 5000 });
         await b.f.getByLabel("Review column", { exact: true }).selectOption("review");
         await b.f.getByLabel("Done column", { exact: true }).selectOption("done");
         await b.f.getByLabel("Reviewer", { exact: true }).selectOption(bId);
@@ -3250,10 +3327,17 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
       await b.f.getByRole("listitem", { name: /^Review,/ }).locator(`[data-task="${card}"]`).waitFor({ timeout: 10000 });
       await openCard(b);
       await b.f.getByLabel("Status", { exact: true }).selectOption("done");
-      const response = b.page.waitForResponse((r) => r.request().method() === "PATCH" && r.url().endsWith(`/tasks/${card}`), { timeout: 10000 });
-      await b.f.getByRole("button", { name: "Save", exact: true }).click();
-      const saved = await response;
-      must(saved.ok(), `Bob's completion request returned ${saved.status()}: ${redact(await saved.text()).slice(0, 300)}`);
+      // Finishing reviewed work is two steps in Teamboard: the sheet's primary button becomes "Review completion"
+      // (never "Save") and opens "Review task before closing", whose "Mark as done" moves the task through the
+      // host's Portal proxy. Nothing is awaited on the page's network: a wait started before the click and left
+      // unawaited used to reject on its own and end the whole process instead of failing this one scenario.
+      await b.f.getByRole("button", { name: "Review completion", exact: true }).click({ timeout: 10000 });
+      const closing = b.f.getByRole("dialog", { name: "Review task before closing" });
+      const done = closing.getByRole("button", { name: "Mark as done", exact: true });
+      await done.waitFor({ timeout: 10000 }).catch(async () => {
+        throw new Error(`Bob's completion review did not become ready: ${redact((await closing.textContent().catch(() => null)) ?? "the dialog did not open").slice(0, 300)}`);
+      });
+      await done.click({ timeout: 10000 });
       await until("Bob's completion in Portal", async () => (await pu("GET", `/tasks/${card}`)).task.column === "done");
     } finally {
       await browser.close();
@@ -3266,6 +3350,18 @@ async function boardReviewWorkflow({ workerOnly = false, settingsOnly = false } 
   must(audit.length === 1 && audit[0].actorUserId === bId, "the completion must be audited once as the reviewer");
   return { entry: workerOnly ? "worker" : "ui", exactMilestoneCount: true, reviewerAudit: true };
 
+}
+
+// The board scenarios work inside a project, so they make it each host's active context. Every later scenario opens
+// its app in the workspace (enterWorkspace), where a Canvas or a channel is a different room from the project's one:
+// left on the project, canvas-ui-live and canvas-feedback wrote to the workspace's canvas while the shell showed the
+// project's empty one. Put both hosts back whether the scenario passed or not.
+async function boardReviewWorkflow(opts) {
+  try {
+    return await boardReviewRun(opts);
+  } finally {
+    for (const h of [A, B]) await h.call("PUT", "/api/v1/contexts/active", { account: h.acct, org: h.org, workspace: h.wsId }).catch(() => {});
+  }
 }
 
 const SCENARIOS = [

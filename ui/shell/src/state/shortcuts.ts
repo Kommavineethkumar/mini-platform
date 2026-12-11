@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { runCommandSoon } from "../frame/commandsLoader";
 import { labHyper } from "./labs";
 import {
-  bindings, chordFromEvent, dispatchFor, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
+  bindings, chordFromEvent, chordHints, dispatchFor, EMPTY_PREFS, hyperHeld, isModifierKey, osOf, parsePrefs, serializePrefs, SHORTCUTS_KEY,
   bindingOf, canonical, type Binding, type Os, type ShortcutPrefs,
 } from "./shortcutsModel";
 import { eventTaps, openView, readSetting, failToast, toast } from "./store";
@@ -91,6 +91,9 @@ export function shellKeyStillBound(combo: string): boolean {
   const chord = canonical(combo, shortcutOs);
   return !chord || dispatchFor(chord, activeBindings.peek(), shortcutOs).kind === "default";
 }
+
+/** Each command's chord as the person has it now; reading it in a render re-runs that render when a binding changes. */
+export const activeChordHints = computed(() => chordHints(activeBindings.value));
 
 /** A command's key now (its "key" slot), or null when it has none. */
 export const keyFor = (cmd: string): string | null => bindingOf(shortcutPrefs.peek().overrides, cmd, "key", { os: shortcutOs, hyper: labHyper.peek() });

@@ -30,12 +30,15 @@ export interface Screenshot { file: string; alt: string; surface?: string | null
 
 // ---------------------------------------------------------------- kinds (AK5)
 
-export type KindFilter = "all" | AppKind;
+/** `theme`: the theme packs alone (LIB-16), a narrower Packs; every other value is a kind. */
+export type KindFilter = "all" | AppKind | "theme";
 /** The chips above the catalogue. The design calls a `plugin` an add-on in the UI. */
 export const KIND_CHIPS: { value: KindFilter; label: string }[] = [
   { value: "all", label: "All" }, { value: "app", label: "Apps" }, { value: "plugin", label: "Add-ons" },
-  { value: "service", label: "Services" }, { value: "pack", label: "Packs" }, { value: "extension", label: "Extensions" },
+  { value: "service", label: "Services" }, { value: "pack", label: "Packs" }, { value: "theme", label: "Themes" }, { value: "extension", label: "Extensions" },
 ];
+/** A theme pack: a pack whose manifest says `pack.type: "theme"`. */
+export const isThemePack = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }) => kindOf(e) === "pack" && e.manifest?.pack?.type === "theme";
 export const KIND_LABEL: Record<AppKind, string> = { app: "App", plugin: "Add-on", service: "Service", pack: "Pack", extension: "Extension" };
 export const kindOf = (e: { kind?: AppKind | null }): AppKind => e.kind ?? "app";
 /** What a pack carries, by `pack.type` in its manifest. A type this shell does not know is shown as a plain "Pack". */
@@ -44,10 +47,10 @@ export const kindLabel = (e: { kind?: AppKind | null; manifest?: { pack?: { type
   const kind = kindOf(e);
   return (kind === "pack" && PACK_TYPE_LABEL[e.manifest?.pack?.type ?? ""]) || KIND_LABEL[kind];
 };
-export const matchesKind = (e: { kind?: AppKind | null }, f: KindFilter) => f === "all" || kindOf(e) === f;
-export function kindCounts(entries: { kind?: AppKind | null }[]): Record<KindFilter, number> {
-  const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0 };
-  for (const e of entries) c[kindOf(e)]++;
+export const matchesKind = (e: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }, f: KindFilter) => f === "all" || (f === "theme" ? isThemePack(e) : kindOf(e) === f);
+export function kindCounts(entries: { kind?: AppKind | null; manifest?: { pack?: { type?: string } } | null }[]): Record<KindFilter, number> {
+  const c: Record<KindFilter, number> = { all: entries.length, app: 0, plugin: 0, service: 0, pack: 0, extension: 0, theme: 0 };
+  for (const e of entries) { c[kindOf(e)]++; if (isThemePack(e)) c.theme++; }
   return c;
 }
 

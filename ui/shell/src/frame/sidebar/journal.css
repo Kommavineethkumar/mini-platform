@@ -26,7 +26,7 @@
   background: repeating-linear-gradient(135deg, transparent 0 6px, var(--sb-fill2) 6px 8px); }
 
 .jr-chips { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.jr-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 64px; min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
+.jr-chip { display: inline-flex; align-items: center; max-width: 100%; min-width: 64px; min-height: 22px; padding: 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-pill)); background: var(--sb-fill2); box-shadow: inset 0 0 0 1px var(--sb-sep); color: var(--sb-label); font-size: var(--fs-meta); }
 .jr-chip .t { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .jr-chip:hover { background: var(--sb-fill3); }
 
@@ -55,3 +55,11 @@
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-motion="reduced"]) .jr-e, :root:not([data-motion="reduced"]) .jr-tgl { transition: background-color var(--dur-fast) var(--ease); }
 }
+
+/* Everything (flow TAB-20): the entries' tabs and notes as plain rows. */
+.jr-all { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0 var(--sp-2); list-style: none; }
+.jr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: var(--sp-2); width: 100%; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label); text-align: start; }
+.jr-row:hover, .jr-row:focus-visible { background: var(--sb-fill2); }
+.jr-row .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.jr-row .m { grid-row: 2; overflow: hidden; color: var(--sb-label3); font-size: var(--fs-meta); white-space: nowrap; text-overflow: ellipsis; }
+.jr-row .jr-t { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--sb-label3); font-size: var(--fs-meta); }

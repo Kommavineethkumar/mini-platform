@@ -25,6 +25,7 @@ import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./
 import { dock, globalShortcut, ISLAND_ITEM_ID, markRegistered, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
+import { VoiceRim } from "./VoiceRim";
 import { fullScreen } from "../../state/fullScreen";
 import { checkMigration } from "./migration";
 import { escapeTalkMark } from "../../state/talkPointLive";
@@ -333,6 +334,7 @@ export function IslandHost() {
   const tailed = !!app && presenter.value === "app" && takeover.value === "rest" && dock.value.h <= 48 && ((tailShown.value && ccPress.value === "idle") || ccOpen.value);
   return (
     <>
+      <VoiceRim />
       {voice && (
         // Voice's session view holds the microphone and the voice session. It is a real, shown frame (a hidden one may not use the
         // microphone) of one pixel, invisible and out of the tab order; the person sees the island, not this.

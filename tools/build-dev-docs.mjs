@@ -6,6 +6,7 @@
 //   node tools/build-dev-docs.mjs check       fail if a generated part is stale, a link is broken, or a page is missing
 //   node tools/build-dev-docs.mjs serve       build, then serve developer/dist on http://127.0.0.1:7430 (--port N)
 //   options: --out DIR (default developer/dist)   --no-check (build even when generated parts are stale)
+//            --dir DIR (pages and order.txt; default developer/, used by tools/build-dev-docs.test.mjs)
 //
 // The sidebar comes from developer/order.txt: a line `# Section` starts a group, any other line is a page file.
 // The site has no runtime dependencies: a small Markdown renderer, a small syntax highlighter and the light/dark tokens
@@ -27,10 +28,10 @@ import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const devDir = join(root, "developer");
 const args = process.argv.slice(2);
 const cmd = ["build", "sync", "check", "serve"].includes(args[0] ?? "") ? args[0] : "build";
 const opt = (n, d) => { const i = args.indexOf(`--${n}`); return i >= 0 ? args[i + 1] : d; };
+const devDir = resolve(opt("dir", join(root, "developer")));
 const outDir = resolve(opt("out", join(devDir, "dist")));
 
 // ================================================================ pages
@@ -259,8 +260,10 @@ function inline(src, known) {
   s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, url) => `<img alt="${alt}" src="${url}">`);
   s = s.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_m, text, url) => {
     let href = url.replace(/&amp;/g, "&");
-    const m = /^([\w./-]+?)\.md(#.*)?$/.exec(href);
-    if (m && !/^https?:/.test(href)) href = `${slugOf(m[1])}.html${m[2] ?? ""}`;
+    // Only a file beside this one is a page of the site. A path into the repo (../crates/x/NOTES.md) stays a file link,
+    // checked for existence below, instead of becoming NOTES.html, a page that was never built.
+    const m = /^(?:\.\/)?([\w.-]+?)\.md(#.*)?$/.exec(href);
+    if (m) href = `${m[1]}.html${m[2] ?? ""}`;
     else if (/^\.\.?\//.test(href) || (!/^(https?:|#|mailto:)/.test(href) && !/\.html/.test(href))) known?.add(href);
     const ext = /^https?:/.test(href) ? ' rel="noopener"' : "";
     return `<a href="${escHtml(href)}"${ext}>${text}</a>`;
@@ -636,6 +639,7 @@ function build({ check }) {
   const urls = new Map(pages.map((p) => [p.url, rendered.find((r) => r.p === p)]));
   for (const r of rendered) {
     for (const m of r.html.matchAll(/href="([^"#]*\.html)(#[^"]*)?"/g)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(m[1])) continue; // another site's page, not one of ours
       const t = urls.get(m[1]);
       if (!t) problems.push(`${r.p.file}: link to ${m[1]} goes nowhere`);
       else if (m[2] && !t.html.includes(`id="${m[2].slice(1)}"`)) problems.push(`${r.p.file}: link to ${m[1]}${m[2]} has no such section`);

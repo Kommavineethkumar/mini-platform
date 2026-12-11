@@ -18,7 +18,7 @@ import { getTextSize, onTextSize, textScaleOf, type TextSize } from "@mini/kit";
 import { accentFor, accentPref, choose, contrastPref, densityPref, isAccent, isContrast, onAppearanceSync, transparencyPref, type Accent, type Contrast, type Density, type Transparency } from "./appearance";
 import { allFrames, onFrameReady, post, type FrameCtx } from "../frame/bridge";
 import { effectiveLook as glassLook } from "./glass";
-import { packAccent, packById, packTokens, themePackPref, type ThemePack } from "./themePack";
+import { packAccent, packById, packLook, packTokens, themePackPref, type ThemePack } from "./themePack";
 
 export interface AppLook { accent?: Accent; contrast?: Contrast }
 export type AppLooks = Record<string, AppLook>;
@@ -151,10 +151,18 @@ export function lookMessages(
   const l = effectiveLook(appId, looks, accent, contrast);
   const more = l.contrast === "more";
   const own = accentFor(l.accent, theme);
+  const eff = own.accent === null && pack ? (packAccent(pack, theme) ?? own) : own;
+  const pk: { tokens: Record<string, string> | null; layout: null; frame: string | null; look?: { c: Record<string, string>; m: string[] } } =
+    { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null, layout: null, frame: pack ? pack.frame : null };
+  // The look is compiled with the accent this app actually shows (never the shell page's --sys-accent), and only when it says something.
+  if (pack && !more) {
+    const w = packLook(pack, theme, eff.accent ?? undefined);
+    if (w.m.length > 0 || Object.keys(w.c).length > 0) pk.look = { c: w.c, m: w.m };
+  }
   return {
-    accent: own.accent === null && pack ? (packAccent(pack, theme) ?? own) : own,
+    accent: eff,
     contrast: { contrast: more ? ("more" as const) : null },
-    pack: { tokens: pack ? packTokens(pack, theme, { liquid, contrastMore: more }) : null, layout: null, frame: pack ? pack.frame : null },
+    pack: pk,
   };
 }
 

@@ -334,7 +334,7 @@ pub async fn execute_remote_command(
     cmd: Value,
     via_paired: bool,
 ) -> Result<Value, ApiError> {
-    execute_remote_command_for(state, cmd, via_paired, None).await
+    execute_remote_command_for(state, cmd, via_paired, None, false).await
 }
 
 fn require_action_context(state: &S, active: &Context, cmd: &Value) -> Result<(), ApiError> {
@@ -361,6 +361,7 @@ pub async fn execute_remote_command_for(
     cmd: Value,
     via_paired: bool,
     caller_relay_session: Option<&str>,
+    from_cli: bool,
 ) -> Result<Value, ApiError> {
     let op = cmd
         .get("op")
@@ -411,6 +412,7 @@ pub async fn execute_remote_command_for(
                 wait_ms: 15_000,
                 stain: None,
                 claim: None,
+                idempotency_key: None,
             };
             let via = if via_paired { Some("remote") } else { None };
             let agent_prompt = is_agent_prompt_action(&req.action);
@@ -484,7 +486,12 @@ pub async fn execute_remote_command_for(
             let note = cmd.get("note").and_then(Value::as_str).map(String::from);
             let answer = cmd.get("answer").cloned();
             // A paired phone decides as the phone (or its lock screen): Allow once or Don't allow only (spec 5.11, S7).
-            let via = via_paired.then(|| if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" });
+            // The command line decides as the command line, as on `/api/v1/requests/{id}/decide`: this route is no way round it.
+            let via = if via_paired {
+                Some(if cmd.get("via").and_then(Value::as_str) == Some("lock") { "lock" } else { "phone" })
+            } else {
+                from_cli.then_some(dispatch::CLI_SURFACE)
+            };
             let decided =
                 dispatch::decide_from(state, request_id, decision, None, note, answer, "user", via)?;
             state.remote.notify_changed();
@@ -1496,7 +1503,8 @@ async fn http_post_act(
     JsonBody(cmd): JsonBody<Value>,
 ) -> ApiResult<Json<Value>> {
     require_remote_caller(&s, &c)?;
-    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref()).await?;
+    let from_cli = c.kind == mini_store::TokenKind::Cli;
+    let out = execute_remote_command_for(&s, cmd, false, c.relay_session.as_deref(), from_cli).await?;
     Ok(Json(out))
 }
 
@@ -3372,6 +3380,41 @@ mod tests {
     fn set_agent_mode(state: &S, mode: &str) {
         state.store.setting_set("agent.mode", &json!(mode)).unwrap();
         state.emit(Event::new("settings.changed", json!({})));
+    }
+
+    #[test]
+    fn a_stained_request_carries_its_stain_hint_to_the_phone_only_with_the_lab_on() {
+        use mini_contract::{Actor, Risk};
+        let raw = "refunds@claims.example";
+        let site = "harbourferries.example";
+        let dir = tempfile::tempdir().unwrap();
+        let host = crate::HostBuilder::new(dir.path().join("host")).memory_keystore().port(0).ui_dir(None).build().unwrap();
+        let state = &host.state;
+        let add = |detail: Value| {
+            let actor = Actor::Agent { app_id: "dev.mini.agent".into(), run_id: "run_1".into() };
+            let r = crate::dispatch::new_request(RequestKind::Action, &actor, Some("dev.mini.agent"), Some("mail.send.v1"), None, "Send the claim form".into(), detail, Risk::Medium, None);
+            state.store.request_insert(&r).unwrap();
+            r.id
+        };
+        let stain = json!({ "from": [site], "foundBy": "host", "values": [{ "kind": "address", "value": raw, "at": "to", "from": [site] }] });
+        let stained = add(json!({ "input": { "to": raw }, "stain": stain }));
+        let declared = add(json!({ "input": { "to": raw }, "stain": { "from": [site] } }));
+        let plain = add(json!({ "input": { "to": "me@home.example" } }));
+        let lab = |on: bool| {
+            state.store.kv_set("core:app-settings", crate::stain_origins::AGENT_APP, &json!({ crate::stain_origins::LAB_KEY: on })).unwrap();
+            crate::stain_origins::settings_changed(state, crate::stain_origins::AGENT_APP);
+        };
+        let hints = || {
+            let snap = build_snapshot(state).unwrap();
+            assert!(!snap["requests"].to_string().contains(raw), "no value reaches the phone");
+            let rows = snap["requests"].as_array().unwrap().clone();
+            let of = |id: &str| rows.iter().find(|r| r["id"] == json!(id)).unwrap().get("stainHint").cloned();
+            (of(&stained), of(&declared), of(&plain))
+        };
+        lab(true);
+        assert_eq!(hints(), (Some(json!(format!("Carries a value from {site}"))), None, None));
+        lab(false);
+        assert_eq!(hints(), (None, None, None));
     }
 
     #[tokio::test]

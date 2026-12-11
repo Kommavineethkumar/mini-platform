@@ -14,8 +14,8 @@ const body = (sel: string) => {
 
 describe("the band's pane-count buttons", () => {
   it("hover and press mix the on fill toward the ink, 8% then 14%, and no rule paints a gradient", () => {
-    expect(body('.tb-layouts .ib[data-on="1"]:hover:not(:disabled)')).toBe("background-color: color-mix(in srgb, var(--sel), var(--ink) 8%);");
-    expect(body('.tb-layouts .ib[data-on="1"]:active:not(:disabled)')).toBe("background-color: color-mix(in srgb, var(--sel), var(--ink) 14%);");
+    expect(body('.tb-layouts .ib[data-on="1"]:hover:not(:disabled)')).toBe("background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 8%));");
+    expect(body('.tb-layouts .ib[data-on="1"]:active:not(:disabled)')).toBe("background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 14%));");
     expect(css.indexOf('.tb-layouts .ib[data-on="1"]:active')).toBeGreaterThan(css.indexOf('.tb-layouts .ib[data-on="1"]:hover'));
     const rules = [...css.matchAll(/([^{}]*\.tb-layouts[^{}]*)\{([^{}]*)\}/g)];
     expect(rules.filter(([, , b]) => /background-image/.test(b ?? "")).map(([, s]) => s?.trim())).toEqual([]);

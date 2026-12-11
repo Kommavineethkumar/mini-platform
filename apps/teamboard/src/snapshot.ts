@@ -45,7 +45,7 @@ export function describeFilter(f: SnapshotFilter): string {
 }
 
 export function snapshotTitle(board: Pick<Board, "workspace" | "project">, filter: SnapshotFilter, shown: number, total: number): string {
-  const where = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "Team board";
+  const where = [board.workspace?.name, board.project?.name].filter(Boolean).join(" · ") || "Board";
   const f = describeFilter(filter);
   const t = f ? `${where} board: ${f} (${shown} of ${total})` : `${where} board (${total} ${total === 1 ? "task" : "tasks"})`;
   return t.length > TITLE_MAX ? `${t.slice(0, TITLE_MAX - 1)}…` : t;

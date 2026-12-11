@@ -69,3 +69,27 @@ export const ASK_WHERE_UNKNOWN = "This tab. Mini couldn't tell which part of the
 export function askUndoCell(taskSite: string, run: boolean): string {
   return `Allow once can't be taken back, and the site asks again next time. “For this task” lasts while this tab stays on ${taskSite}${run ? " and this task runs" : ""}; Stop in site information ends it sooner.`;
 }
+
+// ---------------------------------------------------------------- a page asking for a file (round thirty-nine)
+// The file chooser is the other page request that grows out of a button ("Upload photo"). With the lab on it is the same compact
+// card, pointed at the control that asked; the two answers (Cancel, Choose file) and what the engine is told are unchanged.
+
+/** The kinds a file chooser accepts, as the page wrote them, kept short: " (.png, .jpg)", or nothing. */
+export function fileKinds(accept: readonly string[]): string {
+  const xs = [...new Set(accept.map((a) => a.trim()).filter(Boolean))];
+  if (xs.length === 0) return "";
+  return ` (${xs.slice(0, 4).join(", ")}${xs.length > 4 ? ", …" : ""})`;
+}
+
+/** What: "A file you pick, for news.example (.png, .jpg)". `host` is the page's own site, the one that gets the file. */
+export function fileWhatCell(multiple: boolean, accept: readonly string[], host: string): string {
+  return `${multiple ? "Files" : "A file"} you pick, for ${host || "this page"}${fileKinds(accept)}`;
+}
+
+/** Cost: what the page gets once the person picks. */
+export function fileCostCell(multiple: boolean, host: string): string {
+  return `${host || "This page"} gets only what you pick in the next window, and can upload ${multiple ? "them" : "it"}.`;
+}
+
+/** Undo: Cancel sends nothing; what the page has received can't be taken back by Mini. */
+export const FILE_UNDO_CELL = "Cancel sends nothing. Once the page has a file, Mini can't take it back.";

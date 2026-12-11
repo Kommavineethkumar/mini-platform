@@ -63,9 +63,9 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.theme: Theme` | `"light"` or `"dark"`. The SDK also toggles the `dark` class on `<html>`. |
 | `mini.settings: Record<string, unknown>` | The person's saved settings merged over the manifest defaults. Secrets read as `{set: boolean}`. |
 | `mini.collab: MiniCollab` | Collaborative rooms with personal/team isolation and role-based access: `await mini.collab.room("board")`. docs/design/collaborative-sdk-and-accessibility.md. |
-| `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.audience: AudienceContext` | Who is looking at widgets right now (AK9). Pass widget output through `mini.redactWidget` before drawing it. |
 | `mini.room: RoomContext \| null` | The Room the shell's window is in, told only to the Agent while the Customs lab is on (`hallway: true` with an empty id outside every Room); null otherwise. |
+| `mini.cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>` | Call any capability you declared: `mini.cap("storage.kv", "get", {key})`. The typed helpers below are wrappers around this. |
 | `mini.ready(opts?: ReadyOptions): Promise<InitInfo>` | Handshake with the shell. Resolves with the init info; rejects with `not_in_mini` outside Mini. |
 | `mini.isReady: boolean` | `true` once `ready()` has resolved. |
 | `mini.sidebarVisible: boolean` |  |
@@ -98,7 +98,7 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.activities: MiniActivities` | Live-Activity-style entries in the top band: `mini.activities.start({id, kind, title})`. CONTRACT § 3.11. |
 | `mini.link: MiniLink` | Provide or consume a versioned interface of another app, through the shell: `mini.link.consume("voice.session", {range: "^1.0.0"})`. docs/INTEGRATION.md. |
 | `mini.messages: MiniMessages` | Team chat, |
-| `mini.channels: MiniChannels` | The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. |
+| `mini.channels: MiniChannels` | The owner's connected chat channels (Telegram, Discord, Slack, WhatsApp and iMessage): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. |
 | `mini.on(event: "lifecycle", cb: (info: LifecycleInfo) => void): () => void` | Subscribe to a local event (`theme`, `context`, `visibility`, `rect`, `settings`, `command`, `intent`) or a host event such as `apps.changed`. Returns an unsubscribe function. |
 | `mini.on<K extends keyof MiniEventMap>(event: K, cb: (v: MiniEventMap[K]) => void): () => void` | (overload) |
 | `mini.on(event: string, cb: (e: MiniEvent) => void): () => void` | (overload) |
@@ -189,6 +189,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 <!-- sdk:begin mini.fs -->
 | Member | What it does |
 | --- | --- |
+| `mini.fs.watch(path: string, onChange: (changes: FsChange[]) => void): Promise<() => void>` | Report changes to one file or one folder (not its subfolders) as the host sees them, a few moments after they happen. Resolves once the watch is live, with the function that ends it. An app may hold 16 watches. |
 | `mini.fs.read(path: string, opts?: { encoding?: "utf8" \| "base64"; }): Promise<string>` | Read a file as text, or as base64 with `encoding: "base64"`. Files over 10 MB are refused. |
 | `mini.fs.read(path: string, opts: FsReadRangeOptions): Promise<FsReadRange>` | (overload) |
 | `mini.fs.fetchBlobRange(path: string, range: FsByteRange): Promise<Response>` |  |
@@ -214,7 +215,7 @@ Host events an app commonly wants: `apps.changed`, `app.settings`, `context.chan
 | --- | --- |
 | `mini.model.models(): Promise<any[]>` | The configured models: `[{provider, id, default}]`. |
 | `mini.model.catalog(): Promise<{ models: ModelEntry[]; providers: ModelProviderEntry[]; textOnlyOnce: boolean; }>` | The models plus the providers they come from, for a picker that groups by provider. `providers` also lists the ones that cannot be used right now (`available: false`) with a `reason`; an older host sends none. |
-| `mini.model.complete(req: ModelRequest): AsyncIterable<ModelChunk>` | Streaming completion. Iterate the chunks; stop iterating to cancel. Provider keys never reach the app. |
+| `mini.model.complete(req: ModelRequest, opts?: { signal?: AbortSignal; }): AsyncIterable<ModelChunk>` | Streaming completion. Iterate the chunks; stop iterating to cancel, or abort `signal` to cancel while a chunk is still awaited (the iteration then rejects with the abort). Either way the request is dropped and the host stops the provider call. Provider keys never reach the app. |
 | `mini.model.completeText(req: ModelRequest): Promise<string>` | Convenience: collect the text of a completion. |
 <!-- sdk:end -->
 
@@ -323,7 +324,7 @@ await chat.send({ body: `@{user:${teammate}} the build is green` });
 
 ## mini.channels
 
-Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Telegram is the only channel built, and it has not yet been run against a live bot. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
+Send the owner a message through the chat channels they connected in Settings › Channels, and see which are connected. Five are built (Telegram, Discord, Slack, WhatsApp and iMessage), and none has yet been run against the real platform. Calls go to the host's `/api/v1/channels` routes. Declare what you use:
 
 ```jsonc
 "capabilities": [
@@ -646,7 +647,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"`
 <!-- sdk:end -->
 
 ## The Vite preset

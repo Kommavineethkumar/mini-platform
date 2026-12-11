@@ -6,14 +6,18 @@
 // place, from the Swap for… menu or by picking one up from the card's shelf and dropping it on any copy (wash by drop); the
 // host then rewrites the waiting call and still asks. Undo swap on a swapped address puts the call back as it was asked,
 // while it waits. Each value also says where else the run put it (a note it wrote it into, another send that waits on it),
-// and after a swap a waiting send that carries the same address offers the same swap there, on a press.
+// and after a swap a waiting send that carries the same address offers the same swap there, and a note the run wrote it
+// into offers the same address in the note, each on a press (the note's with Undo for 10 seconds). With two such places or
+// more, one press of "Swap in every place" asks for all of them, and Undo everywhere puts the page's address back in each,
+// and on this send, for 10 seconds.
 //
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
-// allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers.
+// allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers; the one write it
+// can make is the person's own press of "Swap in the note too", inside Mini, which sends nothing out.
 import { Button } from "@mini/kit";
 import { Fragment } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { copiesNote, copyLine } from "../core/stain-copies";
+import { NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
 import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
@@ -23,6 +27,13 @@ type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
 
 type UnswapCtl = Pick<Controller, "unswapStain">;
 type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStainThere">;
+type NoteCtl = Pick<Controller, "stainNoteAt" | "stainNoteSwapTo" | "stainNoteSwapOf" | "swapStainInNote" | "undoStainInNote">;
+
+type SweepCtl = Pick<Controller, "stainEverywhere" | "stainSweepOf" | "swapStainEverywhere" | "undoStainEverywhere">;
+
+const hasSweepCtl = (c: unknown): c is SweepCtl => typeof (c as Partial<SweepCtl>)?.swapStainEverywhere === "function" && typeof (c as Partial<SweepCtl>)?.stainEverywhere === "function";
+
+const hasNoteCtl = (c: unknown): c is NoteCtl => typeof (c as Partial<NoteCtl>)?.swapStainInNote === "function" && typeof (c as Partial<NoteCtl>)?.stainNoteAt === "function";
 
 const hasCopiesCtl = (c: unknown): c is CopiesCtl => typeof (c as Partial<CopiesCtl>)?.stainCopiesOf === "function" && typeof (c as Partial<CopiesCtl>)?.swapStainThere === "function";
 
@@ -229,24 +240,47 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
  * One value, several places (moonshots.html#stain): where else the run put this marked value, a note it wrote it into or
  * another send that waits on it, and what a press on this card leaves there. After a swap here, a waiting send of the run
  * that carries the same address offers "Swap there too": the same ask to the host, for that send, which still asks there.
+ * A note the run wrote the address into offers "Swap in the note too": the person's press puts the same address in the
+ * note in place of the page's, with Undo for 10 seconds (the design's "one wash cleans every copy").
  */
-function Copies({ c, item, runId, stepId, swappedHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; swappedHere: boolean }) {
+function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; request?: string; swappedHere: boolean; canSwapHere: boolean }) {
   const [said, setSaid] = useState("");
+  const [sweeping, setSweeping] = useState(false);
   const key = item.key;
-  if (!key) return null;
-  const { copies, more } = c.stainCopiesOf(runId, stepId, key);
-  if (!copies.length) return null;
-  const note = copiesNote(copies, swappedHere);
+  // Every place at once: offered after a swap here, with two or more places a press can reach; Undo everywhere for 10 seconds.
+  const sweep = hasSweepCtl(c) && key && swappedHere ? c.stainEverywhere(runId, stepId, key) : undefined;
+  const swept = hasSweepCtl(c) && key && request ? c.stainSweepOf(request, key) : undefined;
+  const sweptUntil = swept ? swept.at + NOTE_UNDO_MS : undefined;
+  useUntil(sweptUntil);
+  const { copies, more } = key ? c.stainCopiesOf(runId, stepId, key) : { copies: [], more: 0 };
+  const notes = hasNoteCtl(c) && key
+    ? copies.flatMap((cp) => {
+        const note = cp.how === "written" ? c.stainNoteAt(cp) : undefined;
+        return note ? [{ cp, note, rec: c.stainNoteSwapOf(note, key), offer: c.stainNoteSwapTo(runId, stepId, key, cp) }] : [];
+      })
+    : [];
+  const undoUntil = notes.reduce<number | undefined>((t, n) => (n.rec && (!t || n.rec.at + NOTE_UNDO_MS < t) ? n.rec.at + NOTE_UNDO_MS : t), undefined);
+  useUntil(undoUntil);
+  if (!key || !copies.length) return null;
+  const noteFor = (cp: { runId: string; stepId: string }) => notes.find((n) => n.cp.runId === cp.runId && n.cp.stepId === cp.stepId);
+  const note = hasNoteCtl(c)
+    ? copiesNote(copies, swappedHere, {
+        swappable: new Set(swappedHere || canSwapHere ? notes.map((n) => n.cp.stepId) : []),
+        cleaned: new Set(notes.filter((n) => n.rec).map((n) => n.cp.stepId)),
+      })
+    : copiesNote(copies, swappedHere);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a part of the row, not a form; a fieldset brings a form's box and disabled semantics
     <div class="stain-copies" role="group" aria-label={`Other places with ${item.value}`}>
       <ul class="stain-copy-list">
         {copies.map((cp) => {
           const to = cp.how === "waiting" ? c.stainSwapThere(runId, stepId, key, cp) : undefined;
+          const n = noteFor(cp);
+          const canUndo = !!n?.rec && Date.now() < n.rec.at + NOTE_UNDO_MS;
           return (
-            <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}`}>
-              <span class="stain-mark" aria-hidden="true" />
-              <span class="stain-copy-line">{copyLine(cp)}</span>
+            <li key={`${cp.runId}\n${cp.stepId}`} class={`stain-copy ${cp.how}${n?.rec ? " clean" : ""}`}>
+              <span class={`stain-mark${n?.rec ? " clean" : ""}`} aria-hidden="true" />
+              <span class="stain-copy-line">{copyLine(cp, n?.rec?.to)}</span>
               {to && (
                 <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${to} in ${cp.title} too`}
                   onClick={() => {
@@ -257,11 +291,56 @@ function Copies({ c, item, runId, stepId, swappedHere }: { c: CopiesCtl; item: S
                   Swap there too
                 </Button>
               )}
+              {n?.offer && hasNoteCtl(c) && (
+                <Button size="sm" kind="ghost" label={`Swap ${item.value} for ${n.offer.to} in the note too`}
+                  onClick={() => {
+                    setSaid("");
+                    void c.swapStainInNote(runId, stepId, key, cp).then((r) => setSaid(r.said));
+                  }}>
+                  Swap in the note too
+                </Button>
+              )}
+              {canUndo && n?.rec && hasNoteCtl(c) && (
+                <Button size="sm" kind="ghost" label={`Undo: put ${item.value} back in the note`}
+                  onClick={() => {
+                    setSaid("");
+                    void c.undoStainInNote(n.note, key).then((r) => setSaid(r.said));
+                  }}>
+                  Undo
+                </Button>
+              )}
             </li>
           );
         })}
       </ul>
       {more > 0 && <span class="muted">And {more} more in this run.</span>}
+      {hasSweepCtl(c) && (sweep || (swept && sweptUntil && Date.now() < sweptUntil)) && (
+        <span class="stain-acts">
+          {sweep && (
+            <Button size="sm" disabled={sweeping}
+              label={`Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
+              onClick={() => {
+                if (!key) return;
+                setSaid("");
+                setSweeping(true);
+                void c.swapStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
+              }}>
+              Swap in every place
+            </Button>
+          )}
+          {swept && sweptUntil && Date.now() < sweptUntil && (
+            <Button size="sm" kind="ghost" disabled={sweeping} label={`Undo everywhere: put ${item.value} back in every place`}
+              onClick={() => {
+                if (!key) return;
+                setSaid("");
+                setSweeping(true);
+                void c.undoStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
+              }}>
+              Undo everywhere
+            </Button>
+          )}
+        </span>
+      )}
       {note && <span class="stain-copy-note">{note}</span>}
       {said && <span class="stain-copy-note" role="status">{said}</span>}
     </div>
@@ -310,7 +389,7 @@ function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemVie
           {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
         </span>
       )}
-      {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} swappedHere={!!swappedTo} />}
+      {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} request={request} swappedHere={!!swappedTo} canSwapHere={choices.length > 0 || !!drop} />}
       {swapping && key && choices.length > 0 && (
         <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
           onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />

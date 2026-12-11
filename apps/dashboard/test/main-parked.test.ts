@@ -21,6 +21,7 @@ vi.mock("../src/client", () => ({ explain: String, parseWidgets: () => [] }));
 vi.mock("../src/bridge", () => ({ createBridge: () => ({ onLibrary: () => {}, onDashWrite: () => () => {}, send: () => {} }), watchPortal: () => () => {} }));
 vi.mock("@mini/sdk", () => ({ mini: {
   ready: async () => ({}), kv: {}, settings: {}, context: { workspace: "ws-a" },
+  handle: () => () => {}, // Copy as call (ui/pastedTile.ts) answers the shell through a handler
   on: (type: string, fn: (data: unknown) => void) => { h.listeners.set(type, fn); return () => h.listeners.delete(type); },
 } }));
 // The real Store's visibility bookkeeping (hidden while any reason holds; showing again pulls the inbox and re-asks for
