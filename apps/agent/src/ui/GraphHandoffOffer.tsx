@@ -10,13 +10,18 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
 }) {
   const scope = graph.handoffDraft?.scope, offering = graph.handoffDraft?.offering;
   const [members, setMembers] = useState<Awaited<ReturnType<typeof handoffMembers>> | null>(null);
-  const [to, setTo] = useState("");
-  const [text, setText] = useState<OfferText>({ task: "", note: "", question: "" });
-  const [reviewing, paintReviewing] = useState<symbol>();
-  const currentReview = useRef<symbol>();
-  const setReviewing = (open: boolean) => {
-    currentReview.current = open ? Symbol() : undefined;
-    paintReviewing(currentReview.current);
+  type Draft = { to: string; text: OfferText };
+  const [draft, paintDraft] = useState<Draft>({ to: "", text: { task: "", note: "", question: "" } });
+  const currentDraft = useRef(draft);
+  const changeDraft = (patch: Partial<OfferText>, to = currentDraft.current.to) => {
+    currentDraft.current = { to, text: { ...currentDraft.current.text, ...patch } };
+    paintDraft(currentDraft.current);
+  };
+  const [reviewing, paintReviewing] = useState<Draft>();
+  const currentReview = useRef<Draft>();
+  const setReviewing = (review?: Draft) => {
+    currentReview.current = review;
+    paintReviewing(review);
   };
   const [receipt, setReceipt] = useState<OfferReceipt>();
   const [busy, setBusy] = useState(false);
@@ -32,7 +37,10 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     finally { operation.current = false; setBusy(false); }
   }
 
-  const member = members?.find((m) => m.userId === to);
+  const member = members?.find(m => m.userId === (reviewing?.to ?? draft.to));
+  const text = reviewing?.text ?? draft.text;
+  const ready = (candidate: Draft) => !!members?.some(m => m.userId === candidate.to) &&
+    candidate.text.task.trim().length > 0 && candidate.text.task.trim().length <= 200 && !!candidate.text.question.trim();
   return (
     <section aria-label="Teammate handoff offer" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
       {offering?.state === "prepared" ? (
@@ -69,23 +77,23 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
           {text.note.trim() && <div style={{ whiteSpace: "pre-wrap" }}>{text.note.trim()}</div>}
           <div><b>Decision:</b> {text.question.trim()}</div>
           <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-            <Button size="sm" disabled={busy} onClick={() => setReviewing(false)}>Edit offer</Button>
+            <Button size="sm" disabled={busy} onClick={() => setReviewing()}>Edit offer</Button>
             <Button kind="primary" size="sm" disabled={busy} onClick={() => void work(async () => {
               if (currentReview.current !== reviewing) return;
-              setReviewing(false);
-              setReceipt(await sendGraphHandoff(mini, store, graph, to, text, onSaved));
+              setReviewing();
+              setReceipt(await sendGraphHandoff(mini, store, graph, reviewing.to, reviewing.text, onSaved));
             })}>Send offer</Button>
           </div>
         </>
       ) : (
         <>
-          <Select label="Project teammate" value={to} disabled={busy} onChange={setTo}
+          <Select label="Project teammate" value={draft.to} disabled={busy} onChange={to => changeDraft({}, to)}
             options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
-          <Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => setText({ ...text, task })} />
-          <TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => setText({ ...text, note })} />
-          <TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => setText({ ...text, question })} />
-          <Button size="sm" disabled={busy || !member || !text.task.trim() || text.task.trim().length > 200 || !text.question.trim()}
-            onClick={() => { setError(""); setReviewing(true); }}>Review offer</Button>
+          <Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} />
+          <TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} />
+          <TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} />
+          <Button size="sm" disabled={busy || !ready(draft)}
+            onClick={() => { if (!ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
         </>
       )}
       {error && <div role="alert">{error}</div>}
