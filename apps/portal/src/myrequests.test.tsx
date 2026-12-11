@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MyRequests } from "./sections/MyRequests";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { SessionProvider, useBoot } from "./session";
-import { eitherOf, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
+import { eitherOf, followUpNames, fromAccess, fromDevices, fromListings, listingState, newestFirst, normDevices } from "./myRequests";
 import type { Listing } from "./types";
 import { setAccount } from "./portal";
 
@@ -47,6 +47,13 @@ describe("building the rows", () => {
     ], (id) => (id === "ws_p" ? ["Priya Nair", "Marcus Lee"] : ["Aiko Tanaka"]));
     expect(rows[0]).toMatchObject({ title: "Access to Platform", state: "pending", decider: "Priya Nair or Marcus Lee", note: "No reason needed", withdraw: { kind: "workspace", id: "a1" } });
     expect(rows[1]).toMatchObject({ state: "denied", decider: "", withdraw: undefined });
+    expect(rows[0]?.deciders).toEqual(["Priya Nair", "Marcus Lee"]);
+    expect(rows[1]?.deciders).toEqual([]);
+  });
+  it("offers a follow-up message only to the named deciders of a request that still waits (PTL-18)", () => {
+    expect(followUpNames({ state: "pending", deciders: ["Priya Nair", " Priya Nair ", "", "Marcus Lee", "Aiko Tanaka", "Dana Ruiz"] })).toEqual(["Priya Nair", "Marcus Lee", "Aiko Tanaka"]);
+    expect(followUpNames({ state: "approved", deciders: ["Priya Nair"] })).toEqual([]);
+    expect(followUpNames({ state: "pending", deciders: [] })).toEqual([]);
   });
   it("never says who blocked a version, nor any note on it", () => {
     expect(listingState("approved", true)).toBe("blocked");
@@ -70,8 +77,9 @@ describe("building the rows", () => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const press = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button")].filter((b) => b.textContent?.includes(label)).at(-1)?.click(); });
+const navs = vi.hoisted(() => [] as unknown[]);
 function Harness() {
-  const { boot } = useBoot("acct", "acme", { section: "requests", params: {} }, () => {});
+  const { boot } = useBoot("acct", "acme", { section: "requests", params: {} }, (n: unknown) => { navs.push(n); });
   if (boot.state !== "ready") return null;
   return h(SessionProvider, { session: boot.session }, h(MyRequests, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
@@ -119,6 +127,17 @@ it("dismisses a listing withdrawal review when My submissions is left", async ()
 });
 
 describe("All requests", () => {
+  it("follows up by opening a message to a named decider, and never says anyone was nudged", async () => {
+    navs.length = 0;
+    act(() => render(h(Harness, {}), root));
+    await findText("Access to Platform");
+    press("Access to Platform");
+    await findText("Message Priya Nair");
+    press("Message Priya Nair");
+    expect(navs.at(-1)).toEqual({ section: "messages", params: { to: "Priya Nair" } });
+    expect(root.textContent).not.toContain("nudged");
+    expect(state.posts).toEqual([]);
+  });
   it("mixes workspace access, listings and devices in one list", async () => {
     act(() => render(h(Harness, {}), root));
     await findText("Access to Platform");

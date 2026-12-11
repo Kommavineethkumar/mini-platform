@@ -5693,4 +5693,65 @@ agent nothing new, so it is on by default.
   has no upload route for a bundle; import runs only from the command line on the server. It needs a POST import route first.
 
 ### Not done
+
+## Flows PTL-03, PTL-10, PTL-18, PTL-19, PTL-20 and PTL-22: outside-the-org route, knowledge refresh result, follow-up message, run desk needs and blocked jobs, partner replies (`portal.html#flow=PTL-03`, `#flow=PTL-10`, `#flow=PTL-18`, `#flow=PTL-19`, `#flow=PTL-20`, `#flow=PTL-22`; on by default, no new Labs entry)
+
+All six are on by default: each new part works with existing client calls (portal routes and Team messages), needs nothing from
+the Rust host, sends nothing new off the device and gives the Agent nothing new. What each one leaves out needs the server.
+
+### PTL-03: "Outside <org>" and how a message travels (on by default)
+- What: in a new direct message or mail, as soon as a recipient is on another portal, a warn pill "Outside <org>" with the route
+  "your portal → signed → their portal" and "the other portal keeps its own copy; nothing else from <org> goes with it". A DM or
+  mail thread with someone outside shows the pill over its composer. Nothing shows for people inside the org.
+- Code: apps/portal/src/messages.ts (`outsideHosts`), sections/Messages.tsx (`OutsideRoute`), sections/messages.css (`.msg-outside`,
+  `.msg-route`).
+- Tests: messages.test.ts "outside hosts (PTL-03)", messages-ui.test.ts "sending outside (PTL-03)" and the remote-mail test.
+- Left: "Delivered to Riverbend ✓ · Not read yet". The portal keeps no remote delivery or read state per message (only the
+  "not delivered" notice), so receipts need server work.
+
+### PTL-10: what a Refresh changed (on by default)
+- What: Refresh in Knowledge ends with "Refreshed just now: N entries changed in this folder" (added, removed, or a new title or
+  date, compared with the rows on screen before); a failed read says nothing about changes. Every member sees "Last refresh from
+  the repository …", and the page says read access comes from the ACCESS files and that unreadable entries are not listed.
+- Code: apps/portal/src/knowledge.ts (`treeChanges`, `refreshedLine`, `ACCESS_NOTE`), sections/Knowledge.tsx (`refreshNow`).
+- Tests: knowledge.test.ts "treeChanges (PTL-10)", knowledge-refresh.ui.test.tsx.
+- Left: listing unreadable entries with "You can't read this" and their ACCESS-file reason; the server returns readable entries only.
+
+### PTL-18: follow up by message (on by default)
+- What: the list (access, listings, devices), decider, status, note and Withdraw were already there (the BUILD row was stale). A
+  pending request now offers "Message <decider>" for each named decider (up to three), which opens Messages with a new direct
+  message addressed to that name; the requester checks it and presses Message. It never says anyone was nudged.
+- Code: apps/portal/src/myRequests.ts (`deciders`, `followUpNames`), sections/MyRequests.tsx (`FollowUp`), sections/Messages.tsx
+  (the `to` nav param prefills the new DM's To field).
+- Tests: myrequests.test.tsx (follow-up rows and the button), messages-ui.test.ts "follow-up from My requests (PTL-18)".
+- Left: the vision's "Priya was nudged ✓". The portal has no reminder notification; docs/design/design-system/research/
+  my-requests-follow-up.md lists what the server would need.
+
+### PTL-19: Needs and Open run on the run desk (on by default)
+- What: the runs table of a work order gains a Needs column (An approver, Its owner) and "Open run", which opens the run's task on
+  the Team board in its team's workspace; runs in teams the caller cannot read get no button.
+- Code: apps/portal/src/controlRoomRuns.ts (`runNeeds`, `runWorkspace`), sections/ControlRoom.tsx.
+- Tests: control-room-desk.ui.test.tsx; control-room-ui.test.ts still passes.
+- Left: a per-run Stop (the portal only pauses new dispatch per work order; no route stops one run) and the approver's name (a run
+  reports only the kind of decision it waits on).
+
+### PTL-20: blocked jobs on the run desk (on by default)
+- What: a work order with a decision past its deadline reads "Blocked" in the State column; opening it shows the existing blocked-job
+  card (why, who it was escalated to, the acknowledgement both teams see, Acknowledge or decide where allowed). Blocked jobs that
+  match no run-desk row are counted at the top with "Open Approvals". An older portal without the escalation route only loses the pills.
+- Code: apps/portal/src/controlRoomRuns.ts (`isBlocked`, `decisionsByOrder`, `blockedOrderIds`, `blockedElsewhere`),
+  sections/ControlRoom.tsx (uses `BlockedEscalation` with `workOrderId`).
+- Tests: control-room-desk.ui.test.tsx.
+- Left: a row matches when the escalation's work order id is the work order's root task id; the escalation API takes any id, so
+  orders registered under another id are only reachable through Approvals. The vision lists both team leads; the portal routes to
+  one owner.
+
+### PTL-22: the partner's comments on the sharing record (on by default)
+- What: for the person who shared it, each share has "Replies": the partner's own messages in the share's direct message since it
+  was shared (not the sender's, not waiting sends, not the portal's notices), with "Open the conversation". The record also says a
+  share has no end date and opens until it is revoked, its snapshot is deleted or partner review is turned off.
+- Code: apps/portal/src/partnerShare.ts (`partnerReplies`), sections/PartnerReview.tsx (`RecordRow`, `PartnerReplies`).
+- Tests: partner-replies.ui.test.tsx; partnerShare.test.ts still passes.
+- Left: "Mara can read the snapshot until 31 Dec": shares have no expiry on the server. Admins who did not make a share are not in
+  its conversation, so they see no Replies button.
 - Not looked at in a running Mini window.
