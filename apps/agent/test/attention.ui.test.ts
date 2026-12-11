@@ -2,6 +2,7 @@
 // The Agent view tells the shell when a run settles while the view is parked or hidden, and says nothing while it is shown.
 import { afterEach, describe, expect, it } from "vitest";
 import type { Run } from "../src/core/types";
+import { DONE_TOAST_MIN_MS } from "../src/ui/attention";
 import { Controller } from "../src/ui/controller";
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
@@ -44,7 +45,8 @@ async function setup() {
   controllers.push(c);
   await c.load();
   const send = (r: Run) => (c as unknown as { onEvent(e: unknown): void }).onEvent({ type: "run", run: r });
-  return { ...s, send, userStopped: (c as unknown as { userStopped: Set<string> }).userStopped };
+  const setChats = (convs: unknown[]) => (c as unknown as { set(p: object): void }).set({ convs });
+  return { ...s, send, setChats, userStopped: (c as unknown as { userStopped: Set<string> }).userStopped };
 }
 
 describe("a run that settles while the view is out of sight", () => {
@@ -81,5 +83,45 @@ describe("a run that settles while the view is out of sight", () => {
     s.send(run({ id: "r3" }));
     s.send(run({ id: "r3", status: "stopped", endedAt: 9 }));
     expect(s.opened).toHaveLength(2);
+  });
+  it("toasts a finish at exactly 30 seconds and not a moment before", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.send(run({ id: "r1" }));
+    s.send(run({ id: "r1", status: "done", endedAt: DONE_TOAST_MIN_MS - 1 }));
+    expect(s.opened).toEqual([]);
+    s.send(run({ id: "r2" }));
+    s.send(run({ id: "r2", status: "done", endedAt: DONE_TOAST_MIN_MS }));
+    expect(s.opened.map((o) => (o as { text: string }).text)).toEqual(["Book a table is done."]);
+  });
+
+  it("stays quiet for a sub-agent's run", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.send(run({ parentRunId: "p1" }));
+    s.send(run({ parentRunId: "p1", status: "error", endedAt: 5 }));
+    expect(s.opened).toEqual([]);
+    expect(s.errors).toEqual([]);
+  });
+
+  it("stays quiet for a bot's chat, and speaks for a chat the list does not know", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.setChats([{ id: "c1", bot: true }]);
+    s.send(run({}));
+    s.send(run({ status: "error", endedAt: 5 }));
+    expect(s.opened).toEqual([]);
+    s.setChats([]);
+    s.send(run({ id: "r2", conversationId: "c9" }));
+    s.send(run({ id: "r2", conversationId: "c9", status: "error", endedAt: 5 }));
+    expect(s.opened).toHaveLength(1);
+  });
+
+  it("says a run that stopped to ask needs the person", async () => {
+    const s = await setup();
+    s.emit("visibility", false);
+    s.send(run({}));
+    s.send(run({ status: "waiting" }));
+    expect(s.opened.map((o) => (o as { text: string }).text)).toEqual(["Book a table needs you."]);
   });
 });
