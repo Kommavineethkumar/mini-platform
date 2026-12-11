@@ -45,6 +45,8 @@ import { matchesRunSkillRead, noteSkill, skillFromReadOutput, verifiedResumeSkil
 import { parseGraph, saveGraph } from "./task-graph";
 import { takeFileNotes } from "./rewind-files";
 import { SNAPSHOT_SINKS, SnapshotRecorder, contentOf, deleteRefs, snapshotRefs, titleOf } from "./snapshots";
+import { THRESHOLDS } from "./run-health";
+import { REPORT_KINDS, REPORT_KIND_WORDS, cleanNote, isReportKind, reportsOf } from "./run-health-reports";
 import { stampRun } from "./run-health-store";
 import { AgentStore, ConversationIndexError, ConversationWriteUncertainError, K, METADATA_CLAIM_WAIT_MS, MemoryKv, adoptListFields, sameExecutionOwner, titleFrom, waitForMetadataClaim, type BotClaim, type ClaimSealReason } from "./store";
 import { clampConcurrency } from "./crew";
@@ -78,6 +80,7 @@ import {
   MAX_HANDOFF_DEPTH,
   READ_ONLY_VIRTUAL,
   READ_OUTPUT_TOOL,
+  REPORT_ISSUE,
   SELF_NOTE_TOOLS,
   SHOW_UI_TOOL,
   SUBMIT_PLAN,
@@ -251,7 +254,7 @@ const MAX_CLAIM_REQUESTS = 50;
 /** The loop's own tools that change state or wait for the person: never part of a parallel wave. */
 const SEQUENTIAL_TOOLS = new Set([
   ...BG_NAMES,
-  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
+  TODO_TOOL, TODO_UPDATE_TOOL, PLAN_STEP_UPDATE, ASK_TOOL, ACTIVATE_TOOLS, ESCALATE_MODEL, REPORT_ISSUE, FINISH_QUIET_CHECK, SUBMIT_PLAN, SUBMIT_REVIEW, SUBMIT_TASK_GRAPH, HANDOFF_TOOL, DELEGATE_PARALLEL_TOOL, MAIL_SEND_TOOL,
   ...[...BOT_MEMORY_TOOLS].filter((name) => !READ_ONLY_VIRTUAL.has(name)),
   WAKE_SET, WAKE_LIST, WAKE_CANCEL,
 ]);
@@ -274,6 +277,8 @@ const STEP_DIFF_CHARS = 12_000;
 const MAX_MODEL_ATTEMPTS = 6;
 /** The most `runTurn` waits for the run-health stamp at settle; a missed stamp is repaired later by `backfillStamps`. */
 const STAMP_BUDGET_MS = 2_000;
+/** The most `runTurn` waits to learn who may call `report_issue`: a read budget, not a rule threshold. */
+const SELF_REPORT_BUDGET_MS = 500;
 
 function errorCode(error: unknown): string | undefined {
   if (!error || typeof error !== "object") return undefined;
@@ -1398,7 +1403,20 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const mailFrom = conv.bot && !isSub && p.mail ? p.mail.address(mailBot) : undefined;
   // Labs (generative UI, off by default): only a run a person started in a view has someone to look at a surface.
   const surfaceUi = opts.labsGenUi === true && !!p.surfaceAction && !isSub && !conv.bot && !workRun && !opts.triggerSource && !dryRun && !ephemeral;
-  const virtualBase = { surface: surfaceUi, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
+  // Who may call `report_issue`, asked once, time-limited and never throwing: a throw, a timeout, an abort or an unknown value is "off".
+  const readScope = async (): Promise<"off" | "bots" | "all"> => {
+    const room = p.deadlineAt === undefined ? SELF_REPORT_BUDGET_MS : Math.min(SELF_REPORT_BUDGET_MS, p.deadlineAt - Date.now());
+    if (!p.selfReportScope || room <= 0) return "off";
+    try {
+      const v = await boundedHook(() => p.selfReportScope?.(), signal, room);
+      return v === "bots" || v === "all" ? v : "off";
+    } catch {
+      return "off";
+    }
+  };
+  const reportScope = isSub || dryRun || ephemeral ? "off" : await readScope();
+  const reportOffered = reportScope === "all" || (reportScope === "bots" && !!conv.bot);
+  const virtualBase = { surface: surfaceUi, report: reportOffered, ask: !!p.ask, background: !!p.bgStart, delegate: (opts.childDepth ?? (isSub ? 1 : 0)) < 2, activate: progressive, bot: !!conv.bot, plan: interaction === "plan" && !isSub, review: interaction === "review" && !isSub, handoff: handoffAllowed, fanout, ...(mailFrom ? { mail: mailFrom } : {}), ...(opts.work && !isSub && conv.botMayAssign && p.work ? { assign: true } : {}) };
   const permissionRules = opts.permissionRules ?? conv.permissionRules;
   let escalationAvailable = canEscalate;
   // Spilled outputs the model may read back: this run's, the ones earlier turns of the chat showed it, and
@@ -1909,6 +1927,25 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
       specs = makeSpecs();
       overhead = estimateTokens([], system, specs);
       return res(loaded.length ? `Loaded ${loaded.length} tool schema${loaded.length === 1 ? "" : "s"}: ${loaded.join(", ")}.` : "No new tools matched those namespaces.");
+    }
+    if (tu.name === REPORT_ISSUE) {
+      if (!reportOffered) return res("report_issue is not available in this run.", true);
+      const reported = isPlain(tu.input) ? tu.input : {};
+      if (!isReportKind(reported.kind)) return res(`kind must be one of: ${REPORT_KINDS.join(", ")}.`, true);
+      const note = cleanNote(reported.note);
+      if (!note) return res("note is required: one or two plain sentences.", true);
+      const made = reportsOf(run);
+      if (made.length >= THRESHOLDS.reportsPerRun) return res(`Already reported ${THRESHOLDS.reportsPerRun} things in this run, which is the limit. Carry on with the task.`);
+      if (made.some((r) => r.kind === reported.kind && r.note === note)) return res("Already noted. Carry on with the task.");
+      const t = now();
+      // The summary is a closed word, never the note. A note is not work: it never uses the step budget.
+      const step: Step = { id: newId("step"), kind: "tool", action: REPORT_ISSUE, virtualKind: "report", toolUseId: tu.id, title: "Reported an issue", summary: REPORT_KIND_WORDS[reported.kind], input: { kind: reported.kind, note }, status: "ok", countsTowardLimit: false, startedAt: t, endedAt: t };
+      run.steps.push(step);
+      run.segments.push({ type: "step", stepId: step.id });
+      textSeg = undefined;
+      thinkSeg = undefined;
+      await saveRun();
+      return res("Noted. Carry on with the task.");
     }
     if (tu.name === ESCALATE_MODEL) {
       if (!escalationAvailable || !primary?.model) return res("No primary model is configured for escalation.", true);

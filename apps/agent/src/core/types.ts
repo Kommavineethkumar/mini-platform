@@ -1306,6 +1306,8 @@ export interface AgentPlatform {
   fileCommandSettings?: () => Promise<unknown>;
   /** The run-health setting as stored (`true`/`false`/unset). Only an explicit `false` means off. Run health asks at each settle. */
   runHealthSetting?: () => Promise<unknown>;
+  /** Who may call report_issue: "off" | "bots" | "all" (see core/run-health-reports reportScopeOf). Absent means not offered. */
+  selfReportScope?: () => Promise<unknown>;
   runHookCommand?: (input: { command: string; args?: string[]; stdin: string; timeoutMs: number; cwd?: string }, scope?: RunContext) => Promise<unknown>;
 }
 
