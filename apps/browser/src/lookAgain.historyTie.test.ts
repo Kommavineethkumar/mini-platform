@@ -100,6 +100,45 @@ describe("tieToHistory", () => {
   });
 });
 
+describe("a partial clear in Settings", () => {
+  const url = "https://news.example/story";
+  const day = 24 * 3_600_000;
+  const article = `<!doctype html><html><body><article>${Array.from({ length: 3 }, (_, i) => `<p>Paragraph ${i} ${"lorem ipsum dolor sit amet ".repeat(4)}</p>`).join("")}</article></body></html>`;
+  const evaluate = async () => ({ url, html: article });
+  const open = () => { tabs.value = { tabs: [{ id: "t1", url, title: "Story", private: false, agent: false } as TabsState["tabs"][number]], groups: [], activeId: "t1", rev: 2 }; };
+
+  it("forgets a page read during the deleted time, though History keeps an older visit to it", async () => {
+    open();
+    vi.setSystemTime(t);
+    await kv.set(KV.history, [visit(url, { visitedAt: t - day }), visit("https://other.example/", { visitedAt: t - 5_000 }), visit(url, { visitedAt: t - 3_000 })]);
+    expect(await L.readAndKeep("t1", url, evaluate)).toBe(true);
+    // Delete browsing data, last hour: the recent visits go, yesterday's stays.
+    await kv.set(KV.history, [visit(url, { visitedAt: t - day })]);
+    expect(await L.tieToHistory(() => t)).toBe(1);
+    expect(await kept(url)).toBe(false);
+  });
+
+  it("keeps a page whose reading's visit is still there", async () => {
+    open();
+    vi.setSystemTime(t);
+    await kv.set(KV.history, [visit(url, { visitedAt: t - day }), visit(url, { visitedAt: t - 3_000 })]);
+    expect(await L.readAndKeep("t1", url, evaluate)).toBe(true);
+    t += HISTORY_TIE_GRACE_MS + 1;
+    expect(await L.tieToHistory(() => t)).toBe(0);
+    expect(await kept(url)).toBe(true);
+  });
+
+  it("keeps a page reloaded without a new visit when the clear leaves the visit it belongs to", async () => {
+    open();
+    vi.setSystemTime(t);
+    await kv.set(KV.history, [visit(url, { visitedAt: t - day })]);
+    expect(await L.readAndKeep("t1", url, evaluate)).toBe(true);
+    t += HISTORY_TIE_GRACE_MS + 1;
+    expect(await L.tieToHistory(() => t)).toBe(0);
+    expect(await kept(url)).toBe(true);
+  });
+});
+
 describe("when it runs", () => {
   it("runs once the Browser is ready with the switch on, and again when it comes back to the front", async () => {
     await keep(["https://a.example/"], ["https://b.example/"]);
