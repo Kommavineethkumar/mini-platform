@@ -3,11 +3,13 @@
 import { describe, expect, it } from "vitest";
 import { shapeDetails, shapeLabel, target, targetPhrase } from "../src/annotate";
 import { frameBoard } from "../src/boardBots";
-import { buildTree, type Doc, type Shape, type ShapeId, type ShapeKind } from "../src/model";
+import { buildTree, type Connector, type Doc, type Shape, type ShapeId, type ShapeKind } from "../src/model";
 import { frameLabel, pieces } from "../src/nextVersion";
 import { shapeName } from "../src/review";
 import { Layout } from "../src/spatial";
+import { IDENTITY } from "../src/transform";
 import { readRoom } from "../src/collab";
+import { boxesOf, connectorPath, resolves } from "../src/connector";
 import { drawnBounds, exportScene } from "../src/exportScope";
 import { copyOps } from "../src/history";
 import { FIXED_MEASURE } from "./fixtures/boards";
@@ -143,3 +145,36 @@ describe("history, room read and export carry an unknown element whole or leave 
     expect(Object.keys(made[1] ?? {}).sort()).toEqual(["glow", "kind", "parent"]);
   });
 });
+
+describe("a connector may end on an unknown element that has a usable box", () => {
+  const R = "r:1" as ShapeId, P = "c:1" as ShapeId, H = "h:1" as ShapeId, L = "l:1" as ShapeId;
+  const rect = { kind: "rect", x: 200, y: 20, w: 100, h: 50, rot: 0, fill: "neutral", stroke: "neutral", parent: { id: "root", pos: "a" } } as Shape;
+  const placeholder = unk({ x: 10, y: 20, w: 30, h: 40, parent: { id: "root", pos: "b" } }) as Shape;
+  const hidden = unk({ glow: 1, parent: { id: "root", pos: "c" } }) as Shape;
+  const line = (to: ShapeId) => ({
+    kind: "connector", parent: { id: "root", pos: "d" }, from: { shape: R, side: "auto" }, to: { shape: to, side: "auto" },
+    route: "straight", fromHead: "none", toHead: "arrow", stroke: "neutral",
+  }) as Connector;
+  const doc: Doc = new Map([[R, rect], [P, placeholder], [H, hidden], [L, line(P)]]);
+  const boxAt = boxesOf(doc, () => IDENTITY);
+
+  it("boxesOf gives a placeholder its box, a hidden element none, and a rect its own", () => {
+    expect(boxAt(P)?.shape).toMatchObject({ x: 10, y: 20, w: 30, h: 40 });
+    expect(boxAt(H)).toBeUndefined();
+    expect(boxAt(R)?.shape).toBe(rect);
+    expect(boxAt(L)).toBeUndefined();
+  });
+
+  it("connectorPath between a rect and a placeholder is drawn, with finite points", () => {
+    const path = connectorPath(line(P), boxAt);
+    expect(path).not.toBeNull();
+    expect(path?.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))).toBe(true);
+    expect(connectorPath(line(H), boxAt)).toBeNull();
+  });
+
+  it("resolves accepts an end on a placeholder and refuses one on a hidden element", () => {
+    expect(resolves(doc, line(P))).toBe(true);
+    expect(resolves(doc, line(H))).toBe(false);
+  });
+});
+

@@ -3,7 +3,7 @@
 // its connectors with no write, and a connector whose shape is gone (deleted by a teammate, or not here yet) resolves
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
 import {
-  SIDES, attached, isBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
+  SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
@@ -177,15 +177,22 @@ export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY)
   return { points, ...ends, mid, bounds: { x: lx0 - pad, y: y0 - pad, w: lx1 - lx0 + pad * 2, h: Math.max(...ys) - y0 + pad * 2 } };
 }
 
-/** `boxAt` for a doc whose transforms are known (a `World`): connectors and missing shapes are not boxes. */
+/**
+ * `boxAt` for a doc whose transforms are known (a `World`): connectors and missing shapes are not boxes. An element of a
+ * kind this build does not know is one when it has a usable box, so a line drawn to it by a newer build still lands on it.
+ */
 export const boxesOf = (doc: Doc, transform: (id: ShapeId) => Mat | undefined): BoxAt => (id) => {
   const shape = doc.get(id), m = transform(id);
-  return isBox(shape) && m ? { shape, m } : undefined;
+  if (!m) return undefined;
+  if (isBox(shape)) return { shape, m };
+  // Only x, y, w, h and rot are read off a `BoxAt` shape, and `isPlaceholderBox` has vouched for those.
+  return isPlaceholderBox(shape) ? { shape: shape as unknown as BoxShape, m } : undefined;
 };
 
-/** Whether both ends of a connector have a box shape to sit on (a free end always does). */
+/** Whether both ends of a connector have a box to sit on: a box shape or a placeholder (a free end always does). */
 export function resolves(doc: Doc, c: Connector): boolean {
-  return [c.from, c.to].every((e) => !attached(e) || isBox(doc.get(e.shape)));
+  const sits = (id: ShapeId): boolean => { const s = doc.get(id); return isBox(s) || isPlaceholderBox(s); };
+  return [c.from, c.to].every((e) => !attached(e) || sits(e.shape));
 }
 
 /**
