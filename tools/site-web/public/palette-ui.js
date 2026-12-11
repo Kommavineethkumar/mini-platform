@@ -52,6 +52,9 @@ export function setupSurprise({ doc, reducedMotion, storage, random = randomPale
   loadPacks().then((list) => {
     packs = list.map((pack) => ({ name: pack.name, palette: parsePalette(JSON.stringify(pack.palette)) })).filter((pack) => pack.palette);
     themes.hidden = packs.length === 0;
+    // After a reload the cycle carries on from the stored pack instead of starting over at the first.
+    const at = saved ? packs.findIndex((pack) => PALETTE_VARS.every((name) => pack.palette[name] === saved[name])) : -1;
+    if (at >= 0) next = at + 1;
   }, () => {});
   themes.addEventListener("click", () => {
     const pack = packs[next % packs.length];

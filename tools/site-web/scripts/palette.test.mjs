@@ -205,6 +205,25 @@ test("Mini themes cycles through the packs, remembers each and wraps around", as
   assert.equal(store.has(STORAGE_KEY), false);
 });
 
+test("after a reload Mini themes carries on from the stored pack", async () => {
+  const { packs } = readPacks(themesDir);
+  assert.ok(packs.length >= 3);
+  const last = packs.length - 1;
+  for (const at of [1, last]) {
+    const { els, props } = stage(JSON.stringify(packs[at].palette), async () => packs);
+    await flush();
+    els["surprise-pack"].handlers.click();
+    const want = packs[(at + 1) % packs.length];
+    assert.deepEqual(Object.fromEntries(props), want.palette);
+    assert.equal(els["surprise-status"].textContent, `${want.name} theme colors applied.`);
+  }
+  // A random (non-pack) stored palette leaves the cycle at the start.
+  const random = stage(JSON.stringify(randomPalette(seeded(9))), async () => packs);
+  await flush();
+  random.els["surprise-pack"].handlers.click();
+  assert.deepEqual(Object.fromEntries(random.props), packs[0].palette);
+});
+
 test("a pack entry that no longer passes the contrast check is not offered", async () => {
   const { packs } = readPacks(themesDir);
   const broken = { ...packs[0], palette: { ...packs[0].palette, "--silver": packs[0].palette["--ink"] } };
