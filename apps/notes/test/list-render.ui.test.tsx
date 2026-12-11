@@ -239,15 +239,15 @@ describe("an open search while notes are saved", () => {
     expect(host.textContent).not.toContain("No matches");
     const before = [apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length];
     const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry search");
-    if (!retry) throw new Error("the failed search offers no Retry search button");
+    expect(retry).toBeDefined();
     apiMocks.search.mockResolvedValueOnce([hit(3)]);
-    await act(() => { retry.click(); });
+    await act(() => { retry?.click(); });
     await advance(); await tick();
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
     expect([apiMocks.list.mock.calls.length, apiMocks.trash.mock.calls.length]).toEqual(before);
     expect(titles()).toEqual(["Note 3"]);
     expect(host.textContent).not.toContain("Search temporarily unavailable");
-    await act(() => { retry.click(); });
+    await act(() => { retry?.click(); });
     await advance(); await tick();
     expect(apiMocks.search.mock.calls).toEqual([["body"], ["body"]]);
     expect(titles()).toEqual(["Note 3"]);

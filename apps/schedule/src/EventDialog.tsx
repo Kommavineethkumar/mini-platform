@@ -116,7 +116,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     }
   };
   const save = () => {
-    if (!active.current || reviewingDeletion.current) return;
+    if (!active.current || reviewingDeletion.current || composing.current) return;
     setTried(true);
     const exact = currentDraft.current;
     const event = eventOf(exact, host, known, base);
@@ -167,7 +167,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
             if (!e.repeat) save();
           }
         }}
-        onSubmit={(e) => { e.preventDefault(); if (!composing.current) save(); }}>
+        onSubmit={(e) => { e.preventDefault(); save(); }}>
         <fieldset disabled={confirming || busy !== null} style={{ display: "contents" }}>
           {/* No autofocus attribute: the kit's Dialog already focuses the first field, and browsers refuse the attribute
               inside an app's frame (it is cross-origin to the shell) with a console error. */}

@@ -540,6 +540,8 @@ export interface Conversation {
   replayUndo?: ReplayUndoRecord;
   /** Replay (labs): the last step-level take-back (Take back this step, Rewind files to here, or through an app), kept so its Undo outlasts the panel and a reload until the next message (core/replay-step-undo.ts). */
   replayStepUndo?: ReplayStepUndoRecord;
+  /** Replay (labs): the take-backs before `replayStepUndo`, oldest first, so Undo goes back one at a time, newest first (core/replay-step-undo.ts `stepUndoLadder`). */
+  replayStepUndoEarlier?: ReplayStepUndoRecord[];
   /** What the person's rewinds and undos did to files since the agent last ran; told to the agent with the next message, then cleared (core/rewind-files.ts `takeFileNotes`). */
   fileNotes?: string[];
   /** Context that stays in front of the model across compactions. */

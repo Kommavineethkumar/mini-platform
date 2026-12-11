@@ -32,24 +32,18 @@ function mount(o: Partial<NextVersionProps> = {}) {
   return { el, props };
 }
 const button = (el: HTMLElement, text: string) => [...el.querySelectorAll("button")].find((b) => b.textContent?.includes(text)) as HTMLButtonElement | undefined;
-function must<T>(v: T | null | undefined, what = "value"): T {
-  if (v == null) throw new Error(`missing ${what}`);
-  return v;
-}
-/** A button the test goes on to press or read: its absence fails here, by name. */
-const need = (el: HTMLElement, text: string) => must(button(el, text), `the "${text}" button`);
 
 describe("NextVersion", () => {
   it("offers a draft when the frame has open comments, and not without them or on a view-only board", () => {
     const { el, props } = mount();
     expect(el.textContent).toContain("2 open comments on Sign up");
-    act(() => need(el, "Draft next version").click());
+    act(() => button(el, "Draft next version")!.click());
     expect(props.onDraft).toHaveBeenCalled();
     unmount();
-    expect(need(mount({ open: 0 }).el, "Draft next version").disabled).toBe(true);
+    expect(button(mount({ open: 0 }).el, "Draft next version")!.disabled).toBe(true);
     unmount();
     const blocked = mount({ blocked: "Your access to this canvas is view only, so Mini cannot add a version to it." });
-    expect(need(blocked.el, "Draft next version").disabled).toBe(true);
+    expect(button(blocked.el, "Draft next version")!.disabled).toBe(true);
     expect(blocked.el.textContent).toContain("view only");
   });
 
@@ -71,36 +65,36 @@ describe("NextVersion", () => {
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toBe("Now and Draft: 1 added, 1 removed");
     expect(el.querySelectorAll("[data-mark]")).toHaveLength(2);
     expect(el.textContent).toContain("Left as is");
-    act(() => need(el, "Place beside Sign up").click());
+    act(() => button(el, "Place beside Sign up")!.click());
     expect(props.onPlace).toHaveBeenCalled();
-    act(() => need(el, "Discard").click());
+    act(() => button(el, "Discard")!.click());
     expect(props.onDiscard).toHaveBeenCalled();
   });
 
   it("fades between Then and Next with the slider", () => {
     const { el } = mount({ draft: { frame: F, status: "ready", proposal: { frame: F, summary: "", w: 1, h: 1, shapes: [], answers: [] } }, compare });
     const slider = el.querySelector('input[type="range"]') as HTMLInputElement;
-    const next = () => must(el.querySelector('[data-layer="next"]'), "the next layer").getAttribute("opacity");
+    const next = () => el.querySelector('[data-layer="next"]')!.getAttribute("opacity");
     expect(next()).toBe("1");
     act(() => { slider.value = "25"; slider.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(next()).toBe("0.25");
-    expect(must(el.querySelector('[data-layer="then"]'), "the then layer").getAttribute("opacity")).toBe("0.75");
+    expect(el.querySelector('[data-layer="then"]')!.getAttribute("opacity")).toBe("0.75");
   });
 
   it("lists the versions, marks this one, and shows one when picked", () => {
     const { el, props } = mount({ frame: V2, label: "Sign up · v2", chain: [{ id: F, label: "Sign up", exists: true }, { id: V2, label: "Sign up · v2", exists: true }, { id: "c1:9" as ShapeId, label: "Sign up · v3", exists: false }], compare });
     const rounds = [...el.querySelectorAll(".review-round")] as HTMLButtonElement[];
     expect(rounds.map((b) => b.textContent)).toEqual(["v1", "v2", "v3"]);
-    expect(must(rounds[1], "round 1").getAttribute("aria-current")).toBe("true");
-    expect(must(rounds[2], "round 2").disabled).toBe(true);
-    act(() => must(rounds[0], "round 0").click());
+    expect(rounds[1]!.getAttribute("aria-current")).toBe("true");
+    expect(rounds[2]!.disabled).toBe(true);
+    act(() => rounds[0]!.click());
     expect(props.onShow).toHaveBeenCalledWith(F);
     expect(el.querySelector(".review-onion svg")?.getAttribute("aria-label")).toContain("v1 and v2");
   });
 
   it("waits while another frame's draft is in progress", () => {
     const { el } = mount({ busyElsewhere: true });
-    expect(need(el, "Draft next version").disabled).toBe(true);
+    expect(button(el, "Draft next version")!.disabled).toBe(true);
     expect(el.textContent).toContain("already drafting");
   });
 });
@@ -160,9 +154,11 @@ it("places one frame and one receipt when the same reviewed draft is submitted t
   host = el;
   document.body.append(el);
   await act(() => { render(<Harness />, el); });
-  await act(async () => { need(el, "Draft next version").click(); });
+  await act(async () => { button(el, "Draft next version")?.click(); });
   await vi.waitFor(() => expect(button(el, "Place beside Sign up")).toBeTruthy());
-  const place = need(el, "Place beside Sign up");
+  const place = button(el, "Place beside Sign up");
+  expect(place).toBeTruthy();
+  if (!place) return;
   await act(() => { place.click(); place.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   await act(async () => { finish(); });
@@ -187,15 +183,15 @@ it("does not show a delayed Agent draft from another board even when the frame I
   }
   const el = document.createElement("div"); host = el; document.body.append(el);
   await act(() => { render(<Harness board={oldBoard} />, el); });
-  await act(() => { need(el, "Draft next version").click(); });
+  await act(() => { button(el, "Draft next version")?.click(); });
   await act(() => { render(<Harness board={newBoard} />, el); });
   expect(button(el, "Draft next version")?.disabled).toBe(false);
-  await act(async () => { must(finish[0], "request 0")({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await act(async () => { finish[0]?.({ text: '{"summary":"Old board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
   expect(el.textContent).not.toContain("Old board answer");
   expect(button(el, "Place beside Sign up")).toBeUndefined();
-  await act(() => { need(el, "Draft next version").click(); });
+  await act(() => { button(el, "Draft next version")?.click(); });
   expect(call).toHaveBeenCalledTimes(2);
-  await act(async () => { must(finish[1], "request 1")({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await act(async () => { finish[1]?.({ text: '{"summary":"New board answer","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
   await vi.waitFor(() => expect(el.textContent).toContain("New board answer"));
   await act(() => { render(<Harness board={oldBoard} />, el); });
   expect(el.textContent).not.toContain("New board answer");
