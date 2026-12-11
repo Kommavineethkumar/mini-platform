@@ -22,7 +22,29 @@ export interface FrameOpen {
   readyMs: number;
   /** Milliseconds from the frame first being shown to the end; null if it was never shown. 0 when ready came first. */
   shownToReadyMs: number | null;
+  /** Milliseconds from the click (or key) that asked for the app to the frame first being shown; null when no ask was noted. */
+  askToShownMs: number | null;
+  /** Milliseconds from that ask to the end (ready, or the failure); null when no ask was noted. */
+  askToReadyMs: number | null;
 }
+
+/** An ask older than this belongs to something else: a focus on a frame that was already on screen never creates a show. */
+export const ASK_STALE_MS = 3000;
+const asks = new Map<string, number>();
+
+/** The person asked for `app` (open or focus). The next frame of that app to be created or shown is the answer. */
+export function noteFrameAsk(app: string): void {
+  asks.set(app, now());
+}
+
+function takeAsk(app: string): number | null {
+  const at = asks.get(app);
+  if (at === undefined) return null;
+  asks.delete(app);
+  return now() - at <= ASK_STALE_MS ? at : null;
+}
+
+const now = () => performance.now();
 
 export const frameOpens = signal<readonly FrameOpen[]>([]);
 
@@ -35,11 +57,11 @@ export interface FrameTimer {
   finish(ok: boolean): void;
 }
 
-const now = () => performance.now();
 const round = (ms: number) => Math.round(ms * 10) / 10;
 
 export function startFrameTimer(app: string, instance: string, hidden: boolean): FrameTimer {
   const begin = now();
+  let askedAt = takeAsk(app);
   let shownAt: number | null = hidden ? null : begin;
   let loadAt: number | null = null;
   let done = false;
@@ -48,10 +70,11 @@ export function startFrameTimer(app: string, instance: string, hidden: boolean):
     shown() {
       if (shownAt !== null) return;
       shownAt = now();
+      askedAt ??= takeAsk(app);
       // A frame kept warm can be ready before anyone sees it. The first show after that is the open the person feels: the
       // frame was already ready, so it took no time. Fill that in on the record that is already kept.
       if (done && recorded && recorded.shownToReadyMs === null) {
-        const filled = { ...recorded, shownToReadyMs: 0 };
+        const filled = { ...recorded, shownToReadyMs: 0, askToShownMs: askedAt === null ? null : round(shownAt - askedAt), askToReadyMs: askedAt === null ? null : round(shownAt - askedAt) };
         frameOpens.value = frameOpens.value.map((o) => (o === recorded ? filled : o));
         recorded = filled;
       }
@@ -66,6 +89,8 @@ export function startFrameTimer(app: string, instance: string, hidden: boolean):
         loadMs: loadAt === null ? null : round(loadAt - begin),
         readyMs: round(end - begin),
         shownToReadyMs: shownAt === null ? null : round(Math.max(0, end - shownAt)),
+        askToShownMs: askedAt === null || shownAt === null ? null : round(Math.max(0, shownAt - askedAt)),
+        askToReadyMs: askedAt === null ? null : round(Math.max(0, end - askedAt)),
       };
       performance.clearMeasures(FRAME_MEASURE);
       performance.measure(FRAME_MEASURE, { start: begin, end, detail: open });

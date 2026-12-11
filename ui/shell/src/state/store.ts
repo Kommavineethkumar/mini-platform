@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
 import { phoneModeFor } from "./phoneShell";
@@ -740,7 +741,12 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
   scheduleSave();
 }
 
-export function focusView(id: string) { if (focusedId.value !== id && findItem(layout.value, id)) focusedId.value = id; }
+export function focusView(id: string) {
+  const it = focusedId.value !== id ? findItem(layout.value, id) : null;
+  if (!it) return;
+  if (it.appId !== CORE) noteFrameAsk(it.appId);
+  focusedId.value = id;
+}
 
 const SLOT_PREF: Slot[] = ["pane", "dock", "sidebar-panel", "full-page", "window"];
 
@@ -797,6 +803,7 @@ export function openView(req: OpenRequest): string | null {
     const view = app.manifest.views.find((v) => v.id === viewId) ?? app.manifest.views[0];
     if (!view) { toast(`${app.manifest.name} has nothing to show.`, { icon: "warn" }); return null; }
     viewId = view.id;
+    noteFrameAsk(req.appId);
     // `window` (a pop-out) is always allowed when the view exists (CONTRACT § 2 slots).
     const effectiveSlots = withPane(view.slots ?? ["pane"]);
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
