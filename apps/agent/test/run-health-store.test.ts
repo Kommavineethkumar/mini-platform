@@ -1,12 +1,13 @@
 // Run-health storage: the stamp, the recent ring and the Issue book, written once per run, safely, and never for a chat
 // that was deleted while the run was being stamped.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ISSUES_KEY, RING_KEY, backfillStamps, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
+import { FLOOR_KEY } from "../src/core/run-health-records";
+import { ISSUES_KEY, RING_KEY, backfillStamps, changeIssueState, clearRunHealth, readHealthChecked, readIssues, readRing, runStampKey, stampRun } from "../src/core/run-health-store";
 import type { RunStamp } from "../src/core/run-health";
 import type { Issue } from "../src/core/run-health-issues";
 import type { RingRow } from "../src/core/run-health-rules";
 import { AgentStore, MemoryKv } from "../src/core/store";
-import type { Conversation, Run } from "../src/core/types";
+import type { Conversation, KvStore, Run } from "../src/core/types";
 
 const SECRET = "PRIVATE-PROMPT-TEXT";
 
@@ -355,7 +356,7 @@ describe("backfillStamps and unfinished runs", () => {
     const now = 1_000_000;
     const { kv, store } = await setup();
     await store.saveRun(run("w", "b1", { status: "waiting", endedAt: undefined, resume: { heartbeatAt: now - 60_000 } } as never));
-    expect(await backfillStamps(store, kv, { now: () => now })).toEqual({ stamped: 0, skipped: 1 });
+    expect(await backfillStamps(store, kv, { now: () => now })).toEqual({ stamped: 0, skipped: 0 });
     expect(kv.data.has(runStampKey("w"))).toBe(false);
   });
 
@@ -641,8 +642,194 @@ describe("ring rows age out", () => {
     const { kv, store } = await setup();
     await store.saveRun(run("old", "b1", { startedAt: NOW - 31 * DAY, endedAt: NOW - 31 * DAY + 100 }));
     await store.saveRun(run("new", "b1", { startedAt: NOW - 29 * DAY, endedAt: NOW - 29 * DAY + 100 }));
-    expect(await backfillStamps(store, kv, { now: () => NOW })).toEqual({ stamped: 1, skipped: 1 });
+    expect(await backfillStamps(store, kv, { now: () => NOW })).toEqual({ stamped: 1, skipped: 0 });
     expect(stampKeys(kv)).toEqual(["runstamp:new"]);
     expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["new"]);
+  });
+});
+
+const issueRec = (o: Partial<Issue> = {}): Issue => ({
+  fp: `bot:b1|broken_tool_across_runs|${TOOL}`, subject: "bot:b1", signal: "broken_tool_across_runs", key: TOOL,
+  state: "open", openedAt: 1000, lastSeenAt: 2000, count: 3, runIds: ["r1", "r2", "r3"], cleanSince: 0, ...o,
+});
+
+describe("a value from a newer version is left alone", () => {
+  it("a newer ring is not rewritten and nothing is stamped", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 2, rows: ["future"] });
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never });
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r)).toBe("failed");
+    expect(kv.data.get(RING_KEY)).toEqual({ v: 2, rows: ["future"] });
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+  });
+  it("a newer Issue book is not rewritten and the stamp is not written", async () => {
+    const { kv, store } = await setup();
+    await kv.set(ISSUES_KEY, { v: 2, issues: ["future"] });
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r)).toBe("failed");
+    expect(kv.data.get(ISSUES_KEY)).toEqual({ v: 2, issues: ["future"] });
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+  });
+  it("a version-1 value of the wrong shape is still replaced", async () => {
+    const { kv, store } = await setup();
+    await kv.set(RING_KEY, { v: 1, rows: "nope" });
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    expect(await stampRun(store, kv, r)).toBe("stamped");
+    expect((await readRing(kv)).rows).toHaveLength(1);
+  });
+});
+
+describe("changeIssueState", () => {
+  it("applies the person's choice once and says when nothing changed", async () => {
+    const { kv } = await setup();
+    const issue = issueRec();
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issue] });
+    expect(await changeIssueState(kv, issue.fp, { kind: "mute" }, () => 5000)).toBe("changed");
+    expect((await readIssues(kv)).issues[0]?.state).toBe("muted");
+    expect(await changeIssueState(kv, issue.fp, { kind: "mute" }, () => 5000)).toBe("unchanged");
+    expect(await changeIssueState(kv, "bot:b1|run_failed|", { kind: "resolve" }, () => 5000)).toBe("unchanged");
+  });
+  it("fails, writing nothing, on a newer book and on a host without compare-and-swap", async () => {
+    const { kv } = await setup();
+    await kv.set(ISSUES_KEY, { v: 2, issues: [] });
+    expect(await changeIssueState(kv, "x", { kind: "resolve" }, () => 1)).toBe("failed");
+    expect(kv.data.get(ISSUES_KEY)).toEqual({ v: 2, issues: [] });
+    const plain = { get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v) } as unknown as KvStore;
+    expect(await changeIssueState(plain, "x", { kind: "resolve" }, () => 1)).toBe("failed");
+  });
+});
+
+describe("clearRunHealth", () => {
+  const stampTwo = async () => {
+    const { kv, store } = await setup();
+    for (const [id, at] of [["r1", 1000], ["r2", 1100]] as const) {
+      const r = run(id, "b1", { startedAt: at, endedAt: at + 100, steps: [errorStep(TOOL)] as never });
+      await store.saveRun(r);
+      await stampRun(store, kv, r);
+    }
+    return { kv, store };
+  };
+  it("removes the ring, the Issues and every stamp, and records a floor", async () => {
+    const { kv, store } = await stampTwo();
+    expect(await clearRunHealth(store, kv, () => 9000)).toEqual({ removed: 2 });
+    expect(kv.data.has(RING_KEY)).toBe(false);
+    expect(kv.data.has(ISSUES_KEY)).toBe(false);
+    expect(kv.data.has(runStampKey("r1")) || kv.data.has(runStampKey("r2"))).toBe(false);
+    expect(kv.data.get(FLOOR_KEY)).toBe(9000);
+  });
+  it("a later sweep does not bring back what was cleared, but stamps newer runs", async () => {
+    const { kv, store } = await stampTwo();
+    await clearRunHealth(store, kv, () => 9000);
+    const newer = run("r3", "b1", { startedAt: 9500, endedAt: 9600 });
+    await store.saveRun(newer);
+    expect(await backfillStamps(store, kv, { now: () => 10_000 })).toEqual({ stamped: 1, skipped: 0 }); // the two older runs are below the floor: not listed at all
+    expect(kv.data.has(runStampKey("r3"))).toBe(true);
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+  });
+  it("writes null where the host has no delete, and readers see it as empty", async () => {
+    const { kv, store } = await stampTwo();
+    const noDelete = { get: (k: string) => kv.get(k), set: (k: string, v: unknown) => kv.set(k, v), compareExchange: (k: string, a: unknown, b: unknown) => kv.compareExchange(k, a, b) } as unknown as KvStore;
+    expect(await clearRunHealth(store, noDelete, () => 9000)).toEqual({ removed: 2 });
+    expect((await readIssues(kv)).issues).toEqual([]);
+    expect((await readRing(kv)).rows).toEqual([]);
+  });
+});
+
+describe("readHealthChecked", () => {
+  it("returns the book and the ring, and undefined when the store cannot be read or holds a newer version's value", async () => {
+    const { kv } = await setup();
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issueRec()] });
+    expect((await readHealthChecked(kv))?.book.issues).toHaveLength(1);
+    expect((await readHealthChecked(kv))?.ring.rows).toEqual([]);
+    await kv.set(ISSUES_KEY, { v: 2, issues: [] });
+    expect(await readHealthChecked(kv)).toBeUndefined(); // "no issues" would be false: this version cannot read it
+    vi.spyOn(kv, "get").mockRejectedValue(new Error("locked"));
+    expect(await readHealthChecked(kv)).toBeUndefined();
+    expect((await readIssues(kv)).issues).toEqual([]); // the stamp path's reader says "empty" here, which is right for it and wrong for a view
+  });
+});
+
+describe("backfillStamps: stricter and cheaper", () => {
+  it("repairs a stamp with the right status and no signals array", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1");
+    await store.saveRun(r);
+    await kv.set(runStampKey("r1"), { v: 1, runId: "r1", status: "done" });
+    expect(await backfillStamps(store, kv)).toEqual({ stamped: 1, skipped: 0 });
+    expect(Array.isArray(stampOf(kv, "r1").signals)).toBe(true);
+  });
+  it("reads no run record when every stamp is current", async () => {
+    const { kv, store } = await setup();
+    for (const id of ["r1", "r2"]) {
+      const r = run(id, "b1", { startedAt: id === "r1" ? 1000 : 1100 });
+      await store.saveRun(r);
+      await stampRun(store, kv, r);
+    }
+    const read = vi.spyOn(store, "getRun");
+    expect(await backfillStamps(store, kv)).toEqual({ stamped: 0, skipped: 0 });
+    expect(read).not.toHaveBeenCalled();
+  });
+  it("sub-agent, dry and waiting runs neither use up the window nor are ever read", async () => {
+    const { kv, store } = await setup();
+    for (let n = 0; n < 250; n++) await store.saveRun(run(`c${n}`, "b1", { startedAt: 5000 + n, endedAt: 5001 + n, parentRunId: "p" }));
+    await store.saveRun(run("d1", "b1", { startedAt: 6000, endedAt: 6001, dryRun: true }));
+    await store.saveRun(run("w1", "b1", { startedAt: 6001, status: "waiting" } as never));
+    for (const n of [1, 2, 3]) await store.saveRun(run(`t${n}`, "b1", { startedAt: 1000 + n, endedAt: 1100 + n }));
+    const read = vi.spyOn(store, "getRun");
+    expect(await backfillStamps(store, kv, { now: () => 10_000 })).toEqual({ stamped: 3, skipped: 0 });
+    expect(read.mock.calls.map(([id]) => id).sort()).toEqual(["t1", "t2", "t3"]); // the 252 runs that are never stamped cost nothing
+    for (const n of [1, 2, 3]) expect(kv.data.has(runStampKey(`t${n}`))).toBe(true);
+  });
+  it("stamps at most `batch` runs a call, oldest first, and says when it stopped with runs left", async () => {
+    const { kv, store } = await setup();
+    for (let n = 1; n <= 8; n++) await store.saveRun(run(`r${n}`, "b1", { startedAt: 1000 + n, endedAt: 1050 + n }));
+    expect(await backfillStamps(store, kv, { now: () => 10_000, batch: 5 })).toEqual({ stamped: 5, skipped: 0, more: true });
+    expect(kv.data.has(runStampKey("r5"))).toBe(true);
+    expect(kv.data.has(runStampKey("r6"))).toBe(false);
+    expect(await backfillStamps(store, kv, { now: () => 10_000, batch: 5 })).toEqual({ stamped: 3, skipped: 0 });
+    expect(await backfillStamps(store, kv, { now: () => 10_000, batch: 5 })).toEqual({ stamped: 0, skipped: 0 });
+  });
+});
+
+describe("stampRun: a restamp does not count a hit twice", () => {
+  it("stamping a run again after its id left the Issue's last five ids leaves the count alone", async () => {
+    const { kv, store } = await setup();
+    await seedBrokenTool(kv); // two earlier runs of the bot errored in TOOL: each new error is a broken tool at once
+    const runs = [1, 2, 3, 4, 5, 6].map((n) => run(`r${n}`, "b1", { startedAt: 1000 + n * 100, endedAt: 1050 + n * 100, steps: [errorStep(TOOL)] as never }));
+    for (const r of runs) { await store.saveRun(r); await stampRun(store, kv, r); }
+    expect((await readIssues(kv)).issues[0]).toMatchObject({ count: 6, runIds: ["r2", "r3", "r4", "r5", "r6"] });
+    await stampRun(store, kv, runs[0] as Run);
+    expect((await readIssues(kv)).issues[0]?.count).toBe(6);
+  });
+  it("a run whose ring row was written but whose book write failed is counted once by the next stamp", async () => {
+    const kv = new FlakyKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await seedBrokenTool(kv);
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issueRec({ lastSeenAt: 0, count: 3, runIds: ["x1", "x2", "x3"] })] });
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never });
+    await store.saveRun(r);
+    kv.failOn = (key) => key === ISSUES_KEY;
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
+    kv.failOn = () => false;
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    expect((await readIssues(kv)).issues[0]).toMatchObject({ count: 4, runIds: ["x1", "x2", "x3", "r1"] });
+  });
+  it("a ring that turns into a newer version between two attempts of one stamp is left alone and nothing is stamped", async () => {
+    const kv = new FlakyKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    const r = run("r1", "b1", { steps: [errorStep(TOOL)] as never });
+    await store.saveRun(r);
+    // attempt one reads the old ring and loses the swap to a newer version's write; attempt two sees `v: 2` and must not reuse attempt one's stamp
+    vi.spyOn(kv, "compareExchange").mockImplementationOnce(async () => { await kv.set(RING_KEY, { v: 2, rows: ["future"] }); return false; });
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("failed");
+    expect(kv.data.get(RING_KEY)).toEqual({ v: 2, rows: ["future"] });
+    expect((await readIssues(kv)).issues).toEqual([]);
+    expect(kv.data.has(runStampKey("r1"))).toBe(false);
   });
 });

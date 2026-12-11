@@ -6,6 +6,8 @@ import type { RingRow } from "./run-health-rules";
 export const runStampKey = (runId: string) => `runstamp:${runId}`;
 export const RING_KEY = "rh:ring";
 export const ISSUES_KEY = "rh:issues";
+/** When "Clear run health data" last ran (a number): a sweep does not stamp a run that started before it. */
+export const FLOOR_KEY = "rh:floor";
 
 export interface Ring { v: 1; rows: RingRow[] }
 
@@ -16,6 +18,8 @@ const isRow = (v: unknown): v is RingRow =>
   isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number" &&
   Array.isArray(v.hits) && v.hits.every((h) => isObject(h) && typeof h.id === "string") &&
   (v.errTools === undefined || Array.isArray(v.errTools));
+/** A value a newer version of this feature wrote (`v` above ours): left exactly as it is, never read as empty and written over. */
+export const isNewerValue = (v: unknown): boolean => isObject(v) && typeof v.v === "number" && v.v > 1;
 const STATES: readonly string[] = ["open", "resolved", "snoozed", "muted", "ignored"];
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 const isIssue = (v: unknown): v is Issue =>

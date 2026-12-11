@@ -49,6 +49,12 @@ export const THRESHOLDS = {
   issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200,
   // Stage 2 (not rule thresholds; the rule values above are unchanged and untuned): how long Snooze waits.
   snoozeDays: 7,
+  // Stage 2: how many of the newest runs one backfill sweep looks at (was the store's private BACKFILL_LIMIT).
+  sweepRuns: 200,
+  // Stage 2: the most runs one automatic sweep pass stamps; a backlog drains over several passes.
+  sweepBatch: 20,
+  // Stage 2: how often the host schedule of Task 13 wakes the worker-side sweep.
+  sweepEveryMinutes: 30,
 } as const;
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
