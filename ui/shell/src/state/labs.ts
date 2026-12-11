@@ -8,7 +8,7 @@ import { labsKnown, labKin, labPoint, labPaper, labCustoms, labTouch, labBar, la
 import { api } from "../api/client";
 import { eventTaps, readSetting } from "./store";
 
-export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "closedtabs";
+export type LabId = "stain" | "hands" | "kin" | "point" | "paper" | "customs" | "touch" | "bar" | "premended" | "lookagain" | "recall" | "seams" | "gravity" | "askwhere" | "replay" | "tide" | "tidesnooze" | "copycall" | "hyper" | "cairn" | "journal" | "pair" | "stream" | "gathered" | "talkpoint" | "receipt" | "mise" | "moving" | "tape" | "shades" | "tagbots" | "crew" | "annotate" | "wipe" | "review" | "diagram" | "porthole" | "leash" | "desktop" | "backdrop" | "setuptalk" | "a11ypreview" | "downloads" | "seasons" | "glance" | "glide" | "firstlook" | "tideline" | "agentids" | "reel" | "zoom" | "readerzoom" | "quiet" | "zoomout" | "rim" | "typeset" | "rehearse" | "doorway" | "doorwaycreative" | "fifteen" | "intenttile" | "policyread" | "kind" | "xray" | "cables" | "nextthing" | "lens" | "copilot" | "capitalwords" | "river" | "notebook" | "door" | "dashwrite" | "materials" | "focusdim" | "pond" | "lanes" | "deskhour" | "sayit" | "grow" | "floor" | "recdo" | "sentenceapp" | "surface" | "moldtalk" | "rewrite" | "fork" | "wakelater" | "pointlive" | "tabletrooms" | "sayland" | "pocket" | "nightcrew" | "worktreeseed" | "baranswers" | "chromeond" | "remotehand" | "circleit" | "baton" | "desktab" | "commons" | "pointertail" | "cuesheet" | "drift" | "attention" | "exthole" | "designpick" | "islandcc" | "runcard" | "street" | "phoneshell" | "termdrop" | "libblocked" | "addonperf" | "enginesites" | "genui" | "rapid" | "closedtabs" | "stepnarrate";
 
 export type LabSwitch =
   | { kind: "core"; key: string }
@@ -43,6 +43,7 @@ export const SCHEDULE_APP = "dev.mini.schedule";
 export const SYSMON_APP = "dev.mini.sysmon";
 export const MOLDABLE_APP = "dev.mini.moldable";
 export const REMOTE_APP = "dev.mini.remote";
+export const VOICE_APP = "dev.mini.voice";
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
 
@@ -50,7 +51,7 @@ export const BUILDER_LAB_APP = BUILDER_APP;
  * The apps that own a lab switch, by the name Mini shows them under. A lab's switch can only name an app listed here
  * (`LabApp`), so a lab in a new app does not compile until the app has a name to show.
  */
-export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote" } as const;
+export const LAB_APP_NAMES = { [AGENT_APP]: "Agent", [BROWSER_APP]: "Browser", [CANVAS_APP]: "Canvas", [BUILDER_APP]: "Builder", [CREATIVE_APP]: "Creative", [MOLDABLE_APP]: "Moldable", [PORTAL_APP]: "Portal", [TERMINAL_APP]: "Terminal", [CAPITAL_APP]: "Capital", [SCHEDULE_APP]: "Schedule", [SYSMON_APP]: "System Monitor", [REMOTE_APP]: "Remote", [VOICE_APP]: "Voice" } as const;
 export type LabApp = keyof typeof LAB_APP_NAMES;
 
 /**
@@ -1150,6 +1151,17 @@ export const LABS: readonly Lab[] = [
     sentence: "Tabs you closed today are listed under Earlier today in the sidebar, the time ribbon counts them, and scrubbing it back to an hour lists the tabs closed since with Restore and Reopen this hour. A closed tab reopens the way Shift+Cmd+T does. Private and agent tabs are never listed. While this is on, the closed tabs' titles and addresses are part of the sidebar list, which a shell paired through the relay can also read.",
     where: "Sidebar: Earlier today and the time ribbon",
     switch: { kind: "core", key: "labs.closedtabs" },
+  },
+  // Flow VOI-04: per-step narration (command.html#flow=VOI-04; SHELL-IDEAS-BUILT.md "Voice rim, barge-in, step narration and microphone
+  // help"). In the Voice app, so its switch is Voice's own setting, and it only offers the "How much to say" choice (one line or each
+  // step) in Voice's settings and Settings › Voice. Off by default: the step titles are new text spoken through the voice the person
+  // speaks with, and when that voice is a speech provider they leave the device as text. The rim and barge-in are on for everyone.
+  {
+    id: "stepnarrate",
+    name: "Narrate each step",
+    sentence: "While the Agent works on what you said aloud, Voice says the title of each step it takes, short and at most one line every few seconds, if you choose Each step under How much to say. Only the plan's step titles are read, never what a step saw or wrote. The titles go to the voice you speak with, so a speech provider you picked receives them as text.",
+    where: "Voice settings and Settings › Voice: How much to say",
+    switch: { kind: "app", app: VOICE_APP, key: "labsNarrateSteps" },
   },
 ];
 

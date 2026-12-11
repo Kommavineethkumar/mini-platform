@@ -4548,3 +4548,46 @@ Same switch (`labs.baton`), still off by default; the Agent may do nothing new, 
 - Left: the vision's swipe to open the sheet and its colour or emoji for a new stack are not built (the Browser picks the
   group's colour); renaming a stack in place still has no sidebar command. Picking works in the rows drawn by the shared
   `EntryRow`; rows a layout draws its own way (a pile's header, Thread's own rows) do not pick. Not looked at in a running Mini window. BUILD.md's three rows still say Partial.
+
+## Flows VOI-01, VOI-04 and VOI-05: voice rim, barge-in and per-step narration, microphone help (`command.html#flow=VOI-01`, `#flow=VOI-04`, `#flow=VOI-05`; rim, barge-in and microphone help on by default; per-step narration behind the new lab "Narrate each step", off)
+
+- What was there on main: no rim of any kind while Voice listened (the Ambient rim lab lights a listening pane, not the window); Mini's
+  spoken reply or narration stopped only once a new recording had started (after the host was asked for speech providers), and
+  narration was one line ("On it."); a denied or missing microphone showed one sentence and Try again.
+- Built, VOI-01: a thin rim inside the window's edge while Voice listens with the microphone on (frame/voice/VoiceRim.tsx, mounted by
+  the island host). It follows Voice's published `voice.session` through the existing `voiceLive` signal, so it goes out when Voice
+  stops listening, is muted, thinks or ends. Kit tokens only (the listening colour `--ok`, `--dur-*`), never takes the pointer, fades
+  in and breathes, still under Reduce Motion (system or Mini's own), a solid `Highlight` ring in forced colours. It stays lit when the
+  window is not focused: the design does not dim it, and a live microphone should stay visible.
+- Built, VOI-04 barge-in: pressing the Talk shortcut or the orb while Mini speaks (a reply, a narration line, another app's `say`)
+  stops the speech at once, before the microphone is asked for, and what the person says is the next turn. Speech detected by the
+  microphone cannot interrupt: Voice never listens while Mini speaks (it stops speaking first), so there is no detection to hook into.
+- Built, VOI-04 per-step narration (Labs): a "How much to say" choice, One line (the default, as before) or Each step, in Voice's
+  settings and Settings › Voice, shown only while the lab is on. With it, while Voice waits on a headless run it asks
+  `agent.run.get.v1` for the run's card (the plan's step titles and the current one; no words for a run that may not share) and says
+  the current step's title when it changes: one sentence, at most 60 characters, at least 4 s apart, never over a line still being
+  spoken, at most 6 a run. A press cuts it short like any speech.
+- Built, VOI-05: the host has no op to open the system's privacy pane (the desktop's `openExternal` opens only http and https links,
+  `system.launchApp` only launches an app), so there is no Open System Settings button. The message names the exact place for the
+  system Voice runs on (macOS, Windows, Linux) and says "Mini can't open these settings for you."; Voice's card lists the steps in
+  order (allow: privacy pane, turn on Mini, reopen if asked, Try again; missing: plug in, check Sound › Input, or pick another input
+  device). Retry and Choose input device stay. The steps travel on `voice.session` as an added `error.steps` (bounded, additive).
+- On by default: the rim, barge-in and the microphone help work in the web UI, need nothing from the Rust host, send nothing new off
+  the device and give the agent nothing new. Behind the lab "Narrate each step" (Voice's own setting `labsNarrateSteps`, last in
+  LABS, off): the step titles are new text spoken through the voice the person speaks with, and when that is a speech provider they
+  leave the device as text.
+- Code: ui/shell/src/frame/voice/VoiceRim.tsx, voice.css, IslandHost.tsx; apps/voice/src/controller.ts (`bargeIn`, `narrateStep`,
+  `speakAside`), core/narration.ts (`stepLine`, `currentStep`, `StepNarration`), core/errors.ts (`osOf`, `micSteps`, `explainMic`),
+  core/settings.ts (`narration`, `labsNarrateSteps`, `narratesSteps`), core/types.ts, platform/host.ts (`getRun` with `card`),
+  session/provider.ts, ui/Main.tsx (`ErrorSteps`, How much to say), styles.css, manifest.json; sdk/js/src/voiceSession.ts
+  (`error.steps`); ui/shell/src/state/labs.ts (`stepnarrate`, `VOICE_APP`), pages/settings/search.ts, Voice.tsx, voiceModel.ts;
+  docs/CONTRACT.md (the added field).
+- Tests: apps/voice/test/voicetalk.test.ts (barge-in on shortcut, orb and during narration; one line by default, lab off, lab on with
+  steps spaced out, private runs and narration off; step lines and rate limits; OS steps for denied, missing, busy and grant; steps
+  published), test/error-steps.test.tsx; sdk/js/test/voiceSession.test.ts (steps bounded); ui/shell/src/frame/voice/voiceRim.ui.test.ts
+  (lit only while listening, Voice only, reduced motion); state/labs.ui.test.ts (the lab, last, off, search words);
+  pages/settings/settingsUi.ui.test.ts (the two prefs).
+- Left: live words still need Web Speech (VOI-01's other gap). No ducking: speech stops, it does not fade. The rim is not drawn over
+  native pages, which the desktop draws above the shell. The Island app shows the message, not the numbered steps. Per-step
+  narration covers headless answers only (a hand-off to the Agent panel ends at "Sent to Agent"). Not looked at in a running Mini
+  window. BUILD.md is generated from the gap reports, so its three rows still say Partial.

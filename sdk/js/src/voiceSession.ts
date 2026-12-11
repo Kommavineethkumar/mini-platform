@@ -29,7 +29,8 @@ export interface VoiceSessionState {
   reply: string;
   replyKind: "confirm" | "reply" | null;
   agent: string | null;
-  error: { kind: string; message: string } | null;
+  /** `steps` (VOI-05, optional): what the person does themselves to fix it, in order (at most 6, each up to 160 characters). */
+  error: { kind: string; message: string; steps?: string[] } | null;
   /** Mini is talking. */
   speaking: boolean;
   /** The words for the face, from Voice (one place decides the wording): a small label, the text, whether it is placeholder, one button. */
@@ -67,7 +68,8 @@ export function parseVoiceSession(d: unknown): VoiceSessionState | null {
   const phase = PHASES.includes(d.phase as string) ? (d.phase as VoicePhase) : "off";
   const face = d.face === "muted" || PHASES.includes(d.face as string) ? (d.face as VoiceFace) : phase;
   const act = isRecord(d.action) && (d.action.id === "retry" || d.action.id === "settings") ? { id: d.action.id as "retry" | "settings", label: str(d.action.label, 40) } : null;
-  const err = isRecord(d.error) ? { kind: str(d.error.kind, 24, "other"), message: str(d.error.message, 400) } : null;
+  const steps = isRecord(d.error) && Array.isArray(d.error.steps) ? d.error.steps.filter((x): x is string => typeof x === "string" && x.trim() !== "").slice(0, 6).map((x) => x.slice(0, 160)) : [];
+  const err = isRecord(d.error) ? { kind: str(d.error.kind, 24, "other"), message: str(d.error.message, 400), ...(steps.length ? { steps } : {}) } : null;
   const sc = isRecord(d.shortcut) ? { accelerator: str(d.shortcut.accelerator, 64), supported: bool(d.shortcut.supported, true), registered: bool(d.shortcut.registered), ...(typeof d.shortcut.reason === "string" ? { reason: d.shortcut.reason.slice(0, 200) } : {}) } : e.shortcut;
   return {
     v: 1, n: typeof d.n === "number" && Number.isFinite(d.n) ? d.n : 0, phase, face, muted: bool(d.muted),
