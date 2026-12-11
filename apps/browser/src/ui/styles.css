@@ -36,6 +36,7 @@ body { overflow: hidden; background: var(--ground); }
 @keyframes br-ask-breathe { 50% { opacity: .45 } }
 :root[data-motion="reduced"] .br-chip-ask { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .br-chip-ask { animation: none; } }
+.br-chip-zz { flex: none; font-size: var(--fs-micro); line-height: 1; color: var(--muted); letter-spacing: -0.04em; }
 .br-chip .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .br-chip .x { opacity: 0; width: 24px; height: 24px; flex: none; border-radius: var(--r-xs); border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--muted); }
 .br-chip:hover .x, .br-chip[aria-selected="true"] .x, .br-chip:focus-within .x { opacity: 1; }
@@ -709,6 +710,7 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
 .xh-alt-t { font-weight: var(--fw-semibold); color: var(--ink); }
 .xh-alt-s { color: var(--muted); }
 .xh-off { color: var(--ink); }
+.xh-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
 .xh-row { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; padding-top: var(--sp-05); }
 @media (forced-colors: active) { .xh-piece { border-color: CanvasText; } .xh-piece.filled { border-color: Highlight; } }
 /* ---- the bar knows the pane: a dry run under the page while the command bar is on one of the Browser's actions (BarDryRun.tsx).
@@ -746,3 +748,20 @@ input[type="range"].rng { flex: 1; accent-color: var(--ink); }
   :where(:root[data-look]:not([data-contrast="more"])) .start-scope:hover { background: var(--sel-strong); }
   :where(:root[data-look]:not([data-contrast="more"])) .start-scope[aria-checked="true"] { background: color-mix(in srgb, var(--ink) 15%, transparent); }
 }
+
+/* Flow BRW-31: the saved-login offer and its list (ui/LoginOffer.tsx). */
+.login-offer-note { padding: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+.login-offer-error { color: var(--danger-ink); }
+.login-offer-acts { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-micro); }
+.login-offer-acts .muted { flex: 1; }
+/* Flow BRW-22: lasso a region of the page (ui/RegionLasso.tsx). */
+.region-layer { position: fixed; z-index: var(--z-sheet-scrim); cursor: crosshair; overflow: hidden; outline: none; user-select: none; touch-action: none; }
+.region-layer[data-phase="picked"] { cursor: default; }
+.region-page { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.region-tip { position: absolute; top: var(--sp-2); left: 50%; transform: translateX(-50%); pointer-events: none; }
+.region-rect { position: absolute; border: 2px dashed var(--accent); background: var(--wash); border-radius: var(--r-xs); pointer-events: none; }
+.region-rect.picked { border-style: solid; background: transparent; }
+.region-card { position: absolute; width: 292px; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-md); background: var(--ground); box-shadow: var(--pop-shadow); border: 1px solid var(--hair); cursor: default; }
+.region-title { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.region-acts { display: flex; gap: var(--sp-1); flex-wrap: wrap; }
+.region-hint { margin: var(--sp-15) 0 0; font-size: var(--fs-micro); }

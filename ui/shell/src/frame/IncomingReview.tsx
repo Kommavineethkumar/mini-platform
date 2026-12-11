@@ -1,5 +1,6 @@
 // The permission review for an install that started outside this window (`mini app install` in a terminal, CONTRACT § 7
-// `install.review`). The same dialog the Library uses; confirming answers the host's review, so the CLI call returns.
+// `install.review`). The same dialog the Library uses; confirming answers the host's review, so the CLI call returns. Its heading
+// says the request came from outside this window, and what, from where and for whom (flow LIB-06, pages/library/incomingWords.ts).
 import { useState } from "preact/hooks";
 import { normalizeReview } from "../api/client";
 import { ReviewDialog, useReviewConfirmation } from "../pages/library/InstallFlow";
@@ -21,7 +22,7 @@ export function IncomingReview({ id }: { id: string }) {
   return (
     <ReviewDialog target={{ source: {}, name: review.app.name, appId: review.app.id, icon: review.app.icon, category: review.app.category }}
       review={review} lines={shown} tree={contexts.value ?? undefined} updating={!!review.update} busy={confirmation.busy} error={confirmation.error}
-      onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? check : undefined} onClose={() => closeIncomingReview(id, confirmation.stale)}
+      elsewhere onChange={setLines} onConfirm={confirmation.confirm} onCheckUpdates={confirmation.stale ? check : undefined} onClose={() => closeIncomingReview(id, confirmation.stale)}
       previous={review.update ? appById.value.get(review.app.id)?.manifest.capabilities?.map((c) => c.id) : undefined} />
   );
 }

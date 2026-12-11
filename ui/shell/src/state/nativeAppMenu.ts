@@ -29,7 +29,7 @@ const BROWSER_MENU_ITEMS: NativeAppMenuItem[] = [
   { id: "browser.focusAddress", label: "Open Location…", shortcut: "l" },
   { id: "browser.find", label: "Find in Page…", shortcut: "f" },
   { id: "browser.reload", label: "Reload Page", shortcut: "r" },
-  { id: "browser.reader", label: "Toggle Reader", shortcut: "Option+r" },
+  { id: "browser.reader", label: "Toggle Reader", shortcut: "Shift+r" },
   { id: "browser.bookmark", label: "Bookmark Page", shortcut: "d" },
   { separator: true },
   { id: "browser.back", label: "Back", shortcut: "[" },

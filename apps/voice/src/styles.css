@@ -176,6 +176,13 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .rec-note { font-size: 11.5px; max-width: 280px; text-align: right; }
 .voice .rec-note.err { color: var(--danger-ink); }
 .voice .rec-note.warn { color: var(--warn-ink); }
+.voice .rec-note.ok { color: var(--ok-ink); }
+/* Flow VOI-08: how macOS, Windows and Linux say a new talk shortcut, before Save. */
+.voice .rec-platforms { border: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); margin: var(--sp-15) 0 0; }
+.voice .rec-platforms dl { margin: 0; display: grid; grid-template-columns: auto auto; column-gap: var(--sp-2); row-gap: var(--sp-1); align-items: center; }
+.voice .rec-pf-row { display: contents; }
+.voice .rec-platforms dt { font-size: var(--fs-meta); color: var(--muted); text-align: right; }
+.voice .rec-platforms dd { margin: 0; }
 
 .voice .history .a { font-size: var(--fs-sm); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .voice .hist-status { margin: 0; font-size: var(--fs-sm); min-height: 1lh; }

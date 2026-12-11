@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { NextVersion, type NextVersionProps } from "../src/ReviewPanel";
-import type { Compare } from "../src/nextVersion";
-import type { ShapeId } from "../src/model";
+import type { Brief, Compare } from "../src/nextVersion";
+import { useNextVersion } from "../src/useVersions";
+import type { Doc, ShapeId } from "../src/model";
 
 const F = "c1:1" as ShapeId, V2 = "c1:5" as ShapeId;
 const compare: Compare = {
@@ -96,4 +97,36 @@ describe("NextVersion", () => {
     expect(button(el, "Draft next version")!.disabled).toBe(true);
     expect(el.textContent).toContain("already drafting");
   });
+});
+
+it("asks the agent once on a rapid double-click and allows a deliberate retry after refusal", async () => {
+  let finish!: (answer: unknown) => void;
+  const call = vi.fn((_action: string, _input: unknown) => new Promise<unknown>(resolve => { finish = resolve; }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  function Harness() {
+    const next = useNextVersion(call);
+    return <NextVersion frame={F} label="Sign up" open={2} chain={[]} draft={next.draft} busyElsewhere={false}
+      blocked={null} compare={null} answers={[]} placing={false} onDraft={() => next.start(brief, () => doc)}
+      onPlace={() => {}} onDiscard={next.discard} onShow={() => {}} />;
+  }
+  const el = document.createElement("div");
+  host = el;
+  document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  const draft = button(el, "Draft next version");
+  if (!draft) throw new Error("Missing canvas draft button");
+  await act(() => { draft.click(); draft.click(); });
+  expect(call).toHaveBeenCalledExactlyOnceWith("agent.ask.v1", {
+    prompt: brief.prompt, mode: "read", interactionMode: "plan", maxSteps: 1,
+  });
+  await act(async () => { finish({ status: "refused" }); });
+  await vi.waitFor(() => expect(el.querySelector('[role="alert"]')?.textContent).toContain("refused"));
+  const retry = button(el, "Try again");
+  if (!retry) throw new Error("Missing canvas draft retry");
+  await act(() => { retry.click(); retry.click(); });
+  expect(call).toHaveBeenCalledTimes(2);
+  await act(async () => { finish({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }); });
+  await vi.waitFor(() => expect(el.textContent).toContain("Only you can see this draft"));
 });

@@ -22,8 +22,8 @@ export function parseUrl(raw: string): ParsedUrl | null {
 }
 
 export const INTERNAL_SCHEME = "mini://";
-export type InternalPage = "newtab" | "history" | "bookmarks";
-const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks"];
+export type InternalPage = "newtab" | "history" | "bookmarks" | "extensions";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "extensions"];
 
 export const SEARCH_URLS: Record<SearchEngine, string> = {
   duckduckgo: "https://duckduckgo.com/?q=",
@@ -160,7 +160,7 @@ export function normalizeWebUrl(raw: string): string | null {
 export function pageTitle(t: { title: string; url: string }): string {
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : "New tab";
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";
   }
   return t.title || hostOf(t.url) || t.url;
 }

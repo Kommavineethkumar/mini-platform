@@ -82,7 +82,7 @@ function TeamSection({ run }: { run: (f: () => void) => () => void }) {
  * A saved layout's name as an inline field: Enter saves, Escape cancels (the picker stays open: the field owns that key,
  * `data-own-escape`), an empty name or one another saved layout has is refused in plain words under the field.
  */
-function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: boolean) => void }) {
+export function RenameField({ s, onDone }: { s: SavedLayout; onDone: (renamed: boolean) => void }) {
   const [value, setValue] = useState(s.name);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);

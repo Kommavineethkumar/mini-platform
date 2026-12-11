@@ -243,6 +243,26 @@ it("a row the app gave a note wears it, and the footer says what Return does the
   expect(must(q(".bb-foot")).textContent).toContain("↵ go");
 });
 
+it("BRW-02: a question's \"Ask Mini\" row leads with the agent's mark, the footer says Return asks, and Return hands the row back", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+  const input = must(q<HTMLInputElement>('[data-testid="band-address"] input'));
+  const words = "why do ferries run on the half hour?";
+  suggestRows = [{ kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, { kind: "search", title: words, url: "https://s.test/?q=ferries", label: "Search the web" }];
+  act(() => { input.value = words; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await tick();
+  const options = [...root.querySelectorAll<HTMLElement>('[role="option"]')];
+  expect(options.map((o) => o.textContent)).toEqual([expect.stringContaining(`Ask Mini: ${words}`), expect.stringContaining("Search the web")]);
+  expect(must(q(".bb-foot")).textContent).toContain("↵ ask Mini");
+  // Moving onto the search row: Return goes there instead.
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(must(q(".bb-foot")).textContent).toContain("↵ go");
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  expect(must(calls("toolbar.commit").at(-1)).args).toEqual({ text: words, row: { kind: "ask", title: `Ask Mini: ${words}`, url: "", label: "Ask Mini", enter: true }, alt: false, meta: false });
+});
+
 it("commits the latest top-band address once instead of opening a stale suggestion", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");

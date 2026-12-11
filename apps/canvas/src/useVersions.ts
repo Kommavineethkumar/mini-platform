@@ -61,16 +61,22 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
   }
 }
 
-/** The one draft this device is waiting on or holding. A new ask or a discard drops whatever an older ask brings back. */
+/** The one draft this device is waiting on or holding. Discard drops whatever an older ask brings back. */
 export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>) {
   const [draft, setDraft] = useState<Draft | null>(null);
-  const ask = useRef(0);
+  const ask = useRef<object | null>(null);
   const start = (brief: Brief, read: () => Doc) => {
-    const n = ++ask.current;
+    if (ask.current) return;
+    const request = {};
+    ask.current = request;
     setDraft({ frame: brief.frame, status: "drafting" });
-    void askForVersion(call, brief, read).then((d) => { if (ask.current === n) setDraft(d); });
+    void askForVersion(call, brief, read).then((d) => {
+      if (ask.current !== request) return;
+      ask.current = null;
+      setDraft(d);
+    });
   };
-  const discard = () => { ask.current++; setDraft(null); };
+  const discard = () => { ask.current = null; setDraft(null); };
   return { draft, start, discard };
 }
 

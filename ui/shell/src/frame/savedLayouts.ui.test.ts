@@ -147,13 +147,13 @@ describe("layouts pinned to the sidebar", () => {
     expect($(".sb-lays .sb-lay").classList.contains("sel")).toBe(true);
   });
 
-  it("has a menu to apply, update, unpin and delete", () => {
+  it("has a menu to apply, update, rename, unpin and delete", () => {
     show({ mode: 2, items: [term, notes] });
     act(() => { saveCurrentLayout({ name: "Pair", pinned: true }); });
     click($('.sb-lays [aria-label="More for Pair"]'));
     const menu = document.querySelector<HTMLElement>('[role="menu"][aria-label="Layout Pair"]')!;
-    expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.querySelector(".t")!.firstChild!.textContent)).toEqual(["Apply", "Update with current views", "Unpin from sidebar", "Delete"]);
-    click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')][2]!);
+    expect([...menu.querySelectorAll('[role="menuitem"]')].map((m) => m.querySelector(".t")!.firstChild!.textContent)).toEqual(["Apply", "Update with current views", "Rename…", "Unpin from sidebar", "Delete"]);
+    click([...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')][3]!);
     expect(pinnedLayouts.value).toEqual([]);
     expect(root.querySelector(".sb-lays")).toBeNull();
   });
