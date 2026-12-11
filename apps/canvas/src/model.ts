@@ -4,7 +4,7 @@
 // deleted it can bring it back. A shape's x, y are relative to its parent frame, so moving a frame is one write.
 import { inClips, type Clip } from "./clip";
 import { between, validPos } from "./fractional";
-import { BOX_KINDS, type BoxKind } from "./kinds";
+import { BOX_KINDS, isKnownKind, type BoxKind } from "./kinds";
 import { IDENTITY, apply, applyLinear, invert, localMatrix, multiply, placementOf, type Mat, type Pt } from "./transform";
 
 /** Kinds that are a box: placed at x, y with a size and a turn. */
@@ -87,7 +87,31 @@ export interface Connector {
 }
 export type Shape = BoxShape | Connector;
 export const isConnector = (s: Shape | undefined): s is Connector => s?.kind === "connector";
-export const isBox = (s: Shape | undefined): s is BoxShape => !!s && s.kind !== "connector";
+/** A shape of a kind this build knows. */
+export type KnownShape = BoxShape | Connector;
+/** The kind of a shape made by a build newer than this one: any string that is not one of ours. */
+export type OpaqueKind = string & { readonly opaque: true };
+/**
+ * A shape whose kind this build does not know. It is kept whole, every field as stored, so the build that made it
+ * gets it back unchanged. With a box (see `isPlaceholderBox`) it is drawn as a placeholder; without one it is hidden.
+ */
+export interface OpaqueShape { kind: OpaqueKind; parent: { id: ParentId; pos: string }; [k: string]: unknown }
+type Kinded = { kind: string } | undefined;
+const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
+export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
+/** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
+export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
+export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
+/** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
+export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {
+  if (!isOpaque(s)) return false;
+  const { x, y, w, h, rot } = s;
+  return finite(x) && finite(y) && finite(w) && finite(h) && w >= 0 && h >= 0 && (rot === undefined || finite(rot));
+};
+/** Whether the shape appears on the canvas: every known shape, and an opaque one that has a box. */
+export const isDrawn = (s: Kinded): boolean => !!s && (!isOpaque(s) || isPlaceholderBox(s));
+/** A known shape's text. An opaque shape's `text` is whatever its own build meant by it, so it is never read. */
+export const textOf = (s: Kinded): string | undefined => (isKnown(s) ? s.text : undefined);
 /** The shape at `id` when it is one with a box (anything but a connector). */
 export const boxOf = (doc: Doc, id: ShapeId): BoxShape | undefined => { const s = doc.get(id); return isBox(s) ? s : undefined; };
 
@@ -275,6 +299,11 @@ const byPos = (doc: Doc) => (a: ShapeId, b: ShapeId) => {
 
 export interface Tree { parents: Map<ShapeId, ParentId>; children: Map<ParentId, ShapeId[]>; order: ShapeId[]; rank: Map<ShapeId, number> }
 
+/** The paint order without the hidden elements: what the canvas draws, hit-tests and selects. They stay in the doc. */
+export function drawnOrder(doc: Doc, tree: Tree): ShapeId[] {
+  return tree.order.filter((id) => isDrawn(doc.get(id)));
+}
+
 /** Children by parent, sorted by position (ties by id), and the paint order: a frame, then what it holds. */
 export function buildTree(doc: Doc): Tree {
   const parents = effectiveParents(doc);
@@ -346,6 +375,8 @@ export function removeOps(doc: Doc, tree: Tree, ids: ShapeId[]): DocOp[] {
 
 /** A shape moved by an offset in its parent's space. A connector moves by its free ends: an attached end stays on its shape. */
 export function shifted<S extends Shape>(s: S, by: Pt): S {
+  // A placeholder moves by its box; a hidden opaque element has no place to move from, and is handed back as it is.
+  if (isOpaque(s)) return isPlaceholderBox(s) ? ({ ...s, x: (s.x as number) + by.x, y: (s.y as number) + by.y } as S) : s;
   if (isConnector(s)) {
     const end = (e: End): End => (attached(e) ? e : { x: e.x + by.x, y: e.y + by.y });
     return { ...s, from: end(s.from), to: end(s.to) };
@@ -403,6 +434,7 @@ export function moveOps(w: World, ids: ShapeId[], dx: number, dy: number, drop: 
   const ops: DocOp[] = [];
   for (const id of top) {
     const s = doc.get(id)!, parent = tree.parents.get(id)!, space = frameMatrix(w, parent);
+    if (isOpaque(s) && !isPlaceholderBox(s)) continue;
     const by = applyLinear(invert(space), { x: dx, y: dy });
     if (isConnector(s)) {
       const end = (e: End): End => (attached(e) ? e : { x: Math.round(e.x), y: Math.round(e.y) });
