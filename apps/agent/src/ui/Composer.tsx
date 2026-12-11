@@ -839,6 +839,21 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const el = ta.current;
     if (el) { el.focus(); requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
   };
+  useEffect(() => {
+    // The shell moves keyboard focus onto this view's frame (first run, a palette open, a workspace switch). The frame's
+    // window then has focus with nothing inside it focused, and the message box is where typing goes. A document that
+    // loads inside a frame that is already focused gets no focus event, so the same check runs once on mount.
+    if (compact) return;
+    const claim = () => {
+      const el = ta.current;
+      if (!el || el.disabled) return;
+      const active = document.activeElement;
+      if (!active || active === document.body) el.focus({ preventScroll: true });
+    };
+    if (document.hasFocus()) claim();
+    window.addEventListener("focus", claim);
+    return () => window.removeEventListener("focus", claim);
+  }, [compact]);
   const wasSlash = useRef(false);
   useEffect(() => {
     // Typing "/" is the cue to refresh the list (an app may have been installed since the view opened).

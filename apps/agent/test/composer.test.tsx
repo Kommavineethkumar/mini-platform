@@ -8,6 +8,32 @@ const root = document.createElement("div");
 document.body.append(root);
 afterEach(() => render(null, root));
 
+describe("composer focus", () => {
+  const props = () => {
+    const c = { followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null, loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, consumePrefill: () => {} };
+    const s = { conv: { id: "a" }, session: { running: false, queue: [] }, skills: [], models: [{ id: "m" }], modelsLoaded: true, attachments: [], mode: "ask", thinking: "off" };
+    return { c: c as never, s: s as never };
+  };
+
+  it("takes focus when its window gets focus with nothing focused, so a first run can type at once", async () => {
+    await act(async () => { render(<Composer {...props()} />, root); });
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(document.activeElement).toBe(root.querySelector("textarea"));
+  });
+
+  it("leaves focus alone when something else in the view already has it", async () => {
+    const other = document.createElement("button");
+    document.body.append(other);
+    await act(async () => { render(<Composer {...props()} />, root); });
+    other.focus();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(document.activeElement).toBe(other);
+    other.remove();
+  });
+});
+
 describe("composer drafts", () => {
   it("appends a hand-off to the current draft and saves both", async () => {
     let draft = "";
