@@ -84,6 +84,7 @@ import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
+import { buildPrintout } from "./core/run-health-printout";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -2578,6 +2579,12 @@ export default {
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes.
+  async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const p = createWorkerPlatform(ctx);
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200) });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

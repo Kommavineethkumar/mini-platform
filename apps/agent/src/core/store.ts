@@ -5,6 +5,8 @@ import { BOT_CLEARABLE_FIELDS, type BotField } from "./bot-fields";
 import { clampBotIdentity } from "./bot-limits";
 import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordTriggerIdempotency, settleRetryingDeadLetter, updateBotHealthAfterRun } from "./bot-engine";
 import { botMemoryKey, botStateKey } from "./bot-state";
+import { ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
+import type { IssueBook } from "./run-health-issues";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
 import { readWorktreeTrust, type WorktreeTrust } from "./worktree-config";
@@ -2035,6 +2037,32 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
+    await this.removeRunHealth(id, runs);
+  }
+
+  /**
+   * Run health keeps nothing of a deleted chat (every caller of `removeRuns` is a deletion): the runs' stamps, their ring
+   * rows, the Issues of the chat when it is a bot, and the runs' ids in other Issues (the `chats` ones). Last, and never
+   * fails the deletion: a malformed ring or book counts as empty, and storage that refuses the swaps keeps its ring and book
+   * (a row ages out; the stamps, the records that count, go anyway).
+   */
+  private async removeRunHealth(id: string, runs: Set<string>): Promise<void> {
+    for (const rid of runs) {
+      try { await this.kv.delete?.(runStampKey(rid)); } catch { /* the 30-day sweep takes it */ }
+    }
+    const subject = `bot:${id}`;
+    try {
+      await updateKvAtomic<Ring>(this.kv, RING_KEY, (cur) => {
+        const ring = ringOf(cur);
+        return ring.rows.some((r) => runs.has(r.runId)) ? ringWithoutRuns(ring, runs) : undefined;
+      });
+    } catch { /* left to age out */ }
+    try {
+      await updateKvAtomic<IssueBook>(this.kv, ISSUES_KEY, (cur) => {
+        const book = bookOf(cur);
+        return book.issues.some((i) => i.subject === subject || i.runIds.some((r) => runs.has(r))) ? bookWithoutRuns(book, runs, subject) : undefined;
+      });
+    } catch { /* left to age out */ }
   }
 
   private async removeQueued(id: string): Promise<void> {

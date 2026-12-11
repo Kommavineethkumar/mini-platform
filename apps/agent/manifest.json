@@ -2166,6 +2166,27 @@
       "handler": "worker"
     },
     {
+      "id": "agent.health.printout.v1",
+      "title": "Run health printout",
+      "description": "Diagnostic for the owner: which health rules fired on the last runs, as ids and counts only. The first call also records health stamps for finished runs that have none.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.conversations.list.v1",
       "title": "List agent conversations",
       "description": "Conversations with Mini's agent, newest first.",
@@ -3561,6 +3582,10 @@
       "description": "The Agent can put a small form, a set of choices or a short table in the chat, and what you press or fill in goes back to it as your answer. It is built only from Mini's own parts, so nothing in it can load or run anything. Off by default; also in Settings › Labs.",
       "default": false
     }
+  ],
+  "retention": [
+    { "prefix": "runstamp:", "class": "transcripts", "days": 30 },
+    { "prefix": "rh:", "class": "transcripts", "days": 30 }
   ],
   "roles": [
     "desktop",
