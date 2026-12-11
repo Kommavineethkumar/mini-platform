@@ -2491,6 +2491,7 @@ dependencies = [
  "hex",
  "include_dir",
  "lexopt",
+ "libc",
  "log",
  "mini-contract",
  "mini-desktop",

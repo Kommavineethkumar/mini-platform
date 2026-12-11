@@ -40,6 +40,10 @@ include_dir = { workspace = true }
 # wry, tao and friends is already dropped at runtime. This feature drops those call sites at compile time in release builds.
 log = { version = "0.4", features = ["release_max_level_off"] }
 
+# `mini app dev --build` stops the build's whole process group (src/appdev_build.rs).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = { workspace = true }
 # tests/private_catalog.rs signs a throwaway bundle with a key made from fixed bytes.
