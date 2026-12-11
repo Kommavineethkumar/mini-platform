@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { THRESHOLDS, factsOf, subjectOf } from "../src/core/run-health";
+import type { RunFacts } from "../src/core/run-health";
+import { evaluateRules } from "../src/core/run-health-rules";
+import type { RingRow } from "../src/core/run-health-rules";
 import type { Conversation, Run, Step } from "../src/core/types";
 
 const conv = (o: Partial<Conversation> = {}) => ({ id: "c1", bot: false, ...o }) as unknown as Conversation;
@@ -53,5 +56,84 @@ describe("factsOf", () => {
   });
   it("exposes the spec floors", () => {
     expect(THRESHOLDS).toMatchObject({ repeatedToolError: 3, retryStorm: 3, brokenToolRuns: 3, brokenToolWindow: 5, baselineRuns: 5, costMultiple: 3, costFloorUsd: 0.02, slowMultiple: 3, slowFloorMs: 60_000, issueOpenOf: 2, issueWindow: 5, autoResolveClean: 5, ageDays: 30, ringMax: 1000, issueMax: 200 });
+  });
+});
+
+const f = (o: Partial<RunFacts> = {}): RunFacts => ({ v: 1, runId: "r", conversationId: "c1", subject: "chats", status: "done", startedAt: 1000, steps: 0, toolSteps: 0, toolErrors: 0, errorsByTool: {}, attempts: 0, hasFinalText: true, hasChangeSet: false, circuitOpened: false, handoffFailed: false, origin: "ui", ...o });
+const row = (i: number, o: Partial<RingRow> = {}): RingRow => ({ runId: `e${i}`, subject: "chats", startedAt: i, status: "done", hits: [], ...o });
+const rows = (n: number, o: Partial<RingRow> = {}) => Array.from({ length: n }, (_, i) => row(i, o));
+
+describe("evaluateRules", () => {
+  it("flags a failed run with its error class, or unknown", () => {
+    expect(evaluateRules(f({ status: "error", errorClass: "auth" }), [])).toContainEqual({ id: "run_failed", level: "bad", key: "auth" });
+    expect(evaluateRules(f({ status: "error" }), [])).toContainEqual({ id: "run_failed", level: "bad", key: "unknown" });
+  });
+  it("flags only limit stops", () => {
+    expect(evaluateRules(f({ status: "stopped", reason: "max_steps" }), [])).toContainEqual({ id: "stopped_by_limit", level: "bad" });
+    expect(evaluateRules(f({ status: "stopped", reason: "stopped" }), [])).toEqual([]);
+    expect(evaluateRules(f({ status: "stopped", reason: "stalled" }), [])).toEqual([]);
+  });
+  it("never signals waiting or interrupted runs", () => {
+    expect(evaluateRules(f({ status: "waiting" }), [])).toEqual([]);
+    expect(evaluateRules(f({ status: "interrupted" }), [])).toEqual([]);
+  });
+  it("flags an empty answer", () => {
+    expect(evaluateRules(f({ hasFinalText: false }), [])).toContainEqual({ id: "empty_answer", level: "bad" });
+    expect(evaluateRules(f({ hasFinalText: false, toolSteps: 1 }), [])).not.toContainEqual({ id: "empty_answer", level: "bad" });
+  });
+  it("flags a repeated tool error at the floor", () => {
+    expect(evaluateRules(f({ errorsByTool: { "web.fetch": 3 } }), [])).toContainEqual({ id: "repeated_tool_error", level: "bad", key: "web.fetch" });
+    expect(evaluateRules(f({ errorsByTool: { "web.fetch": 2 } }), []).map((h) => h.id)).not.toContain("repeated_tool_error");
+  });
+  it("flags a retry storm", () => {
+    expect(evaluateRules(f({ attempts: 3 }), [])).toContainEqual({ id: "retry_storm", level: "bad" });
+    expect(evaluateRules(f({ attempts: 2 }), []).map((h) => h.id)).not.toContain("retry_storm");
+  });
+  it("flags a high tool error rate only with enough tools", () => {
+    expect(evaluateRules(f({ toolSteps: 5, toolErrors: 3 }), [])).toContainEqual({ id: "high_tool_error_rate", level: "bad" });
+    expect(evaluateRules(f({ toolSteps: 4, toolErrors: 4 }), []).map((h) => h.id)).not.toContain("high_tool_error_rate");
+  });
+  it("flags a no-progress loop, an opened circuit and an undelivered handoff", () => {
+    expect(evaluateRules(f({ loopTool: "files.read" }), [])).toContainEqual({ id: "no_progress_loop", level: "bad", key: "files.read" });
+    expect(evaluateRules(f({ circuitOpened: true }), [])).toContainEqual({ id: "circuit_opened", level: "bad" });
+    expect(evaluateRules(f({ handoffFailed: true }), [])).toContainEqual({ id: "undelivered_handoff", level: "bad" });
+  });
+  it("reports a still-running run as an unknown outcome", () => {
+    expect(evaluateRules(f({ status: "running" }), [])).toEqual([{ id: "unknown_outcome", level: "info" }]);
+  });
+  it("flags a tool that keeps breaking across runs", () => {
+    const hit = { id: "repeated_tool_error" as const, key: "files.read" };
+    const cur = f({ errorsByTool: { "files.read": 1 } });
+    const two = [row(1), row(2, { hits: [hit] }), row(3), row(4, { hits: [hit] })];
+    expect(evaluateRules(cur, two)).toContainEqual({ id: "broken_tool_across_runs", level: "bad", key: "files.read" });
+    expect(evaluateRules(cur, [row(1), row(2, { hits: [hit] })]).map((h) => h.id)).not.toContain("broken_tool_across_runs");
+    // a hit older than the last 4 earlier rows is outside the window
+    expect(evaluateRules(cur, [row(0, { hits: [hit] }), row(1, { hits: [hit] }), row(2), row(3), row(4), row(5)]).map((h) => h.id)).not.toContain("broken_tool_across_runs");
+  });
+  it("flags a cost spike against the median of five earlier runs", () => {
+    const base = rows(5, { costUsd: 0.01 });
+    expect(evaluateRules(f({ costUsd: 0.05 }), base)).toContainEqual({ id: "cost_spike", level: "info" });
+    expect(evaluateRules(f({ costUsd: 0.05 }), base.slice(1)).map((h) => h.id)).not.toContain("cost_spike");
+    expect(evaluateRules(f({ costUsd: 0.015 }), base).map((h) => h.id)).not.toContain("cost_spike");
+    expect(evaluateRules(f({ costUsd: 0.03 }), base)).toContainEqual({ id: "cost_spike", level: "info" });
+    expect(evaluateRules(f(), base).map((h) => h.id)).not.toContain("cost_spike");
+  });
+  it("flags a slow run against the median and the 60 s floor", () => {
+    const base = rows(5, { durationMs: 20_000 });
+    expect(evaluateRules(f({ durationMs: 60_000 }), base)).toContainEqual({ id: "slow_run", level: "info" });
+    expect(evaluateRules(f({ durationMs: 59_000 }), base).map((h) => h.id)).not.toContain("slow_run");
+    expect(evaluateRules(f({ durationMs: 20_000 }), rows(5, { durationMs: 5_000 })).map((h) => h.id)).not.toContain("slow_run");
+  });
+  it("skips earlier rows lacking a value when taking the median", () => {
+    const base = [...rows(5, { costUsd: 0.01 }), row(9), row(10)];
+    expect(evaluateRules(f({ costUsd: 0.05 }), base)).toContainEqual({ id: "cost_spike", level: "info" });
+  });
+  it("stamps finished_clean on a done run without a bad hit", () => {
+    expect(evaluateRules(f(), [])).toEqual([{ id: "finished_clean", level: null }]);
+    const spike = evaluateRules(f({ costUsd: 0.05 }), rows(5, { costUsd: 0.01 }));
+    expect(spike).toContainEqual({ id: "cost_spike", level: "info" });
+    expect(spike).toContainEqual({ id: "finished_clean", level: null });
+    expect(evaluateRules(f({ attempts: 3 }), []).map((h) => h.id)).not.toContain("finished_clean");
+    expect(evaluateRules(f({ status: "error" }), []).map((h) => h.id)).not.toContain("finished_clean");
   });
 });

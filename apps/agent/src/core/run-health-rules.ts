@@ -1,0 +1,73 @@
+import { STOPPED_BY_LIMIT_REASONS, THRESHOLDS } from "./run-health";
+import type { RuleHit, RunFacts, SignalId } from "./run-health";
+import type { RunStatus } from "./types";
+
+export interface RingRow {
+  runId: string; subject: string; startedAt: number; status: RunStatus;
+  durationMs?: number; costUsd?: number;
+  hits: Array<{ id: SignalId; key?: string }>;
+}
+
+/** Declaration order of `SignalId`; results are emitted in this order so they are deterministic. */
+const ORDER: readonly SignalId[] = [
+  "run_failed", "stopped_by_limit", "empty_answer", "repeated_tool_error", "retry_storm",
+  "high_tool_error_rate", "no_progress_loop", "circuit_opened", "undelivered_handoff",
+  "unknown_outcome", "cost_spike", "slow_run", "broken_tool_across_runs", "finished_clean",
+];
+
+/** Median of the finite values, or undefined when fewer than `baselineRuns` rows have one. */
+function medianOf(values: Array<number | undefined>): number | undefined {
+  const nums = values.filter((v): v is number => typeof v === "number" && Number.isFinite(v)).sort((a, b) => a - b);
+  if (nums.length < THRESHOLDS.baselineRuns) return undefined;
+  const mid = nums.length >> 1;
+  return nums.length % 2 === 1 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+}
+
+function spiked(current: number | undefined, baseline: number | undefined, multiple: number, floor: number): boolean {
+  return current !== undefined && Number.isFinite(current) && baseline !== undefined && current >= floor && current >= baseline * multiple;
+}
+
+function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
+  const hits: RuleHit[] = [];
+  const bad = (id: SignalId, key?: string) => hits.push(key === undefined ? { id, level: "bad" } : { id, level: "bad", key });
+  const T = THRESHOLDS;
+
+  if (facts.status === "done" && !facts.hasFinalText && facts.toolSteps === 0 && !facts.hasChangeSet) bad("empty_answer");
+  for (const [tool, n] of Object.entries(facts.errorsByTool)) if (n >= T.repeatedToolError) bad("repeated_tool_error", tool);
+  if (facts.attempts >= T.retryStorm) bad("retry_storm");
+  if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) bad("high_tool_error_rate");
+  if (facts.loopTool !== undefined) bad("no_progress_loop", facts.loopTool);
+  if (facts.circuitOpened) bad("circuit_opened");
+  if (facts.handoffFailed) bad("undelivered_handoff");
+
+  if (spiked(facts.costUsd, medianOf(earlier.map((r) => r.costUsd)), T.costMultiple, T.costFloorUsd)) hits.push({ id: "cost_spike", level: "info" });
+  if (spiked(facts.durationMs, medianOf(earlier.map((r) => r.durationMs)), T.slowMultiple, T.slowFloorMs)) hits.push({ id: "slow_run", level: "info" });
+
+  // The window is the last (brokenToolWindow - 1) earlier rows plus the current run.
+  const recent = earlier.slice(-(T.brokenToolWindow - 1));
+  for (const tool of Object.keys(facts.errorsByTool)) {
+    if ((facts.errorsByTool[tool] ?? 0) < 1) continue;
+    const before = recent.filter((r) => r.hits.some((h) => h.key === tool && (h.id === "repeated_tool_error" || h.id === "broken_tool_across_runs"))).length;
+    if (before + 1 >= T.brokenToolRuns) bad("broken_tool_across_runs", tool);
+  }
+  return hits;
+}
+
+export function evaluateRules(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
+  const { status } = facts;
+  if (status === "waiting" || status === "interrupted") return [];
+  if (status === "stopped") {
+    return facts.reason !== undefined && STOPPED_BY_LIMIT_REASONS.includes(facts.reason) ? [{ id: "stopped_by_limit", level: "bad" }] : [];
+  }
+  if (status === "running") return [{ id: "unknown_outcome", level: "info" }];
+
+  const hits: RuleHit[] = [];
+  if (status === "error") hits.push({ id: "run_failed", level: "bad", key: facts.errorClass ?? "unknown" });
+  hits.push(...perRunHits(facts, earlier));
+  if (status === "done" && !hits.some((h) => h.level === "bad")) hits.push({ id: "finished_clean", level: null });
+
+  const seen = new Set<string>();
+  return hits
+    .filter((h) => !seen.has(`${h.id}\u0000${h.key ?? ""}`) && seen.add(`${h.id}\u0000${h.key ?? ""}`))
+    .sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
+}
