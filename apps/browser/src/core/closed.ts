@@ -75,6 +75,24 @@ export function takeClosed(list: readonly ClosedTab[], tabId: string): { entry: 
   return entry === undefined ? { entry: null, rest: [...list] } : { entry, rest: [...list.slice(0, at), ...list.slice(at + 1)] };
 }
 
+/** How many closed tab ids one `kin:kept` question may name (spec 3.8 threads are short; the ring keeps `CLOSED_CAP`). */
+export const KIN_KEPT_MAX = 40;
+
+/**
+ * Kin's `kin:kept` question (core/sidebar.ts `KIN_KEPT_ACTION`): of the closed tab ids the shell asked about, the ones "Reopen"
+ * could still bring back, so a pulled thread offers Reopen only on those. `asked` is whatever the shell sent: anything that is
+ * not a tab id is dropped, repeats count once, and at most `KIN_KEPT_MAX` are looked at. An id is kept when a record in the ring
+ * has it as its own tab id (a record closed before records kept ids never matches; the ring never holds a private or agent tab)
+ * and no tab with that id is open now. Ids only; nothing is read out of the records.
+ */
+export function keptClosedIds(list: readonly ClosedTab[], asked: unknown, open: ReadonlySet<string>): string[] {
+  if (!Array.isArray(asked)) return [];
+  const want = [...new Set(asked.filter(isTabId))].slice(0, KIN_KEPT_MAX);
+  const ring = new Set<string>();
+  for (const e of list) if (isTabId(e.tabId)) ring.add(e.tabId);
+  return want.filter((id) => ring.has(id) && !open.has(id));
+}
+
 /** Whatever storage holds, as a safe list (a bad entry is dropped, not thrown on). */
 export function readClosed(raw: unknown): ClosedTab[] {
   if (!Array.isArray(raw)) return [];
