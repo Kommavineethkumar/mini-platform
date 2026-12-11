@@ -9,6 +9,7 @@ import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
 import { modelKey } from "../platform/common";
@@ -607,12 +608,14 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
       const el = ta.current;
       const existing = edits.current !== editAtLoad ? el?.value ?? "" : el?.value || draft;
       if (pre) {
-        // Kept before the hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
-        const next = !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
+        // A skill started from a palette (SRC-21) leads the draft, as "/" puts it. Otherwise the draft is kept before the
+        // hand-off's words, never replaced by them; a draft that already holds them (a restored message) is not doubled.
+        const next = pre.skill ? withSkill(existing, pre.skill) : !existing || existing.includes(pre.text) ? existing || pre.text : `${existing}\n\n${pre.text}`;
         edits.current++;
         setText(next);
         c.saveDraft(convId, next);
         el?.focus();
+        if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => el.setSelectionRange(next.length, next.length)); }
         c.consumePrefill(pre.n);
       } else if (existing && !el?.value) {
         edits.current++;

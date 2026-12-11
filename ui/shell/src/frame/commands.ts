@@ -183,8 +183,8 @@ export const COMMANDS: Record<string, () => void> = {
   newFromKit: () => { kitBrowseOpen.value = true; },
   publishKit: () => { kitPublishOpen.value = true; },
   reviewKitUpdate: () => { const w = activeWorkspaceId.value; if (w && kitAdoptions.value[w]) kitUpdateFor.value = w; },
-  // Workspace search (P8): the palette, empty, in its "All" scope, which searches the workspace in front.
-  workspaceSearch: () => { openWorkspaceSearch(); },
+  // Workspace search (P8, SRC-20): the palette, empty, scoped to the workspace in front; its results are grouped by app.
+  workspaceSearch: () => { openWorkspaceSearch("", true); },
   workspacePrev: () => { stepWorkspace(-1); },
   workspaceNext: () => { stepWorkspace(1); },
   // The layout editor (docs/design/layout-editor/DESIGN.md): always reachable, whatever the layout looks like.
