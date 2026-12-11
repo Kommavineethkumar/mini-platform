@@ -3142,7 +3142,7 @@
     },
     {
       "id": "notify",
-      "reason": "Show progress in the island."
+      "reason": "Show progress in the island, and, if you turn on failure alerts, tell you when a bot fails while you are away."
     },
     {
       "id": "shell.views",
@@ -3392,6 +3392,13 @@
       "title": "Notice when a run goes wrong",
       "description": "Adds a Noticed line under a finished run that went wrong and keeps repeated problems in the Issues tab of the inspector. Turn it off to stop noticing: nothing new is recorded and both go away. What was already recorded stays until you clear it: the Issues tab stays available while this is off, for that.",
       "default": true
+    },
+    {
+      "key": "failureAlerts",
+      "type": "boolean",
+      "title": "Tell me when a bot fails while I am away",
+      "description": "Needs \"Notice when a run goes wrong\" to be on. Shows a short notice in the island when one of your bots stops itself after repeated failures, keeps a failed run for a retry, or fails on its own with nobody watching. At most one notice per problem every 6 hours, one per bot every hour and four an hour in all. While do-not-disturb is on nothing is shown, and nothing is sent later. Turning it on never reports what already happened. Chats never trigger it.",
+      "default": false
     },
     {
       "key": "memory",

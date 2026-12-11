@@ -31,6 +31,8 @@ export interface AgentSettings {
   autoCompact: boolean;
   /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
   runHealth: boolean;
+  /** Tell the person, in the island, when a bot fails while they are away. On only for a literal `true`, and only while `runHealth` is on. */
+  failureAlerts: boolean;
   /** Runs that go at once (1 to 8); the rest wait. */
   maxRuns: number;
   /**
@@ -97,6 +99,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     rememberTasks: s.rememberTasks !== false,
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
+    failureAlerts: s.failureAlerts === true,
     maxRuns: clampRuns(s.maxConcurrentRuns),
     followUp: s.followUp === "steer" ? "steer" : "queue",
     // Unset (or unreadable) asks each time; a saved Queue or Steer stays what it was.
