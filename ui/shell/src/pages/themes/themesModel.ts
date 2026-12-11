@@ -26,6 +26,7 @@ export const PACK_IDEAS: Readonly<Record<string, string>> = {
   night: "Designed dark first. The chrome stays dim, and one thin line of light says where you are.",
   poster: "Large flat colour fields and Swiss type. Each app owns a colour, and its name is set very large.",
   matte: "The page is one raised sheet. One floating bar holds every control and the field you type in.",
+  mist: "A pale page where grey is the only grouping. Colour is kept for tiny marks and one gentle blue.",
 };
 
 /** Mini first, then the packs that ship with it, then installed ones, then the person's own. A pack id shows once. */

@@ -58,7 +58,7 @@ import { matchesRunSkillRead } from "../core/skillUse";
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, titleFrom } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo } from "../core/types";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type Run, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
 import { createUiPlatform } from "../platform/ui";
@@ -90,7 +90,9 @@ import type { UndoHint } from "../core/undo-hint";
 import type { ReapplyResult } from "../core/replay";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
+import { evaluatePermissionRules } from "../core/permissions";
 import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
 import { stainCopies, type StainCopies } from "../core/stain-copies";
@@ -1777,6 +1779,11 @@ export class Controller {
     const gone = chat?.bot ? await forgetting : await forgetting.catch((): ChatForget => ({ forgotten: [], revived: 0, detached: 0 }));
     out.forgotten = gone.forgotten.length;
     const runIds = Object.values(this.state.runs).filter((r) => r.conversationId === id).map((r) => r.id);
+    // A worktree's setup script can only be seen or stopped from a chat on that worktree, so it does not outlive the last
+    // one. A fork shares its source's worktree and the same script: deleting either leaves it running for the other.
+    const setupTask = chat?.worktree?.setup?.taskId;
+    const shared = this.state.convs.some((x) => x.id !== id && x.worktree?.path === chat?.worktree?.path);
+    if (setupTask && !shared) await this.platform.bgKill?.(setupTask).catch(() => {});
     await this.store.deleteConversation(id, { beforeUnlist: () => this.purgeChatUnsent(id) });
     this.forgetDeleted(id, runIds);
     if (this.state.memory.open) void this.loadMemory();
@@ -5337,20 +5344,27 @@ export class Controller {
 
   /**
    * A worktree thread: make a branch and a worktree for it (under `.mini/worktrees/` of the repository), then a new chat
-   * whose runs work there. The branch starts from the current branch unless `base` names another.
+   * whose runs work there. The branch starts from the current branch unless `base` names another. With Labs: Worktree setup
+   * file on, `seed` is what the dialog showed from `.mini/worktree.json`: folders to link, files to copy and, when the
+   * person ticked its box, the hash of the setup script to run.
    */
-  async newWorktreeThread(opts: { title?: string; branch?: string; base?: string } = {}): Promise<string | undefined> {
+  async newWorktreeThread(opts: { title?: string; branch?: string; base?: string; seed?: WorktreeSeedChoice } = {}): Promise<string | undefined> {
+    let setupTask: string | undefined;
     try {
       const g = this.git();
+      const seed = opts.seed && worktreeSeedOn(this.mini.settings) ? opts.seed : undefined;
       const listed = await g.branches({}).catch(() => ({ branches: [], current: null }));
       const branch = opts.branch?.trim() || worktreeBranchName(opts.title || "task", listed.branches.map((b) => b.name));
       if (!validBranch(branch)) throw new Error(`“${branch}” is not a valid branch name.`);
       if (listed.branches.some((b) => b.name === branch)) throw new Error(`A branch named ${branch} already exists.`);
       const base = opts.base?.trim() || listed.current || undefined;
-      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}) });
+      const added = await g.worktreeAdd({ branch, ...(base ? { base } : {}), ...(seed?.share.length ? { share: seed.share } : {}), ...(seed?.copy.length ? { copy: seed.copy } : {}) });
       const cur = this.state.conv;
+      const seeded = seed ? readSeeded(added.seeded) : [];
+      const setup = seed?.setupHash ? await this.startWorktreeSetup(added, seed.setupHash) : undefined;
+      setupTask = setup?.taskId;
       const conv = worktreeConversation(
-        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now() },
+        { path: added.path, branch: added.branch, ...(added.head ? { baseCommit: added.head } : {}), ...(base ? { base } : {}), repo: added.repo, createdAt: Date.now(), ...(seeded.length ? { seeded } : {}), ...(setup ? { setup } : {}) },
         { id: partId("conv"), ...(opts.title ? { title: opts.title } : {}), ...(cur?.projectId ? { project: { project: cur.project, projectId: cur.projectId, projectWorkspace: cur.projectWorkspace } } : {}) },
       );
       await this.store.saveConversation(conv);
@@ -5359,8 +5373,121 @@ export class Controller {
       this.announce();
       return conv.id;
     } catch (e) {
+      // No chat holds the task id, so nothing could show or stop the script: stop it here.
+      if (setupTask) await this.platform.bgKill?.(setupTask).catch(() => {});
       this.set({ error: `Could not make a worktree thread: ${errMessage(e)}` });
       return undefined;
+    }
+  }
+
+  /**
+   * What the repository's `.mini/worktree.json` asks for, for the "New worktree thread" dialog. Null with the lab off, with
+   * no git, and when the repository has no such file. Read from the same checkout `newWorktreeThread` makes the worktree
+   * from (the workspace's repository), not from the open chat's own worktree.
+   */
+  async worktreeSeedPlan(): Promise<WorktreeSeedPlan | null> {
+    if (!worktreeSeedOn(this.mini.settings) || !this.platform.readPath) return null;
+    let top: string;
+    try {
+      top = (await this.git().worktrees({})).repo;
+    } catch {
+      return null;
+    }
+    if (!top) return null;
+    let raw: string;
+    try {
+      const file = await this.platform.readPath(`${top}/${WORKTREE_CONFIG_PATH}`);
+      if (typeof file?.content !== "string") return { share: [], copy: [], problem: "it could not be read" };
+      raw = file.content;
+    } catch (e) {
+      return (e as { code?: string })?.code === "not_found" ? null : { share: [], copy: [], problem: "it could not be read" };
+    }
+    try {
+      const config = parseWorktreeConfig(raw);
+      if (!config.setup) return { share: config.share, copy: config.copy };
+      const hash = setupHash(config.setup);
+      const trust = await this.store.worktreeTrust().catch(() => undefined);
+      return { share: config.share, copy: config.copy, setup: { script: config.setup, hash, trusted: setupTrusted(trust, top, hash) } };
+    } catch (e) {
+      return { share: [], copy: [], problem: errMessage(e) };
+    }
+  }
+
+  /**
+   * Run the setup script the person approved, in the worktree that was just made. The approval is for one exact text
+   * (`approved`, its hash): the script is read again from the new worktree, where the branch may hold another version,
+   * and runs only if it is that text. Never throws; what happened is kept on the chat and shown in the Changes pane.
+   */
+  private async startWorktreeSetup(added: { repo: string; path: string }, approved: string): Promise<NonNullable<WorktreeInfo["setup"]>> {
+    const startedAt = Date.now();
+    const setup = { hash: approved, startedAt };
+    // Pressing "Make thread" with the box ticked is the approval, whatever becomes of this run.
+    await this.store.saveWorktreeTrust((trust) => withSetupTrusted(trust, added.repo, approved, startedAt)).catch(() => {});
+    if (!this.platform.readPath || !this.platform.bgStart) return { ...setup, skipped: "unavailable" };
+    let raw: unknown;
+    try {
+      raw = (await this.platform.readPath(`${added.path}/${WORKTREE_CONFIG_PATH}`))?.content;
+    } catch (e) {
+      // No file on this branch is a different script; any other refusal means it could not be checked.
+      return { ...setup, skipped: (e as { code?: string })?.code === "not_found" ? "changed" : "unavailable" };
+    }
+    let script: string | undefined;
+    try {
+      script = typeof raw === "string" ? parseWorktreeConfig(raw).setup : undefined;
+    } catch {
+      script = undefined;
+    }
+    if (!script || setupHash(script) !== approved) return { ...setup, skipped: "changed" };
+    const input = setupCommand(script, added.repo, added.path);
+    // The same check a repository's hook commands get: a rule that denies or asks about shell commands stops this one.
+    const rule = evaluatePermissionRules(this.state.conv?.permissionRules, { action: "host.process.run", input });
+    if (rule.decision === "deny" || rule.decision === "ask") return { ...setup, skipped: "blocked" };
+    try {
+      const { taskId } = await this.platform.bgStart(input);
+      return typeof taskId === "string" && taskId ? { ...setup, taskId } : { ...setup, skipped: "unavailable" };
+    } catch {
+      return { ...setup, skipped: "unavailable" };
+    }
+  }
+
+  private worktreeSetupTask(convId: string): string | undefined {
+    const conv = this.state.conv?.id === convId ? this.state.conv : this.state.convs.find((x) => x.id === convId);
+    return conv?.worktree?.setup?.taskId;
+  }
+
+  /** Where a worktree thread's setup script is. `gone`: the host no longer knows the task (it restarted). */
+  async worktreeSetupStatus(convId: string): Promise<{ state: "running" | "exited" | "killed" | "timed_out" | "gone"; exitCode?: number }> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgStatus) return { state: "gone" };
+    try {
+      const status = await this.platform.bgStatus(taskId);
+      return { state: status.state, ...(typeof status.exitCode === "number" ? { exitCode: status.exitCode } : {}) };
+    } catch (e) {
+      if ((e as { code?: string })?.code === "not_found") return { state: "gone" };
+      throw e;
+    }
+  }
+
+  /** The last 64 KiB the setup script printed; empty when the host no longer has it. */
+  async worktreeSetupOutput(convId: string): Promise<string> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgRead) return "";
+    try {
+      return (await this.platform.bgRead(taskId, 0)).data.slice(-SETUP_OUTPUT_CHARS);
+    } catch (e) {
+      if ((e as { code?: string })?.code === "not_found") return "";
+      throw e;
+    }
+  }
+
+  /** Stop a worktree thread's setup script. A task the host no longer knows has already stopped. */
+  async stopWorktreeSetup(convId: string): Promise<void> {
+    const taskId = this.worktreeSetupTask(convId);
+    if (!taskId || !this.platform.bgKill) return;
+    try {
+      await this.platform.bgKill(taskId);
+    } catch (e) {
+      if ((e as { code?: string })?.code !== "not_found") throw e;
     }
   }
 
@@ -5375,12 +5502,20 @@ export class Controller {
       this.set({ error: sharing.length > 1 ? "Another chat on this worktree is running. Wait for it to finish first." : "Wait for the run to finish first." });
       return false;
     }
+    // A setup script still running in the folder would write into it while git removes it, so a forced removal stops
+    // it first. An unforced one stops it only once git has agreed: git refuses a folder with uncommitted work, the
+    // person then keeps the worktree, and a script killed half-way would have left it with an install nothing restarts.
+    const stopSetup = async () => {
+      if (wt.setup?.taskId) await this.platform.bgKill?.(wt.setup.taskId).catch(() => {});
+    };
+    if (opts.force) await stopSetup();
     try {
       await this.git().worktreeRemove({ repo: wt.repo, path: wt.path, ...(opts.deleteBranch ? { deleteBranch: true } : {}), ...(opts.force ? { force: true } : {}) });
     } catch (e) {
       this.set({ error: `Could not remove the worktree: ${errMessage(e)}` });
       return false;
     }
+    if (!opts.force) await stopSetup();
     for (const id of sharing) await this.patchConv(id, { worktree: undefined }).catch(() => {});
     return true;
   }
@@ -5824,6 +5959,9 @@ export class Controller {
   clearBotState(convId: string) { return this.bots((b) => b.clearBotState(convId)); }
   getBotWakes(convId: string) { return this.bots((b) => b.getBotWakes(convId)); }
   cancelBotWake(convId: string, id: string) { return this.bots((b) => b.cancelBotWake(convId, id)); }
+  getBotPrechecks(convId: string) { return this.bots((b) => b.getBotPrechecks(convId)); }
+  setBotPrecheck(convId: string, triggerId: string, value: unknown) { return this.bots((b) => b.setBotPrecheck(convId, triggerId, value)); }
+  testBotPrecheck(convId: string, value: unknown) { return this.bots((b) => b.testBotPrecheck(convId, value)); }
   saveRecipe(...a: Parameters<BotActions["saveRecipe"]>) { return this.bots((b) => b.saveRecipe(...a)); }
 
   // ---------------------------------------------------------------- runs of other chats (H3)

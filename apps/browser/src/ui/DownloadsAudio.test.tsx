@@ -6,6 +6,17 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import type { Download } from "../core/downloads";
 
+const must = <T,>(v: T | undefined | null, what = "value"): T => {
+  if (v === undefined || v === null) throw new Error(`missing ${what}`);
+  return v;
+};
+
+function buttonWithText(text: string): HTMLButtonElement {
+  const found = [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text);
+  if (!found) throw new Error(`expected a button reading ${text}`);
+  return found;
+}
+
 const storage = new Map<string, unknown>();
 const cap = vi.fn(async () => ({}));
 vi.mock("../mini", () => ({
@@ -49,7 +60,7 @@ it("keeps downloading when cancellation is refused and allows one deliberate ret
   const cancel = vi.spyOn(wv, "cancelDownload").mockReturnValueOnce(pending).mockResolvedValueOnce({ ok: true });
   live.noteDownload({ downloadId: "active", state: "started", suggestedFilename: "in-progress.pdf" }, { wvId: "cr", private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const control = (text: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === text) as HTMLButtonElement;
+  const control = (text: string) => buttonWithText(text);
   const button = control("Cancel");
   await act(() => { button.click(); button.click(); });
   expect(cancel).toHaveBeenCalledExactlyOnceWith("cr", "active");
@@ -89,7 +100,7 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
   send.mockClear();
   const pdf = live.noteDownload({ downloadId: "report", state: "completed", path: "/fixture/report.pdf" }, { private: true });
   await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
-  const button = (label: string) => [...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === label) as HTMLButtonElement;
+  const button = (label: string) => buttonWithText(label);
   const open = button("Open in Reader");
   try {
     await act(() => { open.click(); open.click(); void live.openDownloadInReader(pdf); });
@@ -99,6 +110,22 @@ it("opens a downloaded PDF once while Reader is responding", async () => {
   await vi.waitFor(() => expect(button("Open in Reader")?.disabled).toBe(false));
   await act(async () => { button("Open in Reader").click(); });
   expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("does not open a cleared download from an old Reader button", async () => {
+  const send = vi.spyOn(mini.intents, "send");
+  send.mockClear();
+  live.noteDownload({ downloadId: "old", state: "completed", path: "/fixture/old.pdf" }, { private: true });
+  await act(async () => { render(<DownloadsPopover x={0} y={0} onClose={() => {}} />, root); });
+  const control = (label: string) => must([...document.body.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === label));
+  const retained = control("Open in Reader");
+  await act(() => { control("Clear").click(); retained.click(); });
+  expect(send).not.toHaveBeenCalled();
+  expect(live.downloads.value).toHaveLength(0);
+
+  await act(() => { live.noteDownload({ downloadId: "new", state: "completed", path: "/fixture/new.pdf" }, { private: true }); });
+  await act(async () => { control("Open in Reader").click(); });
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "open.file", data: { path: "/fixture/new.pdf", mime: "application/pdf" } });
 });
 
 it.each(["Clear", "Remove old.pdf from the list"])("does not restore dismissed download history after a slow read (%s)", async (action) => {

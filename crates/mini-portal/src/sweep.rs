@@ -21,6 +21,9 @@ pub const TOKEN_BATCHES_PER_TICK: usize = 20;
 /// A snapshot stays (as "expired") for this long after its link stopped working, then goes.
 pub const SNAPSHOT_RETENTION_MS: i64 = 7 * 24 * 3600 * 1000;
 
+/// Webhook deliveries past their age removed per tick: each can be megabytes, so a backlog goes over a few ticks.
+pub const WEBHOOK_DELIVERY_BATCH: usize = 500;
+
 #[cfg(feature = "agent-progress-checkpoints")]
 const PROGRESS_BATCH: usize = 128;
 
@@ -39,6 +42,8 @@ pub struct Due {
     pub escalations: bool,
     /// A session or device token is past its expiry (it already fails to authenticate; this removes the row).
     pub tokens: bool,
+    /// A webhook delivery waited longer than [`service::webhook_inbox::MAX_AGE_MS`] for its owner's host.
+    pub webhook_deliveries: bool,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: bool,
 }
@@ -47,6 +52,7 @@ impl Due {
     /// Every job, for when the check itself could not be made.
     const ALL: Due = Due {
         offboarding: true, snapshots: true, leases: true, held_reports: true, escalations: true, tokens: true,
+        webhook_deliveries: true,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: true,
     };
@@ -54,7 +60,7 @@ impl Due {
     pub fn any(self) -> bool {
         #[cfg(feature = "agent-progress-checkpoints")]
         if self.agent_progress { return true; }
-        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens
+        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries
     }
 }
 
@@ -68,6 +74,7 @@ pub struct Swept {
     pub held_reports: Option<usize>,
     pub escalations: Option<usize>,
     pub tokens: Option<u64>,
+    pub webhook_deliveries: Option<u64>,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: Option<u64>,
 }
@@ -81,6 +88,7 @@ pub fn due(tx: &mut dyn Tx, now: i64) -> MiniResult<Due> {
         held_reports: !tx.held_reports_before(now - tasks::work::HELD_REPORT_TTL_MS, 1)?.is_empty(),
         escalations: service::blocked_escalation::wake_due(tx, now)?,
         tokens: tx.any_token_expired(now)?,
+        webhook_deliveries: tx.webhook_delivery_expired(now - service::webhook_inbox::MAX_AGE_MS)?,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: tx.any_agent_progress_expired(now - service::agent_progress::RETENTION_MS)?,
     })
@@ -140,6 +148,12 @@ pub async fn run_once(store: &Store, now: i64) -> Swept {
             }
         }
         out.tokens = Some(total);
+    }
+    // a webhook delivery its owner's host never drained goes after a week; the inbox stays
+    if due.webhook_deliveries {
+        let cutoff = now - service::webhook_inbox::MAX_AGE_MS;
+        out.webhook_deliveries =
+            done("webhook delivery", store.write(move |tx| tx.webhook_deliveries_expire(None, cutoff, WEBHOOK_DELIVERY_BATCH)).await);
     }
     #[cfg(feature = "agent-progress-checkpoints")]
     if due.agent_progress {

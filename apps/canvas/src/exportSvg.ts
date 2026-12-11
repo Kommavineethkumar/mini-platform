@@ -1,0 +1,280 @@
+// Export: the board as an SVG document, written the way render.ts draws it. Each shape is real vector output (rect,
+// ellipse, text), in paint order, placed by its world transform (so a turned shape, or a shape in a turned frame, is
+// turned the same way), in the theme's colours, with text wrapped by the same rule the canvas wraps it (textLayout.ts).
+// Only shapes are written: no cursors, selections, handles or comment pins. Frames do not clip on the canvas, so they
+// do not clip here (the scope of one frame is cropped by its bounds, exportScope.ts); a text shape's text is clipped
+// to its box, as on the canvas.
+//
+// Pure: a document and a scope in, a string out, with the colours and the font's measurements handed in. Shape text
+// comes from teammates and is not trusted: everything written goes through `xmlText` or `xmlAttr`.
+//
+// ADDING A SHAPE KIND: write one `ShapeWriter` and add it to `SHAPE_WRITERS` under the kind's name. That is all for a
+// shape drawn inside its box. A kind with no entry is left out of the picture; it never throws.
+import { NO_CLIP, type Clip } from "./clip";
+import { arrowhead } from "./connector";
+import { isConnector, type BoxKind, type BoxShape, type Connector, type Doc, type Rect, type ShapeId } from "./model";
+import { capOf, LINE_DASH, lineWeight, TEXT_SIZE, type Palette } from "./render";
+import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
+import { HEX_INSET, type Layout } from "./spatial";
+import { FRAME_LABEL, LINE, wrapLines, type TextMeasure } from "./textLayout";
+import { isTranslation } from "./transform";
+
+export interface SvgOptions {
+  /** The theme's colours. A colour written `#rrggbbaa` becomes a colour and an opacity; any other is written as it is. */
+  palette: Palette;
+  text: TextMeasure;
+  /** Paint the theme's ground behind the shapes. Without it the picture is see-through where nothing is drawn. */
+  background?: boolean;
+  /** The room around the shapes, in canvas units (exportScope.ts `EXPORT_PAD` when left out). */
+  pad?: number;
+}
+
+/** What a shape writer is given besides the shape. */
+export interface SvgContext {
+  /** The shapes in the picture: where each one is (`transform`, `bounds`), for a kind drawn from other shapes. */
+  layout: Layout;
+  palette: Palette;
+  text: TextMeasure;
+  /** An id no other element of this document has, for a `clipPath` or a `marker`. */
+  uid: (prefix: string) => string;
+}
+
+/**
+ * One shape kind as SVG elements. `box` is the shape's own box in the space the elements are written in: at its place
+ * on the board for an unturned shape, at the origin inside a `<g transform>` for a turned one, exactly as `drawShape`
+ * in render.ts has it. Returns the elements (nothing, for a shape that draws nothing).
+ */
+export type ShapeWriter = (s: BoxShape, box: Rect, cx: SvgContext, id: ShapeId) => string[];
+
+// ------------------------------------------------------------------ writing XML
+
+/** Everything XML 1.0 cannot hold: control characters other than tab and line ends, halves of a surrogate pair, U+FFFE/F. */
+const NOT_XML = /[^\t\n\r -퟿-�\u{10000}-\u{10FFFF}]/gu;
+
+/** `s` as the text of an element. */
+export const xmlText = (s: string): string => s.replace(NOT_XML, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+/** `s` as the value of an attribute in double quotes. */
+export const xmlAttr = (s: string): string => xmlText(s).replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/[\t\n\r]/g, " ");
+
+/** The CSS generic families, which a viewer always has: a list that ends in one has nothing left to fall back to. */
+const GENERIC_FAMILY = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|math|emoji|fangsong)$/i;
+/** What a viewer without the theme's font gets, near to near: its system font, usual sans fonts of each platform, then the generic family. */
+const FALLBACK_FONTS = 'system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+
+/**
+ * The `font-family` the SVG writes for the theme's font. The file does not carry the font, so a viewer without it picks
+ * the next name in the list: the theme's own list when it already ends in a generic family (the app's `--font` does),
+ * else that list followed by `FALLBACK_FONTS`. The widths the text was wrapped by are the theme font's; in a fallback
+ * the lines come out a little wider or narrower, and a wrapped line stays inside its box because the text is clipped
+ * to the box (`labelled`, `text`). Not done: a per-line `textLength` to hold a line to its measured width. It would
+ * stretch a short line as well as shrink a long one, and so distort the text for a viewer who has the font.
+ */
+export function fontStack(font: string): string {
+  const list = font.trim().replace(/,\s*$/, "");
+  const last = list.replace(/"[^"]*"|'[^']*'/g, "x").split(",").pop()?.trim() ?? "";
+  if (list && GENERIC_FAMILY.test(last)) return list;
+  return list ? `${list}, ${FALLBACK_FONTS}` : FALLBACK_FONTS;
+}
+
+/** A coordinate: two decimals are well under a pixel at any size a board is looked at. */
+export const num = (v: number): string => { const r = Math.round(v * 100) / 100; return r === 0 ? "0" : String(r); };
+/** A matrix entry: a rotation's sine and cosine need more places than a coordinate. */
+const fine = (v: number): string => { const r = Math.round(v * 1e6) / 1e6; return r === 0 ? "0" : String(r); };
+
+/** A `fill` or `stroke` attribute for a colour of the palette. */
+export function paint(attr: "fill" | "stroke", color: string): string {
+  if (/^#[0-9a-f]{8}$/i.test(color)) return `${attr}="${color.slice(0, 7)}" ${attr}-opacity="${Math.round((parseInt(color.slice(7), 16) / 255) * 1000) / 1000}"`;
+  return `${attr}="${xmlAttr(color)}"`;
+}
+
+/** A colour that paints something: a theme without the token gives "transparent", which draws nothing. */
+const shown = (color: string | undefined): string | undefined => (color && color !== "transparent" && color !== "none" ? color : undefined);
+
+/** The fill and outline of a shape's body; null when it has neither, so nothing is drawn. */
+function bodyPaint(s: BoxShape, pal: Palette): string | null {
+  const fill = s.fill !== "none" ? shown(pal.fills[s.fill]?.fill) : undefined, stroke = s.stroke !== "none" ? shown(pal.fills[s.stroke]?.stroke) : undefined;
+  if (!fill && !stroke) return null;
+  return `${fill ? paint("fill", fill) : 'fill="none"'}${stroke ? ` ${paint("stroke", stroke)} stroke-width="1"` : ""}`;
+}
+
+const boxAttrs = (r: Rect): string => `x="${num(r.x)}" y="${num(r.y)}" width="${num(r.w)}" height="${num(r.h)}"`;
+
+// ------------------------------------------------------------------ one function per shape kind
+
+const rect: ShapeWriter = (s, box, cx) => {
+  const p = bodyPaint(s, cx.palette);
+  return p ? [`<rect ${boxAttrs(box)} ${p}/>`] : [];
+};
+
+const ellipse: ShapeWriter = (s, box, cx) => {
+  const p = bodyPaint(s, cx.palette);
+  return p ? [`<ellipse cx="${num(box.x + box.w / 2)}" cy="${num(box.y + box.h / 2)}" rx="${num(box.w / 2)}" ry="${num(box.h / 2)}" ${p}/>`] : [];
+};
+
+const points = (pts: readonly (readonly [number, number])[]): string => pts.map(([x, y]) => `${num(x)},${num(y)}`).join(" ");
+
+const diamond: ShapeWriter = (s, r, cx) => {
+  const p = bodyPaint(s, cx.palette), mx = r.x + r.w / 2, my = r.y + r.h / 2;
+  return p ? [`<polygon points="${points([[mx, r.y], [r.x + r.w, my], [mx, r.y + r.h], [r.x, my]])}" ${p}/>`] : [];
+};
+
+const hexagon: ShapeWriter = (s, r, cx) => {
+  const p = bodyPaint(s, cx.palette), inset = (r.w / 2) * HEX_INSET, x1 = r.x + r.w, y1 = r.y + r.h, my = r.y + r.h / 2;
+  return p ? [`<polygon points="${points([[r.x + inset, r.y], [x1 - inset, r.y], [x1, my], [x1 - inset, y1], [r.x + inset, y1], [r.x, my]])}" ${p}/>`] : [];
+};
+
+const pill: ShapeWriter = (s, r, cx) => {
+  const p = bodyPaint(s, cx.palette), rad = num(Math.min(r.w, r.h) / 2);
+  return p ? [`<rect ${boxAttrs(r)} rx="${rad}" ry="${rad}" ${p}/>`] : [];
+};
+
+/** A cylinder: its outline with a rounded cap at each end, and the front half of the top cap when it has an outline. */
+const cylinder: ShapeWriter = (s, r, cx) => {
+  const p = bodyPaint(s, cx.palette);
+  if (!p) return [];
+  const cap = capOf(r), arc = `A ${num(r.w / 2)} ${num(cap)} 0 0 1`, x0 = num(r.x), x1 = num(r.x + r.w), top = num(r.y + cap), bottom = num(r.y + r.h - cap);
+  const out = [`<path d="M ${x0} ${top} ${arc} ${x1} ${top} L ${x1} ${bottom} ${arc} ${x0} ${bottom} Z" ${p}/>`];
+  const stroke = s.stroke !== "none" ? shown(cx.palette.fills[s.stroke]?.stroke) : undefined;
+  if (stroke) out.push(`<path d="M ${x1} ${top} ${arc} ${x0} ${top}" fill="none" ${paint("stroke", stroke)} stroke-width="1"/>`);
+  return out;
+};
+
+/** Lines of text centred on a point, as the canvas centres them (`label` in render.ts). */
+function centred(lines: readonly string[], x: number, y: number, cx: SvgContext, clip?: string): string {
+  const step = TEXT_SIZE * LINE, first = y - ((lines.length - 1) * step) / 2 + (cx.text.ascent - 0.5) * TEXT_SIZE;
+  const spans = lines.map((line, i) => (line ? `<tspan x="${num(x)}" y="${num(first + i * step)}">${xmlText(line)}</tspan>` : "")).join("");
+  return `<text${clip ? ` clip-path="url(#${clip})"` : ""} text-anchor="middle" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`;
+}
+
+/** A writer that also writes the shape's text in its middle, wrapped to its width less a margin and cut off at its box. */
+function labelled(body: ShapeWriter): ShapeWriter {
+  return (s, box, cx, id) => {
+    const out = body(s, box, cx, id);
+    if (!s.text) return out;
+    const pad = Math.min(12, box.w / 8), clip = cx.uid("clip");
+    const lines = wrapLines(s.text, Math.max(1, box.w - pad * 2), (t) => cx.text.width(t, TEXT_SIZE));
+    out.push(`<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`, centred(lines, box.x + box.w / 2, box.y + box.h / 2, cx, clip));
+    return out;
+  };
+}
+
+/** A text shape: its box, then its text wrapped to the box's width, each line placed as the canvas places it, clipped to the box. */
+const text: ShapeWriter = (s, box, cx, id) => {
+  const out = rect(s, box, cx, id);
+  if (!s.text) return out;
+  const base = cx.text.ascent * TEXT_SIZE;
+  const spans = wrapLines(s.text, s.w, (t) => cx.text.width(t, TEXT_SIZE))
+    .map((line, i) => (line ? `<tspan x="${num(box.x)}" y="${num(box.y + i * TEXT_SIZE * LINE + base)}">${xmlText(line)}</tspan>` : ""))
+    .join("");
+  if (!spans) return out;
+  const clip = cx.uid("clip");
+  out.push(
+    `<clipPath id="${clip}"><rect ${boxAttrs(box)}/></clipPath>`,
+    `<text clip-path="url(#${clip})" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${TEXT_SIZE}" ${paint("fill", cx.palette.ink)} xml:space="preserve">${spans}</text>`,
+  );
+  return out;
+};
+
+/** A frame: its box, and its name above the top-left corner. What it holds is written after it, as shapes of their own. */
+const frame: ShapeWriter = (s, box, cx, id) => {
+  const out = rect(s, box, cx, id);
+  const y = box.y - FRAME_LABEL.gap - cx.text.descent * FRAME_LABEL.size;
+  out.push(`<text x="${num(box.x)}" y="${num(y)}" font-family="${xmlAttr(fontStack(cx.palette.font))}" font-size="${FRAME_LABEL.size}" ${paint("fill", cx.palette.muted)} xml:space="preserve">${xmlText(s.text || FRAME_LABEL.fallback)}</text>`);
+  return out;
+};
+
+/**
+ * The writer of each shape kind. Typed by `ShapeKind`, so a kind added to the model without a writer here does not
+ * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
+ */
+export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
+  rect: labelled(rect), ellipse: labelled(ellipse), text, frame,
+  diamond: labelled(diamond), pill: labelled(pill), hexagon: labelled(hexagon), cylinder: labelled(cylinder), sticky: labelled(rect),
+};
+
+const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);
+
+/**
+ * A connector: its line, an arrowhead at each end that has one, and its label on a patch of ground at the middle, as
+ * `drawConnector` in render.ts has it. Empty when the line cannot be drawn (an end's shape is not in the picture).
+ */
+function connectorSvg(c: Connector, id: ShapeId, cx: SvgContext): string {
+  const line = cx.layout.path(id), stroke = shown(cx.palette.fills[c.stroke]?.stroke);
+  if (!line || !stroke) return "";
+  const pts = line.points, at = (p: { x: number; y: number }) => `${num(p.x)},${num(p.y)}`;
+  const width = 1.5 * lineWeight(c.line), dash = c.line === "dashed" ? ` stroke-dasharray="${LINE_DASH.map((n) => num(n * width)).join(" ")}"` : "";
+  const out = [`<polyline points="${pts.map(at).join(" ")}" fill="none" ${paint("stroke", stroke)} stroke-width="${num(width)}"${dash} stroke-linejoin="round" stroke-linecap="round"/>`];
+  for (const end of ["from", "to"] as const) {
+    const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip = end === "to" ? pts[pts.length - 1] : pts[0];
+    if (barbs && tip) out.push(`<polygon points="${[tip, ...barbs].map(at).join(" ")}" ${paint("fill", stroke)} ${paint("stroke", stroke)} stroke-width="${num(width)}" stroke-linejoin="round"/>`);
+  }
+  if (c.text) {
+    const w = cx.text.width(c.text, TEXT_SIZE) + 8, h = TEXT_SIZE * LINE, ground = shown(cx.palette.ground);
+    if (ground) out.push(`<rect ${boxAttrs({ x: line.mid.x - w / 2, y: line.mid.y - h / 2, w, h })} ${paint("fill", ground)}/>`);
+    out.push(centred([c.text], line.mid.x, line.mid.y, cx));
+  }
+  return out.join("\n");
+}
+
+// ------------------------------------------------------------------ the document
+
+/** One shape, in a group that turns it when it is turned. Empty for a kind without a writer or a shape that draws nothing. */
+function shapeSvg(id: ShapeId, cx: SvgContext): string {
+  const s = cx.layout.doc.get(id);
+  if (s && isConnector(s)) return connectorSvg(s, id, cx);
+  const m = cx.layout.transform(id), write = s && writerOf(s.kind);
+  if (!s || !m || !write || !m.every(Number.isFinite)) return "";
+  const plain = isTranslation(m);
+  const parts = write(s, { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h }, cx, id);
+  if (!parts.length) return "";
+  if (plain) return parts.join("\n");
+  return `<g transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})">\n${parts.join("\n")}\n</g>`;
+}
+
+/** The SVG document for a scene (exportScope.ts): its shapes in paint order inside its bounds. */
+export function sceneSvg(scene: ExportScene, opts: SvgOptions): string {
+  const { layout, bounds: b } = scene;
+  let n = 0;
+  const cx: SvgContext = { layout, palette: opts.palette, text: opts.text, uid: (prefix) => `${prefix.replace(/[^a-z]/gi, "") || "id"}${++n}` };
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${num(b.w)}" height="${num(b.h)}" viewBox="${num(b.x)} ${num(b.y)} ${num(b.w)} ${num(b.h)}">`];
+  if (opts.background && shown(opts.palette.ground)) out.push(`<rect ${boxAttrs(b)} ${paint("fill", opts.palette.ground)}/>`);
+  // What a clipping frame holds is written inside a group cut to the frame's box, one group inside another for a
+  // clipping frame inside a clipping frame, as the canvas cuts it. Shapes under the same frames share the groups.
+  const refs = new Map<Clip, string>(), open: Clip[] = [];
+  const under = (want: readonly Clip[]) => {
+    let keep = 0;
+    while (keep < open.length && keep < want.length && open[keep] === want[keep]) keep++;
+    while (open.length > keep) { open.pop(); out.push("</g>"); }
+    for (const c of want.slice(keep)) {
+      let ref = refs.get(c);
+      if (!ref) {
+        ref = cx.uid("frame");
+        refs.set(c, ref);
+        const { m } = c;
+        out.push(`<clipPath id="${ref}"><rect width="${num(c.w)}" height="${num(c.h)}" transform="matrix(${fine(m[0])} ${fine(m[1])} ${fine(m[2])} ${fine(m[3])} ${num(m[4])} ${num(m[5])})"/></clipPath>`);
+      }
+      out.push(`<g clip-path="url(#${ref})">`);
+      open.push(c);
+    }
+  };
+  for (const id of layout.tree.order) {
+    // Not in the picture: a folded mind map branch, and a shape a clipping frame hides altogether.
+    if (layout.hidden.has(id) || !layout.visible(id)) continue;
+    const el = shapeSvg(id, cx);
+    if (!el) continue;
+    under(layout.clipOf(id));
+    out.push(el);
+  }
+  under(NO_CLIP);
+  out.push("</svg>");
+  return `${out.join("\n")}\n`;
+}
+
+/**
+ * The shapes of `doc` in `scope` as an SVG document, or null when the scope holds nothing to draw. Reads the document
+ * as it is at the call; never changes it.
+ */
+export function exportSvg(doc: Doc, scope: ExportScope, opts: SvgOptions): string | null {
+  const scene = exportScene(doc, scope, opts.text, opts.pad);
+  return scene ? sceneSvg(scene, opts) : null;
+}

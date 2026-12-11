@@ -72,6 +72,12 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: node tools/check-case.mjs
 
+      # The apps' look hooks: every --c-* is a slot the SDK emits, each has its fallback, twins are complete. The zero-change proof
+      # against the merge-base (`pnpm check:look-adoption`) needs history, so CI runs the structure mode, which needs none.
+      - name: Look adoption (structure)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: node tools/check-look-adoption.mjs --structure
+
       - name: TypeScript types
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: pnpm typecheck

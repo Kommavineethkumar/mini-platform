@@ -56,6 +56,7 @@ const LazyAddProfileDialog = lazyModule(() => import("./Identity").then((m) => m
 const LazyClearProfileDialog = lazyModule(() => import("./Identity").then((m) => m.ClearProfileDialog));
 const LazyIdentityPanel = lazyModule(() => import("./Identity").then((m) => m.IdentityPanel));
 const LazyLinkAskDialog = lazyModule(() => import("./Identity").then((m) => m.LinkAskDialog));
+const LazyDesignPickDialog = lazyModule(() => import("./DesignPickDialog").then((m) => m.DesignPickDialog));
 const LazyDownloadsPopover = lazyModule(() => import("./Downloads").then((m) => m.DownloadsPopover));
 import { AskedFromNote, AuthDialog, FileBar, PageDialog, PermissionBar, TaskPermissions } from "./Prompts";
 import { askWhereOn } from "../askWhere";
@@ -152,6 +153,7 @@ export function Main() {
   const [pageMenu, setPageMenu] = useState<PageMenu | null>(null);
   const [bookmarkAsk, setBookmarkAsk] = useState<{ url: string; title: string } | null>(null);
   const [packetOpen, setPacketOpen] = useState(false);
+  const [pointedOut, setPointedOut] = useState(false);
   const [packetChecksOpen, setPacketChecksOpen] = useState(false);
   const packetRevision = incomingPacketRevision.value;
   // Prompt 33: add a project profile, clear one, or ask where a project link should open.
@@ -174,6 +176,8 @@ export function Main() {
   const rewriting = settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" && !internal ? rewriteFor(tab.id, rd.article) : undefined;
   const rewriteFront = !!rewriting?.front;
   const web = !!tab && isWebUrl(tab.url);
+  // Point it out to the Agent (Labs): only for a website, and never for a private tab or one an agent holds, whose pages are not the person's to hand over.
+  const canPointOut = settings.value.labsDesignPick === true && web && !!tab && !tab.private && !tab.agent;
   const blockedInfo = activeBlocked.value;
   const covered = !!internal || !!rd;
   const engInfo = activeEngine.value;
@@ -621,6 +625,7 @@ export function Main() {
     bookmarked: !!bookmarked, reader: rd ? (rd.state === "ready" ? "ready" : "loading") : "off", zoom: zoomed,
     downloadsBusy: busy, downloadsUnseen: unseen, closedCount: closed, inspectable, standalone, canShare: !!shareData(tab),
     walkthroughOn: walkthroughOn(),
+    designPick: canPointOut,
     canSnooze: !!tab && !tab.agent && !tab.private,
     snoozed: snoozed.map((t) => ({ id: t.id, title: titleOf(t), until: snoozeLabel(t.snoozedUntil!) })),
     hasPrivateTabs: tabs.value.tabs.some((t) => t.private),
@@ -703,6 +708,7 @@ export function Main() {
         case "menu:walkthrough": if (!walkthroughOn()) setWalkthroughOpen(true); break;
         case "menu:openSystem": if (tab && web) window.open(tab.url, "_blank", "noopener"); break;
         case "menu:popElement": if (tab) void popElement(tab.id); break;
+        case "menu:designPick": if (tab && canPointOut) void pointOut(tab.id); break;
         case "menu:find": openFind(); break;
         case "menu:inspect": runCommand("browser.inspect"); break;
         case "menu:inspectPick": runCommand("browser.inspectPick"); break;
@@ -930,6 +936,7 @@ export function Main() {
           {!standalone && <MenuItem icon="users" disabled={walkthroughOn()} onClick={() => { setMenu(null); setWalkthroughOpen(true); }}>Live walkthrough…</MenuItem>}
           <MenuItem icon="popout" onClick={() => { setMenu(null); if (tab && web) window.open(tab.url, "_blank", "noopener"); }}>Open in system browser</MenuItem>
           {web && tab && !standalone && !tab.private && !tab.agent && <MenuItem icon="popout" onClick={() => { setMenu(null); void popElement(tab.id); }}>Pop out part of page…</MenuItem>}
+          {tab && !standalone && canPointOut && <MenuItem icon="send" onClick={() => { setMenu(null); void pointOut(tab.id); }}>Point out part of page to the Agent…</MenuItem>}
           <MenuItem icon="search" shortcut="⌘F" onClick={() => { setMenu(null); openFind(); }}>Find in page</MenuItem>
           {web && tab && <PageActions tabId={tab.id} onDone={() => setMenu(null)} />}
           {inspectable && <>
@@ -983,6 +990,7 @@ export function Main() {
             onRewrite={settings.value.labsRewrite && tab && !tab.private && rd?.state === "ready" ? () => { setMenu(null); openRewrite(tab.id, rd.article, false); } : undefined} onAsk={() => { setMenu(null); const current = tab && activeTab.value?.id === tab.id ? readerFor(tab.id) : undefined; if (current?.state === "ready") ask(`Summarise "${current.article.title}"`, current.article); }} />
         </Popup>
       )}
+      {pointedOut && <LazyDesignPickDialog />}
       {menu?.kind === "downloads" && <LazyDownloadsPopover x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </div>
   );
@@ -992,6 +1000,16 @@ export function Main() {
     // The picker loads on first use; a load that fails reads like any other page that can't be popped out.
     const outcome = await import("../elementPop").then((m) => m.popOutElement(tabId)).catch((): "unavailable" => "unavailable");
     if (outcome === "unavailable") mini.ui.toastError("This page can't be popped out here.");
+  }
+
+  /** Pick a part of the tab's page and start (or add to) a draft about it for the Agent. */
+  async function pointOut(tabId: string) {
+    // Loaded on first use, like the picker. The dialog stays mounted from then on: it shows itself whenever there is a draft.
+    setPointedOut(true);
+    const dialog = await import("./DesignPickDialog").catch(() => null);
+    const flow = dialog && await import("../designPick").catch(() => null);
+    if (!dialog || !flow) { mini.ui.toastError("This page can't be pointed at here."); return; }
+    dialog.tellPointOutcome(await flow.pointOutElement(tabId));
   }
 
   /**

@@ -306,6 +306,45 @@ function Start-Process([string]$FilePath, [string[]]$ArgumentList, [switch]$Pass
     $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $dir) + $safe)
     Check 'install after uninstall works' (($r.Code -eq 0) -and (Test-Path (Join-Path $dir 'mini.exe'))) $r.Out
 
+    # What the installer registers (the Settings > Apps entry and mini:// links), written under a throwaway key so the
+    # real ones of whoever runs this stay as they are.
+    if ($onWindows) {
+        $regRoot = 'HKCU:\Software\MiniInstallTest-' + [guid]::NewGuid().ToString('N')
+        $regEnv = @{ MINI_TEST_REGISTRY_ROOT = $regRoot }
+        $registering = @('-NoPath', '-NoShortcut', '-SkipWebView2')
+        $urlKey = "$regRoot\Classes\mini"
+        $commandKey = "$urlKey\shell\open\command"
+        $appsKey = "$regRoot\Microsoft\Windows\CurrentVersion\Uninstall\Mini"
+        $linkDir = Join-Path $work 'links dir\Mini'
+        $linkExe = Join-Path $linkDir 'mini.exe'
+        try {
+            $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $linkDir) + $registering) -Env $regEnv
+            Check 'install that registers exits 0' ($r.Code -eq 0) $r.Out
+            Check 'the Settings > Apps entry names the install folder' ((Test-Path $appsKey) -and ((Get-ItemProperty $appsKey).InstallLocation -ieq $linkDir))
+            Check 'mini:// is registered as a URL protocol' ((Test-Path $urlKey) -and ($null -ne (Get-Item $urlKey).GetValue('URL Protocol')) -and ((Get-Item $urlKey).GetValue('') -eq 'URL:Mini link'))
+            $command = if (Test-Path $commandKey) { (Get-Item $commandKey).GetValue('') } else { '(no command key)' }
+            Check 'a mini:// link starts the installed mini.exe with the address as one quoted argument' ($command -ieq "`"$linkExe`" `"%1`"") "command: $command"
+
+            $r = Run-Install (@('-Uninstall', '-InstallDir', $linkDir) + $registering) -Env $regEnv
+            Check 'uninstall removes the mini:// registration' (($r.Code -eq 0) -and -not (Test-Path $urlKey)) $r.Out
+            Check 'uninstall removes the Settings > Apps entry' (-not (Test-Path $appsKey))
+
+            # a handler that starts a mini.exe somewhere else belongs to another install
+            $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $linkDir) + $registering) -Env $regEnv
+            Set-Item -Path $commandKey -Value '"C:\Elsewhere\Mini\mini.exe" "%1"'
+            $r = Run-Install (@('-Uninstall', '-InstallDir', $linkDir) + $registering) -Env $regEnv
+            Check "uninstall leaves another install's mini:// registration alone" (($r.Code -eq 0) -and (Test-Path $commandKey)) $r.Out
+
+            $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $linkDir) + $safe) -Env $regEnv
+            Remove-Item -Path $regRoot -Recurse -Force
+            $r = Run-Install (@('-ReleaseBase', $rel2, '-InstallDir', $linkDir) + $safe) -Env $regEnv
+            Check '-NoRegister registers nothing' (($r.Code -eq 0) -and -not (Test-Path $regRoot)) $r.Out
+        }
+        finally {
+            Remove-Item -Path $regRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+
     # on a real Linux/macOS pwsh without the test switch, the script must refuse politely
     if (-not $IsWindows -and $PSVersionTable.PSVersion.Major -ge 6) {
         $o = & $pwsh -NoProfile -File $installer -ReleaseBase $rel1 2>&1 | Out-String

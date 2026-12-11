@@ -2,7 +2,7 @@
 // checked, where the version goes, and how the board remembers the lineage.
 import { describe, expect, it, vi } from "vitest";
 import { newReply, newThread, type ThreadId, type ThreadView } from "../src/feedback";
-import { buildTree, transact, type Doc, type DocOp, type Shape, type ShapeId } from "../src/model";
+import { buildTree, transact, type Doc, type DocOp, type BoxShape as Shape, type ShapeId } from "../src/model";
 import {
   byFrame, compareProposal, compareVersion, isMiniReceipt, jsonIn, lineage, miniAuthor, newVersion, parseProposal, pieces,
   placeBeside, receiptText, roundComments, roundOf, validVersion, versionBrief, versionLabel, versionOps, type Version,

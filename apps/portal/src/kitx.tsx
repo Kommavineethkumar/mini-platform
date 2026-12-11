@@ -173,14 +173,16 @@ export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalEr
 
 export const EmptyState = Empty;
 
-/** Run a mutation: shows the result as a toast and refreshes. Returns true on success. */
-export async function run<T>(what: { doing?: string; done: string | ((r: T) => string); undo?: ToastUndo; /** Words a refusal for this action in place of the portal's generic text. */ fail?: (e: unknown) => string }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
+/** Run a mutation: shows the result and refreshes unless its UI scope ended. Returns true on success. */
+export async function run<T>(what: { doing?: string; done: string | ((r: T) => string); undo?: ToastUndo; signal?: AbortSignal; /** Words a refusal for this action in place of the portal's generic text. */ fail?: (e: unknown) => string }, fn: () => Promise<T>, after?: () => unknown): Promise<boolean> {
   try {
     const r = await fn();
+    if (what.signal?.aborted) return true;
     toast(typeof what.done === "function" ? what.done(r) : what.done, "ok", what.undo);
     try { await after?.(); } catch { /* the refresh failing is shown by its own resource */ }
     return true;
   } catch (e) {
+    if (what.signal?.aborted) return false;
     // Pre-mended (STA-06): a route this portal does not have says so, instead of the portal's bare "No such endpoint.".
     const pe = toPortalError(e);
     toast(what.fail ? what.fail(e) : (premendedOn() && missingRouteToast(pe)) || pe.message, "error");

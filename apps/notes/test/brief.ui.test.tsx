@@ -286,6 +286,25 @@ describe("brief screen", () => {
     expect(portal.log.length).toBe(before);
   });
 
+  it("keeps a shared Notes section when deletion was cancelled", async () => {
+    const { portal, ada, ben } = await team();
+    const a = await mount(ada);
+    const b = await mount(ben);
+    const before = portal.log.length;
+    const dialog = () => must(a.host.querySelector<HTMLElement>('[role="alertdialog"]'), "delete review");
+    await act(() => button(a.host, "Delete Goal").click());
+    const confirm = button(dialog(), "Delete section");
+    await act(() => { button(dialog(), "Cancel").click(); confirm.click(); });
+    await settle();
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Goal", "Risks"]);
+    expect(portal.log).toHaveLength(before);
+    await act(() => button(a.host, "Delete Goal").click());
+    await act(() => { const fresh = button(dialog(), "Delete section"); fresh.click(); fresh.click(); });
+    await settle();
+    expect(orderedSections(b.room()).map(section => section.heading)).toEqual(["Risks"]);
+    expect(portal.log.slice(before).map(op => op.op)).toEqual(["del"]);
+  });
+
   it("requires a fresh delete confirmation after a teammate edits the section", async () => {
     const { portal, ada, ben } = await team();
     const a = await mount(ada);
@@ -369,7 +388,18 @@ describe("brief screen", () => {
     const dialog = need(document.querySelector('[role="dialog"]'), "document.querySelector('[role='dialog']')");
     expect(dialog.textContent).toContain("Yours: Ship the beta to ten teams.");
     expect(dialog.textContent).toContain("Shared: Ship the beta in May.");
-    await act(async () => { button(dialog as HTMLElement, "Keep both").click(); });
+    const stale = button(dialog as HTMLElement, "Keep theirs");
+    await act(() => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      stale.click();
+    });
+    await settle();
+    expect(b.host.querySelector('[aria-label="Compare draft"]')).toBeNull();
+    expect(b.host.textContent).toContain("Kept drafts");
+    await act(() => button(b.host, "Compare…").click());
+    const fresh = must(b.host.querySelector<HTMLElement>('[aria-label="Compare draft"]'));
+    expect(fresh.textContent).toContain("Yours: Ship the beta to ten teams.");
+    await act(async () => { button(fresh, "Keep both").click(); });
     await settle();
     const body = need(orderedSections(b.room()).find((s) => s.heading === "Goal"), "orderedSections(b.room()).find((s) => s.heading ==").body;
     expect(body).toContain("Ship the beta in May.");
@@ -548,15 +578,22 @@ describe("brief screen", () => {
     const first = await mount(ada, { share, onShareDone: done });
     const dialog = need(document.querySelector<HTMLElement>('[role="dialog"]'), "document.querySelector<HTMLElement>('[role='dialog");
     expect(dialog.textContent).toContain("“Plan” is a personal note: only you can see it.");
-    await act(async () => { button(dialog, "Keep it personal").click(); });
-    expect(done).toHaveBeenCalledWith("cancelled");
-    expect(orderedSections(first.room())).toEqual([]);
-    expect(portal.log.length).toBe(0);
+    const staleShare = button(dialog, "Share with Launch");
+    const peer = await mount(portal.user("usr_ben", "Ben", "member"));
+    await act(async () => { button(dialog, "Keep it personal").click(); staleShare.click(); });
+    await settle();
+    expect(done).toHaveBeenCalledExactlyOnceWith("cancelled");
+    expect(orderedSections(peer.room())).toEqual([]);
+    expect(portal.log).toHaveLength(0);
 
-    await act(async () => { button(dialog, "Share with Launch").click(); });
+    await act(() => render(null, first.host));
+    const fresh = await mount(ada, { share, onShareDone: done });
+    const review = must(fresh.host.querySelector<HTMLElement>('[role="dialog"]'), "fresh share review");
+    await act(async () => { button(review, "Share with Launch").click(); });
     await settle();
     expect(done).toHaveBeenLastCalledWith("shared");
-    expect(orderedSections(first.room()).map((s) => s.heading)).toEqual(["Goal"]);
+    expect(orderedSections(peer.room()).map((s) => s.heading)).toEqual(["Goal"]);
+    expect(portal.log.filter(op => op.op === "set")).toHaveLength(1);
   });
 });
 

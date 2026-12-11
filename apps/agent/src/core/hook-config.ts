@@ -115,7 +115,9 @@ const configurationError = (error: unknown) =>
 export async function loadHooks(p: AgentPlatform, context: Parameters<typeof configuredHooks>[2], existing?: AgentHooks,
   waitForProjectApproval = false,
 ): Promise<AgentHooks | undefined> {
-  const userRaw = await p.hookSettings?.();
+  let userRaw: unknown;
+  try { userRaw = await p.hookSettings?.(); }
+  catch { throw new Error("Could not read personal hooks (Agent settings > Hooks)."); }
   const user = userRaw === undefined || userRaw === null || userRaw === "" ? undefined : parseHooksAt(userRaw, "Personal hooks (Agent settings > Hooks)");
   const personalOnly = (reason: string) => {
     const personal = mergeHookConfigs(user);
@@ -153,6 +155,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         return /not found|does not exist|no such file/i.test(String((e as { message?: unknown } | undefined)?.message ?? ""));
       };
       const path = ".mini/hooks.json";
+      const readProblem = () => new Error(`Could not read ${path}. Check that the project hooks file is available to Mini.`);
       const scope = { ...context.scope };
       const mode = decision === "ask" && context.mode === "full" ? "ask" : context.mode;
       const read = () => p.invoke(reader.id, { path }, context.task, mode, scope);
@@ -167,7 +170,7 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
         try {
           res = await read();
         } catch (e) {
-          if (!missing(e)) throw new Error(`Could not read ${path}: ${e instanceof Error ? e.message : String(e)}`);
+          if (!missing(e)) throw readProblem();
         }
         if (!current()) throw personalOnly("The project hooks check was interrupted or the workspace changed.");
         const deferred = res?.status === "pending";
@@ -198,12 +201,23 @@ async function loadProjectHooks(p: AgentPlatform, context: Parameters<typeof con
           if (res?.status === "pending") throw personalOnly("Mini did not receive the approved project hooks file.");
         }
         if (res?.status === "ok") {
-          const text = contentOf(res.output);
-          if (deferred && text === undefined) throw personalOnly("Mini did not receive a valid project hooks file result.");
+          const output = res.output;
+          let text = contentOf(output);
+          // Files returns a nested preview rather than Editor's top-level content. For JSON, use the unformatted source.
+          if (text === undefined && reader.id === "files.read.v1" && reader.appId === "dev.mini.files" &&
+            record(output) && output.path === path && record(output.preview)) {
+            const preview = output.preview;
+            if (preview.kind === "json" && typeof preview.source === "string") text = preview.source;
+            else if (preview.kind === "code" && preview.language === "JSON" && typeof preview.content === "string") text = preview.content;
+          }
+          if (text === undefined) {
+            if (deferred) throw personalOnly("Mini did not receive a valid project hooks file result.");
+            throw new Error("Mini did not receive readable text from .mini/hooks.json.");
+          }
           if (text?.trim()) project = parseHooksAt(text, "Project hooks (.mini/hooks.json)");
         } else if (res?.status === "denied" && !missing(res.error)) {
           if (deferred) throw personalOnly("Mini could not finish the approved project hooks read.");
-          throw new Error(`Could not read ${path}: ${res.error?.message ?? "denied"}`);
+          throw readProblem();
         }
       } finally {
         stopWait();

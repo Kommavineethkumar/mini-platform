@@ -233,3 +233,22 @@ describe("Checkbox as a field's control", () => {
     root.remove();
   });
 });
+
+describe("TextArea", () => {
+  it("keeps text a program reads as typed: mono turns the engine's spelling and dash/quote substitution off", () => {
+    // A browser's element has a `spellcheck` property and Preact writes through it; this DOM has none, and Preact
+    // would then drop a `false` attribute. Give the element the property the engines have, for this test only.
+    const seen: boolean[] = [];
+    Object.defineProperty(HTMLTextAreaElement.prototype, "spellcheck", { configurable: true, get: () => seen.at(-1) ?? true, set: (v: boolean) => { seen.push(v); } });
+    mount(<TextArea ariaLabel="Mermaid text" mono value="" />);
+    const code = q<HTMLTextAreaElement>("textarea");
+    expect(seen).toEqual([false]);
+    expect(code.getAttribute("autocorrect")).toBe("off");
+    expect(code.getAttribute("autocapitalize")).toBe("off");
+    mount(<TextArea ariaLabel="Notes" value="" />);
+    const prose = q<HTMLTextAreaElement>("textarea");
+    expect(seen.at(-1)).not.toBe(false);
+    expect(prose.hasAttribute("autocorrect")).toBe(false);
+    delete (HTMLTextAreaElement.prototype as { spellcheck?: boolean }).spellcheck;
+  });
+});

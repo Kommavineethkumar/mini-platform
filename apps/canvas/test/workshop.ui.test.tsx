@@ -1060,6 +1060,28 @@ describe("a facilitated workshop", () => {
 
   });
 
+  it("cannot vote from a retained control after closing the workshop", async () => {
+    const net = relay();
+    const { a, b } = await startWorkshop(net);
+    await a.addIdea("Keep release notes short");
+    await a.click("Open review and vote");
+    const label = "Vote for: Keep release notes short";
+    await vi.waitFor(() => expect(b.button(label)).not.toBeNull());
+    const retained = must(b.button(label), "vote button");
+    const workshop = net.room(WORKSHOP_ROOM);
+    const id = ballotId(must(sessionIn(net)).id, ben.id);
+
+    await act(() => { must(b.button("Close workshop")).click(); retained.click(); });
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(0);
+    expect(a.text()).toContain("0 teammates voted so far");
+
+    await act(() => render(null, b.host));
+    const reopened = await mountWorkshop(b.room, b.kv, ben);
+    await reopened.click(label);
+    await vi.waitFor(() => expect(a.text()).toContain("1 teammate voted so far"));
+    expect(workshop.log.filter(op => op.op === "set" && op.id === id)).toHaveLength(1);
+  });
+
   it("keeps two rapid votes and does not toggle off a repeated Add vote click", async () => {
     const net = relay();
     const { a, b } = await startWorkshop(net);
@@ -1455,6 +1477,51 @@ describe("a facilitated workshop", () => {
     expect(board.tasks.map(task => task.title)).toEqual(["Revised follow-up", "An onboarding checklist"]);
   });
 
+  it("does not publish when the facilitator closes the workshop during the preflight read", async () => {
+    const net = relay();
+    const board = fakeBoard();
+    let confirm!: () => void;
+    const held = new Promise<void>((resolve) => { confirm = resolve; });
+    let checks = 0;
+    const request: PortalRequest = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === "GET" && path === "/me") {
+        if (++checks === 1) await held;
+        return { user: asha, workshopPublication: 1 } as T;
+      }
+      return board.request<T>(method, path, body);
+    };
+    const { a, b } = await startWorkshop(net, { ...board, request });
+    const follow = 'input[aria-label="Follow-up 1 title"]';
+    const owner = 'select[aria-label="Follow-up 1 owner"]';
+    await b.addIdea("Make onboarding shorter");
+    await a.click("Open review and vote");
+    await vi.waitFor(() => expect(a.ideas()).toEqual(["Make onboarding shorter"]));
+    await a.click("Close voting");
+    await a.type(follow, "Write the checklist");
+    await a.choose(owner, ben.id);
+    const workshop = net.room(WORKSHOP_ROOM);
+    const writes = workshop.log.length;
+    try {
+      await a.click("Publish decision and tasks");
+      expect(checks).toBe(1);
+      await a.click("Close workshop");
+      await act(async () => { confirm(); await held; });
+      await tick(40);
+      expect(board.tasks).toEqual([]);
+      expect(workshop.log).toHaveLength(writes);
+      expect(sessionIn(net)?.publication).toBeUndefined();
+      expect(b.text()).toContain("Waiting for Asha to publish the decision.");
+
+      await act(() => render(null, a.host));
+      const reopened = await mountWorkshop(a.room, a.kv, asha, request);
+      await reopened.type(follow, "Write the checklist");
+      await reopened.choose(owner, ben.id);
+      await reopened.click("Publish decision and tasks");
+      await vi.waitFor(() => expect(b.text()).toContain("Published to Teamboard"));
+      expect(board.tasks.map(task => task.title)).toEqual(["Write the checklist", "Make onboarding shorter"]);
+    } finally { confirm(); }
+  });
+
   it("does not publish a Canvas decision while the input method is composing a follow-up", async () => {
     const net = relay();
     const board = fakeBoard();
@@ -1500,6 +1567,8 @@ describe("a facilitated workshop", () => {
     await a.click("Publish decision and tasks");
     await vi.waitFor(() => expect(a.text()).toContain("Fixture was never delivered"));
     await a.click("Check publication");
+    // The receipt lookup hashes the decision and asks Portal twice; Review retry appears when it answers, not on a clock.
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await a.click("Review retry");
     const obsolete = must(a.button("Confirm retry"), "review confirm");
     await act(() => { must(a.button("Cancel retry"), "review cancel").click(); obsolete.click(); });
@@ -1614,7 +1683,7 @@ describe("a facilitated workshop", () => {
     const again = await join(net, "admin", asha, board.request);
     expect(board.checks()).toBe(0);
     await again.click("Check publication");
-    await tick(40);
+    await vi.waitFor(() => expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3'));
     expect(board.tasks.map((t) => t.title)).toEqual(["Write the checklist copy", "Put it in the first-run flow", "An onboarding checklist"]);
     expect(sessionIn(net)!.publication).toMatchObject({ state: "published", decisionTask: { id: "tsk_3" }, tasks: [{ id: "tsk_1" }, { id: "tsk_2" }] });
     expect(b.text()).toContain('Decision "An onboarding checklist" is task tsk_3');
@@ -1820,6 +1889,7 @@ if (portalUrl) it("recovers one committed Canvas workshop through two sessions o
 
     upstream = url;
     await a.click("Check publication");
+    await vi.waitFor(() => expect(a.button("Review retry")).toBeTruthy());
     await a.click("Review retry");
     expect(sent).toHaveLength(1);
     await a.click("Confirm retry");
@@ -1885,6 +1955,29 @@ it("refuses a stale facilitator pane reopening voting after a newer stage", asyn
     expect(workshop.log).toHaveLength(writes);
     expect(member.button("Vote for: Keep release notes")).toBeFalsy();
   } finally { workshop.release(asha.id); }
+});
+
+it("does not share the workshop title from a form submitted after Close", async () => {
+  const net = relay();
+  const a = await join(net, "admin", asha);
+  const b = await join(net, "member", ben);
+  const workshop = net.room(WORKSHOP_ROOM);
+  const title = "A workshop that is not ready to share";
+  await a.type(".wk-form input", title);
+  const form = must(a.host.querySelector(".wk-form"), "workshop start form");
+  await act(() => {
+    must(a.button("Close workshop")).click();
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(workshop.log).toHaveLength(0);
+  expect(b.text()).not.toContain(title);
+
+  await act(() => render(null, a.host));
+  const reopened = await mountWorkshop(a.room, a.kv, asha);
+  await reopened.type(".wk-form input", title);
+  await reopened.click("Start workshop");
+  await vi.waitFor(() => expect(b.text()).toContain(title));
+  expect(workshop.log).toHaveLength(1);
 });
 
 it("keeps an offline workshop title private until a fresh start", async () => {

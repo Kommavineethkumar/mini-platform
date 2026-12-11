@@ -1,3 +1,4 @@
+use crate::agentcmd::{self, AskOpts, Outcome};
 use crate::{error_text, print_json, Client};
 use anyhow::{bail, Context, Result};
 use lexopt::prelude::*;
@@ -5,29 +6,15 @@ use serde_json::{json, Value};
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::PathBuf;
 
-fn invoke(client: &Client, action: &str, input: Value, wait: bool) -> Result<Value> {
-    let (status, result) = client.send(
-        "POST",
-        "/api/v1/actions/invoke",
-        Some(&json!({
-            "action": action, "input": input, "waitMs": if wait { 600_000 } else { 0 }
-        })),
-    )?;
-    match (status, result["status"].as_str()) {
-        (200, Some("ok")) => Ok(result["output"].clone()),
-        (_, Some("pending")) => Ok(result),
-        _ => bail!("{}", error_text(&result)),
-    }
-}
-
+/// Runs one shortcut. A call the person still has to decide comes back as `Outcome::Pending`; this never exits, so
+/// the REPL keeps its session.
 fn execute(
     client: &Client,
     name: &str,
     args: &[String],
     tab: Option<&str>,
     limit: Option<usize>,
-    wait: bool,
-) -> Result<Value> {
+) -> Result<Outcome> {
     let mut input = json!({});
     if let Some(tab) = tab {
         input["tabId"] = json!(tab);
@@ -63,13 +50,18 @@ fn execute(
             "browser.press.v1"
         }
         "ask" => {
-            if args.is_empty() {
-                bail!("ask requires a prompt");
-            }
-            input["prompt"] = json!(args.join(" "));
+            input = agentcmd::ask_input(&AskOpts {
+                prompt: args.join(" "),
+                ..Default::default()
+            })?;
             "agent.ask.v1"
         }
-        "chats" => "agent.conversations.list.v1",
+        "chats" => {
+            if let Some(limit) = limit {
+                input["limit"] = json!(limit);
+            }
+            "agent.conversations.list.v1"
+        }
         "runs" => "agent.runs.list.v1",
         "call" => {
             if args.is_empty() || args.len() > 2 {
@@ -80,7 +72,7 @@ fn execute(
             } else {
                 json!({})
             };
-            return invoke(client, &args[0], input, wait);
+            return agentcmd::invoke(client, &args[0], input, true);
         }
         "activity" | "requests" | "skills" => {
             let path = match name {
@@ -92,7 +84,7 @@ fn execute(
             if !(200..300).contains(&status) {
                 bail!("{}", error_text(&result));
             }
-            return Ok(result);
+            return Ok(Outcome::Done(result));
         }
         _ => bail!("unknown command: {name}"),
     };
@@ -103,7 +95,7 @@ fn execute(
     {
         bail!("{name} takes no arguments");
     }
-    invoke(client, action, input, wait)
+    agentcmd::invoke(client, action, input, true)
 }
 
 fn display(value: &Value, json_output: bool) {
@@ -119,26 +111,20 @@ fn display(value: &Value, json_output: bool) {
     print_json(value);
 }
 
+/// One-shot `mini open|tabs|snapshot|click|text|chats|activity`. A held call exits 2 (`agentcmd::finish`).
+/// (`mini skills` is `guides::run`; the REPL still lists skills through `execute`.)
 pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
-    let (mut profile, mut tab, mut limit) = (None, None, None);
-    let (mut json_output, mut wait) = (false, true);
+    let (mut profile, mut as_agent, mut tab, mut limit) = (None, None, None, None);
+    let mut json_output = false;
     let mut args = Vec::new();
     while let Some(arg) = p.next()? {
         match arg {
             Long("profile") => profile = Some(PathBuf::from(p.value()?)),
-            Long("json")
-                if matches!(
-                    name,
-                    "tabs"
-                        | "snapshot"
-                        | "ask"
-                        | "chats"
-                        | "runs"
-                        | "activity"
-                        | "requests"
-                        | "skills"
-                ) =>
-            {
+            // `activity` is the person's route: the host answers 403 to an external agent.
+            Long("as-agent") if name != "activity" => {
+                as_agent = Some(agentcmd::agent_name(&mut p)?)
+            }
+            Long("json") if matches!(name, "tabs" | "snapshot" | "chats" | "activity") => {
                 json_output = true
             }
             Long("tab") if matches!(name, "snapshot" | "click" | "text") => {
@@ -147,16 +133,15 @@ pub fn run(name: &str, mut p: lexopt::Parser) -> Result<()> {
             Long("limit") if name == "activity" => {
                 limit = Some(p.value()?.parse().context("--limit requires a number")?)
             }
-            Long("no-wait") if name == "ask" => wait = false,
+            Long("limit") if name == "chats" => limit = Some(agentcmd::list_limit(&mut p)?),
             Value(v) => args.push(v.string()?),
             other => return Err(other.unexpected().into()),
         }
     }
-    let client = Client::from_profile(profile)?;
-    display(
-        &execute(&client, name, &args, tab.as_deref(), limit, wait)?,
-        json_output,
-    );
+    let mut client = Client::from_profile(profile)?;
+    client.as_agent = as_agent;
+    let outcome = execute(&client, name, &args, tab.as_deref(), limit)?;
+    display(&agentcmd::finish(outcome, json_output), json_output);
     Ok(())
 }
 
@@ -172,6 +157,7 @@ pub fn repl(mut p: lexopt::Parser) -> Result<()> {
     let stdin = io::stdin();
     let interactive = stdin.is_terminal();
     let mut lines = stdin.lock().lines();
+    let mut held = false;
     loop {
         if interactive {
             print!("mini> ");
@@ -211,11 +197,24 @@ pub fn repl(mut p: lexopt::Parser) -> Result<()> {
                 None,
             ),
         };
-        match execute(&client, name, &args, tab, None, true) {
-            Ok(v) => display(&v, false),
+        match execute(&client, name, &args, tab, None) {
+            Ok(Outcome::Done(v)) => display(&v, false),
+            // Never `agentcmd::finish` here: exiting would end the person's session on the first held call.
+            Ok(Outcome::Pending(request)) => {
+                eprintln!("{}", agentcmd::pending_line(&request));
+                if !interactive {
+                    held = true;
+                    break;
+                }
+            }
             Err(e) if interactive => eprintln!("mini: {e:#}"),
             Err(e) => return Err(e),
         }
+    }
+    if held {
+        // A script stops at the first held call, as it stops at the first error.
+        io::stdout().flush()?;
+        std::process::exit(2);
     }
     Ok(())
 }

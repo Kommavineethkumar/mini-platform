@@ -176,3 +176,67 @@ it("a link followed in a pinned PDF names its row in open.url; an unpinned one n
   await follow("https://other.example/");
   expect(fx.sent.at(-1)).toEqual({ intent: "open.url", data: { url: "https://other.example/" } });
 });
+
+it("cannot copy a citation from a dismissed More menu and copies once after reopening", async () => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  const oldClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  const writeText = vi.fn(async (_text: string) => {});
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  try {
+    await more();
+    const old = must(item("Copy citation"));
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      old.click();
+    });
+    expect(writeText).not.toHaveBeenCalled();
+    await more();
+    const current = must(item("Copy citation"));
+    await act(() => { old.click(); current.click(); current.click(); });
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0]?.[0]).toContain("paper");
+  } finally {
+    if (oldClipboard) Object.defineProperty(navigator, "clipboard", oldClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+it.each([
+  ["Ask the Agent", "ask.agent"],
+  ["to Notes", "create.note"],
+])("sends nothing from a dismissed Reader handoff (%s)", async (label, intent) => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  await more();
+  const old = must(item(label));
+  await act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    old.click();
+  });
+  expect(fx.sent).toHaveLength(0);
+
+  await more();
+  const current = must(item(label));
+  await act(() => { old.click(); current.click(); current.click(); });
+  expect(fx.sent).toHaveLength(1);
+  expect(fx.sent[0]?.intent).toBe(intent);
+  expect(JSON.stringify(fx.sent[0]?.data)).toContain("paper");
+});
+
+it.each(["Escape", "PDF switch"])("keeps the current PDF open after a stale Close action (%s)", async change => {
+  await open(`${WORKSPACE}/papers/paper.pdf`);
+  await more();
+  const old = must(item("Close PDF"));
+  if (change === "Escape") {
+    await act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      old.click();
+    });
+  } else {
+    await open(`${WORKSPACE}/other.pdf`);
+    await act(() => old.click());
+  }
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("ready");
+
+  await press("Close PDF");
+  expect(host.querySelector(".reader")?.getAttribute("data-status")).toBe("idle");
+});

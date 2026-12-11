@@ -6,7 +6,7 @@ import { createCollabRoom, type CollabHost } from "@mini/sdk";
 import { personalCollabScope } from "@mini/types";
 import { boardOf, copyOps, copyTitle, fingerprint, makeCanvasDuplicate, newBoardName, COPY_PREFIX, type DuplicateDeps } from "../src/duplicate";
 import { readRoom, type CanvasRoom, type Coords } from "../src/collab";
-import { validShape, type Shape, type ShapeId } from "../src/model";
+import { validShape, type BoxShape as Shape, type ShapeId } from "../src/model";
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {

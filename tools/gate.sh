@@ -3,7 +3,7 @@
 #
 #   tools/gate.sh [--fast] [--e2e --binary <path>]
 #
-#   --fast           check-case, typecheck, lint (Biome + clippy ratchet), lint-style, JS tests, cargo test
+#   --fast           check-case, check-look-adoption, typecheck, lint (Biome + clippy ratchet), lint-style, JS tests, cargo test
 #   (default)        --fast plus the apps' browser suites (`pnpm test:browser`: needs Chrome at
 #                    CHROME_PATH or CHROME, MISSING without it), pnpm build, cargo build,
 #                    cargo deny check bans licenses sources
@@ -119,6 +119,8 @@ if [ -n "${GATE_STEPS_OVERRIDE:-}" ]; then
   steps="$GATE_STEPS_OVERRIDE$nl"
 else
   add check-case "node tools/check-case.mjs"
+  # The no-history mode: the full mode needs the merge-base, which a shallow clone does not have (tools/check-look-adoption.mjs).
+  add check-look-adoption "node tools/check-look-adoption.mjs --structure"
   add typecheck "pnpm typecheck"
   add lint "pnpm lint"
   add lint-style "pnpm lint:style"

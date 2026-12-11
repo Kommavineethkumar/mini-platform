@@ -56,6 +56,8 @@ pub(crate) struct Inner {
     pub review_provider: std::sync::RwLock<Option<Arc<dyn crate::service::external_review::ReviewProvider>>>,
     /// The organisation knowledge repositories: one sync job per organisation at a time.
     pub knowledge: Arc<crate::knowledge::jobs::Jobs>,
+    /// Webhook inboxes: their bounds, and which have a drain waiting (`/me/webhook-inboxes`, `/hooks/{key}`).
+    pub webhook_inbox: crate::service::webhook_inbox::Hub,
 }
 
 impl PortalState {
@@ -63,6 +65,11 @@ impl PortalState {
     /// this for small, fast limits; operators use `MINI_PORTAL_RATE_LIMIT=off` / `MINI_PORTAL_TRUST_PROXY=1`.
     pub fn set_rate_limits(&self, limits: RateLimits) {
         self.inner.limiter.set_limits(limits);
+    }
+
+    /// Replaces the bounds of webhook inboxes (`service::webhook_inbox::Limits`). Tests use this for small ones.
+    pub fn set_webhook_inbox_limits(&self, limits: crate::service::webhook_inbox::Limits) {
+        self.inner.webhook_inbox.set_limits(limits);
     }
 
     /// The portal's default for whether colleagues see and assign each other's bots (`service::bots::shared`), for every org
@@ -108,6 +115,7 @@ impl PortalState {
             gateway_admission: Default::default(),
             review_provider: Default::default(),
             knowledge: Arc::new(crate::knowledge::jobs::Jobs::new(knowledge_root)),
+            webhook_inbox: Default::default(),
         };
         Self {
             store,
@@ -973,6 +981,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(project_access_request::routes())
         .merge(p32_document_review::routes())
         .merge(knowledge::routes())
+        .merge(webhook_inbox::routes(&state))
         .merge(crate::federation::share::api())
         .merge(crate::federation::partner_orders::api())
         .fallback(not_found);
@@ -5650,6 +5659,7 @@ async fn step_deliverable(
 mod knowledge;
 mod p32_document_review;
 mod p34_check_digests;
+mod webhook_inbox;
 mod workspace_access;
 mod project_access_request;
 mod p59_blocked_escalation;

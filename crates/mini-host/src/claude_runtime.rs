@@ -1,7 +1,7 @@
 //! Claude Code's stream JSON transport, including its optional account usage control request.
 //! In a turn Claude Code keeps its own tools. It asks over this transport before it uses one, the person
 //! is asked, and their answer is sent back. Its tool calls are passed on for the run to show.
-use crate::acp_registration::{parse_timestamp, Status, Window};
+use crate::acp_registration::Status;
 use crate::acp_turn::{
     activity, clip, done, send, usage, Asker, Heard, Permission, PermissionAsk,
     ACTIVITY_LABEL_CHARS, ACTIVITY_TEXT_CHARS,
@@ -94,28 +94,7 @@ pub(crate) async fn inspect(
         .await
         .ok()
         .and_then(Result::ok)
-        .and_then(|response| {
-            let limits = response["rate_limits"].as_object()?;
-            Some(
-                [
-                    ("five_hour", "Session", 300),
-                    ("seven_day", "Weekly", 10_080),
-                    ("seven_day_opus", "Weekly Opus", 10_080),
-                    ("seven_day_sonnet", "Weekly Sonnet", 10_080),
-                ]
-                .into_iter()
-                .filter_map(|(key, label, duration)| {
-                    let window = limits.get(key)?;
-                    Some(Window {
-                        label: Some(label.into()),
-                        used_percent: window["utilization"].as_f64()?.clamp(0., 100.),
-                        resets_at: parse_timestamp(&window["resets_at"]),
-                        duration_minutes: Some(duration),
-                    })
-                })
-                .collect(),
-            )
-        });
+        .and_then(|response| crate::provider_quota::claude(&response));
     Ok(Status {
         auth_methods_offered: true,
         models,

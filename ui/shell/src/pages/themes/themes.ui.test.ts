@@ -52,7 +52,7 @@ describe("the list", () => {
   it("starts with Mini, then the packs that ship with Mini", () => {
     page();
     expect(names()).toEqual(["Mini", ...BUILTIN_PACKS.map((p) => p.name)]);
-    expect(names()).toHaveLength(10);
+    expect(names()).toHaveLength(11);
   });
 
   it("opens on the pack in use", () => {

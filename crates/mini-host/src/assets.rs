@@ -24,14 +24,11 @@ struct ShellFile {
     len: usize,
     gzip: bool,
     stored: &'static [u8],
+    /// Starts empty in the table build.rs writes; see `plain()`.
     plain: OnceLock<Option<Box<[u8]>>>,
 }
 
 impl ShellFile {
-    const fn new(path: &'static str, etag: &'static str, len: usize, gzip: bool, stored: &'static [u8]) -> Self {
-        ShellFile { path, etag, len, gzip, stored, plain: OnceLock::new() }
-    }
-
     /// The file's own bytes: the stored ones, or the stored gzip decoded on first use and kept. `None` only if the
     /// stored gzip does not decode, which `tests::every_embedded_shell_file_decodes_to_the_shell_build` rules out.
     fn plain(&'static self) -> Option<&'static [u8]> {

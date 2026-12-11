@@ -84,10 +84,12 @@ import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
+import { buildPrintout } from "./core/run-health-printout";
 import { createWorkerPlatform } from "./platform/worker";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
 import { mailThreadChat, mailThreadId, syncThreadSettings, updateBotMail } from "./core/mail";
+import { PRECHECK_RESERVE_MS, readPrechecks, recordPrecheck, runPrecheck } from "./core/bot-precheck";
 import { declinedRuns, finishQueuedRun, heartbeatMarkKey, markWindow, queuedFiring, queueScheduledRun, recordDeclinedRun, requestQueuedStart, scheduledAdmission, scheduledRunId, scheduledRuns, scheduleMarkKey, type ScheduledRun } from "./core/schedule-queue";
 import { botScheduleId, syncBotSchedules, type ScheduleCap } from "./core/bot-schedules";
 import { desiredWakeSchedules, isWakeTriggerId, markWakeFired, readAllWakes, readBotWakes, removeBotWake, wakeWindowFits, withWakeTrigger, type BotWake } from "./core/bot-wakes";
@@ -988,7 +990,8 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
   const payload = parseTriggerPayload(input.payload);
   if (!payload.ok) throw invalid(payload.error);
   const dryRun = input.dryRun === true;
-  const kv = createWorkerPlatform(ctx).store;
+  const platform = createWorkerPlatform(ctx);
+  const kv = platform.store;
   const store = new AgentStore(kv);
   const conv = await store.getConversation(conversationId);
   const actor = ctx.actor as { kind?: string; appId?: string } | undefined;
@@ -1085,6 +1088,24 @@ async function fireBotTrigger(input: BotTriggerInput, ctx: WorkerCtx, o: { repla
       await recordDeclinedRun(kv, { id, botId: conversationId, source: scheduleFire ? "schedule" : "app", triggerId: trigger?.id ?? "", label, scheduledAt: at, ...(callerApp && caller?.startsWith("app:") ? { app: callerApp } : {}) }, now).catch(() => undefined);
     }
     return withAliases({ ...tagged, reason: "not_accepted" });
+  }
+  // A check the owner set on this schedule in Bot Studio (core/bot-precheck.ts): Mini's host delivering a window runs it
+  // first. Anything but exit 0 ends the firing here, before the owner's queue, the idempotency claim, a run-limit token or a
+  // model call. The window is settled, so the host delivering it again is a duplicate.
+  if (window && scheduleFire && trigger) {
+    const check = (await readPrechecks(kv, conversationId))[trigger.id];
+    if (check) {
+      // the worker platform always has a deadline (with its old-host fallback, platform/worker.ts); with none there is no time
+      const r = await runPrecheck(platform.runHookCommand, check, { budgetMs: (platform.deadlineAt ?? 0) - Date.now() - PRECHECK_RESERVE_MS, rules: conv.permissionRules });
+      await recordPrecheck(kv, conversationId, trigger.id, check, r, window.scheduledAt, Date.now(), (conv.botTriggers ?? []).map((t) => t.id))
+        .catch((e) => ctx.log("could not record the schedule's check", conversationId, errMessage(e)));
+      if (r.outcome !== "run") {
+        // the command's own output stays in the bot's storage (Bot Studio shows it); it is not copied to the host log
+        if (r.outcome === "failed") ctx.log("a schedule's check failed; the bot did not run", conversationId, trigger.id, r.timedOut ? "timed out" : `exit ${r.code ?? "none"}`);
+        await markWindow(kv, window.mark, window.scheduledAt);
+        return withAliases({ ...tagged, reason: r.outcome === "nothing" ? "precheck_nothing" : "precheck_failed" });
+      }
+    }
   }
   // what the rules say waits for the owner: kept on this device for their Start (the Work page), once per firing (a
   // schedule's trigger and due time, an app's idempotency key), never on the portal
@@ -2558,6 +2579,12 @@ export default {
   async "agent.runs.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {
     const store = new AgentStore(createWorkerPlatform(ctx).store);
     return { runs: (await store.listRuns()).slice(0, clampInt(input?.limit, 1, 200, 50)) };
+  },
+
+  // sideEffect "none" although backfill writes stamps: those are the app's own derived, text-free, idempotent records; nothing the person made changes.
+  async "agent.health.printout.v1"(input: { limit?: number }, ctx: WorkerCtx) {
+    const p = createWorkerPlatform(ctx);
+    return buildPrintout(new AgentStore(p.store), p.store, { limit: clampInt(input?.limit, 1, 200, 200) });
   },
 
   async "agent.widget.runs.v1"(input: { limit?: number }, ctx: WorkerCtx) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  closePane, cycle, dividers, equalize, moveTab, neighbor, pane, panes, readTabs, reconcile, rects, remove, replace, restoreTabs, setRatio, split, tabOf, type Tab,
+  closePane, cycle, dividers, equalize, keepPlaces, moveTab, neighbor, pane, panes, readPlaces, readTabs, reconcile, rects, remove, replace, restoreTabs, setRatio, split, tabOf, type Tab,
 } from "../src/layout";
 
 describe("split panes", () => {
@@ -89,3 +89,55 @@ describe("tabs", () => {
     expect(readTabs("nope")).toEqual([]);
   });
 });
+
+describe("places", () => {
+  it("readPlaces drops malformed entries and over-long values", () => {
+    const long = (n: number) => "x".repeat(n);
+    expect(readPlaces({
+      a: { cwd: "/work/a", name: "build" },
+      b: { cwd: "/work/b" },
+      c: { cwd: "/work/c", name: 7 }, // a bad name is dropped, the folder kept
+      d: { cwd: "/work/d", name: long(200) },
+      e: { cwd: "/work/e", name: "" },
+      f: { cwd: "/work/f", extra: true },
+      noCwd: { name: "x" },
+      emptyCwd: { cwd: "" },
+      longCwd: { cwd: long(4096) },
+      numCwd: { cwd: 12 },
+      nul: null,
+      str: "/work",
+      arr: ["/work"],
+      [long(200)]: { cwd: "/work/key" },
+    })).toEqual({ a: { cwd: "/work/a", name: "build" }, b: { cwd: "/work/b" }, c: { cwd: "/work/c" }, d: { cwd: "/work/d" }, e: { cwd: "/work/e" }, f: { cwd: "/work/f" } });
+    expect(readPlaces({ k: { cwd: long(4095), name: long(199) } })).toEqual({ k: { cwd: long(4095), name: long(199) } });
+    for (const junk of [undefined, null, "nope", 3, [{ cwd: "/x" }]]) expect(readPlaces(junk)).toEqual({});
+  });
+
+  it("keepPlaces refreshes listed sessions, keeps remembered entries for panes whose session is gone, and drops entries for panes no longer in any tab", () => {
+    const prev = { live: { cwd: "/old", name: "old name" }, gone: { cwd: "/was/here", name: "server" }, closed: { cwd: "/closed" } };
+    const sessions = [{ id: "live", cwd: "/now", customName: null }, { id: "fresh", cwd: "/fresh", customName: "db" }, { id: "untabbed", cwd: "/elsewhere" }];
+    expect(keepPlaces(prev, sessions, ["live", "gone", "fresh"])).toEqual({
+      live: { cwd: "/now" }, // the folder moved and the name was cleared
+      gone: { cwd: "/was/here", name: "server" },
+      fresh: { cwd: "/fresh", name: "db" },
+    });
+    // Nothing changed: the same value, in pane order, so a JSON compare sees no difference.
+    const kept = keepPlaces(prev, sessions, ["live", "gone", "fresh"]);
+    expect(JSON.stringify(keepPlaces(kept, sessions, ["live", "gone", "fresh", "live"]))).toBe(JSON.stringify(kept));
+    expect(keepPlaces(prev, [], [])).toEqual({});
+  });
+
+  it("keepPlaces keeps the remembered folder for a listed session that reports none", () => {
+    const prev = { a: { cwd: "/kept", name: "n" } };
+    expect(keepPlaces(prev, [{ id: "a" }, { id: "b", cwd: "" }], ["a", "b"])).toEqual({ a: { cwd: "/kept", name: "n" } });
+    // A pane id that is also a property every object has is not mistaken for a remembered place.
+    expect(keepPlaces({}, [], ["constructor", "toString"])).toEqual({});
+    const read = readPlaces(JSON.parse('{"__proto__":{"cwd":"/x"},"ok":{"cwd":"/y"}}'));
+    expect(Object.keys(read)).toEqual(["ok"]);
+    expect(Object.getPrototypeOf(read)).toBe(Object.prototype);
+    const kept = keepPlaces({}, [{ id: "__proto__", cwd: "/x" }], ["__proto__"]);
+    expect(Object.keys(kept)).toEqual([]);
+    expect(Object.getPrototypeOf(kept)).toBe(Object.prototype);
+  });
+});
+

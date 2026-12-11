@@ -259,6 +259,10 @@ export class LiveSession {
   private searchReady: Promise<SearchAddon | null> | null = null;
   private findGeneration = 0;
   private offs: (() => void)[] = [];
+  /** Stream position handed to xterm so far (`null`: nothing yet, or the host gives no positions). It belongs to the session, not to a link. */
+  private at: number | null = null;
+  /** Where a replacement link should ask the host to continue from. */
+  get resumeAt(): number | null { return this.at; }
   /** Listeners on the current link only; replaced when the session reattaches. */
   private connOffs: (() => void)[] = [];
   private reconnector: Reconnector | null = null;
@@ -687,7 +691,10 @@ export class LiveSession {
     }
   }
 
-  /** Swap in a new link to the same session. The host replays scrollback on it; the screen is replaced by the replay. */
+  /**
+   * Swap in a new link to the same session. A host with stream positions sends only what followed `resumeAt` and the
+   * screen is kept; otherwise it replays the scrollback and the screen is replaced by the replay.
+   */
   reattach(link: PtyLink): void {
     const old = this.conn;
     this.wire(link, true);
@@ -713,13 +720,23 @@ export class LiveSession {
     }
     // xterm queues writes and parses them in time slices; the callback fires once a chunk is parsed, which is when the
     // host may send more (conn.processed → ack). Nothing else runs per chunk.
-    this.connOffs.push(conn.onData((bytes) => {
-      // Only once the replay really arrives is the old screen dropped, so a person keeps it while disconnected.
-      if (replay) { replay = false; this.term.reset(); this.search?.clearDecorations(); }
+    this.connOffs.push(conn.onData((bytes, info) => {
+      // Only once a replay really arrives is the old screen dropped, so a person keeps it while disconnected. A host
+      // without positions replays everything on a new link; one with positions says when a chunk is a snapshot, and
+      // that replaces the screen only if this session has already shown output.
+      const wipe = info.end === null ? replay : info.fresh && this.at !== null;
+      replay = false;
+      if (wipe) { this.term.reset(); this.search?.clearDecorations(); }
       fresh = false;
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
       if (this.settling?.link === conn && this.settling.grace !== null) { clearTimeout(this.settling.grace); this.settling.grace = null; }
-      this.term.write(bytes, () => { conn.processed(bytes.length); this.settle(conn); });
+      // A continuation that starts before the position the screen reached repeats bytes already written: skip them.
+      // The whole chunk is still acknowledged, so the host's count of what this link has processed stays right.
+      const repeated = info.end !== null && !info.fresh && this.at !== null ? Math.max(0, this.at - (info.end - bytes.length)) : 0;
+      const done = () => { conn.processed(bytes.length); this.settle(conn); };
+      if (repeated >= bytes.length) { done(); return; }
+      this.at = info.end;
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, done);
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
