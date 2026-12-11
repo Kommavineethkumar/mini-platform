@@ -95,9 +95,12 @@ export function planDevice(state: DeviceAlertState | undefined, n: number, now: 
   return { next: { v: 1, sent: [...sent, now], suppressed: 0 }, allowed: true, count: n + held };
 }
 
+// The host takes a title of at most 80 characters (counted as code points) with no control character, and refuses the whole activity otherwise. So the clip counts
+// code points (never half an emoji, which is not valid JSON text) and drops the control characters (NUL, DEL, C1) that whitespace folding leaves.
 const clip = (title: string): string | undefined => {
-  const t = title.replace(/\s+/g, " ").trim();
-  return t === "" ? undefined : t.length > THRESHOLDS.alertTitleChars ? `${t.slice(0, THRESHOLDS.alertTitleChars - 1)}…` : t;
+  const t = title.replace(/\s+/g, " ").replace(/\p{Cc}/gu, "").trim();
+  const chars = Array.from(t);
+  return t === "" ? undefined : chars.length > THRESHOLDS.alertTitleChars ? `${chars.slice(0, THRESHOLDS.alertTitleChars - 1).join("").trimEnd()}…` : t;
 };
 /** Closed templates. The only free text is the bot's own title, clipped; never a run's text, an error or a reason. `extra`: alerts held back earlier. */
 export function alertText(candidates: readonly AlertCandidate[], extra = 0): string {

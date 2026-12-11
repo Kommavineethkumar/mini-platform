@@ -214,6 +214,20 @@ describe("alertText", () => {
     expect(text.length).toBeLessThanOrEqual(80);
     expect(alertText([c("run_failed", " My \n\t bot  ")])).toBe("A run of My bot failed.");
   });
+  it("is always text the host accepts: never half a character, never a control character, at most 80 characters as the host counts them", () => {
+    const hostOk = (t: string) => Array.from(t).length <= 80 && !/\p{Cc}/u.test(t) && t.isWellFormed();
+    // A clip that lands inside an emoji must not leave a lone surrogate (it is not valid JSON text, and the host rejects the whole activity).
+    for (const lead of [37, 38, 39, 40, 41]) {
+      const text = alertText([c("circuit_opened", `${"a".repeat(lead)}${"😀".repeat(10)}`)]);
+      expect(hostOk(text)).toBe(true);
+      expect(text).toMatch(/ stopped itself after repeated failures\.$/);
+    }
+    // Control characters other than whitespace (NUL, DEL, C1) are not carried into the text.
+    const dirty = alertText([c("run_failed", "Sc\u0000ou\u007ft\u0085\u009f")]);
+    expect(dirty).toBe("A run of Scout failed.");
+    expect(hostOk(dirty)).toBe(true);
+    expect(alertText([c("circuit_opened", "\u0000\u007f")])).toBe("A bot stopped itself after repeated failures.");
+  });
   it("falls back to a neutral name for an empty title", () => {
     expect(alertText([c("circuit_opened", "  \n ")])).toBe("A bot stopped itself after repeated failures.");
     expect(alertText([c("dead_letter", "")])).toBe("A bot has a failed run waiting for a retry.");
