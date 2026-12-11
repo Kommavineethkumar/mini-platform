@@ -34,7 +34,7 @@ import { simulateDryRunTool } from "./permissions";
 import { OUTPUT_REF, readOutputForModel, readStepOutput, inheritedSpillNote, repeatedSpillNote, spillHeader, spillOutput } from "./output-spill";
 import { isProjectInstructionPath, loadProjectInstructions, projectTokens } from "./project-context";
 import { instructionsCustomsNote, walledInstructions } from "./customs-instructions";
-import { UNKNOWN_PANES_ROOM, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, wallPanesOutput } from "./customs-panes";
+import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -2790,6 +2790,26 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     // whose schema takes one and that the model left blank.
     if (opts.tzOffsetMinutes !== undefined && takesTz(action) && isPlain(scoped) && (scoped as Record<string, unknown>).tzOffsetMinutes === undefined) {
       scoped = { ...(scoped as Record<string, unknown>), tzOffsetMinutes: opts.tzOffsetMinutes };
+    }
+    // Customs (labs), round forty-five: the Browser call again, now with the run's own tab filled in. A call whose run tab
+    // the person moved into another Room is stopped; one that names no tab opens the run's own or is not sent, so the
+    // agent's latest tab in another Room is never read or acted on. No Room: never.
+    if (runRoom && !simulated && !reattach && paneApp(action) === PANES_BROWSER) {
+      const check = scopedTabCheck(await readPaneRooms(p.store), action, scoped, runRoom);
+      if (check && "input" in check) scoped = check.input;
+      else if (check) {
+        step.status = "ok";
+        step.title = "Kept at the border";
+        step.summary = "Kept at the border";
+        step.input = {};
+        step.endedAt = now();
+        if ("stop" in check && check.stop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(check.stop))) {
+          customsShown.add(stopKey(check.stop));
+          step.customs = check.stop;
+        }
+        await saveRun();
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${"stop" in check ? panesCustomsNote(check.stop, { refused: true }) : noTabCustomsNote()}` };
+      }
     }
     // A file this action writes: is something there already, and what does it say? (If we cannot tell, it counts as
     // existing and is never deleted.) The same read gives the text the write's diff and the checkpoint start from.

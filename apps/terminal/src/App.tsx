@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton,
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
+import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -101,11 +102,17 @@ export function App() {
   // only flip `hasSelection` when empty <-> non-empty changes.
   const selectionRef = useRef("");
   const [hasSelection, setHasSelection] = useState(false);
+  // Copy as call (callOpen.ts): a selection that is one `mini call` line can be opened in Mini's bar, shown and not run.
+  const [selCall, setSelCall] = useState<OpenLine | null>(null);
+  const copyCall = useCopyCall();
   const updateSelection = useCallback((text: string) => {
     selectionRef.current = text;
     const nonEmpty = text.trim().length > 0;
     setHasSelection((prev) => (prev === nonEmpty ? prev : nonEmpty));
+    const call = nonEmpty ? callLineIn(text) : null;
+    setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
+  useEffect(() => watchCopyCall(mini), []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
@@ -1028,6 +1035,14 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
+  const openSelectedCall = () => {
+    setMenu(null);
+    const o = selCall;
+    if (!o) return;
+    if (!openInBar(o)) { mini.ui.toastError("Mini could not open the bar. Copy the line and paste it there."); return; }
+    const note = openedNote(o);
+    if (note) mini.ui.toast(note);
+  };
   const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) (await copyToClipboard(t)) ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
@@ -1072,6 +1087,7 @@ export function App() {
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!hasSelection} color={hasSelection ? "var(--agent)" : undefined} />
+      {copyCall && selCall && <IconButton icon="term" label="Open the selected mini call line in Mini's bar. Nothing runs until you confirm there." onClick={openSelectedCall} />}
       <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
@@ -1279,6 +1295,7 @@ export function App() {
           <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
           <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
           {selectionRef.current.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}>Save selection as snippet…</MenuItem>}
+          {copyCall && selCall && <MenuItem icon="term" onClick={openSelectedCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
           <MenuSep />
           <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>

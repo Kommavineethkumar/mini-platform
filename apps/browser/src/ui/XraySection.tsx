@@ -13,13 +13,14 @@
 // every site can be let through on this one ("Let through here", BRW-20 per-site toggle), on a press, and cut here again.
 // Sites Mini's list knows as ads, analytics, session recording or marketing are gathered in one line, "Cut these 3"
 // (core/xrayTrackers.ts): one press cuts them on this site, Which lists them first, and Undo lifts exactly that press.
+// "Cut everywhere" beside it cuts the same sites on every site in one press (BRW-20 content blocking), Undo the same way.
 import { useEffect, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type StoredResult } from "../webview";
 import { ownerDetail, ownerNote, ownerOf, ownersLine, ownersOf, type OwnerRow } from "../core/xrayOwners";
-import { trackersButton, trackersDone, trackersLine, trackersOf, trackersTitle } from "../core/xrayTrackers";
-import { cuts, cutsForPage, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setLetThrough, setPaused } from "../xrayCuts";
+import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhere, trackersEverywhereTitle, trackersLine, trackersNote, trackersOf, trackersTitle } from "../core/xrayTrackers";
+import { cuts, cutsForPage, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setEverywhere, setEverywhereSites, setLetThrough, setPaused } from "../xrayCuts";
 
 /** Rows shown before "Show all". */
 export const XRAY_FIRST = 5;
@@ -67,7 +68,7 @@ export function XraySection({ wvId }: { wvId: string }) {
       {failed && <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{failed}</div>}
       {x && <div style={{ fontSize: "var(--fs-sm)" }}>{xraySummary(x)}</div>}
       {grouped && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{grouped}</div>}
-      {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
+      {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} everywhere={cutAll} isPrivate={isPrivate} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onEverywhere={(sites, on) => setEverywhereSites(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
@@ -139,20 +140,22 @@ function OwnerItem({ row, page, cut, onCut }: { row: OwnerRow; page: string; cut
   );
 }
 
-/** Known trackers in one line: "Mini knows 3 of these sites as ads and analytics." with Which and "Cut these 3". The press
- *  cuts them on this site only, like each row's Cut; Undo then lifts the ones that press cut and this site still cuts. */
-function TrackersPart({ x, page, here, cut, letThrough, onCut, onReload }: { x: Xray; page: string; here: string[]; cut: string[]; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onReload: () => void }) {
+/** Known trackers in one line: "Mini knows 3 of these sites as ads and analytics." with Which, "Cut these 3" and "Cut
+ *  everywhere". The first cuts them on this site only, like each row's Cut; the second on every site, like each cut row's
+ *  Cut everywhere. Undo then lifts the ones that press cut and that still hold here, the same way. */
+function TrackersPart({ x, page, here, cut, everywhere, isPrivate, letThrough, onCut, onEverywhere, onReload }: { x: Xray; page: string; here: string[]; cut: string[]; everywhere: string[]; isPrivate: boolean; letThrough: string[]; onCut: (sites: string[], on: boolean) => void; onEverywhere: (sites: string[], on: boolean) => void; onReload: () => void }) {
   const [open, setOpen] = useState(false);
-  const [done, setDone] = useState<string[] | null>(null);
+  const [done, setDone] = useState<{ sites: string[]; everywhere: boolean } | null>(null);
   const t = trackersOf(x, page, cut, letThrough);
-  const undoable = done ? done.filter((s) => here.includes(s)) : [];
+  const undoable = done ? done.sites.filter((s) => (done.everywhere ? everywhere : here).includes(s)) : [];
   if (done && undoable.length) {
+    const back = undoable.length === 1 ? "it" : "them";
     return (
       <div class="xray-trackers" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-sm)", paddingTop: "var(--sp-1)" }}>
-        <span>{trackersDone(undoable.length, page)}</span>
+        <span>{done.everywhere ? trackersDoneEverywhere(undoable.length, isPrivate) : trackersDone(undoable.length, page)}</span>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           <Button size="sm" kind="ghost" title="Reload this page" onClick={onReload}>Reload</Button>
-          <Button size="sm" kind="ghost" title={`Let pages of ${page} load from ${undoable.length === 1 ? "it" : "them"} again`} onClick={() => { onCut(undoable, false); setDone(null); }}>Undo</Button>
+          <Button size="sm" kind="ghost" title={done.everywhere ? `Let every site load from ${back} again` : `Let pages of ${page} load from ${back} again`} onClick={() => { (done.everywhere ? onEverywhere : onCut)(undoable, false); setDone(null); }}>Undo</Button>
         </span>
       </div>
     );
@@ -164,7 +167,8 @@ function TrackersPart({ x, page, here, cut, letThrough, onCut, onReload }: { x: 
         <span style={nameStyle}>{trackersLine(t)}</span>
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
           <Button size="sm" kind="ghost" expanded={open} title="The sites this would cut" onClick={() => setOpen(!open)}>Which</Button>
-          <Button size="sm" kind="ghost" title={trackersTitle(t, page)} onClick={() => { const sites = t.sites; onCut(sites, true); setDone(sites); setOpen(false); }}>{trackersButton(t)}</Button>
+          <Button size="sm" kind="ghost" title={trackersTitle(t, page)} onClick={() => { const sites = t.sites; onCut(sites, true); setDone({ sites, everywhere: false }); setOpen(false); }}>{trackersButton(t)}</Button>
+          <Button size="sm" kind="ghost" title={trackersEverywhereTitle(t, isPrivate)} onClick={() => { const sites = t.sites; onEverywhere(sites, true); setDone({ sites, everywhere: true }); setOpen(false); }}>{TRACKERS_EVERYWHERE}</Button>
         </span>
       </div>
       {open && (
@@ -172,7 +176,7 @@ function TrackersPart({ x, page, here, cut, letThrough, onCut, onReload }: { x: 
           {t.sites.map((site) => <li key={site} style={rowStyle}><CutName site={site} /></li>)}
         </ul>
       )}
-      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{`From Mini's own list, on ${page} only. Files, fonts, video, payments and chat stay.`}</div>
+      <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{trackersNote(page)}</div>
     </div>
   );
 }
