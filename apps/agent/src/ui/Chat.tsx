@@ -29,6 +29,7 @@ import { pinChat, useThreadPlace } from "./chatPlace";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
 import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
+import { RunSummaryCard } from "./RunSummaryCard";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
@@ -939,6 +940,7 @@ export function Chat({ c }: { c: Controller }) {
                 ),
               )}
               {placeNote && <div class="note-line" role="status" data-place-note=""><span>{placeNote}</span></div>}
+              {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
             </ZoomRegion>
           )}

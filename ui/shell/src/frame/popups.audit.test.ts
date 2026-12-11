@@ -53,6 +53,7 @@ const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string 
   "frame/glide.css": { holder: "frame/Glide.tsx", matches: /useOverlayHold\("glide", !!session\)/ }, // Glide, while it is open (labs.glide)
   "frame/deskTab.css": { holder: "frame/DeskTab.tsx", matches: /occlude\("desk-tab"\)/ }, // the ghost of the next move, only while it overlaps a native page (labs.desktab)
   "frame/cueSheet.css": { holder: "frame/CueSheet.tsx", matches: /useOverlayHold\("cuesheet", open\)/ }, // the cue sheet beside its group in the sidebar (labs.cuesheet)
+  "frame/welcomeTour.css": { holder: "frame/WelcomeTour.tsx", matches: /useOverlayHold\("welcome-tour"\)/ }, // the Replay tour's card and ring (flow ONB-15) while a tour runs
   "frame/firstHint.css": { holder: "frame/FirstHint.tsx", matches: /occlude\("first-hint"\)/ }, // a first-run hint (flow ONB-22), only while no free side was left and it covers a page
   "frame/pastedPerform.css": { holder: "frame/PastedPerform.tsx", matches: /useOverlayHold\("pasted-perform"\)/ }, // the hand on its way to a pasted line's button (labs.copycall)
   "frame/native.css": { why: "the occlusion pictures themselves" },

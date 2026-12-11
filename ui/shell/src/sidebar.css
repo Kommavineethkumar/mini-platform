@@ -394,6 +394,8 @@ html.mini-vibrant.mini-macos[data-sidebar-transparency] .sidebar.sheet {
 /* ---- direct manipulation (B2): lifted row, insertion hairline, folder and pile drop targets ---- */
 .sb-item[draggable="true"] { -webkit-user-drag: element; }
 .sb-item.lifting { opacity: .45; transition: opacity var(--dur-fast) var(--ease); }
+/* A row lifted from the keyboard (Space, flow TAB-31): it stays in place, raised and ringed, while the hairline shows where it would land. */
+.sb-item.kb-lifted { background: var(--sb-sel); box-shadow: inset 0 0 0 1.5px var(--sys-accent), var(--sb-selshadow); /* style-ok: the same accent ring a drop target wears ([data-drop="into"] below) */ }
 .sb-item[data-drop="before"]::before, .sb-item[data-drop="after"]::after {
   content: ""; position: absolute; left: calc(6px + var(--l) * 16px); right: 6px; height: 2px; border-radius: 1px;
   background: var(--sys-accent); pointer-events: none; transform-origin: left center; animation: sb-hairline var(--dur-fast) var(--ease);

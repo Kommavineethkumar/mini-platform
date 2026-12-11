@@ -276,6 +276,29 @@ describe("the Tabs lens filter (TAB-14)", () => {
     expect(field().value).toBe("example.com");
   });
 
+  it("a row lifted with Space keeps the arrows and Escape for its own move (TAB-31)", async () => {
+    const { sidebarCommand } = await import("./commands");
+    act(() => render(h(Both, {}), root));
+    field().focus();
+    type("example.com");
+    button("Mail").focus();
+    key(button("Mail"), " ");
+    expect(rowOf("Mail")?.classList.contains("kb-lifted")).toBe(true);
+    key(button("Mail"), "ArrowUp");
+    // The placeholder moved; focus did not step to the row above.
+    expect(document.activeElement).toBe(button("Mail"));
+    expect(root.querySelector<HTMLElement>(".sb-item[data-drop]")).not.toBeNull();
+    key(button("Mail"), "Escape");
+    // Escape put the row back; it did not go on to the filter field.
+    expect(document.activeElement).toBe(button("Mail"));
+    expect(rowOf("Mail")?.classList.contains("kb-lifted")).toBe(false);
+    expect(root.querySelector<HTMLElement>(".sb-item[data-drop]")).toBeNull();
+    expect(sidebarCommand).not.toHaveBeenCalled();
+    // Not lifted, the lens's own keys are back.
+    key(button("Mail"), "ArrowUp");
+    expect(document.activeElement).not.toBe(button("Mail"));
+  });
+
   it("Enter in the field opens the first match; Enter on a match opens that one", async () => {
     const { sidebarCommand } = await import("./commands");
     act(() => render(h(Both, {}), root));
