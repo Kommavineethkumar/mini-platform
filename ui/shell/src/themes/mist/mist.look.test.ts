@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { contrastRatio } from "@mini/kit";
+import { blendOver, contrastRatio, parseColor, type Rgb } from "@mini/kit";
 import { LOOK_SLOTS, compileLook } from "@mini/sdk/theme-look";
 import { withBoot } from "../../frame/AppFrame";
 import { contrastPref, setAppearanceDepsForTests } from "../../state/appearance";
@@ -23,7 +23,7 @@ const SURFACES = ["ground", "raised", "raised2", "desk", "side", "wash", "field"
 const INKS = ["ink", "ink2", "muted", "faint"] as const;
 const TEXT_MIN = 4.5;
 const MARK_MIN = 3;
-const MARKS = ["tab-pill", "row-sel-ink", "row-sel-tile", "row-sel-badge", "chip-sh", "chip-glyph", "check-circle", "check-dashed", "ph-accent", "label-plain"];
+const MARKS = ["tab-pill", "row-sel-ink", "row-sel-tile", "row-sel-badge", "chip-sh", "check-circle", "check-dashed", "ph-accent", "label-plain"];
 
 /** The theme's own tokens for one mode, as `compileLook` reads them (the palette is already long hex). */
 function tokens(p: PackPalette): Record<string, string> {
@@ -36,8 +36,47 @@ function tokens(p: PackPalette): Record<string, string> {
   return t;
 }
 const ink = (p: PackPalette, k: (typeof INKS)[number]): string => p[k];
+const rgbOf = (hex: string): Rgb => {
+  const c = parseColor(hex);
+  if (!c) throw new Error(`${hex} is not a colour`);
+  return c.rgb;
+};
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 const worst = (p: PackPalette, fill: string, from: readonly (typeof INKS)[number][] = INKS): number[] => from.map((k) => contrastRatio(ink(p, k), fill));
+
+/**
+ * The chip's fill with the kit's washes over it (ui/kit/src/parts/chip.css, ui/kit/src/tokens.css): hover is --sel, press is --press
+ * over --sel. White at .085 and .075 in dark, black at .06 and .065 in light; the theme cannot set them. Written out here, not read
+ * from themePack, so a wrong constant there cannot hide a failing pair.
+ */
+const KIT_WASH: Record<PackMode, { rgb: Rgb; sel: number; press: number }> = {
+  light: { rgb: [0, 0, 0], sel: 0.06, press: 0.065 },
+  dark: { rgb: [1, 1, 1], sel: 0.085, press: 0.075 },
+};
+/** The same constants read from the kit's own tokens, so an edit to --sel or --press in tokens.css fails here and not only at parse time. */
+describe("Mist's chip washes are the kit's", () => {
+  const css = readFileSync(join(__dirname, "../../../../kit/src/tokens.css"), "utf8");
+  for (const [mode, opener] of [["light", ":root, .mini {"], ["dark", ".dark, .mini.dark {"]] as const) {
+    it(`${mode}: --sel and --press in tokens.css are KIT_WASH`, () => {
+      const at = css.indexOf(opener);
+      expect(at).toBeGreaterThanOrEqual(0);
+      const b = css.slice(at, css.indexOf("\n}", at));
+      for (const name of ["sel", "press"] as const) {
+        const m = new RegExp(`--${name}:rgba\\((\\d+),(\\d+),(\\d+),([\\d.]+)\\)`).exec(b);
+        expect(m, `--${name}`).not.toBeNull();
+        expect([Number(m?.[1]) / 255, Number(m?.[2]) / 255, Number(m?.[3]) / 255]).toEqual(KIT_WASH[mode].rgb);
+        expect(Number(m?.[4])).toBe(KIT_WASH[mode][name]);
+      }
+    });
+  }
+});
+function chipStates(mode: PackMode): [string, string][] {
+  const w = KIT_WASH[mode];
+  const paint = (under: string, a: number): string => `#${blendOver(w.rgb, a, rgbOf(under)).map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`;
+  const rest = packLook(mist, mode).c["chip-c"] as string;
+  const hovered = paint(rest, w.sel);
+  return [["hovered", hovered], ["pressed", paint(hovered, w.press)]];
+}
 
 /** The fills of the look (every `fill` slot Mist sets) other than the accent-derived tile, as compiled for an app. */
 function plainFills(mode: PackMode): [string, string][] {
@@ -83,7 +122,6 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "chip-c": "#ffffff",
       "chip-r": "999px",
       "chip-sh": "0px 0px 0px 1px #0000000f, 0px 1px 2px 0px #11111114",
-      "chip-glyph-c": "#d6393f",
       "btn-c": "#f4f4f4",
       "btn-r": "12px",
       "btn-sh": "none",
@@ -121,10 +159,9 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "tilea-sh": "inset 0px -2px 0px 0px #7ba5ee47",
       "badge-c": "#1f1f1f",
       "badge-r": "999px",
-      "chip-c": "#2e2e2e",
+      "chip-c": "#1a1a1a",
       "chip-r": "999px",
       "chip-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 2px 0px #00000014",
-      "chip-glyph-c": "#ff7a7f",
       "btn-c": "#1f1f1f",
       "btn-r": "12px",
       "btn-sh": "none",
@@ -156,7 +193,7 @@ describe("Mist: the file", () => {
   });
 
   it("has six own tokens in each mode (the limit is 24)", () => {
-    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-fill", "x-glyph", "x-lift", "x-pick", "x-shade", "x-soft"]);
+    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-chip", "x-fill", "x-lift", "x-pick", "x-shade", "x-soft"]);
   });
 
   it("draws the selected tab and row from x-pick, and hover from x-soft", () => {
@@ -198,11 +235,26 @@ describe("Mist: contrast (spec 8.1 as thresholds)", () => {
     }
   });
 
-  it("a selected row's ink keeps 4.5 on its fill, and a chip's glyph keeps 3 on its fill", () => {
+  it("a selected row's ink keeps 4.5 on its fill", () => {
     for (const mode of MODES) {
       const c = packLook(mist, mode).c;
       expect(contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string), mode).toBeGreaterThanOrEqual(TEXT_MIN);
-      expect(contrastRatio(c["chip-glyph-c"] as string, c["chip-c"] as string), mode).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+
+  it("sets no chip glyph, so a chip's icon takes the chip's ink (C16)", () => {
+    expect(JSON.stringify(raw)).not.toContain("glyph");
+    for (const mode of MODES) {
+      const look = packLook(mist, mode);
+      expect(look.c, mode).not.toHaveProperty("chip-glyph-c");
+      expect(look.m, mode).not.toContain("chip-glyph");
+    }
+  });
+
+  it("a chip keeps 4.5 for ink, ink2 and muted on its hovered and its pressed fill, in both modes (C2)", () => {
+    for (const mode of MODES) {
+      const p = mist[mode];
+      for (const [state, fill] of chipStates(mode)) for (const k of ["ink", "ink2", "muted"] as const) expect(contrastRatio(ink(p, k), fill), `${mode} chip ${state} ${k}`).toBeGreaterThanOrEqual(TEXT_MIN);
     }
   });
 
@@ -242,11 +294,13 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "tile.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "badge.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "chip.rest.fill": [18.88, 15.52, 6.29, 5.25],
+    "chip.rest.fill while hovered": [16.57, 13.62, 5.52, 4.61],
+    "chip.rest.fill while pressed": [14.30, 11.76, 4.76, 3.98],
     "button.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "group.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "tile-accent.rest.fill (worst accent)": [15.84, 13.02, 5.27, 4.40],
     "field ring (rest, hover) against the worst surface": [4.77, 5.72],
-    "row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill": [16.28, 4.65],
+    "row.selected.ink on row.selected.fill": [16.28],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.10, 1.16],
   },
   dark: {
@@ -266,12 +320,14 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "row.selected.badge-fill": [12.13, 10.29, 5.71, 4.77],
     "tile.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "badge.rest.fill": [14.72, 12.49, 6.93, 5.79],
-    "chip.rest.fill": [12.13, 10.29, 5.71, 4.77],
+    "chip.rest.fill": [15.55, 13.18, 7.32, 6.11],
+    "chip.rest.fill while hovered": [12.30, 10.43, 5.79, 4.83],
+    "chip.rest.fill while pressed": [9.70, 8.23, 4.57, 3.81],
     "button.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "group.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "tile-accent.rest.fill (worst accent)": [13.52, 11.46, 6.36, 5.31],
     "field ring (rest, hover) against the worst surface": [5.31, 6.36],
-    "row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill": [13.17, 5.39],
+    "row.selected.ink on row.selected.fill": [13.17],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.14, 1.25],
   },
 };
@@ -284,7 +340,8 @@ function measured(mode: PackMode): Record<string, number[]> {
   for (const [name, fill] of plainFills(mode)) rows[name] = worst(p, fill);
   rows["tile-accent.rest.fill (worst accent)"] = accentFillWorst(mode);
   rows["field ring (rest, hover) against the worst surface"] = [ringWorst(mode, c["field-sh"] as string), ringWorst(mode, c["field-hov-sh"] as string)];
-  rows["row.selected.ink on row.selected.fill; chip.rest.glyph on chip.rest.fill"] = [contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string), contrastRatio(c["chip-glyph-c"] as string, c["chip-c"] as string)];
+  rows["row.selected.ink on row.selected.fill"] = [contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string)];
+  for (const [state, fill] of chipStates(mode)) rows[`chip.rest.fill while ${state}`] = worst(p, fill);
   rows["row.hover.fill, row.selected.fill against side; selected against ground"] = [contrastRatio(c["row-hov-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.ground)];
   return Object.fromEntries(Object.entries(rows).map(([k, v]) => [k, v.map(round2)]));
 }
@@ -296,11 +353,11 @@ describe("Mist: the 8.1 table", () => {
 });
 
 describe("Mist: compiled output (spec 3.3)", () => {
-  it("is the 3.3 block for an app in both modes: 36 variables and 10 marks", () => {
+  it("is the 3.3 block for an app in both modes: 35 variables and 9 marks", () => {
     for (const mode of MODES) {
       const look = packLook(mist, mode);
-      expect(Object.keys(look.c), mode).toHaveLength(36);
-      expect(look.m, mode).toHaveLength(10);
+      expect(Object.keys(look.c), mode).toHaveLength(35);
+      expect(look.m, mode).toHaveLength(9);
       expect(look, mode).toEqual(EXPECTED[mode]);
     }
   });

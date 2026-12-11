@@ -15,14 +15,14 @@
         "accent": "#2f6bd0", "on-accent": "#ffffff",
         "desk": "#f4f4f4", "side": "#f9f9f9", "wash": "#f4f4f4", "raised2": "#f4f4f4", "field": "#ffffff",
         "hair": "#0000000f",
-        "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-glyph": "#d6393f", "x-shade": "#111111"
+        "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-chip": "#ffffff", "x-shade": "#111111"
       },
       "dark": {
         "ground": "#141414", "raised": "#141414", "ink": "#f2f2f2", "muted": "#a8a8a8", "faint": "#999999",
         "accent": "#7ba5ee", "on-accent": "#0b1220",
         "wash": "#1f1f1f", "field": "#141414",
         "hair": "#ffffff1a",
-        "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-glyph": "#ff7a7f", "x-shade": "#000000"
+        "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-chip": "#1a1a1a", "x-shade": "#000000"
       }
     },
     "scales": {
@@ -44,7 +44,7 @@
       "tile": { "rest": { "fill": "$x-fill", "radius": "$tile", "elevation": "none" } },
       "tile-accent": { "rest": { "fill": "$accent@8", "elevation": "$foot" } },
       "badge": { "rest": { "fill": "$x-fill", "radius": "$pill" } },
-      "chip": { "rest": { "fill": "$x-lift", "radius": "$pill", "elevation": "$chip", "glyph": "$x-glyph" } },
+      "chip": { "rest": { "fill": "$x-chip", "radius": "$pill", "elevation": "$chip" } },
       "button": { "rest": { "fill": "$x-fill", "radius": "$btn", "elevation": "none" }, "hover": { "elevation": "$lift" } },
       "check": { "rest": { "shape": "circle", "edge": "dashed" } },
       "field": { "rest": { "radius": "$field", "elevation": "$glow", "placeholder": "accent" }, "hover": { "elevation": "$glow-hov" } },
