@@ -98,6 +98,13 @@ describe("applyWorktree", () => {
     expect(host.order.some((o) => o.startsWith("merge"))).toBe(false);
   });
 
+  it("explains a merge that git refuses because the main checkout has edits of its own", async () => {
+    const refused = () => Promise.reject(Object.assign(new Error("Could not merge mini/fix-login into main: Your local changes to the following files would be overwritten by merge:"), { code: "conflict" }));
+    const { c, host, id } = await thread({ merge: refused });
+    await expect(c.applyWorktree(id, { cleanup: true })).rejects.toThrow(/uncommitted changes.*Commit or stash/);
+    expect(host.removed).toEqual([]);
+  });
+
   it("refuses a chat with no worktree", async () => {
     const { c } = await thread();
     await expect(c.applyWorktree("nope")).rejects.toThrow("no worktree");
@@ -129,13 +136,11 @@ describe("moveToWorktree", () => {
     expect(c.state.error).toContain("Wait for the run");
   });
 
-  it("removes the folder again when the chat is not saved and cannot hold it", async () => {
+  it("makes no folder at all for a chat that was never saved, and says to send a message first", async () => {
     const { c, host } = await plain();
-    const conv = c.state.conv;
-    c.set({ conv: { ...conv, id: "never-saved" } as never });
+    c.set({ conv: { ...c.state.conv, id: "never-saved" } as never });
     expect(await c.moveToWorktree()).toBe(false);
-    expect(host.removed).toHaveLength(1);
-    expect(c.state.conv?.worktree).toBeUndefined();
-    expect(c.state.error).toContain("Could not move this chat to a worktree");
+    expect(host.added).toHaveLength(0);
+    expect(c.state.error).toContain("Send a message first");
   });
 });

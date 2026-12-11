@@ -6,6 +6,12 @@ import type { Conversation, WorktreeInfo } from "./types";
 /** Branch names the agent makes start with this, so they are easy to find and clean up. */
 export const WORKTREE_PREFIX = "mini/";
 
+/** Why a chat that was never saved cannot be moved to a worktree yet: there is no stored copy to hold it. */
+export const UNSAVED_MOVE_NOTE = "Send a message first so the chat is saved; then it can move to a worktree.";
+
+/** What git says, on a merge, when the main checkout has edits of its own that the merge would overwrite. */
+export const DIRTY_MAIN_REFUSAL = /local changes to the following files would be overwritten|untracked working tree files would be overwritten|would be overwritten by merge/i;
+
 /** A branch-safe slug of a title or prompt: lower case, words joined by `-`, at most 40 characters. */
 export function branchSlug(text: string): string {
   const s = text.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");

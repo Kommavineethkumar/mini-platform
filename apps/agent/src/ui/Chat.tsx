@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { Conversation, ConversationSummary, ConvItem, Run } from "../core/types";
 import { MAIN_BRANCH_ID } from "../core/branch";
 import { folderRivals } from "../core/folder-collision";
+import { UNSAVED_MOVE_NOTE } from "../core/worktree";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { useChatZoom } from "./Zoom";
 import { botActivity } from "./bot";
@@ -529,12 +530,15 @@ function heroTagline(s: UiState): string {
 export function FolderCollisionNote({ conv, s, onWorktree, onMove }: { conv: Conversation; s: UiState; onWorktree(): void; /** Take this chat itself into a worktree of its own; absent: not offered. */ onMove?(): void }) {
   const rivals = folderRivals(conv, s.convs, (id) => !!s.sessions[id]?.running);
   if (!rivals.length) return null;
+  // A chat never saved cannot hold a worktree yet; say so beside the button rather than after a click.
+  const saved = s.convs.some((x) => x.id === conv.id);
   const who = rivals.length === 1 ? `\u201c${rivals[0]?.title}\u201d is` : `${rivals.length} other chats are`;
   return (
     <div class="ag-folder-note" role="status" data-folder-collision="">
       <span>{who} working in this folder, so edits may collide. A worktree thread is a separate chat on its own branch and folder; this chat and its draft stay here.</span>
       <Button size="sm" kind="ghost" onClick={onWorktree}>Start a worktree thread</Button>
-      {onMove && <Button size="sm" kind="ghost" disabled={!!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
+      {onMove && <Button size="sm" kind="ghost" disabled={!saved || !!s.sessions[conv.id]?.running} onClick={onMove}>Move to a worktree</Button>}
+      {onMove && !saved && <span class="muted" data-folder-unsaved="">{UNSAVED_MOVE_NOTE}</span>}
     </div>
   );
 }

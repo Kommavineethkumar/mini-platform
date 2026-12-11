@@ -99,7 +99,7 @@ import { addMark, removeMark, type AddMarkResult } from "../core/checkpoints";
 import { checkRewindApps, forgetRewind, parseReplayLaunch, previewReplay, replayLocked, replayOn, replayStepIn, rewindToMessage, undoRewind, type ReplayHost, type ReplayPreview, type RewindChoice, type RewindOutcome, type UndoOutcome } from "./replayModel";
 import type { ChangeScope } from "./changes";
 import { evaluatePermissionRules } from "../core/permissions";
-import { validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
+import { DIRTY_MAIN_REFUSAL, UNSAVED_MOVE_NOTE, validBranch, worktreeBranchName, worktreeConversation } from "../core/worktree";
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
@@ -5971,13 +5971,18 @@ export class Controller {
       this.set({ error: "Wait for the run to finish before moving this chat to a worktree." });
       return false;
     }
+    // A chat never saved has no stored copy to hold the worktree: say so before a folder is made, not after.
+    if (!this.state.convs.some((x) => x.id === cur.id)) {
+      this.set({ error: UNSAVED_MOVE_NOTE });
+      return false;
+    }
     try {
       const plan = await this.worktreeSeedPlan();
       const info = await this.makeWorktree({ title: cur.title, ...(plan && !plan.problem ? { seed: { share: plan.share, copy: plan.copy } } : {}) });
       try {
         await this.patchConv(cur.id, { worktree: info });
         // A chat that was never saved has no stored copy to update: patchConv then does nothing, and the folder would be orphaned.
-        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error("Send a message first so the chat is saved.");
+        if (this.state.conv?.id !== cur.id || !this.state.conv.worktree) throw new Error(UNSAVED_MOVE_NOTE);
       } catch (e) {
         // The chat does not hold the worktree, so nothing would ever remove it.
         await this.git().worktreeRemove({ repo: info.repo, path: info.path, deleteBranch: true, force: true }).catch(() => {});
@@ -6017,7 +6022,11 @@ export class Controller {
       await g.stage({ repo: wt.path, paths: files.map((f) => f.path) });
       await g.commit({ repo: wt.path, message });
     }
-    const merged = await g.merge({ repo: wt.repo, branch: wt.branch });
+    const merged = await g.merge({ repo: wt.repo, branch: wt.branch }).catch((e: unknown) => {
+      // Git refuses, naming no file, when the main checkout has edits the merge would overwrite: say what to do about it.
+      if (DIRTY_MAIN_REFUSAL.test(errMessage(e))) throw new Error(`The main checkout has uncommitted changes that this merge would overwrite. Commit or stash them in ${wt.repo}, then apply again. Nothing was merged; the worktree is as it was.`);
+      throw e;
+    });
     const removed = opts.cleanup ? await this.removeWorktree(convId, { deleteBranch: true }) : false;
     return { merged, committed: pending, removed };
   }

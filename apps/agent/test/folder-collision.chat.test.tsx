@@ -94,6 +94,17 @@ describe("The folder note in the chat", () => {
     await act(async () => { button?.click(); });
     expect(move).toHaveBeenCalledOnce();
   });
+
+  it("warns, and offers no move, while the chat has never been saved", async () => {
+    const c = await twoChats(true);
+    const move = vi.spyOn(c, "moveToWorktree").mockResolvedValue(true);
+    await act(async () => { c.set({ convs: c.state.convs.filter((x) => x.id !== c.state.conv?.id) }); });
+    const button = [...root.querySelectorAll<HTMLButtonElement>("[data-folder-collision] button")].find((b) => b.textContent === "Move to a worktree");
+    expect(button?.disabled).toBe(true);
+    expect(root.querySelector("[data-folder-unsaved]")?.textContent).toContain("Send a message first");
+    await act(async () => { button?.click(); });
+    expect(move).not.toHaveBeenCalled();
+  });
 });
 
 /** A chat with two messages of yours, open in the real Chat. */
