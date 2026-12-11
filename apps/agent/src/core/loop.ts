@@ -38,6 +38,7 @@ import { instructionsCustomsNote, walledInstructions } from "./customs-instructi
 import { UNKNOWN_TERMINAL_ROOM, isTerminalAction, noSessionCustomsNote, readTerminalRooms, recordSessionUse, terminalCallStop, terminalCustomsNote, typedFileCustomsNote, wallTerminalOutput } from "./customs-terminal";
 import { reachedFileCustomsNote, wallOutputLines } from "./customs-reach";
 import { PANES_BROWSER, UNKNOWN_PANES_ROOM, noTabCustomsNote, panesCallStop, panesCustomsNote, panesWords, paneApp, readPaneRooms, scopedTabCheck, wallPanesOutput } from "./customs-panes";
+import { paneAppsCallStop, reachedPaneFileNote, wallPaneAppsOutput } from "./customs-pane-apps";
 import { blockedMessage, contextItems, deniedItems, gateContext, NO_MEMORY, readBotSkills, reviewedMemory, selectMemory, sendableAttachments, sendablePinned, sendableProject, sendableSkills, type ContextReview, type ContextScope, type MemorySelection } from "./context-review";
 import { botSkillsBlock, extractSources, interactionPrompt, personaPrompt, pinnedContextBlock, projectInstructionsBlock, resultForModel, serializeForModel, stepTitle, storable, summarize, systemPrompt } from "./prompt";
 import { NoProgressDetector, classifyError, retryAfterMs, shouldRetryError, sleep, stableKey } from "./resilience";
@@ -2773,6 +2774,28 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
         return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
       }
     }
+    // Round fifty-one: the same for a Terminal session or a pinned Editor file the person put in another Room (walls on
+    // Terminal and Editor panes, customs-pane-apps.ts): a Files, Editor or Terminal call that names or reaches one, or a clear
+    // while such a session is open, is not sent at all.
+    if (filesHere && !simulated && !reattach && (isFilesAction(action) || isTerminalAction(action))) {
+      const acheck = paneAppsCallStop(await readPaneRooms(p.store), action, input, filesHere);
+      if (acheck) {
+        const t = now();
+        const step: Step = { id: newId("step"), kind: "tool", action: action.id, toolUseId: tu.id, title: "Kept at the border", input: {}, cause: stepCause, status: "ok", summary: "Kept at the border", risk, startedAt: t, endedAt: t };
+        const astop = "stop" in acheck ? acheck.stop : undefined;
+        if (astop && astop.room !== UNKNOWN_PANES_ROOM && !customsShown.has(stopKey(astop))) {
+          customsShown.add(stopKey(astop));
+          step.customs = astop;
+        }
+        run.steps.push(step);
+        run.segments.push({ type: "step", stepId: step.id });
+        textSeg = undefined;
+        thinkSeg = undefined;
+        await saveRun();
+        const said = !astop ? noSessionCustomsNote() : "reached" in acheck ? reachedPaneFileNote(astop) : panesCustomsNote(astop, { refused: true });
+        return { type: "tool_result", toolUseId: tu.id, content: `Customs: ${said}` };
+      }
+    }
     // The site a task began on is the one it may act on freely; a sensitive step elsewhere asks first, once per site (H6b).
     guard.noteTarget(action.id, input);
     if (guard.firstSite && !run.firstSite) run.firstSite = guard.firstSite;
@@ -3013,6 +3036,15 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
           notesKept = [...notesKept, ...lines.stops];
         }
         await recordSessionUse(p.store, action.id, input, res.output, filesHere.room, now());
+      }
+      // Round fifty-one: Terminal sessions and pinned Editor files the person put in another Room are taken out of what Files,
+      // the Editor and the Terminal return, and Terminal output lines that name such a file are left out.
+      if (filesHere && !simulated && (isFilesAction(action) || isTerminalAction(action))) {
+        const wall = wallPaneAppsOutput(await readPaneRooms(p.store), action, res.output, filesHere);
+        if (wall.stops.length) {
+          res = { ...res, output: wall.output };
+          notesKept = [...notesKept, ...wall.stops];
+        }
       }
       step.status = "ok";
       lastChange = !simulated && action.sideEffect !== "none" ? callKey : undefined;

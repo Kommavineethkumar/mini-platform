@@ -147,7 +147,7 @@ export function FeedbackPanel(p: FeedbackProps) {
   const resolving = useRef(new WeakMap<FeedbackRoom, Set<ThreadId>>());
   const [, repaintResolution] = useState(0);
   const setResolved = async (v: ThreadView, seq: number | undefined, done: boolean) => {
-    if (closed.current || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
+    if (!canSend() || !room || readOnly || room.status !== "live" || typeof seq !== "number" || !Number.isSafeInteger(seq)) return;
     const pending = resolving.current.get(room) ?? new Set<ThreadId>();
     if (pending.has(v.id)) return;
     pending.add(v.id);

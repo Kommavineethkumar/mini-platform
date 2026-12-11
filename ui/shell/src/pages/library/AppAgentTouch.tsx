@@ -3,12 +3,15 @@
 // ledger, and which of its actions each one covers (appAgentTouch.ts). Revoke strikes that one line, with Undo for 10
 // seconds that puts back the very same line; a yes the host can't put back (a harness's, an organisation's) opens the Trust
 // ledger instead. It only shows and takes away, on the person's press: nothing here makes or widens a yes.
+// Round fifty-one: "Ask me first in <app>" strikes every agent yes that reaches only this app, one line at a time, and a
+// narrower press strikes only those no agent used in 30 days (appAskFirst.ts). One Undo for 10 minutes puts back exactly
+// those lines, once. A yes for every app's actions, a harness's and an organisation's stay, and are named.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { TrustLine as HostTrustLine } from "@mini/types";
 import { Button, ErrorNote, Section } from "@mini/kit";
 import { api } from "../../api/client";
 import { useAction, useLoad } from "../common/hooks";
-import { holdNotes, holdWhat } from "../common/touchAgents";
+import { ASK_FIRST_UNDO_MS, holdNotes, holdWhat, unusedNote } from "../common/touchAgents";
 import { TOUCH_UNDO_MS, undoRefusal } from "../common/touchMap";
 import { hostLedgerLines, restoreRefusal } from "../settings/trustLogic";
 import { toast } from "../../state";
@@ -16,6 +19,10 @@ import {
   appAgentSummary, appAgentYeses, appRestoredText, appRevokedText, reachText, revokeLabel, weightText,
   type AppActionLike, type AppAgentYes,
 } from "./appAgentYeses";
+import {
+  appAskFirstLabel, appAskFirstPlan, appAskFirstRestoredText, appAskFirstStayText, appAskFirstStruckText, appAskFirstText,
+  appUnusedLabel, appUnusedPlan, appUnusedText,
+} from "./appAskFirst";
 import "../common/touchMap.css";
 
 type Notify = (text: string, o?: { action?: string; onAction?: () => void; ttl?: number }) => void;
@@ -23,6 +30,11 @@ type AgentApi = { trust: () => Promise<{ lines: HostTrustLine[] } | null>; revok
 
 /** A yes revoked a moment ago, shown with its Undo while the window lasts. */
 interface Recent { yes: AppAgentYes; undoing?: boolean }
+
+/** What the last "Ask me first" press struck and its Undo has not put back yet. */
+interface Asked { struck: AppAgentYes[]; undoing?: boolean }
+
+const askRefusal = (e: unknown): string => restoreRefusal(e) ?? "Some of them can no longer be put back. The agent will ask next time, and you can allow it again then.";
 
 export function AppAgentTouch(props: {
   appId: string; appName: string; actions: readonly AppActionLike[];
@@ -39,6 +51,9 @@ export function AppAgentTouch(props: {
   const act = useAction();
   const [recent, setRecent] = useState<Recent[]>([]);
   const spent = useRef(new Set<string>());
+  const [asked, setAsked] = useState<Asked>();
+  // The lines struck by an "Ask me first" press whose Undo has not run yet: an Undo restores only these, and each once.
+  const askStruck = useRef(new Set<string>());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
 
@@ -91,6 +106,53 @@ export function AppAgentTouch(props: {
     void data.reload();
   };
 
+  // "Ask me first": strike each line in the plan, one by one. A failure stops there; what was struck keeps its Undo and the
+  // error is said, so the press never hides what it did.
+  const askFirst = async (strike: readonly AppAgentYes[]) => {
+    if (!strike.length || act.busy) return;
+    const struck: AppAgentYes[] = [];
+    await act.run(async () => {
+      for (const y of strike) {
+        await client.revokeTrust(y.hold.line.id);
+        struck.push(y);
+        askStruck.current.add(y.hold.line.id);
+      }
+    });
+    if (struck.length) {
+      // A second press within the window joins the first, so one Undo still puts back everything not yet back.
+      const x: Asked = { struck: [...(asked?.struck ?? []).filter((y) => askStruck.current.has(y.hold.line.id)), ...struck] };
+      setAsked(x);
+      const t = setTimeout(() => {
+        timers.current.delete(t);
+        setAsked((cur) => {
+          if (cur !== x) return cur;
+          for (const y of x.struck) askStruck.current.delete(y.hold.line.id);
+          return undefined;
+        });
+      }, ASK_FIRST_UNDO_MS);
+      timers.current.add(t);
+      notify(appAskFirstStruckText(props.appName, struck), { action: "Undo", onAction: () => { void undoAsk(x); }, ttl: TOUCH_UNDO_MS });
+    }
+    void data.reload();
+  };
+  const undoAsk = async (x: Asked) => {
+    const todo = x.struck.filter((y) => askStruck.current.has(y.hold.line.id));
+    if (!todo.length) return;
+    for (const y of todo) askStruck.current.delete(y.hold.line.id);
+    setAsked((cur) => (cur === x ? { ...x, undoing: true } : cur));
+    act.setError(undefined);
+    const back: AppAgentYes[] = [];
+    let refusal: string | undefined;
+    for (const y of todo) {
+      // Restore puts back the very line the press struck (same limits and end); it never makes a new one.
+      try { await client.restoreTrust(y.hold.line.id); back.push(y); } catch (e) { refusal ??= askRefusal(e); }
+    }
+    notify(appAskFirstRestoredText(props.appName, back, todo.length, refusal));
+    if (refusal) act.setError(refusal);
+    setAsked((cur) => (cur && cur.struck === x.struck ? undefined : cur));
+    void data.reload();
+  };
+
   const gone = recent.filter((x) => !yeses.some((y) => y.hold.line.id === x.yes.hold.line.id));
   const hid = `app-agents-${props.appId.replace(/[^a-z0-9]/gi, "-")}`;
   return (
@@ -98,6 +160,8 @@ export function AppAgentTouch(props: {
       <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="app-agents-summary">
         {appAgentSummary(yeses, props.appName, props.actions.length)}
       </p>
+      <AskFirst appName={props.appName} yeses={yeses} asked={asked} busy={act.busy}
+        onAsk={(strike) => { void askFirst(strike); }} onUndo={(x) => { void undoAsk(x); }} />
       {act.error && <ErrorNote error={act.error} />}
       {(yeses.length > 0 || gone.length > 0) && (
         <section class="cmap-says" aria-labelledby={hid} style={{ marginTop: "var(--sp-2)" }}>
@@ -108,7 +172,7 @@ export function AppAgentTouch(props: {
               <li key={y.hold.line.id} data-testid="app-agent" data-line={y.hold.line.id} style={{ alignItems: "center" }}>
                 <span class="cmap-says-text" style={{ flex: 1 }}>
                   <span style={{ fontWeight: "var(--fw-semibold)" }}>{y.hold.name}</span>
-                  <span class="cmap-says-notes">{[holdWhat(y.hold), reachText(y, props.appName), weightText(y), holdNotes(y.hold)].filter(Boolean).join(" ")}</span>
+                  <span class="cmap-says-notes">{[holdWhat(y.hold), reachText(y, props.appName), weightText(y), holdNotes(y.hold), unusedNote(y.hold)].filter(Boolean).join(" ")}</span>
                 </span>
                 {y.hold.revoke !== "undo" && props.onOpenLine && (
                   <Button size="sm" onClick={() => props.onOpenLine?.(y.hold.line.id)} label={`Open ${y.hold.name}'s yes in the Trust ledger`}>Open</Button>
@@ -131,5 +195,59 @@ export function AppAgentTouch(props: {
         </section>
       )}
     </Section></div>
+  );
+}
+
+/**
+ * "Ask me first in <app>", under the summary: the press, the narrower press for what went unused, what they leave and why,
+ * and once pressed, what was struck with one Undo. Shown only when a yes here can be struck with Undo, or a press is still
+ * in its Undo window.
+ */
+function AskFirst(props: {
+  appName: string; yeses: readonly AppAgentYes[]; asked?: Asked; busy: boolean;
+  onAsk: (strike: readonly AppAgentYes[]) => void; onUndo: (x: Asked) => void;
+}) {
+  const { appName, asked } = props;
+  const plan = appAskFirstPlan(props.yeses);
+  if (!plan.strike.length && !asked) return null;
+  const unused = appUnusedPlan(props.yeses);
+  // The narrower press only when it would leave some yeses standing; when every yes went unused, the line alone says so.
+  const narrower = unused.length > 0 && unused.length < plan.strike.length;
+  const stay = plan.strike.length ? appAskFirstStayText(appName, plan.stay) : "";
+  const n = asked?.struck.length ?? 0;
+  return (
+    <div data-testid="app-ask-first" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-2)" }}>
+      {asked && (
+        <div data-testid="app-ask-first-done" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)" }}>
+            {appAskFirstStruckText(appName, asked.struck)} You can undo this for 10 minutes, or restore each one from the Trust ledger.
+          </span>
+          <Button size="sm" disabled={asked.undoing} onClick={() => props.onUndo(asked)} label={`Undo: put back the ${n === 1 ? "yes" : `${n} yeses`} you just revoked in ${appName}`}>
+            {asked.undoing ? "Undoing…" : "Undo"}
+          </Button>
+        </div>
+      )}
+      {plan.strike.length > 0 && (
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          <Button size="sm" disabled={props.busy} onClick={() => props.onAsk(plan.strike)} title={appAskFirstLabel(appName, plan.strike)}>
+            Ask me first in {appName}
+          </Button>
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="app-ask-first-text">{appAskFirstText(appName)}</span>
+        </div>
+      )}
+      {unused.length > 0 && (
+        <div data-testid="app-unused" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {narrower && (
+            <Button size="sm" disabled={props.busy} onClick={() => props.onAsk(unused)} title={appUnusedLabel(appName, unused)}>
+              Ask me first for what went unused
+            </Button>
+          )}
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="app-unused-text">
+            {appUnusedText(appName, unused)}{narrower ? " The yeses agents use stay." : ""}
+          </span>
+        </div>
+      )}
+      {stay && <span class="muted" style={{ fontSize: "var(--fs-meta)" }} data-testid="app-ask-first-stay">{stay}</span>}
+    </div>
   );
 }

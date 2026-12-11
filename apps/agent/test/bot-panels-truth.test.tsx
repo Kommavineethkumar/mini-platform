@@ -118,6 +118,34 @@ describe("Work", () => {
     expect(startScheduledRun).toHaveBeenCalledExactlyOnceWith(fresh.botId, fresh.id);
   });
 
+  it("runs just one read for rapid checks or retries, and can check again", async () => {
+    let finish!: (value: ScheduledRun[]) => void;
+    const checking = new Promise<ScheduledRun[]>((resolve) => { finish = resolve; });
+    const scheduledRuns = vi.fn().mockResolvedValue([]).mockRejectedValueOnce(new Error("Offline")).mockReturnValueOnce(checking);
+    const startScheduledRun = vi.fn(), dismissScheduledRun = vi.fn();
+    const c = { scheduledRuns, startScheduledRun, dismissScheduledRun, state: { convs: [bot] } } as unknown as Controller;
+    mount(<ScheduledRunsList c={c} bots={1} />);
+    await tick();
+    act(() => {
+      const retry = byText("Retry scheduled runs");
+      expect(retry).toBeTruthy();
+      retry!.click();
+      retry!.click();
+    });
+    expect(scheduledRuns).toHaveBeenCalledTimes(2);
+    await act(async () => { finish([run]); });
+    expect(document.body.textContent).toContain(run.label);
+    act(() => {
+      const check = byText("Check scheduled runs");
+      expect(check).toBeTruthy();
+      check!.click();
+      check!.click();
+    });
+    expect(scheduledRuns).toHaveBeenCalledTimes(3);
+    expect(startScheduledRun).not.toHaveBeenCalled();
+    expect(dismissScheduledRun).not.toHaveBeenCalled();
+  });
+
   it("a scheduled run that fails to start says so next to it", async () => {
     const c = { scheduledRuns: async () => [run], startScheduledRun: vi.fn().mockRejectedValue(new Error("Scout is busy.")), dismissScheduledRun: vi.fn(), state: { convs: [bot] } } as unknown as Controller;
     mount(<ScheduledRunsList c={c} bots={1} />);

@@ -1,7 +1,7 @@
 // X-ray (Labs), scripts as layers: the script files a page loaded, from the engine's request log, folded into this site,
 // the purposes Mini's bundled list knows and the rest, with counts and sizes. Sites, counts and sizes only.
 import { describe, expect, it } from "vitest";
-import { LOG_READ, layerFigures, layersLine, layersOf } from "./xrayLayers";
+import { LOG_READ, layerAllCut, layerCutButton, layerCutSites, layerCutTitle, layerFigures, layersLine, layersOf } from "./xrayLayers";
 import type { NetworkEntry } from "../webview";
 
 let seq = 0;
@@ -70,5 +70,43 @@ describe("X-ray, scripts as layers", () => {
     expect(layersOf(full, "https://news.test", 50).partial).toBe(true);
     expect(layersOf([e("https://news.test/x.js", "script", 10, 10), ...full.slice(1)], "https://news.test", 50).partial).toBe(false);
     expect(layersOf(full.slice(1), "https://news.test", 50).partial).toBe(false);
+  });
+});
+
+describe("X-ray, cutting a layer", () => {
+  const page = (top: string, ...urls: string[]) => layersOf(urls.map((u) => e(u, "script", 1024)), top, 0);
+  const layer = (l: ReturnType<typeof layersOf>, key: string) => { const found = l.layers.find((x) => x.key === key); if (!found) throw new Error(`no layer ${key}`); return found; };
+
+  it("offers the layer's other sites, never this site's own layer", () => {
+    const l = page("https://news.test", "https://news.test/a.js", "https://securepubads.g.doubleclick.net/t.js", "https://c.amazon-adsystem.com/a.js");
+    expect(layerCutSites(layer(l, "own"), "news.test", [])).toEqual([]);
+    const ads = layer(l, "ads");
+    expect(layerCutSites(ads, "news.test", []).sort()).toEqual(["amazon-adsystem.com", "doubleclick.net"]);
+    expect(layerCutButton(["doubleclick.net"])).toBe("Cut");
+    expect(layerCutButton(["a.test", "b.test"])).toBe("Cut 2");
+    expect(layerCutSites(ads, "", [])).toEqual([]);
+  });
+
+  it("leaves out sites already cut or let through here, and those the page's own company runs", () => {
+    const l = page("https://www.youtube.com", "https://securepubads.g.doubleclick.net/t.js", "https://c.amazon-adsystem.com/a.js", "https://connect.facebook.net/f.js");
+    const ads = layer(l, "ads");
+    expect(layerCutSites(ads, "youtube.com", []).sort()).toEqual(["amazon-adsystem.com", "facebook.net"]);
+    expect(layerCutSites(ads, "youtube.com", ["facebook.net"])).toEqual(["amazon-adsystem.com"]);
+    expect(layerCutSites(ads, "youtube.com", [], ["amazon-adsystem.com"])).toEqual(["facebook.net"]);
+    expect(layerCutTitle(ads, ["amazon-adsystem.com"], "youtube.com")).toBe("Pages of youtube.com load nothing more from amazon-adsystem.com. 2 sites in this layer stay: already cut, let through or run by the same company as youtube.com.");
+  });
+
+  it("says a layer is cut once every site in it is", () => {
+    const ads = layer(page("https://news.test", "https://securepubads.g.doubleclick.net/t.js", "https://c.amazon-adsystem.com/a.js"), "ads");
+    expect(layerAllCut(ads, ["doubleclick.net"])).toBe(false);
+    expect(layerAllCut(ads, ["doubleclick.net", "amazon-adsystem.com"])).toBe(true);
+    expect(layerAllCut(layer(page("https://news.test", "https://news.test/a.js"), "own"), ["news.test"])).toBe(false);
+  });
+
+  it("warns when pages often need the layer, or Mini doesn't know what it is", () => {
+    const l = page("https://news.test", "https://fonts.googleapis.com/f.js", "https://px.test/p.js", "https://www.google-analytics.com/ga.js");
+    expect(layerCutTitle(layer(l, "files"), ["googleapis.com"], "news.test")).toBe("Pages of news.test load nothing more from googleapis.com. Pages often need files and code to work, so this may break the page.");
+    expect(layerCutTitle(layer(l, "unknown"), ["px.test"], "news.test")).toBe("Pages of news.test load nothing more from px.test. Mini doesn't know what these sites are for, so this may break the page.");
+    expect(layerCutTitle(layer(l, "analytics"), ["google-analytics.com"], "news.test")).toBe("Pages of news.test load nothing more from google-analytics.com.");
   });
 });

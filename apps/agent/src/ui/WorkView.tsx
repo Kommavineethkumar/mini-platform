@@ -309,6 +309,10 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
     }
   };
   useEffect(() => { void load(); return () => { readRevision.current++; }; }, [bots]);
+  const check = () => {
+    if (acting.current || loadedRevision !== readRevision.current) return;
+    void load();
+  };
   if (!bots && !runs.length && !failure && !loadFailed) return null;
   const act = async (r: ScheduledRun, start: boolean) => {
     if (!live.current || acting.current || loadFailed || checking || loadedRevision !== readRevision.current) return;
@@ -327,14 +331,14 @@ export function ScheduledRunsList({ c, bots }: { c: Controller; bots: number }) 
       <header>
         <h3><Icon name="clock" size={14} /> Scheduled runs waiting for you</h3>
         {!loadFailed && !checking && <Pill kind="agent">{runs.length}</Pill>}
-        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Check scheduled runs</Button>}
+        {!loadFailed && <Button size="sm" disabled={busy || checking} onClick={check}>Check scheduled runs</Button>}
       </header>
       {checking && <p role="status">Checking scheduled runs…</p>}
       {!checking && !loadFailed && !runs.length && <p>No scheduled runs are waiting.</p>}
       {failure && <p class="bs-error" role="alert">{failure}</p>}
       {loadFailed && <div class="bs-row">
         <p class="bs-error" role="alert">Could not load scheduled runs.</p>
-        <Button size="sm" disabled={busy || checking} onClick={() => void load()}>Retry scheduled runs</Button>
+        <Button size="sm" disabled={busy || checking} onClick={check}>Retry scheduled runs</Button>
       </div>}
       {!!runs.length && <ul class="ag-mail-list">
         {runs.map((r) => (
