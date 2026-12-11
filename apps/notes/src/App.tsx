@@ -26,6 +26,7 @@ import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
+import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
 import { gravityLab, useGravityFront } from "./gravityFront";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
@@ -479,7 +480,15 @@ export function App() {
       else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO) void acts.current.undoDelete();
     });
     // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
-    const offSbOpen = mini.sidebar?.on("activate", async ({ id }) => ({ opened: await openNote(id) })) ?? (() => {});
+    // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
+    // workspace and by a note id, and then only as a row's press would: from the live notes here, as it is, not pinned again.
+    const offSbOpen = mini.sidebar?.on("activate", async ({ id, kin }) => {
+      if (kin !== true) return { opened: await openNote(id) };
+      const s = scopeRef.current;
+      const no = kinOpenRefusal({ id, personal: store.current === api && !connecting.current && (!s || s.kind === "personal") });
+      if (no) { setError(KIN_OPEN_WORDS[no]); return { opened: false }; }
+      return { opened: await openNote(id, true) };
+    }) ?? (() => {});
     const offSbAct = mini.sidebar?.on("action", async ({ id, action }) => {
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
@@ -523,7 +532,8 @@ export function App() {
   }, [query, notes, searchAttempt]);
 
   // ---- navigation
-  const openNote = useCallback(async (id: string) => {
+  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so a miss says so in its words. */
+  const openNote = useCallback(async (id: string, kin = false) => {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
     const nav = ++navigation.current;
@@ -540,7 +550,14 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     } while (version !== listVersion.current);
-    if (!n) { setError("That note no longer exists."); return false; }
+    if (!n) {
+      // Not among the live notes: say whether it is in Trash (a personal workspace keeps one), reading only.
+      const trashed = store.current === api && typeof api.trash === "function"
+        && await api.trash().then((l) => Array.isArray(l) && l.some((x) => x.id === id), () => false);
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
+      setError(trashed ? KIN_OPEN_WORDS.trash : kin ? KIN_OPEN_WORDS.gone : "That note no longer exists.");
+      return false;
+    }
     upsert(n);
     pending.current = null; setSave("idle"); setSaveErr(null);
     setViewScope("notes");

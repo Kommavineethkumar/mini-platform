@@ -16,7 +16,7 @@ import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, hiddenFrames, layout, toasts, winW } from "../../state/store";
 import { markReady, registerFrame } from "../bridge";
 import { sidebarCommand, sidebarQuery } from "./commands";
-import { askKinKept, canReopen, closedBrowserIds, closedTabId, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, kinKept, kinNotKept, reopenKin } from "./kinReopen";
+import { askKinKept, canOpenNote, canReopen, closedBrowserIds, closedNoteId, closedTabId, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, kinKept, kinNotKept, NOTES_APP, openKinNote, reopenKin } from "./kinReopen";
 import { RoomsList } from "./Rooms";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(), sidebarQuery: vi.fn() }));
@@ -162,6 +162,86 @@ describe("a note that cites a tab now closed (Browser \"Save page to Notes\", ap
     expect(root.querySelector(".rm-kin")).toBeNull();
     expect(noteRow().querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cites Ring buffers");
     expect(rowOf("t0").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("Cited in Ring buffer notes, 2 related");
+  });
+});
+
+describe("Open a closed note on a pulled thread (Notes: unpinned, or past the fifty it lists)", () => {
+  const N = NOTES_APP;
+  // Durable queues was opened from the note "Queue notes" while it was pinned; the note has been unpinned since, so its row
+  // went and the room remembers it by id and title.
+  const note: SbEntry = { appId: N, id: "n_q1", kind: "item", title: "Queue notes", lastActiveAt: 9 };
+  const opened = tab("t5", { title: "Durable queues", from: [{ rel: "opened", id: "n_q1", appId: N }], lastActiveAt: 5 });
+  const openBtns = () => [...root.querySelectorAll<HTMLButtonElement>(".rm-kin-open")];
+  beforeEach(() => {
+    apps.value = [app(B, "Browser"), app(N, "Notes")];
+    sidebarEntries.value = [...ROWS, opened, note];
+    layout.value = { mode: 2, items: [v("b", B), v("n", N)] };
+    saveAsRoom({ name: "Research" });
+    sidebarEntries.value = [...ROWS, opened];
+  });
+
+  it("offers Open (not Reopen) on the closed note, and sends nothing before the press", () => {
+    draw();
+    pull("t5");
+    expect(root.querySelector(".rm-kin")?.textContent).toContain("Queue notes");
+    expect(openBtns().map((b) => b.getAttribute("aria-label"))).toEqual(["Open Queue notes in Notes"]);
+    expect(reopenBtns()).toHaveLength(0);
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
+    expect(vi.mocked(sidebarQuery)).not.toHaveBeenCalled();
+  });
+
+  it("the press sends Notes the note's id only, as a row's press does, and says it opened", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ opened: true });
+    draw();
+    pull("t5");
+    act(() => must(openBtns()[0], "open").click());
+    await flush();
+    expect(vi.mocked(sidebarCommand)).toHaveBeenCalledTimes(1);
+    const [e, cmd, extra] = must(vi.mocked(sidebarCommand).mock.calls[0], "open call");
+    expect([e.appId, e.id, cmd]).toEqual([N, "n_q1", "activate"]);
+    expect(extra).toEqual({ kin: true });
+    expect(politeText.value).toBe("Opened Queue notes in Notes.");
+    // Nothing is restored, so no Undo; the note is still unpinned, so it stays closed on the thread with Open.
+    expect(toasts.value.some((t) => t.action === "Undo")).toBe(false);
+    expect(openBtns()).toHaveLength(1);
+  });
+
+  it("when Notes will not open it (in Trash, gone, a team space), the button goes for the session", async () => {
+    vi.mocked(sidebarCommand).mockResolvedValueOnce({ opened: false });
+    draw();
+    pull("t5");
+    act(() => must(openBtns()[0], "open").click());
+    await flush();
+    expect(politeText.value).toBe("Queue notes was not opened.");
+    expect(openBtns()).toHaveLength(0);
+    expect(await openKinNote({ key: `${N}\u001fn_q1`, entry: null, private: false }, "Queue notes")).toBe(false);
+    expect(vi.mocked(sidebarCommand)).toHaveBeenCalledTimes(1);
+    // No answer at all (Notes did not come up) is a refusal too.
+    kinNotKept.value = new Set();
+    vi.mocked(sidebarCommand).mockResolvedValueOnce(null);
+    draw();
+    act(() => must(openBtns()[0], "open").click());
+    await flush();
+    expect(openBtns()).toHaveLength(0);
+  });
+
+  it("not with the lab off, and never for a private row, an open note, a Browser tab or an odd id", async () => {
+    labKin.value = false;
+    draw();
+    expect(openBtns()).toHaveLength(0);
+    const closed = { key: `${N}\u001fn_q1`, entry: null, private: false };
+    expect(canOpenNote(closed)).toBe(false);
+    expect(await openKinNote(closed, "Queue notes")).toBe(false);
+    labKin.value = true;
+    expect(canOpenNote(closed)).toBe(true);
+    expect(canOpenNote({ ...closed, private: true })).toBe(false);
+    expect(canOpenNote({ ...closed, entry: note })).toBe(false);
+    expect(canOpenNote({ key: `${B}\u001ft0`, entry: null, private: false })).toBe(false);
+    expect(canOpenNote({ key: "dev.mini.terminal\u001fpty:z9", entry: null, private: false })).toBe(false);
+    expect(closedNoteId(`${N}\u001fn_Q1`)).toBeNull();
+    expect(closedNoteId(`${N}\u001fn_q1/../x`)).toBeNull();
+    expect(closedNoteId(`${N}\u001fn_q1`)).toBe("n_q1");
+    expect(vi.mocked(sidebarCommand)).not.toHaveBeenCalled();
   });
 });
 
