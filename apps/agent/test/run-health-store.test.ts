@@ -467,3 +467,142 @@ describe("readRing and readIssues never reject", () => {
     await expect(readIssues(rejecting)).resolves.toEqual({ v: 1, issues: [] });
   });
 });
+
+const DAY = 86_400_000;
+const chat = (id: string): Conversation =>
+  ({ id, bot: false, title: "Chat", titleSet: true, createdAt: 1, updatedAt: 30, items: [], history: [] }) as unknown as Conversation;
+const issueOf = (subject: string, runIds: string[], o: Partial<Issue> = {}): Issue => ({
+  fp: `${subject}|run_failed|unknown`, subject, signal: "run_failed", key: "unknown", state: "open",
+  openedAt: 1000, lastSeenAt: 1000, count: runIds.length, runIds, cleanSince: 0, ...o,
+});
+const stampKeys = (kv: MemoryKv) => [...kv.data.keys()].filter((k) => k.startsWith("runstamp:")).sort();
+const ringIds = async (kv: MemoryKv) => (await readRing(kv)).rows.map((r) => r.runId).sort();
+
+/** b1 (a bot) with runs r1 and r2, chat c2 with run x1, all stamped. */
+async function stampedTwoChats() {
+  const { kv, store } = await setup();
+  await store.saveConversation(chat("c2"));
+  const runs = [run("r1", "b1", { startedAt: 1000 }), run("r2", "b1", { startedAt: 1100 }), run("x1", "c2", { startedAt: 1200 })];
+  for (const r of runs) await store.saveRun(r);
+  for (const r of runs) expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+  return { kv, store };
+}
+
+describe("deleting a chat removes its run-health records", () => {
+  it("removes the stamps and ring rows of the deleted chat's runs and leaves another chat's", async () => {
+    const { kv, store } = await stampedTwoChats();
+    expect(stampKeys(kv)).toEqual(["runstamp:r1", "runstamp:r2", "runstamp:x1"]);
+    await store.deleteConversation("b1");
+    expect(await store.isDeleted("b1")).toBe(true);
+    expect(stampKeys(kv)).toEqual(["runstamp:x1"]);
+    expect(await ringIds(kv)).toEqual(["x1"]);
+  });
+
+  it("deleting a bot removes its Issues and leaves another bot's", async () => {
+    const { kv, store } = await setup();
+    await store.saveConversation(bot("b2"));
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issueOf("bot:b1", ["r1"]), issueOf("bot:b2", ["q1", "q2"])] });
+    await store.deleteConversation("b1");
+    expect((await readIssues(kv)).issues.map((i) => i.subject)).toEqual(["bot:b2"]);
+    expect((await readIssues(kv)).issues[0]?.runIds).toEqual(["q1", "q2"]);
+  });
+
+  it("a chats Issue loses the deleted runs' ids and keeps the rest", async () => {
+    const { kv, store } = await stampedTwoChats();
+    await kv.set(ISSUES_KEY, { v: 1, issues: [issueOf("chats", ["x1", "y9"]), issueOf("bot:b1", ["r1", "r2"])] });
+    await store.deleteConversation("c2");
+    const issues = (await readIssues(kv)).issues;
+    expect(issues.find((i) => i.subject === "chats")?.runIds).toEqual(["y9"]);
+    expect(issues.find((i) => i.subject === "bot:b1")?.runIds).toEqual(["r1", "r2"]);
+    expect(stampKeys(kv)).toEqual(["runstamp:r1", "runstamp:r2"]);
+    expect(await ringIds(kv)).toEqual(["r1", "r2"]);
+  });
+
+  it("a malformed ring and book still let the deletion through", async () => {
+    const { kv, store } = await setup();
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(runStampKey("r1"), { runId: "r1" });
+    await kv.set(RING_KEY, "not a ring");
+    await kv.set(ISSUES_KEY, { v: 7, issues: "nope" });
+    await store.deleteConversation("b1");
+    expect(await store.isDeleted("b1")).toBe(true);
+    expect(stampKeys(kv)).toEqual([]);
+  });
+
+  it("a ring that cannot be read still lets the deletion through", async () => {
+    class RingThrowsKv extends MemoryKv {
+      override async get<T = unknown>(key: string): Promise<T | undefined> {
+        if (key === RING_KEY || key === ISSUES_KEY) throw new Error("disk error");
+        return super.get<T>(key);
+      }
+    }
+    const kv = new RingThrowsKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(runStampKey("r1"), { runId: "r1" });
+    await store.deleteConversation("b1");
+    expect(await store.isDeleted("b1")).toBe(true);
+    expect(stampKeys(kv)).toEqual([]);
+  });
+
+  it("storage that refuses the run-health swaps still deletes the chat and the stamp keys, leaving ring and book as they were", async () => {
+    class NoHealthSwapKv extends MemoryKv {
+      override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+        if (key.startsWith("rh:")) throw Object.assign(new Error("no compare-and-swap"), { code: "atomic_unavailable" });
+        return super.compareExchange(key, expected, replacement);
+      }
+    }
+    const kv = new NoHealthSwapKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await store.saveRun(run("r1", "b1"));
+    await kv.set(runStampKey("r1"), { runId: "r1" });
+    const ring = { v: 1, rows: [row(1, { runId: "r1" })] };
+    const book = { v: 1, issues: [issueOf("bot:b1", ["r1"])] };
+    await kv.set(RING_KEY, ring);
+    await kv.set(ISSUES_KEY, book);
+    await store.deleteConversation("b1");
+    expect(await store.isDeleted("b1")).toBe(true);
+    expect(stampKeys(kv)).toEqual([]);
+    expect(kv.data.get(RING_KEY)).toEqual(ring);
+    expect(kv.data.get(ISSUES_KEY)).toEqual(book);
+  });
+
+  it("a chat deleted while its run was being stamped keeps no ring row and no Issue of that run", async () => {
+    class DeletingKv extends MemoryKv {
+      onRingWrite: (() => Promise<void>) | undefined;
+      override async compareExchange(key: string, expected: unknown | undefined, replacement: unknown | undefined): Promise<boolean> {
+        const hook = this.onRingWrite;
+        if (key === RING_KEY && hook) { this.onRingWrite = undefined; await hook(); }
+        return super.compareExchange(key, expected, replacement);
+      }
+    }
+    const kv = new DeletingKv();
+    const store = new AgentStore(kv);
+    await store.saveConversation(bot("b1"));
+    await seedBrokenTool(kv);
+    const r = run("r1", "b1", { status: "error", steps: [errorStep(TOOL)] as never });
+    await store.saveRun(r);
+    // The deletion runs (and cleans up) just before this run's ring row lands.
+    kv.onRingWrite = () => store.deleteConversation("b1");
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("skipped_deleted");
+    expect(stampKeys(kv)).toEqual([]);
+    expect((await readRing(kv)).rows.map((x) => x.runId)).not.toContain("r1");
+    expect((await readIssues(kv)).issues.filter((i) => i.subject === "bot:b1")).toEqual([]);
+  });
+
+  it("reads an old stored stamp and ring row that still carry circuitOpened", async () => {
+    const { kv, store } = await setup();
+    const r = run("r1", "b1", { startedAt: 2000 });
+    await store.saveRun(r);
+    await kv.set(RING_KEY, { v: 1, rows: [{ ...row(1), circuitOpened: true, hits: [{ id: "circuit_opened" }] }] });
+    await kv.set(runStampKey("old"), { runId: "old", status: "done", circuitOpened: true, signals: [{ id: "circuit_opened", level: "bad" }] });
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1"]);
+    expect(await stampRun(store, kv, r, { now: () => 2500 })).toBe("stamped");
+    expect((await readRing(kv)).rows.map((x) => x.runId)).toEqual(["old1", "r1"]);
+    expect(stampOf(kv, "r1")).not.toHaveProperty("circuitOpened");
+  });
+});
+

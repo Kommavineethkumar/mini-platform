@@ -1,20 +1,20 @@
-// Run health storage: one text-free stamp per run, a ring of recent rows, and the Issue book. Key builders live here, not
-// in store.ts. Every function is safe to call from a run's path: none of them throws, and a run never changes because of them.
+// Run health storage: one text-free stamp per run, a ring of recent rows, and the Issue book. The keys and validators live
+// in run-health-records.ts (store.ts imports them for a chat's deletion). Every function is safe to call from a run's path:
+// none of them throws, and a run never changes because of them.
 import { THRESHOLDS, factsOf } from "./run-health";
 import type { RunStamp } from "./run-health";
 import { applyStamp, ageBook, emptyBook } from "./run-health-issues";
-import type { Issue, IssueBook } from "./run-health-issues";
+import type { IssueBook } from "./run-health-issues";
+import { ISSUES_KEY, RING_KEY, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey } from "./run-health-records";
+import type { Ring } from "./run-health-records";
 import { evaluateRules, ringRowOf } from "./run-health-rules";
 import type { RingRow } from "./run-health-rules";
 import { updateKv, updateKvAtomic } from "./store";
 import type { AgentStore } from "./store";
 import type { KvStore, Run } from "./types";
 
-export const runStampKey = (runId: string) => `runstamp:${runId}`;
-export const RING_KEY = "rh:ring";
-export const ISSUES_KEY = "rh:issues";
-
-export interface Ring { v: 1; rows: RingRow[] }
+export { ISSUES_KEY, RING_KEY, bookWithoutRuns, ringWithoutRuns, runStampKey } from "./run-health-records";
+export type { Ring } from "./run-health-records";
 export type StampOutcome = "stamped" | "skipped_deleted" | "failed";
 
 /** A run whose owner may still be alive (the same 30 s window `getRun` uses for a heartbeat). */
@@ -22,23 +22,6 @@ const LIVE_MS = 30_000;
 const BACKFILL_LIMIT = 200;
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
-// A validator requires everything the engine dereferences: `hits` (each element's `id`), `errTools` when present, `runIds`.
-const isRow = (v: unknown): v is RingRow =>
-  isObject(v) && typeof v.runId === "string" && typeof v.subject === "string" && typeof v.startedAt === "number" &&
-  Array.isArray(v.hits) && v.hits.every((h) => isObject(h) && typeof h.id === "string") &&
-  (v.errTools === undefined || Array.isArray(v.errTools));
-const isIssue = (v: unknown): v is Issue =>
-  isObject(v) && typeof v.fp === "string" && typeof v.state === "string" && Array.isArray(v.runIds);
-
-// A stored element of the wrong shape is dropped, so one bad value cannot make every later stamp fail.
-const ringOf = (v: unknown): Ring => {
-  const ring = v as Partial<Ring> | null | undefined;
-  return ring?.v === 1 && Array.isArray(ring.rows) ? { v: 1, rows: ring.rows.filter(isRow) } : { v: 1, rows: [] };
-};
-const bookOf = (v: unknown): IssueBook => {
-  const book = v as Partial<IssueBook> | null | undefined;
-  return book?.v === 1 && Array.isArray(book.issues) ? { v: 1, issues: book.issues.filter(isIssue) } : emptyBook();
-};
 
 export async function readRing(kv: KvStore): Promise<Ring> {
   try {
@@ -88,9 +71,24 @@ export async function stampRun(
     await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => ageBook(applyStamp(bookOf(cur), done, scope, now()), now()));
     await updateKv<RunStamp>(kv, runStampKey(run.id), () => done);
 
-    // The chat may have been deleted while this ran: its stamp must not outlive it.
+    // The chat may have been deleted while this ran (its deletion's clean-up may have run before these writes landed): its
+    // stamp, ring row and Issues must not outlive it.
     if (await store.isDeleted(run.conversationId)) {
       await kv.delete?.(runStampKey(run.id));
+      const ids = new Set([run.id]);
+      const bot = facts.subject.startsWith("bot:") ? facts.subject : undefined;
+      try {
+        await updateKvAtomic<Ring>(kv, RING_KEY, (cur) => {
+          const ring = ringOf(cur);
+          return ring.rows.some((r) => r.runId === run.id) ? ringWithoutRuns(ring, ids) : undefined;
+        });
+        await updateKvAtomic<IssueBook>(kv, ISSUES_KEY, (cur) => {
+          const book = bookOf(cur);
+          return book.issues.some((i) => i.subject === bot || i.runIds.includes(run.id)) ? bookWithoutRuns(book, ids, bot) : undefined;
+        });
+      } catch {
+        // A row or run id left behind ages out (`ageDays`); the stamp, the record that counts, is already gone.
+      }
       return "skipped_deleted";
     }
     return "stamped";
