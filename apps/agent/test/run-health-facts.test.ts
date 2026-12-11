@@ -54,16 +54,55 @@ describe("factsOf", () => {
     expect(factsOf(run({ steps: [s, s, s] }), conv()).loopTool).toBe("files.read.v1");
     expect(factsOf(run({ steps: [s, s] }), conv()).loopTool).toBeUndefined();
   });
-  it("marks a failed handoff and a circuit that opened during the run", () => {
-    const f = factsOf(run({ startedAt: 1000, steps: [step({ virtual: "handoff", status: "error" })] }), conv({ bot: true, botHealth: { circuitOpen: true, circuitOpenedAt: 2000 } } as Partial<Conversation>));
-    expect(f).toMatchObject({ handoffFailed: true, circuitOpened: true });
-    const old = factsOf(run({ startedAt: 1000 }), conv({ bot: true, botHealth: { circuitOpen: true, circuitOpenedAt: 500 } } as Partial<Conversation>));
-    expect(old.circuitOpened).toBe(false);
+  it("marks a failed handoff", () => {
+    const f = factsOf(run({ steps: [step({ virtual: "handoff", status: "error" })] }), conv());
+    expect(f.handoffFailed).toBe(true);
+  });
+  it("does not read the bot's circuit in stage 1: no circuit fact and no circuit_opened hit", () => {
+    const bot = conv({ bot: true, botHealth: { circuitOpen: true, circuitOpenedAt: 2000 } } as Partial<Conversation>);
+    const facts = factsOf(run({ startedAt: 1000 }), bot);
+    expect(facts).not.toHaveProperty("circuitOpened");
+    expect(evaluateRules(facts, []).map((h) => h.id)).not.toContain("circuit_opened");
+  });
+  it("keeps the model id only when it is a short id", () => {
+    expect(factsOf(run({ model: "claude-sonnet-4.5" }), conv()).model).toBe("claude-sonnet-4.5");
+    expect(factsOf(run({ model: "openrouter/anthropic/claude:beta@2024-01" }), conv()).model).toBe("openrouter/anthropic/claude:beta@2024-01");
+    expect(factsOf(run({ model: "m".repeat(80) }), conv()).model).toBe("m".repeat(80));
+    expect(factsOf(run({ model: "m".repeat(81) }), conv())).not.toHaveProperty("model");
+    expect(factsOf(run({ model: "my SECRET model" }), conv())).not.toHaveProperty("model");
+    expect(factsOf(run({ model: "" }), conv())).not.toHaveProperty("model");
+    expect(factsOf(run(), conv())).not.toHaveProperty("model");
+  });
+  it("marks a fallback when any attempt used the fallback model", () => {
+    expect(factsOf(run({ attempts: [{ attempt: 1, startedAt: 1, errorClass: "overloaded" }, { attempt: 2, startedAt: 2, fallback: true }] } as Partial<Run>), conv()).fallbackUsed).toBe(true);
+    expect(factsOf(run({ attempts: [{ attempt: 1, startedAt: 1 }] } as Partial<Run>), conv()).fallbackUsed).toBe(false);
+  });
+  it("marks an escalation from an escalate step or the run's escalation time", () => {
+    expect(factsOf(run({ steps: [step({ action: "escalate_model", virtualKind: "escalate" })] }), conv()).escalated).toBe(true);
+    expect(factsOf(run({ escalatedAt: 2000 } as Partial<Run>), conv()).escalated).toBe(true);
+    expect(factsOf(run({ steps: [step()] }), conv()).escalated).toBe(false);
+  });
+  it("marks a tripped guard from its flag only, never its reasons or source", () => {
+    const f = factsOf(run({ guard: { flagged: true, source: "SECRET PAGE", reasons: ["SECRET REASON"], at: 1 } } as Partial<Run>), conv());
+    expect(f.guardTripped).toBe(true);
+    expect(JSON.stringify(f)).not.toMatch(/SECRET/);
+    expect(factsOf(run({ guard: { flagged: false, reasons: [], at: 1 } } as Partial<Run>), conv()).guardTripped).toBe(false);
+    expect(factsOf(run(), conv()).guardTripped).toBe(false);
+  });
+  it("keeps a stamp with every new fact small", () => {
+    const f = factsOf(run({
+      model: "m".repeat(80), escalatedAt: 2, guard: { flagged: true, reasons: [], at: 1 },
+      attempts: [{ attempt: 1, startedAt: 1, fallback: true }],
+      steps: Array.from({ length: 8 }, (_, i) => step({ action: `app${i}.${"x".repeat(32)}.v1`, status: "error" })),
+    } as Partial<Run>), conv());
+    expect(JSON.stringify({ ...f, signals: evaluateRules(f, []) }).length).toBeLessThan(1024);
   });
   it("a bare run record yields facts without crashing", () => {
     const bare = { id: "r2", conversationId: "c1", status: "done", startedAt: 5 } as unknown as Run;
     const f = factsOf(bare, undefined);
-    expect(f).toMatchObject({ steps: 0, toolSteps: 0, attempts: 0, hasFinalText: false, hasChangeSet: false, subject: "chats" });
+    expect(f).toMatchObject({ steps: 0, toolSteps: 0, attempts: 0, hasFinalText: false, hasChangeSet: false, subject: "chats", fallbackUsed: false, escalated: false, guardTripped: false });
+    expect(f).not.toHaveProperty("model");
+    expect(() => evaluateRules(f, [])).not.toThrow();
     expect(f.costUsd).toBeUndefined();
     expect(f.durationMs).toBeUndefined();
   });
@@ -83,7 +122,7 @@ describe("factsOf", () => {
   });
 });
 
-const f = (o: Partial<RunFacts> = {}): RunFacts => ({ v: 1, runId: "r", conversationId: "c1", subject: "chats", status: "done", startedAt: 1000, steps: 0, toolSteps: 0, toolErrors: 0, errorsByTool: {}, attempts: 0, hasFinalText: true, hasChangeSet: false, circuitOpened: false, handoffFailed: false, origin: "ui", ...o });
+const f = (o: Partial<RunFacts> = {}): RunFacts => ({ v: 1, runId: "r", conversationId: "c1", subject: "chats", status: "done", startedAt: 1000, steps: 0, toolSteps: 0, toolErrors: 0, errorsByTool: {}, attempts: 0, hasFinalText: true, hasChangeSet: false, handoffFailed: false, fallbackUsed: false, escalated: false, guardTripped: false, origin: "ui", ...o });
 const row = (i: number, o: Partial<RingRow> = {}): RingRow => ({ runId: `e${i}`, subject: "chats", startedAt: i, status: "done", hits: [], ...o });
 const rows = (n: number, o: Partial<RingRow> = {}) => Array.from({ length: n }, (_, i) => row(i, o));
 
@@ -160,9 +199,8 @@ describe("evaluateRules", () => {
     expect(evaluateRules(f({ toolSteps: 5, toolErrors: 3 }), [])).toContainEqual({ id: "high_tool_error_rate", level: "info" });
     expect(evaluateRules(f({ toolSteps: 4, toolErrors: 4 }), []).map((h) => h.id)).not.toContain("high_tool_error_rate");
   });
-  it("flags a no-progress loop, an opened circuit and an undelivered handoff", () => {
+  it("flags a no-progress loop and an undelivered handoff", () => {
     expect(evaluateRules(f({ loopTool: "files.read" }), [])).toContainEqual({ id: "no_progress_loop", level: "bad", key: "files.read" });
-    expect(evaluateRules(f({ circuitOpened: true }), [])).toContainEqual({ id: "circuit_opened", level: "bad" });
     expect(evaluateRules(f({ handoffFailed: true }), [])).toContainEqual({ id: "undelivered_handoff", level: "bad" });
   });
   it("reports a still-running run as an unknown outcome", () => {
@@ -221,6 +259,28 @@ describe("evaluateRules", () => {
     expect(spike).toContainEqual({ id: "finished_clean", level: null });
     expect(evaluateRules(f({ attempts: 3 }), []).map((h) => h.id)).not.toContain("finished_clean");
     expect(evaluateRules(f({ status: "error" }), []).map((h) => h.id)).not.toContain("finished_clean");
+  });
+});
+
+describe("info signals: fallback, escalation and guard", () => {
+  it.each([
+    ["fallbackUsed", "used_fallback_model"],
+    ["escalated", "escalated"],
+    ["guardTripped", "guard_tripped"],
+  ] as const)("%s gives the info signal %s, with no key, and the run still finishes clean", (fact, id) => {
+    const out = evaluateRules(f({ [fact]: true }), []);
+    expect(out).toEqual([{ id, level: "info" }, { id: "finished_clean", level: null }]);
+  });
+  it("keeps the declared order with a bad hit, and fires on failed and limit-stopped runs too", () => {
+    const all = { fallbackUsed: true, escalated: true, guardTripped: true };
+    expect(evaluateRules(f({ ...all, status: "error" }), [])).toEqual([
+      { id: "run_failed", level: "bad", key: "unknown" },
+      { id: "used_fallback_model", level: "info" }, { id: "escalated", level: "info" }, { id: "guard_tripped", level: "info" },
+    ]);
+    expect(evaluateRules(f({ ...all, status: "stopped", reason: "max_steps" }), []).map((h) => h.id)).toEqual(["stopped_by_limit", "used_fallback_model", "escalated", "guard_tripped"]);
+  });
+  it("gives none of them without the fact", () => {
+    expect(evaluateRules(f(), [])).toEqual([{ id: "finished_clean", level: null }]);
   });
 });
 

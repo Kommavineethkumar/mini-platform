@@ -27,7 +27,8 @@ export function ringRowOf(stamp: RunStamp): RingRow {
 const ORDER: readonly SignalId[] = [
   "run_failed", "stopped_by_limit", "empty_answer", "repeated_tool_error", "retry_storm",
   "high_tool_error_rate", "no_progress_loop", "circuit_opened", "undelivered_handoff",
-  "unknown_outcome", "cost_spike", "slow_run", "broken_tool_across_runs", "finished_clean",
+  "unknown_outcome", "cost_spike", "slow_run", "broken_tool_across_runs",
+  "used_fallback_model", "escalated", "guard_tripped", "finished_clean",
 ];
 
 /** Median of the finite values, or undefined when fewer than `baselineRuns` rows have one. */
@@ -53,12 +54,17 @@ function perRunHits(facts: RunFacts, earlier: RingRow[]): RuleHit[] {
   if (facts.attempts >= T.retryStorm) bad("retry_storm");
   if (facts.toolSteps >= T.errorRateMinTools && facts.toolErrors / facts.toolSteps >= T.errorRate) hits.push({ id: "high_tool_error_rate", level: "info" });
   if (facts.loopTool !== undefined) bad("no_progress_loop", facts.loopTool);
-  if (facts.circuitOpened) bad("circuit_opened");
+  // circuit_opened is reserved for stage 3: the circuit is the bot's, not the run's, so reading it at settle blames
+  // whichever run settled after it opened; it comes back with an observer at the point the circuit opens.
   if (facts.handoffFailed) bad("undelivered_handoff");
 
   // The multiple is compared with ordinary floating-point arithmetic, so a value exactly on the boundary may fall either side.
   if (spiked(facts.costUsd, medianOf(earlier.map((r) => r.costUsd)), T.costMultiple, T.costFloorUsd)) hits.push({ id: "cost_spike", level: "info" });
   if (spiked(facts.durationMs, medianOf(earlier.map((r) => r.durationMs)), T.slowMultiple, T.slowFloorMs)) hits.push({ id: "slow_run", level: "info" });
+  // Context for the owner, never a fault: info level, so they neither block finished_clean nor feed Issues.
+  if (facts.fallbackUsed) hits.push({ id: "used_fallback_model", level: "info" });
+  if (facts.escalated) hits.push({ id: "escalated", level: "info" });
+  if (facts.guardTripped) hits.push({ id: "guard_tripped", level: "info" });
 
   // `earlier` is oldest first; the window is the newest (brokenToolWindow - 1) earlier rows plus the current run.
   const recent = earlier.slice(-(T.brokenToolWindow - 1));

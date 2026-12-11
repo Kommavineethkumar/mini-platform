@@ -20,7 +20,7 @@ function stampOf(n: number, signals: RuleHit[], over: Partial<RunStamp> = {}): R
   return {
     v: 1, runId: `r${n}`, conversationId: "b1", subject: "bot:b1", status: "done", startedAt: T0 + n * 1000,
     steps: 1, toolSteps: 0, toolErrors: 0, errorsByTool: {}, attempts: 0, hasFinalText: true, hasChangeSet: false,
-    circuitOpened: false, handoffFailed: false, origin: "worker", signals, ...over,
+    handoffFailed: false, fallbackUsed: false, escalated: false, guardTripped: false, origin: "worker", signals, ...over,
   };
 }
 
@@ -75,6 +75,15 @@ describe("applyStamp: opening", () => {
   it("info signals never open an Issue", () => {
     const info: RuleHit = { id: "cost_spike", level: "info" };
     expect(applyAll([1, 2, 3].map((n) => stampOf(n, [info]))).issues).toEqual([]);
+  });
+
+  it("the fallback, escalation and guard signals never open an Issue and never resolve one", () => {
+    const infos: RuleHit[] = [{ id: "used_fallback_model", level: "info" }, { id: "escalated", level: "info" }, { id: "guard_tripped", level: "info" }];
+    const facts = { fallbackUsed: true, escalated: true, guardTripped: true };
+    expect(applyAll([1, 2, 3].map((n) => stampOf(n, infos, facts))).issues).toEqual([]);
+    const open = applyAll([stampOf(1, [fetchErr]), stampOf(2, [fetchErr])]);
+    const after = applyAll([stampOf(1, [fetchErr]), stampOf(2, [fetchErr]), ...[3, 4, 5, 6, 7].map((n) => stampOf(n, infos, facts))]);
+    expect(after.issues).toEqual(open.issues);
   });
 
   it("re-applying the same stamp does not double count", () => {

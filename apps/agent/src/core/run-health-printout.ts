@@ -25,7 +25,8 @@ const KEY_MAX = 64;
 const SIGNAL_IDS: Record<SignalId, true> = {
   run_failed: true, stopped_by_limit: true, empty_answer: true, repeated_tool_error: true, retry_storm: true,
   high_tool_error_rate: true, no_progress_loop: true, circuit_opened: true, undelivered_handoff: true,
-  unknown_outcome: true, cost_spike: true, slow_run: true, broken_tool_across_runs: true, finished_clean: true,
+  unknown_outcome: true, cost_spike: true, slow_run: true, broken_tool_across_runs: true,
+  used_fallback_model: true, escalated: true, guard_tripped: true, finished_clean: true,
 };
 const ORDER = Object.keys(SIGNAL_IDS) as SignalId[];
 

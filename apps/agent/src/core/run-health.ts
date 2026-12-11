@@ -5,7 +5,8 @@ import { DELEGATE_PARALLEL_TOOL, ESCALATE_MODEL } from "./virtual-names";
 export type SignalId =
   | "run_failed" | "stopped_by_limit" | "empty_answer" | "repeated_tool_error" | "retry_storm"
   | "high_tool_error_rate" | "no_progress_loop" | "circuit_opened" | "undelivered_handoff"
-  | "unknown_outcome" | "cost_spike" | "slow_run" | "broken_tool_across_runs" | "finished_clean";
+  | "unknown_outcome" | "cost_spike" | "slow_run" | "broken_tool_across_runs"
+  | "used_fallback_model" | "escalated" | "guard_tripped" | "finished_clean";
 export type SignalLevel = "bad" | "info";
 export interface RuleHit { id: SignalId; level: SignalLevel | null; key?: string }
 
@@ -22,7 +23,15 @@ export interface RunFacts {
   attempts: number; errorClass?: ErrorClass;
   costUsd?: number; costEstimated?: boolean;
   hasFinalText: boolean; hasChangeSet: boolean;
-  circuitOpened: boolean; handoffFailed: boolean;
+  handoffFailed: boolean;
+  /** The run's model id, only when it is a short id (`MODEL_ID`); never a display name. */
+  model?: string;
+  /** An attempt ran on the fallback model. */
+  fallbackUsed: boolean;
+  /** The run escalated from its triage model to its primary one. */
+  escalated: boolean;
+  /** The prompt-injection guard flagged content the run read (the flag only, never its reasons or source). */
+  guardTripped: boolean;
   origin: "ui" | "worker";
 }
 export interface RunStamp extends RunFacts { signals: RuleHit[]; backfilled?: true }
@@ -42,6 +51,8 @@ export const THRESHOLDS = {
 
 /** A stamp never holds free text: a reason is kept only when it is a short code (one provider stop reason is not fixed by us). */
 const REASON_CODE = /^[a-z0-9_.-]{1,40}$/i;
+/** A model id as providers write them (`claude-sonnet-4.5`, `openrouter/anthropic/claude:beta`); anything else is left out. */
+const MODEL_ID = /^[A-Za-z0-9._:/@-]{1,80}$/;
 const TOOLS_KEPT = 8;
 
 /**
@@ -98,7 +109,6 @@ export function factsOf(run: Run, conversation: Conversation | undefined): RunFa
   const durationMs = typeof run.endedAt === "number" && typeof run.startedAt === "number" && run.endedAt >= run.startedAt
     ? run.endedAt - run.startedAt : undefined;
   const lastClass = attempts.at(-1)?.errorClass;
-  const health = conversation?.botHealth;
   const facts: RunFacts = {
     v: 1,
     runId: run.id,
@@ -113,10 +123,13 @@ export function factsOf(run: Run, conversation: Conversation | undefined): RunFa
     attempts: attempts.length,
     hasFinalText: (run.segments ?? []).some((g) => g.type === "text" && typeof g.text === "string" && g.text.trim() !== ""),
     hasChangeSet: run.changeSet !== undefined,
-    circuitOpened: health?.circuitOpen === true && (health.circuitOpenedAt ?? 0) >= run.startedAt,
     handoffFailed: steps.some((s) => s.virtual === "handoff" && s.status === "error"),
+    fallbackUsed: attempts.some((a) => a.fallback === true),
+    escalated: run.escalatedAt !== undefined || steps.some((s) => s.virtualKind === "escalate"),
+    guardTripped: run.guard?.flagged === true,
     origin: run.origin,
   };
+  if (typeof run.model === "string" && MODEL_ID.test(run.model)) facts.model = run.model;
   if (run.reason !== undefined) facts.reason = REASON_CODE.test(run.reason) ? run.reason : "other";
   if (run.endedAt !== undefined) facts.endedAt = run.endedAt;
   if (durationMs !== undefined) facts.durationMs = durationMs;
