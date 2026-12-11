@@ -483,6 +483,44 @@ export function weakestSketchClue(r: RecallRecord, s: Sketch, now: number, o: { 
   return best;
 }
 
+/** How many things a sketch is asked for when counting what a loosening adds: more than the record could ever fit. */
+const NOT_IT_WIDE = 1000;
+/**
+ * After "Not it", while things are still left (command.html#recall: "Not it loosens your weakest clue instead of starting
+ * over"; "a wrong guess teaches Mini which clue to relax"): the one sure clue whose loosening adds the most things that do
+ * not fit the sketch now, so the person can widen the search from the clues they set instead of starting over. A sure
+ * name of several words first loses one word, the rest kept sure; any other sure clue is made a maybe. A maybe only ranks,
+ * so it is never offered here, and nothing is ever taken off or widened to an app this way. `back` counts only things
+ * that are new to the list: ones already fitting, and ones said "Not it", are not counted. Null when no sure clue adds any.
+ * It only offers; the sketch changes on the person's press (frame/RecallSketch.tsx).
+ */
+export function notItLoosening(r: RecallRecord, s: Sketch, now: number, o: { appName?: AppName; hidden?: ReadonlySet<string> } = {}): SketchLoosening | null {
+  const sureKeys = sketchKeys(s).filter((k) => sketchLevel(s, k) === "sure");
+  if (!sureKeys.length) return null;
+  const wide = { ...o, limit: NOT_IT_WIDE };
+  const fitting = new Set(sketchRecall(r, s, now, wide).map((h) => h.key));
+  const added = (sketch: Sketch) => sketchRecall(r, sketch, now, wide).filter((h) => !fitting.has(h.key)).length;
+  let best: SketchLoosening | null = null;
+  for (const key of sureKeys) {
+    let found: SketchLoosening | null = null;
+    if (key === sketchKey.name && (s.name?.length ?? 0) > 1) {
+      for (const word of s.name ?? []) {
+        const sketch = dropNameWord(s, word);
+        const back = added(sketch);
+        // On a tie, the word typed last, as when nothing is left (`nameWordLoosening`).
+        if (back && (!found || back >= found.back)) found = { key, to: "word", sketch, back, word };
+      }
+    }
+    if (!found) {
+      const sketch = setSketchLevel(s, key, "maybe");
+      const back = added(sketch);
+      if (back) found = { key, to: "maybe", sketch, back };
+    }
+    if (found && (!best || found.back > best.back)) best = found;
+  }
+  return best;
+}
+
 /**
  * Start a sketch from a typed "beside" clue ("the pdf left of notes yesterday"): the thing on one side, the neighbour on
  * the other (under: the thing in the dock), what it was from the thing's words, and the time. Null when the words name
