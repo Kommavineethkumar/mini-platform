@@ -183,3 +183,18 @@ export function swapInNote(text: string, from: string, to: string): { text: stri
   }
   return count ? { text: out + text.slice(last), count } : { text, count: 0 };
 }
+
+// ---------------------------------------------------------------- every copy at once (moonshots.html#stain: "all three are washed at once")
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * The card's line after the person's one press of "Swap in every place": how many other sends and notes now carry their
+ * clean address `to`, that every send still asks, and how many places were left as they were.
+ */
+export function sweepSaid(to: string, sends: number, notes: number, left: number): string {
+  const where = [sends ? count(sends, "other send", "other sends") : "", notes ? count(notes, "note", "notes") : ""].filter(Boolean).join(" and ");
+  const asks = sends ? "Mini still asks you to allow each send." : "Mini still asks you to allow this send.";
+  const rest = left ? ` ${left === 1 ? "1 place was left as it is." : `${left} places were left as they are.`}` : "";
+  return `Swapped for ${to} in ${where} too. ${asks}${rest}`;
+}

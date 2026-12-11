@@ -99,7 +99,7 @@ import { validBranch, worktreeBranchName, worktreeConversation } from "../core/w
 import { SETUP_OUTPUT_CHARS, WORKTREE_CONFIG_PATH, parseWorktreeConfig, readSeeded, setupCommand, setupHash, setupTrusted, withSetupTrusted, worktreeSeedOn, type WorktreeSeedChoice, type WorktreeSeedPlan } from "../core/worktree-config";
 import { MAX_PASTED, WASH_KEEP_MS, liveWashes, rootRunId, sentRecipients, stainItems, stainOn, swapChoices, takeBackWash, unwashValue, vouchPicked, vouchedForHost, washableBy, washedForHost, vouchValue, washKey, washShelf, washValue, type KnownRecipients, type ShelfAddress, type VouchSaid, type WashEntry, type WashRecord } from "../core/stain-wash";
 import { stainForHost } from "../core/stain";
-import { NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, type StainCopies } from "../core/stain-copies";
+import { NOTE_UNDO_MS, noteOf, stainCopies, swapInNote, sweepSaid, type StainCopies } from "../core/stain-copies";
 import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, rememberStainSent, stainAddress, stainPeopleKey, stainSentIn, type StainSentEntry } from "./stainKnown";
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
@@ -3929,6 +3929,128 @@ export class Controller {
     } finally {
       this.stainNoteFlight.delete(note);
     }
+  }
+
+  /**
+   * Stain (labs, moonshots.html#stain: "one wash cleans every copy"): the places one press of "Swap in every place" would
+   * reach for the marked address `key` of a waiting step whose address the person already swapped here: each other waiting
+   * send of the run that offers "Swap there too" (`stainSwapThere`) and each note that offers "Swap in the note too"
+   * (`stainNoteSwapTo`), all with the same clean address. Only when there are two places or more (one place has its own
+   * button already). Undefined otherwise, and with the lab off.
+   */
+  stainEverywhere(runId: string, stepId: string, key: string): { to: string; sends: { runId: string; stepId: string }[]; notes: { runId: string; stepId: string; note: string }[] } | undefined {
+    if (!stainOn(this.mini.settings)) return undefined;
+    const sends: { runId: string; stepId: string }[] = [];
+    const notes: { runId: string; stepId: string; note: string }[] = [];
+    let to: string | undefined;
+    for (const cp of this.stainCopiesOf(runId, stepId, key).copies) {
+      const there = { runId: cp.runId, stepId: cp.stepId };
+      const send = cp.how === "waiting" ? this.stainSwapThere(runId, stepId, key, there) : undefined;
+      const note = cp.how === "written" ? this.stainNoteSwapTo(runId, stepId, key, there) : undefined;
+      const addr = send ?? note?.to;
+      if (!addr || (to && addr !== to)) continue;
+      to = addr;
+      if (send) sends.push(there);
+      else if (note) notes.push({ ...there, note: note.note });
+    }
+    return to && sends.length + notes.length >= 2 ? { to, sends, notes } : undefined;
+  }
+
+  /** Stain (labs): the person's last "Swap in every place" for the page's address `from` on a request, if any (memory only). */
+  stainSweepOf(request: string, from: string) {
+    return this.state.stainSweeps?.[`${request}\n${from}`];
+  }
+
+  /** Sweeps being asked for or undone (by request and address), so one is asked about once at a time. */
+  private readonly stainSweepFlight = new Set<string>();
+
+  /**
+   * Stain (labs): the person's one press of "Swap in every place" on a value's copies: the same asks as each row's own
+   * button, one after another, with the address they already swapped this send to (`stainEverywhere`, checked again here):
+   * the host rewrites each other waiting send and still asks there, Allow once or Don't allow; each note is read and written
+   * with Notes' own guarded calls, never over an edit. Only from the card (StainValues); no action, tool, command or worker
+   * path calls it. It allows nothing and sends nothing out of Mini. The answer is the card's line.
+   */
+  async swapStainEverywhere(runId: string, stepId: string, key: string): Promise<{ ok: boolean; said: string }> {
+    const plan = this.stainEverywhere(runId, stepId, key);
+    const step = this.state.runs[runId]?.steps.find((s) => s.id === stepId);
+    const from = stainAddress(this.stainItem(runId, stepId, key)?.value ?? "");
+    if (!plan || !from || !step?.request) return { ok: false, said: "Nothing was swapped. Nothing changed." };
+    const request = step.request;
+    const flight = `${request}\n${from}`;
+    if (this.stainSweepFlight.has(flight)) return { ok: false, said: "" };
+    this.stainSweepFlight.add(flight);
+    const sends: { runId: string; stepId: string; request: string }[] = [];
+    const notes: string[] = [];
+    const why: string[] = [];
+    try {
+      for (const there of plan.sends) {
+        // Checked again for each: an earlier swap or an answer in between may have changed what that send offers.
+        const ok = this.stainSwapThere(runId, stepId, key, there) === plan.to && (await this.askSwap(there.runId, there.stepId, key, plan.to));
+        const req = this.state.runs[there.runId]?.steps.find((s) => s.id === there.stepId)?.request;
+        if (ok && req) sends.push({ ...there, request: req });
+        if (this.disposed) return { ok: false, said: "" };
+      }
+      for (const there of plan.notes) {
+        const r = await this.swapStainInNote(runId, stepId, key, there);
+        if (r.ok) notes.push(there.note);
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+        if (this.disposed) return { ok: false, said: "" };
+      }
+    } finally {
+      this.stainSweepFlight.delete(flight);
+    }
+    const done = sends.length + notes.length;
+    const all = plan.sends.length + plan.notes.length;
+    if (!done) return { ok: false, said: ["It was not swapped in any other place. Nothing changed.", ...why].join(" ") };
+    const rec = { from, to: plan.to, at: Date.now(), here: { runId, stepId, request }, sends, notes };
+    this.set({ stainSweeps: { ...this.state.stainSweeps, [flight]: rec } });
+    return { ok: true, said: [sweepSaid(plan.to, sends.length, notes.length, all - done), ...why].join(" ") };
+  }
+
+  /**
+   * Stain (labs): the person's Undo everywhere, within 10 seconds of "Swap in every place": the page's address goes back in
+   * every place that press swapped and on this send too, each the way its own Undo would: a note only while it is exactly as
+   * the swap left it, a send only while it waits with this one swap on it (a send with other swaps of the person's own is
+   * left as it is). Every send still asks. Only from the card (StainValues). Nothing with the lab off.
+   */
+  async undoStainEverywhere(runId: string, stepId: string, key: string): Promise<{ ok: boolean; said: string }> {
+    if (!stainOn(this.mini.settings)) return { ok: false, said: "" };
+    const request = this.state.runs[runId]?.steps.find((s) => s.id === stepId)?.request;
+    const from = stainAddress(this.stainItem(runId, stepId, key)?.value ?? "");
+    const rec = request && from ? this.stainSweepOf(request, from) : undefined;
+    if (!rec || !from || Date.now() - rec.at >= NOTE_UNDO_MS) return { ok: false, said: "" };
+    const flight = `${rec.here.request}\n${from}`;
+    if (this.stainSweepFlight.has(flight)) return { ok: false, said: "" };
+    this.stainSweepFlight.add(flight);
+    let back = 0;
+    const why: string[] = [];
+    const places = [...rec.sends, rec.here];
+    try {
+      for (const n of rec.notes) {
+        const r = await this.undoStainInNote(n, from);
+        if (r.ok) back++;
+        else if (r.said && !why.includes(r.said)) why.push(r.said);
+      }
+      for (const s of places) {
+        const step = this.state.runs[s.runId]?.steps.find((x) => x.id === s.stepId);
+        const swaps = this.stainSwapsOf(s.request);
+        const only = swaps.length > 0 && swaps.every((x) => x.from === from && x.to === rec.to);
+        if (step?.request === s.request && step.status === "waiting" && only && (await this.unswapStain(s.runId, s.stepId))) back++;
+      }
+    } finally {
+      this.stainSweepFlight.delete(flight);
+    }
+    if (this.disposed) return { ok: back > 0, said: "" };
+    const { [flight]: _undone, ...rest } = this.state.stainSweeps ?? {};
+    this.set({ stainSweeps: rest });
+    const all = rec.notes.length + places.length;
+    const said = back === all
+      ? "The page's address is back in every place, and still marked."
+      : back
+        ? `The page's address is back in ${back} of ${all} places, and still marked there. The others were left as they are.`
+        : "Nothing was put back. The places were changed since, so they were left as they are.";
+    return { ok: back > 0, said: [said, ...why].join(" ") };
   }
 
   /**

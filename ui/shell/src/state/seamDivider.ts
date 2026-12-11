@@ -117,6 +117,8 @@ export interface LedgerRow {
   /** An Agent crossing: the action it called in the other pane's app (an id), and how the person let it run. */
   action?: string;
   approval?: SeamApproval;
+  /** A carry between two app panes: the action the Agent read with in the pane it came from (an id). */
+  readAction?: string;
 }
 
 /**
@@ -143,7 +145,7 @@ function rowsWhere(log: readonly Seam[], shown: readonly ShownPane[], max: numbe
     if (s.landing && s.to.item === t) { row.landing = s.landing; if (s.undone) row.undone = true; }
     // Taking a change asks only the pane the crossing names as its source, and gives it only to the pane it went into.
     if (s.source && s.from.item === f) { row.lift = s.source; if (s.changed && !s.undone) row.changed = true; }
-    if (s.kind === "agent") { if (s.action) row.action = s.action; if (s.approval) row.approval = s.approval; }
+    if (s.kind === "agent") { if (s.action) row.action = s.action; if (s.approval) row.approval = s.approval; if (s.readAction) row.readAction = s.readAction; }
     all.push(row);
   }
   all.sort((x, y) => y.at - x.at);
@@ -156,7 +158,7 @@ export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" |
   return ledgerRows(log, d, shown, Number.MAX_SAFE_INTEGER).rows.filter((r) => r.changed).length;
 }
 
-const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read" };
+const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read", carry: "Change after a read" };
 const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", quote: "quoted", cable: "carried by a cable", agent: "made by the Agent" };
 
 /** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
@@ -202,6 +204,19 @@ export function agentRowLine(r: Pick<LedgerRow, "content" | "approval">, appName
   const what = r.content === "read" ? `The Agent read from ${appName}` : `The Agent changed ${appName}`;
   const how = r.approval ? ` (${APPROVAL_WORDS[r.approval]})` : "";
   return `${what}${title ? `: ${title}` : ""}${how}`;
+}
+
+const CARRY_APPROVAL_WORDS: Record<SeamApproval, string> = { once: "you said yes to the change", rule: "a rule you set allowed the change" };
+
+/**
+ * "The Agent read from Browser, then changed Notes: Read the page, then Update a note (you said yes to the change)": what the
+ * Agent carried between two app panes (round forty-three), by each app's own title for the action, when both declare one. It
+ * says what the Agent did on each side, never that a particular thing went from one into the other.
+ */
+export function carryRowLine(r: Pick<LedgerRow, "approval">, fromName: string, toName: string, readTitle = "", title = ""): string {
+  const titles = readTitle && title ? `: ${readTitle}, then ${title}` : title ? `: ${title}` : "";
+  const how = r.approval ? ` (${CARRY_APPROVAL_WORDS[r.approval]})` : "";
+  return `The Agent read from ${fromName}, then changed ${toName}${titles}${how}`;
 }
 
 /** The pane on the far side of an Agent crossing from the Agent's own: where a change went, or where a read came from. */
