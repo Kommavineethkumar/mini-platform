@@ -21,3 +21,6 @@ export const privateEverywhere = signal<readonly string[]>([]);
 export const letThrough = signal<Cuts>({});
 /** Let through from private tabs: they hold in private tabs only, until the Browser closes. */
 export const privateLetThrough = signal<Cuts>({});
+/** Per tab, the requests to cut sites that didn't go through on its current page, as last read from the engine's counts
+ *  (core/xrayStopped.ts), with the page site they were counted on. In memory only; gone when the tab closes. */
+export const stopped = signal<Readonly<Record<string, { page: string; total: number }>>>({});

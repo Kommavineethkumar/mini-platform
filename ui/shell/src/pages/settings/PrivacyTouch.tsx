@@ -9,6 +9,9 @@
 // Round thirty-seven: "Ask me first for all of it" (the hub's Installed "Don't allow any of it"). One press strikes every
 // agent yes the map can revoke with Undo, says what it leaves and why, and one Undo for 10 minutes puts back exactly the
 // lines that press struck. It only takes yeses away; nothing here makes or widens one.
+// Round forty-seven: "Ask me first for what went unused". Beside it, a narrower press strikes only the yeses no agent used
+// in the last 30 days (the ledger counts each line's own uses), with the same one Undo for 10 minutes; a picked tile's row
+// says when its yes went unused. Yeses in use stay, and still nothing here makes or widens one.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { InstalledApp } from "@mini/types";
 import { Button, ErrorNote } from "@mini/kit";
@@ -18,13 +21,13 @@ import { capabilityInfo } from "../common/capabilities";
 import { humanizeId } from "../common/format";
 import { useAction, useLoad } from "../common/hooks";
 import {
-  TOUCH_UNDO_MS, acrossApps, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoMapRevoke, undoRefusal,
-  type AcrossApp, type Holder, type MapRevoke, type RevokeApi,
+  TOUCH_UNDO_MS, USE_WINDOW_DAYS, acrossApps, agentUse, acrossSummary, andList, holdText, holderUndoable, revokeFromMap, tileName, touchAreas, undoMapRevoke, undoRefusal,
+  type AcrossApp, type AgentUse, type Holder, type MapRevoke, type RevokeApi,
 } from "../common/touchMap";
 import { ErrorState, Loading } from "../common/ui";
 import {
   ASK_FIRST_UNDO_MS, agentHolds, agentNames, agentRestoredText, agentRevokedText, agentSummary, askFirstLabel, askFirstPlan, askFirstRestoredText,
-  askFirstStayText, askFirstStruckText, holdNotes, holdWhat, withAgentLines, type AgentHold,
+  askFirstStayText, askFirstStruckText, holdNotes, holdWhat, unusedLabel, unusedNote, unusedPlan, unusedText, withAgentLines, type AgentHold,
 } from "../common/touchAgents";
 import { hostLedgerLines, restoreRefusal } from "./trustLogic";
 import { labTouch } from "../../state/labs";
@@ -54,18 +57,25 @@ interface AskedFirst { struck: AgentHold[]; undoing?: boolean }
 /** A refused restore of one of those lines, in words about the agent (the host's reason when it gave one). */
 const askFirstRefusal = (e: unknown): string => restoreRefusal(e) ?? "Some of them can no longer be put back. The agent will ask next time, and you can allow it again then.";
 
-type TouchApi = RevokeApi & Pick<typeof api, "apps" | "grants"> & Partial<Pick<typeof api, "trust">>;
+type TouchApi = RevokeApi & Pick<typeof api, "apps" | "grants"> & Partial<Pick<typeof api, "trust" | "activity">>;
+
+/** How many capability calls the unused check reads; a full read means counts may be cut short, so nothing is called unused. */
+const USE_LIMIT = 2000;
 
 export function TouchAcross(props: { navigate?: (page: string, params?: Record<string, unknown>) => void; api?: TouchApi; notify?: Notify }) {
   const client: TouchApi = props.api ?? api;
   const notify: Notify = props.notify ?? ((t, o) => { toast(t, o); });
   const data = useLoad(async () => {
     // The agents' yeses are read beside the apps; a host without the ledger (null) or a failed read leaves the apps' map as it was.
-    const [apps, grants, trust] = await Promise.all([
+    // Agents' capability calls in the window tell whether a capability yes went unused (the host keeps no count for those);
+    // a failed read leaves them unknown, so none is called unused.
+    const since = Date.now() - USE_WINDOW_DAYS * 86_400_000;
+    const [apps, grants, trust, use] = await Promise.all([
       client.apps(), client.grants(),
       client.trust ? client.trust().then((t) => ({ lines: t?.lines ?? null, failed: false }), () => ({ lines: null, failed: true })) : Promise.resolve({ lines: null, failed: false }),
+      client.activity ? client.activity({ q: "capability.call", since, limit: USE_LIMIT }).then((rows) => agentUse(rows, Date.now(), USE_LIMIT), () => undefined) : Promise.resolve(undefined),
     ]);
-    return { apps, grants, trust };
+    return { apps, grants, trust, use };
   }, [appsSignal.value]);
   const [picked, setPicked] = useState<string>();
   const [recent, setRecent] = useState<Recent[]>([]);
@@ -206,7 +216,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     <SettingGroup id="touch-across" title="What your apps can touch" sub="Every app installed here, on one map. Press a lit area to see which apps can reach it." data-testid="touch-across">
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", padding: "var(--sp-2) 0 var(--sp-35)" }}>
         <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-across-summary">{[...acrossSummary(areas, across.apps), ...agentSummary(holds)].join(" ")}</p>
-        <AskFirst plan={askFirstPlan(holds)} asked={askedFirst} busy={act.busy}
+        <AskFirst plan={askFirstPlan(holds)} unused={unusedPlan(holds, Date.now(), data.data.use)} asked={askedFirst} busy={act.busy}
           onAsk={(strike) => { void askFirstAll(strike); }} onUndo={(x) => { void undoAskFirst(x); }}
           onOpenLedger={props.navigate ? () => props.navigate?.("settings", { section: "agent", row: "trust" }) : undefined} />
         {data.data.trust.failed && <p class="muted" style={{ margin: 0, fontSize: "var(--fs-sm)" }} data-testid="touch-agents-unread">Mini couldn't read the yeses you gave agents, so this map shows apps only.</p>}
@@ -216,7 +226,7 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
         {picked && (
           <Picked id={picked} holders={cap?.holders ?? []} refused={cap?.refused ?? []} busy={act.busy}
             recent={recent.filter((x) => x.cap === picked)}
-            agents={holds[picked] ?? []} recentAgents={recentAgents.filter((x) => x.hold.cap === picked)}
+            agents={holds[picked] ?? []} use={data.data.use} recentAgents={recentAgents.filter((x) => x.hold.cap === picked)}
             onAgentRevoke={(h) => { void revokeAgent(h); }} onAgentUndo={(x) => { void undoAgent(x); }}
             onOpenLine={props.navigate ? (line) => props.navigate?.("settings", { section: "agent", row: "trust", line }) : undefined}
             onRevoke={(h) => { void revoke(picked, h); }} onUndo={(x) => { void undo(x); }}
@@ -233,12 +243,14 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
  * one Undo. Shown only when agents hold a yes the map can revoke, or a press is still in its Undo window.
  */
 function AskFirst(props: {
-  plan: ReturnType<typeof askFirstPlan>; asked?: AskedFirst; busy: boolean;
+  plan: ReturnType<typeof askFirstPlan>; unused: readonly AgentHold[]; asked?: AskedFirst; busy: boolean;
   onAsk: (strike: readonly AgentHold[]) => void; onUndo: (x: AskedFirst) => void; onOpenLedger?: () => void;
 }) {
-  const { plan, asked } = props;
+  const { plan, asked, unused } = props;
   if (!plan.strike.length && !asked) return null;
   const stay = askFirstStayText(plan.stay);
+  // The narrower press only when it would leave some yeses standing; when every yes went unused, the line alone says so.
+  const narrower = unused.length > 0 && unused.length < plan.strike.length;
   const n = asked?.struck.length ?? 0;
   return (
     <div data-testid="touch-ask-first" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
@@ -260,6 +272,18 @@ function AskFirst(props: {
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }}>Agents keep working, and ask you before they use these areas.</span>
         </div>
       )}
+      {unused.length > 0 && (
+        <div data-testid="touch-unused" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+          {narrower && (
+            <Button size="sm" disabled={props.busy} onClick={() => props.onAsk(unused)} title={unusedLabel(unused)}>
+              Ask me first for what went unused
+            </Button>
+          )}
+          <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="touch-unused-text">
+            {unusedText(unused)}{narrower ? " The yeses agents use stay." : ""}
+          </span>
+        </div>
+      )}
       {stay && (
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: 1, fontSize: "var(--fs-meta)" }} data-testid="touch-ask-first-stay">{stay}</span>
@@ -274,7 +298,7 @@ function AskFirst(props: {
 function Picked(props: {
   id: string; holders: readonly Holder[]; refused: readonly { appId: string; name: string }[]; busy: boolean; recent: readonly Recent[];
   onRevoke: (h: Holder) => void; onUndo: (x: Recent) => void; onOpen?: (appId: string) => void; onClose: () => void;
-  agents?: readonly AgentHold[]; recentAgents?: readonly RecentAgent[];
+  agents?: readonly AgentHold[]; recentAgents?: readonly RecentAgent[]; use?: AgentUse;
   onAgentRevoke?: (h: AgentHold) => void; onAgentUndo?: (x: RecentAgent) => void; onOpenLine?: (lineId: string) => void;
 }) {
   const name = tileName(props.id);
@@ -320,7 +344,7 @@ function Picked(props: {
           </li>
         )}
       </ul>
-      <AgentList name={name} agents={props.agents ?? []} recent={props.recentAgents ?? []} busy={props.busy}
+      <AgentList name={name} agents={props.agents ?? []} recent={props.recentAgents ?? []} busy={props.busy} use={props.use}
         onRevoke={props.onAgentRevoke} onUndo={props.onAgentUndo} onOpenLine={props.onOpenLine} />
     </section>
   );
@@ -332,7 +356,7 @@ function Picked(props: {
  * struck, and an organisation's is not the person's to strike, so those open the Trust ledger instead of a Revoke here.
  */
 function AgentList(props: {
-  name: string; agents: readonly AgentHold[]; recent: readonly RecentAgent[]; busy: boolean;
+  name: string; agents: readonly AgentHold[]; recent: readonly RecentAgent[]; busy: boolean; use?: AgentUse;
   onRevoke?: (h: AgentHold) => void; onUndo?: (x: RecentAgent) => void; onOpenLine?: (lineId: string) => void;
 }) {
   const gone = props.recent.filter((x) => !props.agents.some((h) => h.line.id === x.hold.line.id));
@@ -346,7 +370,7 @@ function AgentList(props: {
           <li key={h.line.id} data-testid="touch-agent" data-line={h.line.id} style={{ alignItems: "center" }}>
             <span class="cmap-says-text" style={{ flex: 1 }}>
               <span style={{ fontWeight: "var(--fw-semibold)" }}>{h.name}</span>
-              <span class="cmap-says-notes">{holdWhat(h)} {holdNotes(h)}</span>
+              <span class="cmap-says-notes">{[holdWhat(h), holdNotes(h), unusedNote(h, Date.now(), props.use)].filter(Boolean).join(" ")}</span>
             </span>
             {h.revoke !== "undo" && props.onOpenLine && (
               <Button size="sm" onClick={() => props.onOpenLine?.(h.line.id)} label={`Open ${h.name}'s yes for ${props.name} in the Trust ledger`}>Open</Button>
