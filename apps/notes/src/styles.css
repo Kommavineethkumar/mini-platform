@@ -9,9 +9,9 @@ body { overflow: hidden; background: var(--ground); }
 }
 .notes .notes-main { flex: 1; display: flex; min-width: 0; min-height: 0; }
 .notes .notes-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 5px var(--sp-25); border-bottom: 1px solid var(--hair); background: var(--side); }
-.notes .notes-head .collab-pill { border-radius: var(--r-sm); min-height: 26px; padding: 0 var(--sp-2); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); }
+.notes .notes-head .collab-pill { border-radius: var(--r-sm); min-height: 26px; padding: 0 var(--sp-2); background: var(--c-chip-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--hair); font-size: var(--fs-sm); }
 .notes .view-only { flex: none; }
-.notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-sm); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+.notes .peer-editing { flex: none; margin-right: var(--sp-1); padding: var(--sp-05) 7px; border-radius: var(--r-sm); background: var(--c-chip-c, var(--fill2)); box-shadow: inset 0 0 0 1px var(--hair); color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 .notes textarea.body[aria-readonly="true"] { color: var(--ink2); }
 
 /* ---------------------------------------------------------------- Left sidebar (240px, --side, 1px --hair) */
@@ -19,14 +19,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes.compact .list { width: 100%; border-right: 0; }
 .notes .list-head { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); flex: none; }
 .notes .list-head .grow { flex: 1; min-width: 0; }
-.notes .list-head .inp { height: 30px; border-radius: 7px; background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); padding-right: var(--sp-25); font-size: 12.5px; }
+.notes .list-head .inp { height: 30px; border-radius: var(--c-field-r, 7px); background: var(--fill); box-shadow: var(--c-field-sh, inset 0 0 0 1px var(--hair)); padding-right: var(--sp-25); font-size: 12.5px; }
 .notes .list-head .inp:focus { background: var(--ground); box-shadow: 0 0 0 1px var(--hair3), 0 0 0 3px var(--hover); outline: none; }
-.notes .list-head .ib { width: 28px; height: 28px; border-radius: 7px; }
+.notes .list-head .ib { width: 28px; height: 28px; border-radius: var(--c-btn-r, 7px); }
 .notes .list-head .ib:hover:not(:disabled) { background: var(--hover); color: var(--ink); }
 .notes .scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-05) 0 var(--sp-25); }
 .notes .sec { padding: var(--sp-25) var(--sp-3) var(--sp-1); font-size: 12.5px; font-weight: var(--fw-semibold); letter-spacing: -0.005em; text-transform: none; color: var(--muted); }
 
-.notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: 7px; border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
+.notes .item { position: relative; display: block; width: calc(100% - 12px); margin: 0 var(--sp-15) 1px; padding: var(--sp-2) var(--sp-25); border-radius: var(--c-row-r, 7px); border: 0; background: transparent; box-shadow: none; text-align: left; color: var(--ink); transition: background-color var(--dur-fast) var(--ease); }
 .notes .item:hover { background: var(--hover); }
 .notes .item[aria-current="true"] { background: var(--sel); }
 /* On the selection fill --faint drops to 4.27:1 and --muted to 4.2:1 in Dial, Pearl and Shapes light (measured); --ink2 clears AA. */

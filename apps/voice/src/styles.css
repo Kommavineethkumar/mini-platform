@@ -61,7 +61,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 .voice .vbody > label select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 .voice .vcard {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--r-lg);
   box-shadow: 0 0 0 1px var(--hair);
@@ -136,8 +136,8 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
   gap: var(--sp-2);
   padding: 9px var(--sp-3);
   border-radius: var(--r-md);
-  background: var(--raised);
-  box-shadow: 0 0 0 1px var(--hair);
+  background: var(--c-card-c, var(--raised));
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -146,7 +146,7 @@ body { overflow: hidden; background-color: var(--ground); background-image: none
 
 .voice .history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .voice .history li {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--r-md);
   box-shadow: 0 0 0 1px var(--hair);

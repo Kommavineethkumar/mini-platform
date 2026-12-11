@@ -65,10 +65,10 @@ button.primary:hover:not(:disabled) { background: var(--accent-fill); color: var
 button:disabled { opacity: .45; cursor: default; }
 
 section {
-  background: var(--raised);
+  background: var(--c-card-c, var(--raised));
   border: 0;
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--hair);
+  box-shadow: var(--c-card-sh, 0 0 0 1px var(--hair));
   padding: 18px var(--sp-5);
   margin: var(--sp-3) 0;
 }
@@ -136,7 +136,7 @@ article {
   overflow-wrap: anywhere;
   transition: background var(--dur-fast, 120ms) var(--ease, ease);
 }
-article:hover { background: var(--hover); }
+article:hover { background: var(--c-row-hov-c, var(--hover)); }
 article strong { font-size: 13.5px; font-weight: var(--fw-semibold); color: var(--ink); }
 article .time { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; color: var(--muted); font-weight: var(--fw-medium); }
 article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -174,7 +174,7 @@ article p { margin: var(--sp-1) 0 var(--sp-2); font-size: 12.5px; color: var(--m
   font-size: 11.5px;
   font-weight: var(--fw-medium);
   font-variant-numeric: tabular-nums;
-  background: var(--fill2);
+  background: var(--c-chip-c, var(--fill2));
   color: var(--muted);
 }
 .delta.up { background: var(--ok-wash); color: var(--ok-ink); }
