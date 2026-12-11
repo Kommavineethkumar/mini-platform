@@ -30,8 +30,16 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
 }) {
   const [page, setPage] = useState<Page>();
   const [open, setOpen] = useState<{ entry: Summary; detail: Details }>();
-  const [pendingChoice, setPendingChoice] = useState<Choice>();
-  const [reason, setReason] = useState("");
+  const [review, paintReview] = useState<{ choice: Choice }>();
+  const activeReview = useRef<typeof review>();
+  const setReview = (choice?: Choice) => {
+    const next = choice ? { choice } : undefined;
+    activeReview.current = next;
+    paintReview(next);
+  };
+  const [reason, paintReason] = useState("");
+  const currentReason = useRef("");
+  const setReason = (text: string) => { currentReason.current = text; paintReason(text); };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const active = useRef(false);
@@ -47,7 +55,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     finally { lock.current = false; if (current()) setBusy(false); }
   };
   const load = (after?: string) => perform(async () => {
-    setPage(undefined); setOpen(undefined); setPendingChoice(undefined); setReason("");
+    setPage(undefined); setOpen(undefined); setReview(undefined); setReason("");
     const found = await mini.portal.request<Page>(account, "GET", path + (after ? `?after=${encodeURIComponent(after)}` : ""));
     if (!current()) return;
     if (found?.workspaceId !== workspace || !Array.isArray(found.reviews)) throw new Error("Portal did not return this workspace’s goal reviews.");
@@ -67,14 +75,16 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     return found;
   };
   const preview = (entry: Summary) => perform(async () => {
-    setOpen(undefined); setPendingChoice(undefined); setReason("");
+    setOpen(undefined); setReview(undefined); setReason("");
     const detail = await get(entry);
     if (current()) setOpen({ entry, detail });
   });
-  const confirm = (entry: Summary, detail: Details, choice: Choice) => perform(async () => {
-    if (!detail.currentProposal || !detail.decisionBinding) return;
-    const comment = choice === "changes_requested" ? reason.trim() : null;
-    setPendingChoice(undefined);
+  const confirm = (entry: Summary, detail: Details, reviewed: NonNullable<typeof review>) => perform(async () => {
+    if (activeReview.current !== reviewed || !detail.currentProposal || !detail.decisionBinding) return;
+    const { choice } = reviewed;
+    const comment = choice === "changes_requested" ? currentReason.current.trim() : null;
+    if (choice === "changes_requested" && !comment) return;
+    setReview(undefined);
     let sentError: unknown;
     try {
       await mini.portal.request(account, "POST", `${path}/${encodeURIComponent(entry.shareId)}/decision`,
@@ -92,8 +102,9 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
     setReason("");
   });
 
-  return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={onClose}
-    footer={<><Button onClick={onClose}>Close</Button><Button disabled={busy} onClick={() => void load()}>Refresh reviews</Button></>}>
+  const close = () => { setReview(); onClose(); };
+  return <Dialog title="Goal reviews" sub={`Goal proposals shared explicitly with ${workspaceName}.`} width={720} onClose={close}
+    footer={<><Button onClick={close}>Close</Button><Button disabled={busy} onClick={() => void load()}>Refresh reviews</Button></>}>
     <p>A team response does not apply the proposed goal, pause orders, or start any work.</p>
     <ErrorNote error={error} />
     {busy && <p role="status">Checking Portal…</p>}
@@ -106,7 +117,7 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       {page.next && <Button disabled={busy} onClick={() => void load(page.next ?? undefined)}>More reviews</Button>}
     </>}
     {open && <section aria-label="Exact team goal review">
-      <Button size="sm" disabled={busy} onClick={() => { setOpen(undefined); setPendingChoice(undefined); }}>Back to reviews</Button>
+      <Button size="sm" disabled={busy} onClick={() => { setOpen(undefined); setReview(undefined); }}>Back to reviews</Button>
       <h3>{open.detail.proposal.portfolio.name} · revision {open.entry.proposalRevision}</h3>
       <p>{open.detail.proposal.proposedGoal}</p>
       <ul>{open.detail.proposal.impact.map(item => {
@@ -123,15 +134,15 @@ export function GoalReviews({ account, workspace, workspaceName, onClose }: {
       })}</ul>
       {open.detail.decision ? <p role="status">{words[open.detail.decision.choice]}{open.detail.decision.reason && `: ${open.detail.decision.reason}`}</p>
         : !open.detail.decisionBinding ? <p>{open.detail.currentProposal ? "The work has changed. A new share is needed before deciding." : "This proposal was superseded. It is available as history only."}</p>
-        : pendingChoice ? <>
+        : review ? <>
           <p>Record your team’s response for revision {open.entry.proposalRevision} only.</p>
-          {pendingChoice === "changes_requested" && <TextArea label="Reason for requested changes" disabled={busy} value={reason} onInput={setReason} maxLength={500} />}
-          <Button disabled={busy} onClick={() => setPendingChoice(undefined)}>Cancel decision</Button>
-          <Button kind="primary" disabled={busy || (pendingChoice === "changes_requested" && !reason.trim())}
-            onClick={() => void confirm(open.entry, open.detail, pendingChoice)}>Record team response</Button>
+          {review.choice === "changes_requested" && <TextArea label="Reason for requested changes" disabled={busy} value={reason} onInput={setReason} maxLength={500} />}
+          <Button disabled={busy} onClick={() => setReview(undefined)}>Cancel decision</Button>
+          <Button kind="primary" disabled={busy || (review.choice === "changes_requested" && !reason.trim())}
+            onClick={() => void confirm(open.entry, open.detail, review)}>Record team response</Button>
         </> : <>
-          <Button disabled={busy} onClick={() => setPendingChoice("acknowledged")}>Review acknowledgement</Button>
-          <Button disabled={busy} onClick={() => setPendingChoice("changes_requested")}>Review request for changes</Button>
+          <Button disabled={busy} onClick={() => setReview("acknowledged")}>Review acknowledgement</Button>
+          <Button disabled={busy} onClick={() => setReview("changes_requested")}>Review request for changes</Button>
         </>}
     </section>}
   </Dialog>;

@@ -147,9 +147,19 @@ function ReviewPane(p: ReviewPanelProps) {
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
   const submitting = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => {
+    closed.current = false;
+    return () => { closed.current = true; };
+  }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    p.onClose();
+  };
   const run = async (fn: () => Promise<void>) => {
     // A second form submit can arrive before the disabled controls render.
-    if (submitting.current) return;
+    if (closed.current || submitting.current) return;
     submitting.current = true;
     setBusy(true);
     setError("");
@@ -370,11 +380,11 @@ function ReviewPane(p: ReviewPanelProps) {
           e.stopPropagation();
           return;
         }
-        if (!e.repeat) p.onClose();
+        if (!e.repeat) close();
       }}>
       <div class="side-head">
         <h2 class="review-title">{p.active ? p.active.view.review.title : "Review"}</h2>
-        <button type="button" class="tool plain" aria-label="Close review" onClick={p.onClose}><Icon name="x" size={14} /></button>
+        <button type="button" class="tool plain" aria-label="Close review" onClick={close}><Icon name="x" size={14} /></button>
       </div>
       <div class="side-body">
         {!p.client ? <EmptyPanel size="compact" icon={null} title={p.unavailable} attrs={{ role: "note" }} />
