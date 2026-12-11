@@ -56,7 +56,7 @@
     "lint/style/useConst": 27,
     "lint/style/useExponentiationOperator": 6,
     "lint/style/useImportType": 26,
-    "lint/style/useTemplate": 601,
+    "lint/style/useTemplate": 594,
     "lint/suspicious/noAssignInExpressions": 216,
     "lint/suspicious/noConfusingLabels": 1,
     "lint/suspicious/noConfusingVoidType": 21,

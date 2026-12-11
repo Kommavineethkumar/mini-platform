@@ -262,7 +262,7 @@ it.each(["approved", "withdrawn", "absent", "mismatch"] as const)("uses the exac
   await findText("Portal did not confirm the withdrawal.");
   const from = state.reads;
   const id = state.mine[0].id;
-  state.mine = [{ ...state.mine[0], id: "newer-than-" + id, status: "denied" }];
+  state.mine = [{ ...state.mine[0], id: `newer-than-${id}`, status: "denied" }];
   press("Check request status");
   await findText(outcome === "approved" ? "This workspace request was approved." :
     outcome === "withdrawn" ? "Portal confirmed this request was withdrawn." :

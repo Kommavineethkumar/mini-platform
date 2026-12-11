@@ -361,7 +361,7 @@ export function App() {
               if (revision === draftRevision.current) setForm(empty);
             }
             if (shareSnapshot && isCurrent()) {
-              try { await snapshot(client, ctx, "note", "Project check-in", "Health: " + healthLabel(u.health) + "\n\n" + u.body); }
+              try { await snapshot(client, ctx, "note", "Project check-in", `Health: ${healthLabel(u.health)}\n\n${u.body}`); }
               catch (e) { throw new Error(`Check-in posted, but the snapshot was not shared. ${explain(e)}`); }
             }
             if (isCurrent()) setNotice("Check-in posted.");
@@ -404,10 +404,10 @@ export function App() {
             try {
               await snapshot(client, ctx, "report", title, [
                 ready.ready ? "Ready for release" : "Not ready",
-                ready.done + " / " + ready.total + " tasks complete",
-                ready.blocked + " blocked tasks", ready.overdue + " overdue tasks",
-                ready.unapproved + " unapproved high-risk tasks",
-                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? " (reviewed by " + s.reviewer + ")" : " (not reviewed)")),
+                `${ready.done} / ${ready.total} tasks complete`,
+                `${ready.blocked} blocked tasks`, `${ready.overdue} overdue tasks`,
+                `${ready.unapproved} unapproved high-risk tasks`,
+                ...checklist.map(s => s.title + (s.reviewedAt && s.reviewer ? ` (reviewed by ${s.reviewer})` : " (not reviewed)")),
               ].join("\n"));
               if (!isCurrent()) return;
               if (ctx.project) {
