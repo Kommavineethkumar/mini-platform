@@ -863,10 +863,11 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep about a page or chat beside your notes, in Kept about this. Read only, nothing is copied into Notes",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes",
       "actions": [
         "*.kept.list.v1",
-        "*.kept.about.v1"
+        "*.kept.about.v1",
+        "*.kept.item.v1"
       ]
     }
   ],

@@ -37,7 +37,9 @@ vi.mock("@mini/sdk", () => ({
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+// A pane 700 px wide: room for the list and the editor, not for the sources rail, so the kind filters are the list's chips
+// (at a rail's width the rail holds them: test/shelf.ui.test.tsx).
+globalThis.ResizeObserver = class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([{ contentRect: { width: 700 } }]); } disconnect() {} unobserve() {} } as any;
 const host = document.createElement("div");
 document.body.append(host);
 let library: Row[] = [];

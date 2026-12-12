@@ -33,6 +33,8 @@ export interface NoteListProps {
   sortBy: () => "recent" | "title"; toggleSort: () => Promise<void>; startNew: () => Promise<boolean>;
   closeTrash: () => void; openTrash: () => Promise<void>; purging: boolean; setConfirmPurge: (choice: PurgeChoice | null) => void;
   peerByNote: Map<string, Peer>; pickRow: (n: NoteView, trash: boolean) => void;
+  /** The sources rail is beside the list: it holds the kind filters, so the chips are not drawn. */
+  railOn?: boolean;
 }
 
 /** Inside the header of the notes: search, my sort (in a room) and New note. */
@@ -61,10 +63,10 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
 }
 
 /** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+export function NoteListNotices({ inTrash, railOn, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   return (
     <>
-      {!inTrash && kinds.length > 0 && (
+      {!inTrash && !railOn && kinds.length > 0 && (
         <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
           <Chip pressed={kind === null} onClick={() => setKind(null)}>{ALL_KINDS_LABEL}</Chip>
           {kinds.map((k) => (

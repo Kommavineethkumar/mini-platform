@@ -1,0 +1,204 @@
+// The sources rail's state: which apps answer `kept.items` here and their sources, the source the person is looking at,
+// its rows (paged with the app's own cursor, searched by passing `query` to the app), and the row they opened.
+//
+// Everything here lives in this view's memory only, as the client's answers do (kept/client.ts): nothing is written to
+// disk, handed to Notes' worker, or put in Notes' search, so `notes.list.v1`, `notes.search.v1` and `notes.about.v1`
+// never return another app's rows, and no agent or other app can read them through Notes.
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { mini } from "@mini/sdk";
+import type { KeptDetail, KeptItem, KeptProvider } from "@mini/sdk/kept";
+import type { KeptClient, KeptReason } from "../kept/client";
+import { keptClient } from "../kept/host";
+import { sameKey, type RailProvider, type ShelfKey } from "./model";
+
+/** Rows asked for at a time: a page of a source, or the whole of a private source's first page (it is grouped). */
+export const SHELF_PAGE = 50;
+export const SHELF_PAGE_GROUPED = 100;
+/** How long the search box waits after a keystroke before asking the app. */
+export const SHELF_QUERY_MS = 220;
+
+export interface ShelfRows {
+  /** The key and query these rows answer: shown only while both still hold. */
+  key: ShelfKey; query: string;
+  items: KeptItem[]; total?: number; next?: string;
+  /** Asking (first page or more). */
+  loading: boolean;
+  /** Why the app gave nothing usable on the last ask. */
+  reason?: KeptReason;
+  /** Why "Show more" failed (the rows already shown stay). */
+  moreReason?: KeptReason;
+}
+
+export interface ShelfDetailState { key: ShelfKey; id: string; loading: boolean; value?: KeptDetail; reason?: KeptReason }
+
+export interface Shelf {
+  /** Apps that answer here, with their sources; null until the first look. */
+  rail: RailProvider[] | null;
+  railLoading: boolean;
+  key: ShelfKey | null;
+  query: string;
+  rows: ShelfRows | null;
+  /** The row opened (its detail), by id. */
+  selected: string | null;
+  detail: ShelfDetailState | null;
+  open(key: ShelfKey, item?: string | null): void;
+  leave(): void;
+  setQuery(q: string): void;
+  more(): void;
+  retry(): void;
+  select(id: string | null): void;
+  /** A `source` view param: opened once the rail says that app and source are here; otherwise every note shows. */
+  want(key: ShelfKey | null, item?: string | null): void;
+  refreshRail(): void;
+  provider(appId: string): KeptProvider | undefined;
+}
+
+/** `clientOf` is for tests; the view uses the one client it shares with "Kept about this". */
+/** A private source (Agent memory) is grouped in its view, so a bigger first page is asked for. */
+export function pageOf(key: ShelfKey, rail: readonly RailProvider[] | null): number {
+  const src = rail?.find((r) => r.provider.appId === key.appId)?.sources?.find((s) => s.id === key.source);
+  return src?.private ? SHELF_PAGE_GROUPED : SHELF_PAGE;
+}
+
+/** Whether `key` is still offered by the rail: its app answered and named that source. Unknown (the app did not answer this time) counts as yes. */
+function stillOffered(key: ShelfKey, rail: readonly RailProvider[]): boolean {
+  const p = rail.find((r) => r.provider.appId === key.appId);
+  return !!p && (p.sources === null || p.sources.some((s) => s.id === key.source));
+}
+
+export function useShelf(clientOf: () => KeptClient = keptClient): Shelf {
+  const [rail, setRail] = useState<RailProvider[] | null>(null);
+  const [railLoading, setRailLoading] = useState(false);
+  const [key, setKey] = useState<ShelfKey | null>(null);
+  const [query, setQueryState] = useState("");
+  const [asked, setAsked] = useState("");
+  const [rows, setRows] = useState<ShelfRows | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [detail, setDetail] = useState<ShelfDetailState | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const railRef = useRef(rail); railRef.current = rail;
+  const railLoadingRef = useRef(railLoading); railLoadingRef.current = railLoading;
+  const keyRef = useRef(key); keyRef.current = key;
+  const rowsRef = useRef(rows); rowsRef.current = rows;
+  /** A deep link waiting for the rail. */
+  const wanted = useRef<{ key: ShelfKey; item: string | null } | null>(null);
+  const railAsk = useRef(0);
+  const listAsk = useRef(0);
+  const detailAsk = useRef(0);
+
+  const providerOf = (appId: string) => railRef.current?.find((r) => r.provider.appId === appId)?.provider;
+
+  const refreshRail = useCallback(() => {
+    const mine = ++railAsk.current;
+    setRailLoading(true);
+    void (async () => {
+      let out: RailProvider[] = [];
+      try {
+        const client = clientOf();
+        const providers = await client.providers();
+        out = await Promise.all(providers.map(async (provider) => ({ provider, sources: await client.sources(provider).catch(() => null) })));
+      } catch { out = []; }
+      if (mine !== railAsk.current) return;
+      setRail(out); setRailLoading(false);
+      const w = wanted.current;
+      if (w) {
+        wanted.current = null;
+        const p = out.find((r) => r.provider.appId === w.key.appId);
+        if (p?.sources?.some((s) => s.id === w.key.source)) { setKey(w.key); setQueryState(""); setAsked(""); setSelected(w.item); }
+        else setKey(null); // not here: every note shows
+      }
+      // The source in view went away (the app was switched off, another workspace): back to every note.
+      const k = keyRef.current;
+      if (k && !stillOffered(k, out)) { setKey(null); setSelected(null); }
+    })();
+  }, []);
+
+  const open = useCallback((k: ShelfKey, item: string | null = null) => {
+    if (!sameKey(keyRef.current, k)) { setQueryState(""); setAsked(""); setRows(null); }
+    setKey(k); setSelected(item); setDetail(null);
+  }, []);
+  const leave = useCallback(() => { wanted.current = null; setKey(null); setSelected(null); setDetail(null); setQueryState(""); setAsked(""); }, []);
+  const want = useCallback((k: ShelfKey | null, item: string | null = null) => {
+    if (!k) { leave(); return; }
+    const r = railRef.current;
+    if (r && !railLoadingRef.current) {
+      if (r.find((p) => p.provider.appId === k.appId)?.sources?.some((s) => s.id === k.source)) open(k, item);
+      else leave();
+      return;
+    }
+    wanted.current = { key: k, item };
+    refreshRail();
+  }, []);
+
+  const hasProvider = !!key && !!rail?.some((r) => r.provider.appId === key.appId);
+
+  // The search box asks the app a moment after the person stops typing.
+  useEffect(() => {
+    if (query === asked) return;
+    const t = setTimeout(() => setAsked(query), SHELF_QUERY_MS);
+    return () => clearTimeout(t);
+  }, [query, asked]);
+
+  // A source's first page, for this key and query.
+  useEffect(() => {
+    if (!key) { setRows(null); return; }
+    const provider = providerOf(key.appId);
+    if (!provider) return;
+    const mine = ++listAsk.current;
+    const q = asked.trim();
+    setRows((was) => (was && sameKey(was.key, key) && was.query === q ? { ...was, loading: true, reason: undefined } : { key, query: q, items: [], loading: true }));
+    void clientOf().list(provider, { source: key.source, limit: pageOf(key, railRef.current), ...(q ? { query: q } : {}) }).then((r) => {
+      if (mine !== listAsk.current) return;
+      if (!r.ok) { setRows({ key, query: q, items: [], loading: false, reason: r.reason }); return; }
+      const items = r.value.items.filter((i) => i.source === key.source);
+      setRows({ key, query: q, items, ...(r.value.total !== undefined ? { total: r.value.total } : {}), ...(r.value.nextCursor ? { next: r.value.nextCursor } : {}), loading: false });
+    });
+  }, [key?.appId, key?.source, asked, attempt, hasProvider]);
+
+  const more = useCallback(() => {
+    const cur = rowsRef.current;
+    const k = keyRef.current;
+    if (!cur || !k || !cur.next || cur.loading || !sameKey(cur.key, k)) return;
+    const provider = providerOf(k.appId);
+    if (!provider) return;
+    const mine = ++listAsk.current;
+    setRows({ ...cur, loading: true, moreReason: undefined });
+    void clientOf().list(provider, { source: k.source, limit: pageOf(k, railRef.current), cursor: cur.next, ...(cur.query ? { query: cur.query } : {}) }).then((r) => {
+      if (mine !== listAsk.current) return;
+      if (!r.ok) { setRows({ ...cur, loading: false, moreReason: r.reason }); return; }
+      const seen = new Set(cur.items.map((i) => i.id));
+      const items = [...cur.items, ...r.value.items.filter((i) => i.source === k.source && !seen.has(i.id))];
+      const { next: _drop, ...rest } = cur;
+      setRows({ ...rest, items, ...(r.value.total !== undefined ? { total: r.value.total } : {}), ...(r.value.nextCursor ? { next: r.value.nextCursor } : {}), loading: false });
+    });
+  }, []);
+
+  // The opened row's fuller text and facts, from the app's item action when it has one; the row alone otherwise.
+  useEffect(() => {
+    if (!key || !selected) { setDetail(null); return; }
+    const provider = providerOf(key.appId);
+    if (!provider?.item) { setDetail({ key, id: selected, loading: false, reason: "absent" }); return; }
+    const mine = ++detailAsk.current;
+    setDetail({ key, id: selected, loading: true });
+    void clientOf().item(provider, key.source, selected).then((r) => {
+      if (mine !== detailAsk.current) return;
+      setDetail(r.ok ? { key, id: selected, loading: false, value: r.value } : { key, id: selected, loading: false, reason: r.reason });
+    });
+  }, [key?.appId, key?.source, selected, attempt, hasProvider]);
+
+  // Another workspace: forget every answer and look again.
+  useEffect(() => {
+    const off = mini.on?.("context", () => { clientOf().forget(); setRows(null); setDetail(null); setSelected(null); refreshRail(); }) ?? (() => {});
+    refreshRail();
+    return off;
+  }, []);
+
+  return {
+    rail, railLoading, key, query, rows, selected, detail,
+    open, leave, want, more, refreshRail,
+    setQuery: setQueryState,
+    retry: () => setAttempt((n) => n + 1),
+    select: (id) => setSelected(id),
+    provider: providerOf,
+  };
+}
