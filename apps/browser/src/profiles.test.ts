@@ -250,3 +250,22 @@ it.each(["profiles", "default", "other workspace"] as const)("does not mistake a
     }
   } finally { kvGet.mockImplementation(read); }
 });
+
+it("keeps the latest new-tab profile after two quick choices and a reload", async () => {
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const save = kvSet.getMockImplementation();
+  if (!save) throw new Error("Expected a fixture write");
+  kvSet.mockImplementationOnce(async (key, value) => { await held; await save(key, value); });
+  try {
+    const first = P.chooseNewTabIdentity({ kind: "project", key: acme.key });
+    await vi.waitFor(() => expect(kvSet.mock.calls[0]?.slice(0, 2)).toEqual([KV.newTabProfile, `project-${acme.key}`]));
+    const second = P.chooseNewTabIdentity({ kind: "project", key: beta.key });
+    expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
+    release();
+    await Promise.all([first, second]);
+    expect(store.get(KV.newTabProfile)).toBe(`project-${beta.key}`);
+    await P.loadProfiles();
+    expect(PS.newTabIdentity.peek()).toEqual({ kind: "project", key: beta.key });
+  } finally { release(); kvSet.mockImplementation(save); }
+});

@@ -84,11 +84,20 @@ export function ensureProfile(project: { id: string; name: string; orgName?: str
   });
 }
 
+let defaultProfileWrites = Promise.resolve();
+
 /** Choose the profile new tabs open in. Open tabs keep theirs; the answer says how many stay elsewhere. */
 export async function chooseNewTabIdentity(to: Identity): Promise<{ others: number; label: string }> {
   const r = switchDefault(tabs.value.tabs, to);
+  const { account, workspace, project } = mini.context ?? {};
   newTabIdentity.value = r.default;
-  try { await mini.kv.set(KV.newTabProfile, storeOf(r.default)); } catch { /* kept for this session */ }
+  // The picker closes immediately; persist rapid choices in order, without carrying a queued write into another scope.
+  defaultProfileWrites = defaultProfileWrites.then(async () => {
+    const live = mini.context;
+    if (live?.account === account && live?.workspace === workspace && live?.project === project)
+      await mini.kv.set(KV.newTabProfile, storeOf(r.default), workspace);
+  }).catch(() => { /* kept for this session */ });
+  await defaultProfileWrites;
   return { others: r.others.length, label: labelOf(r.default, profiles.value).label };
 }
 
