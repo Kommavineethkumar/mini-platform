@@ -28,6 +28,18 @@ describe("the shell's tooltip set-up", () => {
     expect(nativePageRects().map((r) => [r.left, r.top, r.width, r.height])).toEqual([[10, 80, 600, 500]]);
   });
 
+  it("leaves out a parked native page, which keeps its last place but is not on screen", () => {
+    vi.spyOn(HTMLElement.prototype, "checkVisibility").mockImplementation(function (this: HTMLElement) { return !this.closest("[data-hidden], .fl-covered"); });
+    frame(true, { left: 10, top: 80, width: 600, height: 500 });
+    for (const park of [(host: HTMLElement) => host.setAttribute("data-hidden", ""), (host: HTMLElement) => host.classList.add("fl-covered")]) {
+      const host = document.createElement("div");
+      document.body.appendChild(host);
+      host.appendChild(frame(true, { left: 0, top: 44, width: 1000, height: 700 }));
+      park(host);
+    }
+    expect(nativePageRects().map((r) => [r.left, r.top, r.width, r.height])).toEqual([[10, 80, 600, 500]]);
+  });
+
   it("main.tsx switches to the kit tooltip once, at start-up, and only the desktop window gets obstacles", () => {
     const src = readFileSync(join(here, "..", "main.tsx"), "utf8");
     expect(src.match(/installTooltips\(/g)?.length).toBe(1);
