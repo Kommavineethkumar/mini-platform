@@ -92,6 +92,43 @@ it("leaves both copies alone when the new Schedule audience already has that eve
   expect(selected().value).toBe("Reviewed team event");
 });
 
+it.each([false, true])("removes the original only if the destination copy is still confirmed (%s)", async retained => {
+  const start = new Date(); start.setHours(11, 0, 0, 0);
+  const original: CollabEntry<ScheduleEvent> = {
+    id: "move-review", seq: 12, at: +start, by: "fixture",
+    value: { title: "Move this event", kind: "meeting", start: +start, end: +start + 3600000,
+      host: { id: "fixture", name: "Fixture" }, attendees: [] },
+  };
+  fixture.entries = [original];
+  let copy: CollabEntry<ScheduleEvent> | undefined;
+  const update = vi.fn(async (id: string, value: ScheduleEvent) => {
+    const committed = { ...original, id, value, seq: 23 };
+    if (retained) copy = committed;
+    return committed;
+  });
+  const remove = vi.fn(async () => {});
+  fixture.room.mockImplementation(async (name: string) => ({
+    name, scope: { key: name, kind: "workspace", label: { workspace: "Fixture" } }, status: "connected",
+    close() {}, update, remove,
+    get: (id: string) => id === original.id ? (name === "schedule" ? original : copy) : undefined,
+  }));
+  document.body.append(root);
+  await act(async () => { render(<App />, root); });
+  await vi.waitFor(() => expect(root.querySelector(".ev-body")).not.toBeNull());
+  await openEvent("Move this event");
+  await choose("Only me");
+  await choose("Save");
+  expect(update).toHaveBeenCalledExactlyOnceWith(original.id, expect.objectContaining({ title: original.value.title }), { ifSeq: 0 });
+  if (retained) {
+    await vi.waitFor(() => expect(selected()).toBeNull());
+    expect(remove).toHaveBeenCalledExactlyOnceWith(original.id, { ifSeq: 12 });
+  } else {
+    expect(remove).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(root.textContent).toContain("original event was kept"));
+    expect(selected().value).toBe(original.value.title);
+  }
+});
+
 it.each(["save", "skip", "remove"] as const)("requires a fresh review after a teammate changes the event before %s", async action => {
   const start = new Date(); start.setHours(11, 0, 0, 0);
   const original: CollabEntry<ScheduleEvent> = {

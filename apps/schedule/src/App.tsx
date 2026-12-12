@@ -428,7 +428,11 @@ export function App() {
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
     if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
-    await destination.update(s.id, value, { ifSeq: 0 });
+    const written = await destination.update(s.id, value, { ifSeq: 0 });
+    const delivered = destination.get(s.id);
+    if (!delivered || delivered.pending || delivered.seq !== written.seq || roomFor(toPrivate) !== destination || roomFor(s.private) !== source) {
+      throw new Error("The destination copy could not be confirmed. The original event was kept.");
+    }
     try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
