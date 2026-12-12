@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseKeptAbout, parseKeptDetail, parseKeptList } from "@mini/sdk/kept";
 import worker from "../src/worker";
-import { KEPT_LIMITS, keptMemoryParam, oneLine, readsMemory, type KeptItem, type KeptSource } from "../src/core/kept";
+import { KEPT_LIMITS, keptMemoryParam, notesMemoryView, oneLine, readsMemory, type KeptItem, type KeptSource } from "../src/core/kept";
 import { focusTab } from "../src/ui/MemorySheet";
 import { Controller } from "../src/ui/controller";
 import type { MemoryItem } from "../src/core/memory/types";
@@ -483,6 +483,12 @@ describe("opening a row in the Agent", () => {
     for (const bad of [undefined, null, "m_abcd1234", { memory: "" }, { memory: "../x" }, { memory: "a b" }, { memory: 5 }, { memory: { id: "m_1" } }, { memory: "x".repeat(65) }, [{ memory: "m_1" }]]) {
       expect(keptMemoryParam(bad), JSON.stringify(bad)).toBeUndefined();
     }
+  });
+
+  it("the way into Notes: its main view on Agent › Memory, with a note id only of the engine's shape", () => {
+    expect(notesMemoryView()).toEqual({ app: "dev.mini.notes", view: "main", params: { source: "dev.mini.agent/memory" } });
+    expect(notesMemoryView("m_abcd1234")).toEqual({ app: "dev.mini.notes", view: "main", params: { source: "dev.mini.agent/memory", item: "m_abcd1234" } });
+    expect(notesMemoryView("../x").params).toEqual({ source: "dev.mini.agent/memory" });
   });
 
   it("the Memory sheet opens on the tab that lists the note", () => {

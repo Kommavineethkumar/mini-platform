@@ -463,6 +463,7 @@ export function MemorySheet({ c, s }: { c: Controller; s: UiState }) {
         <span class="muted" style={{ fontSize: "var(--fs-sm)", flex: 1 }}>
           {m.personWide ? "Preferences you set in personal workspaces follow you. Organizations never see them." : "Memory stays in this workspace."}
         </span>
+        <Button size="sm" kind="ghost" icon="popout" title="See memory beside your notes and other kept things. You still change it here." onClick={() => c.openMemoryInNotes(m.focus)}>Open in Notes</Button>
         <Button size="sm" kind="ghost" icon="download" disabled={exporting || m.loading} onClick={() => void exportFile("markdown")}>Export</Button>
         <Button size="sm" kind="ghost" disabled={exporting || m.loading} onClick={() => void exportFile("json")}>JSON</Button>
       </div>

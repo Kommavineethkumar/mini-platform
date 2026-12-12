@@ -342,6 +342,12 @@ export async function keptAbout(input: KeptAboutInput, deps: KeptDeps, withMemor
 
 // ---------------------------------------------------------------- open
 
+/** Notes' view param for this app's Memory source: Notes' main view opens on Agent › Memory in its sources rail. */
+export const NOTES_MEMORY_PARAMS = { source: "dev.mini.agent/memory" } as const;
+
+/** The way from the Memory sheet into Notes: Notes' main view, on the Agent's memory. Notes shows it and keeps no copy. */
+export const notesMemoryView = (item?: string) => ({ app: NOTES_APP, view: "main", params: { ...NOTES_MEMORY_PARAMS, ...(item && MEMORY_ID.test(item) ? { item } : {}) } });
+
 /**
  * The Agent view's `memory` param (a row from Notes' shelf): the id of the note to show in the Memory sheet. Untrusted:
  * only a note id of the engine's shape is taken; anything else is no such param.
