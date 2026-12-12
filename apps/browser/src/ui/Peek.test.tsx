@@ -75,6 +75,30 @@ it("keeps the same live page on promotion and returns to the source for a split"
   expect(current().peek).toBeUndefined();
 });
 
+it.each([false, true])("keeps only the address from the rendered preview (split: %s)", async (split) => {
+  const splitCall = vi.spyOn(actions, "splitTab").mockResolvedValue();
+  await peekLink(source, url);
+  const previous = current();
+  const next = "https://another.fixture.invalid/result";
+  const root = document.createElement("div");
+  try {
+    act(() => render(h(PeekBar, { tab: previous }), root));
+    const title = split ? "Open preview in split pane" : "Keep tab";
+    const stale = [...root.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === title || button.textContent?.trim() === title);
+    if (!stale) throw new Error("Missing preview action");
+    await act(async () => {
+      const updated = dispatch({ type: "update", id: previous.id, patch: { url: next } });
+      stale.click();
+      await updated;
+    });
+    expect(current()).toMatchObject({ id: previous.id, url: next, peek: true });
+    expect(splitCall).not.toHaveBeenCalled();
+    await keepPeek(current(), split);
+    expect(tabs.peek().tabs.find(t => t.id === previous.id)?.peek).toBeUndefined();
+    expect(splitCall).toHaveBeenCalledTimes(split ? 1 : 0);
+  } finally { act(() => render(null, root)); }
+});
+
 it("keeps the preview when its source closes before a stale split click", async () => {
   const split = vi.spyOn(actions, "splitTab").mockResolvedValue();
   await peekLink(source, url);
