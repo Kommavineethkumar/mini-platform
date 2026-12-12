@@ -162,15 +162,15 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   const canSteer = !!runId && typeof (c as Partial<Controller>).send === "function" && typeof session?.stop === "function" && typeof session.idle === "function" && session.snapshot?.running === true && session.snapshot.runId === runId;
   const steer = async () => {
     const t = text.trim();
-    if (!t || !canSteer || said || !claim()) return;
+    if (!t || !canSteer || !session || said || !claim()) return;
     setSteering(false);
     setSaid("Denied. Sending your direction instead…");
     // A run that waits on a request cannot be steered, and a message sent while it stops would stay queued:
     // stop it, wait until it has ended, then send the new direction as the next message.
-    session!.stop();
+    session.stop();
     try {
-      await session!.idle();
-      if (!sameChat() || session!.snapshot.running) {
+      await session.idle();
+      if (!sameChat() || session.snapshot.running) {
         setSaid("The original run was stopped. Your direction was not sent. Send it from the original chat.");
         return;
       }
@@ -184,16 +184,17 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   // stops; allowing stays with the shell's review.
   const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
-    if (!canBlock || said || !claim()) return;
+    const actionPattern = step.action;
+    if (!canBlock || !session || !actionPattern || said || !claim()) return;
     setSaid("Blocked in this chat. Stopping the run…");
     try {
-      session!.stop();
-      await session!.idle();
-      if (!sameChat() || session!.snapshot.running) {
+      session.stop();
+      await session.idle();
+      if (!sameChat() || session.snapshot.running) {
         setSaid("The original run was stopped. No permission rule was saved.");
         return;
       }
-      await c.addPermissionRule({ actionPattern: step.action!, decision: "deny", scope: chat?.bot ? "bot" : "chat", note: "Blocked from the request card" });
+      await c.addPermissionRule({ actionPattern, decision: "deny", scope: chat?.bot ? "bot" : "chat", note: "Blocked from the request card" });
       setSaid(`Blocked: the agent will not ${what} in this chat. Remove the rule under Inspector › Context.`);
     } catch (e) {
       setSaid(`The run was stopped, but the rule could not be saved: ${e instanceof Error ? e.message : String(e)}`);
