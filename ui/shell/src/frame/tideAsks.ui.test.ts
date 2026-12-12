@@ -50,7 +50,7 @@ const ask = (id: string, c: ApprovalCard | null = card(), over: Partial<Approval
 let root: HTMLElement;
 const draw = () => act(() => { render(h(TideLine, {}), root); });
 const count = () => root.querySelector<HTMLButtonElement>("button.tide-count");
-const openTray = () => act(() => { count()!.click(); });
+const openTray = () => act(() => { count()?.click(); });
 const asks = () => [...root.querySelectorAll<HTMLElement>(".tide-ask")];
 const row = (i = 0) => { const r = asks()[i]; if (!r) throw new Error(`missing request row ${i}`); return r; };
 const button = (el: Element, text: string) => [...el.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text);
@@ -156,7 +156,7 @@ describe("a request in the tide", () => {
     act(() => { r.dispatchEvent(new WheelEvent("wheel", { deltaX: -400, bubbles: true })); });
     wait(500);
     expect(asks()).toHaveLength(1);
-    act(() => { button(root, "Clear all")!.click(); });
+    act(() => { button(root, "Clear all")?.click(); });
     expect(tide.value).toEqual([]);
     expect(pendingRequests.value.map((x) => x.id)).toEqual(["a"]);
     expect(count()?.textContent).toBe("1 waiting");
@@ -177,7 +177,7 @@ describe("a request in the tide", () => {
     expect(labels(row(0))).toEqual(["Review"]);
     expect(row(0).querySelector("[data-tide-cells]")).toBeNull();
     expect(labels(row(1))).toEqual(["Answer"]);
-    act(() => { button(row(0), "Review")!.click(); });
+    act(() => { button(row(0), "Review")?.click(); });
     expect(reviewRequestId.value).toBe("hi");
     expect(root.querySelector(".tide-tray")).toBeNull();
     expect(decide).not.toHaveBeenCalled();
@@ -201,7 +201,7 @@ describe("a request in the tide", () => {
     act(() => { labTideSnooze.value = true; });
     const snooze = [...row().querySelectorAll("button")].find((b) => b.textContent?.startsWith("Snooze"));
     expect(snooze?.textContent).toBe("Snooze 7 min");
-    act(() => { snooze!.click(); });
+    act(() => { snooze?.click(); });
     expect(snoozeState("a")).toBe("snoozed");
     expect(asks()).toHaveLength(1);
     expect(row().textContent).toContain("Snoozed");
