@@ -173,6 +173,9 @@ export function navInMenu(fit: BandFit | null): ("forward" | "reload")[] {
   return [...(fit && !fit.forward ? ["forward" as const] : []), ...(fit && fit.reload === false ? ["reload" as const] : [])];
 }
 
+/** The page title joins the host in the address field only when the field is at least this wide. */
+const TITLE_MIN_W = 220;
+
 type BandLeftProps = { view: BandView; fit: BandFit | null; hidden: boolean; variant?: BandVariant; part?: BandPart };
 export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }: BandLeftProps) {
   const s = view.state;
@@ -199,15 +202,17 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
   const blank = !s.url || s.url === "mini://newtab";
   const label = blank ? "Search or type an address" : s.text || s.url;
   const lens = lensOf(s);
-  const showLock = !blank && s.security !== "none" && !s.private;
-  const indicator = <Icon name={secIcon(s)} size={13} />;
+  // The lock is a warning, not a badge: it appears only when the connection is not secure.
+  const showLock = !blank && s.security === "insecure" && !s.private;
+  const title = !iconOnly && !blank && pillW >= TITLE_MIN_W ? s.title : undefined;
+  const indicator = <Icon name={secIcon(s)} size={14} />;
   return (
     <>
       <div class={part === "all" ? "bb-left nodrag" : `bb-left bb-${part} nodrag`} role="group" aria-label={part === "address" ? "Address" : "Navigation"} aria-hidden={hidden ? "true" : undefined} {...({ inert: hidden } as object)}>
         {part !== "address" && (
           <>
-            <IconButton icon="left" label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
-            {forward && <IconButton icon="right" label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
+            <IconButton icon="left" size={18} label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
+            {forward && <IconButton icon="right" size={18} label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
             {fit?.reload !== false && <ReloadButton view={view} />}
           </>
         )}
@@ -217,9 +222,10 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
                 {indicator}
               </button>
             : null}
-          <button type="button" class="bb-text" aria-label={`Address: ${label}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
-            {!showLock && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
+          <button type="button" class="bb-text" aria-label={`Address: ${label}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-haspopup="dialog" aria-expanded={open} title={s.url || undefined} onClick={() => setOpen(true)}>
+            {!showLock && (blank || s.private || iconOnly) && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
+            {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
             {!iconOnly && s.private && <Chip size="sm" tone="private" class="bb-tag">Private</Chip>}
             {!iconOnly && s.agent && <Chip size="sm" tone="agent" icon="agent" class="bb-tag">Agent</Chip>}
             {!iconOnly && s.engine && !lens && pillW > 200 && <Chip size="sm" class="bb-tag" title={`Opened in ${s.engine}`}>{s.engine}</Chip>}
@@ -239,14 +245,14 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
  */
 function ReloadButton({ view }: { view: BandView }) {
   const s = view.state;
-  if (s.loading) return <IconButton icon="x" label="Stop loading" onClick={() => press(view, "stop")} disabled={!s.web} />;
+  if (s.loading) return <IconButton icon="x" size={18} label="Stop loading" onClick={() => press(view, "stop")} disabled={!s.web} />;
   const r = s.web ? s.reload : undefined;
-  if (!r) return <IconButton icon="refresh" label="Reload" onClick={() => press(view, "reload")} disabled={!s.web} />;
+  if (!r) return <IconButton icon="refresh" size={18} label="Reload" onClick={() => press(view, "reload")} disabled={!s.web} />;
   // A button straight in the group (not wrapped), drawn as IconButton draws, so each frame's `.bb-left > button` rules still apply.
   return (
-    <button type="button" class="ib bb-reload-as" aria-label={r.label} title={r.title ?? r.label} style={{ color: "var(--muted)" }} data-testid="band-reload-as"
+    <button type="button" class="ib bb-reload-as" aria-label={r.label} title={r.title ?? r.label} data-testid="band-reload-as"
       onClick={(e) => press(view, e.altKey ? "reload" : r.id)}>
-      <Icon name="refresh" size={16} />
+      <Icon name="refresh" size={18} />
       {r.dot && <span class="bb-dot reload" aria-hidden="true" />}
     </button>
   );
@@ -476,7 +482,7 @@ function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
     <span class="bb-it">
       <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} {...anchor} disabled={it.disabled} data-item={it.id}
         onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
-        <Icon name={it.icon} size={it.text ? 12 : 15} />
+        <Icon name={it.icon} size={it.text ? 12 : 18} />
         {it.text && <span class="num">{it.text}</span>}
       </button>
       {tip}
@@ -565,7 +571,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
         {view.tabChip && <TabChip view={view} />}
         <button {...anchor} ref={(el) => { more.current = el; anchor.ref(el); }} type="button" class="ib bb-btn" aria-label="More" aria-haspopup="menu" aria-expanded={!!at} data-testid="band-more"
           onClick={(e) => { if (at) { close(); return; } const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.right - 260, y: r.bottom + 6 }); }}>
-          <Icon name="more" size={15} />
+          <Icon name="more" size={18} />
         </button>
         {tip}
       </div>
