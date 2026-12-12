@@ -288,6 +288,43 @@ it("keeps a member's budget read-only", async () => {
   expect(save()).toBeUndefined();
 });
 
+it("compares one exact Gateway run and its latest reported counts", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  const path = "/orgs/org-1/gateway/reconcile";
+  fx.request.mockImplementation(async (account, method, url, body) => {
+    if (url === path) return { runId: body.runId, verdict: "match", explain: "Compared fixture run" };
+    return original(account, method, url, body);
+  });
+  await mount();
+  const field = (label: string) => need(root.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`), label);
+  const change = (label: string, value: string) => {
+    const input = field(label);
+    input.value = value;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const compare = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare"), "Compare");
+  await vi.waitFor(() => expect(field("Run id")).toBeTruthy());
+  await act(() => { change("Run id", "old-run"); });
+  const old = compare();
+  await act(() => { change("Run id", ""); old.click(); });
+  const reads = () => fx.request.mock.calls.filter(([, , url]) => url === path);
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run id", "pre-filled"); });
+  const next = compare();
+  await act(() => {
+    change("Run id", " exact-run ");
+    change("Run reported inputTokens", "35");
+    change("Run reported outputTokens", "9");
+    change("Run reported requests", "2");
+    next.click();
+    next.click();
+  });
+  expect(reads().map(([, method, , body]) => [method, body])).toEqual([["POST", {
+    runId: "exact-run", inputTokens: 35, outputTokens: 9, requests: 2,
+  }]]);
+  await vi.waitFor(() => expect(root.textContent).toContain("Compared fixture run"));
+});
+
 it("does not show a Gateway save from the previous organization", async () => {
   const original = need(fx.request.getMockImplementation(), "Gateway mock");
   let finish = () => {};

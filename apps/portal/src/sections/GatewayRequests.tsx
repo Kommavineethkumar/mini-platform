@@ -1,7 +1,7 @@
 // Prompt 28: the gateway's decision log and run reconciliation, inside the Gateway page.
 // A member sees only their own calls; an org owner/admin also sees who spent the budget. The portal decides
 // what each role gets; this view renders exactly that and never shows prompts, replies or keys (none are stored).
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button, Pill, Section, Table } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, run, useBusy, useResource } from "../kitx";
@@ -180,27 +180,40 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
 
 /** Compare what the Portal booked for an Agent run with the run's own outcome (the numbers the run reports). */
 function Reconcile({ org }: { org: string }) {
-  const [runId, setRunId] = useState("");
-  const [tokens, setTokens] = useState({ inputTokens: "", outputTokens: "", requests: "" });
+  const [draft, setDraft] = useState({ runId: "", inputTokens: "", outputTokens: "", requests: "" });
+  const latest = useRef(draft);
+  const inFlight = useRef(false);
+  const enter = (key: keyof typeof draft, value: string) => {
+    latest.current = { ...latest.current, [key]: value };
+    setDraft(latest.current);
+  };
   const [result, setResult] = useState<GatewayReconcile | null>(null);
   const [busy, wrap] = useBusy();
   const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : undefined);
-  const check = () => wrap(async () => {
-    await run({ done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
-      const r = await api.reconcileRun(org, { runId: runId.trim(), inputTokens: num(tokens.inputTokens), outputTokens: num(tokens.outputTokens), requests: num(tokens.requests) });
-      setResult(r);
-      return r;
+  const check = () => {
+    const current = latest.current;
+    const runId = current.runId.trim();
+    if (!runId || inFlight.current) return;
+    inFlight.current = true;
+    return wrap(async () => {
+      try {
+        await run({ done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
+          const r = await api.reconcileRun(org, { runId, inputTokens: num(current.inputTokens), outputTokens: num(current.outputTokens), requests: num(current.requests) });
+          setResult(r);
+          return r;
+        });
+      } finally { inFlight.current = false; }
     });
-  });
+  };
   return (
     <Section title="Check a run's usage" sub="Compare the Portal's record with an Agent run outcome">
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "end" }}>
-        <input class="inp" aria-label="Run id" placeholder="Run id" value={runId} onInput={(e) => setRunId((e.target as HTMLInputElement).value)} style={{ minWidth: 200 }} />
+        <input class="inp" aria-label="Run id" placeholder="Run id" value={draft.runId} onInput={e => enter("runId", e.currentTarget.value)} style={{ minWidth: 200 }} />
         {(["inputTokens", "outputTokens", "requests"] as const).map((k) => (
           <input key={k} class="inp num" inputMode="numeric" aria-label={`Run reported ${k}`} placeholder={k === "inputTokens" ? "Tokens in" : k === "outputTokens" ? "Tokens out" : "Requests"}
-            value={tokens[k]} onInput={(e) => setTokens({ ...tokens, [k]: (e.target as HTMLInputElement).value })} style={{ width: 110 }} />
+            value={draft[k]} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
         ))}
-        <Button size="sm" kind="primary" disabled={busy || !runId.trim()} onClick={check}>Compare</Button>
+        <Button size="sm" kind="primary" disabled={busy || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
