@@ -88,15 +88,17 @@ describe("remembering a point in a Notes preview", () => {
   const rect = (top: number) => ({ top } as DOMRect);
   const paragraphs = () => {
     preview.innerHTML = '<p data-block-line="0">Start here.</p><p data-block-line="2">The paragraph I want to return to.</p>';
-    return preview.querySelectorAll("p");
+    const [first, current] = preview.querySelectorAll("p");
+    if (!first || !current) throw new Error("Expected two preview paragraphs");
+    return [first, current] as const;
   };
 
   it("remembers the paragraph at the top of a scrolled note without headings", () => {
     const [first, current] = paragraphs();
     preview.scrollTop = 100;
     preview.getBoundingClientRect = () => rect(100);
-    first!.getBoundingClientRect = () => rect(0);
-    current!.getBoundingClientRect = () => rect(105);
+    first.getBoundingClientRect = () => rect(0);
+    current.getBoundingClientRect = () => rect(105);
     const offset = NOTE.indexOf("The paragraph");
     expect(readSpotPosition(NOTE, null, preview)).toEqual({ pos: offset, end: offset, view: true });
   });
@@ -105,12 +107,12 @@ describe("remembering a point in a Notes preview", () => {
     const [first, current] = paragraphs();
     preview.scrollTop = 20;
     preview.getBoundingClientRect = () => rect(100);
-    first!.getBoundingClientRect = () => rect(80);
-    current!.getBoundingClientRect = () => rect(230);
-    current!.scrollIntoView = vi.fn();
+    first.getBoundingClientRect = () => rect(80);
+    current.getBoundingClientRect = () => rect(230);
+    current.scrollIntoView = vi.fn();
     const offset = NOTE.indexOf("The paragraph");
     showSpot(NOTE, offset, offset, null, preview);
     expect(preview.scrollTop).toBe(150);
-    expect(current!.scrollIntoView).not.toHaveBeenCalled();
+    expect(current.scrollIntoView).not.toHaveBeenCalled();
   });
 });
