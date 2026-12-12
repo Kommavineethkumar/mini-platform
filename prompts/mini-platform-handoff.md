@@ -15991,6 +15991,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Verification needed:** Use a verified sandbox-enabled, loopback-only browser environment with exact Host, Portal, Shell and app package fingerprints. Record the installed bytes and scope, one delivery, exact comment and interruption recovery. If the unchanged link is refused, capture that outcome before changing product behavior. Do not retry the blocked Mac Chrome setup.
 
+**Read-only pilot implementation:** Reserve the dedicated Canvas reader view from ordinary view open, Search and restore before declaring it in any package. Build a neutral first-party reader under the existing Canvas entry, disabled by default and reachable only through a deliberate team-link selection. Resolve the recipient with their ordinary authenticated project read and bind a disposable reader to the exact installed app and project without changing the active workspace, applying templates, or entering the editable Canvas startup. Deliver only to the current reader document over a dedicated private handshake. No automatic board writes or comments. Verify the future view cannot open in old Shell versions, the legacy Canvas view behaves unchanged, and a replacement reader document cannot receive a prior request. Repackage under a new version only after those gates pass; verify exact package/catalog/installed bytes and an actual isolated desktop browser or WebView flow. Keep anchored commenting separate until the exact frame can be validated alongside the ordinary authorized comment write.
+
 ## Prompt 1852: Keep unsent Team Board replies when closing a task
 
 **Status:** Verified on main (1df03b317). Not deployed.
@@ -16646,3 +16648,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** If copy replies finish out of order, allow only the latest copy request to reach the clipboard adapter. Preserve a completed cut that already removed text on the page.
 
 **Verification:** 77 focused Browser tests and TypeScript passed. No actual system clipboard.
+
+## Prompt 1934: Label large Files tables when preview omits rows
+
+**Status:** Verified on main (c2ace79a7). Not deployed.
+
+**Prompt:** Keep the existing 250-row cap; show an accessible caption only when the preview actually omitted rows.
+
+**Verification:** 119 focused Files tests and TypeScript passed.
+
+## Prompt 1935: Retry incomplete Portal project detail reads without hiding known projects
+
+**Status:** Verified on main (01cd4c678). Not deployed.
+
+**Prompt:** Keep known projects and available details visible, flag the partial read, and offer a read-only retry for workspace project details.
+
+**Verification:** 35 Portal tests and strict scoped TypeScript passed; one opt-in skipped.
