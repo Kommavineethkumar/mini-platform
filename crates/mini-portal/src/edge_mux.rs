@@ -13,7 +13,7 @@
 //!    - `edge_and_flags: Vec<AtomicU32>` (4 B/user): 12-bit `edge_id` (0..4095) | 18-bit `perm_epoch` | 2-bit state (`ACTIVE`, `HIBERNATED`, `REVOKED`).
 //!    - `primary_scope: Vec<u32>` (4 B/user): dense workspace/team/org scope id.
 //!    - `token_tag: Vec<u64>` (8 B/user): 64-bit SHA-256 token fingerprint for instant revocation.
-//!    Total RAM for **100,000,000 users** = `100,000,000 × 16 B` = **1.49 GiB** (< 10% of 16 GiB RAM!).
+//!    - The three arrays use 1.49 GiB for 100,000,000 entries, excluding indexes and buffers.
 //! 3. **Hardware-accelerated Edge-Bitset Topic Index** (`ScopeEdgeMask`):
 //!    - Each active scope maintains a 4,096-bit edge presence mask (`[u64; 64]` = 512 B) + sparse
 //!      edge refcounts.

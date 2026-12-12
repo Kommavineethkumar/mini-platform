@@ -372,11 +372,17 @@ fn token_key(digest: &[u8; 32]) -> u64 {
     ])
 }
 
-/// Inline single-connection list (16 bytes, zero heap allocation for 99% of single-tab users/tokens).
+/// A single connection stays inline in both the user and token indexes.
 enum ConnIds {
     One(u32),
+    #[expect(
+        clippy::box_collection,
+        reason = "Keep the common entry small while retaining spare capacity for multi-tab users"
+    )]
     Many(Box<Vec<u32>>),
 }
+
+const _: () = assert!(std::mem::size_of::<ConnIds>() <= 16);
 
 impl ConnIds {
     #[inline]
@@ -578,11 +584,13 @@ impl StreamConn {
     }
 }
 
+type ScopeIds = Vec<Arc<str>>;
+
 #[derive(Default)]
 struct ExtraScopes {
-    workspaces: Vec<Arc<str>>,
-    projects: Vec<Arc<str>>,
-    conversations: Vec<Arc<str>>,
+    workspaces: ScopeIds,
+    projects: ScopeIds,
+    conversations: ScopeIds,
 }
 
 /// Compact per-connection membership record (32 bytes inline, zero extra heap allocation for single-workspace users).
@@ -654,7 +662,7 @@ impl ConnEntry {
         }
     }
 
-    fn take_ws_and_proj(&mut self) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
+    fn take_ws_and_proj(&mut self) -> (ScopeIds, ScopeIds) {
         let mut ws = Vec::new();
         if let Some(w) = self.primary_ws.take() {
             ws.push(w);
@@ -667,7 +675,7 @@ impl ConnEntry {
         (ws, proj)
     }
 
-    fn take_all_scopes(&mut self) -> (Vec<Arc<str>>, Vec<Arc<str>>, Vec<Arc<str>>) {
+    fn take_all_scopes(&mut self) -> (ScopeIds, ScopeIds, ScopeIds) {
         let mut ws = Vec::new();
         if let Some(w) = self.primary_ws.take() {
             ws.push(w);
