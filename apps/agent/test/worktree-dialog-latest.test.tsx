@@ -51,3 +51,37 @@ it.each(["latest", "invalid", "cancel"] as const)("keeps the %s worktree choice 
     root.remove();
   }
 });
+
+it("waits for composed title text before creating a worktree thread", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const make = vi.fn<Controller["newWorktreeThread"]>().mockResolvedValue("fixture-thread");
+  const c = {
+    newWorktreeThread: make,
+    gitBranches: vi.fn<Controller["gitBranches"]>().mockResolvedValue({ branches: [], current: "main" }),
+  };
+  try {
+    await act(() => render(<WorktreeDialog c={c} onClose={vi.fn()} />, root));
+    const form = root.querySelector("form")!;
+    const title = form.querySelector("input")!;
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const type = (value: string) => {
+      title.value = value;
+      title.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(async () => {
+      title.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      type("hennkou");
+      submit();
+    });
+    expect(make).not.toHaveBeenCalled();
+    await act(async () => {
+      type("変更");
+      title.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "変更" }));
+      submit();
+    });
+    expect(make).toHaveBeenCalledExactlyOnceWith({ title: "変更" });
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
