@@ -89,8 +89,9 @@ it("steps according to the Terminal Find options just chosen", async () => {
       onChange={patch => { change(patch); setState(value => ({ ...value, ...patch })); }} />;
   }
   await act(() => render(<Fixture />, root));
-  const input = root.querySelector("input")!;
-  const regex = root.querySelector<HTMLButtonElement>('button[title="Regular expression"]')!;
+  const input = root.querySelector("input");
+  const regex = root.querySelector<HTMLButtonElement>('button[title="Regular expression"]');
+  if (!input || !regex) throw new Error("Missing Find input or regular expression toggle");
   const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   await act(() => { regex.click(); enter(); });
   expect(step).not.toHaveBeenCalled();

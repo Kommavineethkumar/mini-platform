@@ -31,8 +31,8 @@ afterEach(() => { render(null, root); root.remove(); });
 const show = async (v: any) => { await act(async () => render(v, root)); };
 const key = async (el: Element, k: string) => { await act(async () => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); }); };
 
-const listbox = (): HTMLElement => {
-  const el = root.querySelector<HTMLElement>('[role="listbox"]');
+const listbox = (scope: ParentNode = root): HTMLElement => {
+  const el = scope.querySelector<HTMLElement>('[role="listbox"]');
   if (!el) throw new Error("no listbox");
   return el;
 };
@@ -110,7 +110,7 @@ it("does not change the default profile from a dismissed profile panel", async (
   const onClose = vi.fn();
   const mount = () => show(h(IdentityPanel, { tab: undefined, x: 0, y: 0, onClose, onAdd: vi.fn(), onClear: vi.fn() }));
   await mount();
-  const oldList = document.querySelector('[role="listbox"]')!;
+  const oldList = listbox(document);
   await act(() => {
     oldList.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -119,7 +119,7 @@ it("does not change the default profile from a dismissed profile panel", async (
   expect(chooseNewTabIdentity).not.toHaveBeenCalled();
   await show(null);
   await mount();
-  await key(document.querySelector('[role="listbox"]')!, "2");
+  await key(listbox(document), "2");
   expect(chooseNewTabIdentity).toHaveBeenCalledExactlyOnceWith({ kind: "project", key: "prj-acme" });
 });
 

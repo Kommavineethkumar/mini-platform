@@ -218,17 +218,21 @@ it("starts each routine at most once while its row is waiting for a result", asy
   const pending = new Promise<Awaited<ReturnType<typeof api.runNow>>>(resolve => { finish = () => resolve({ started: true }); });
   const run = vi.spyOn(api, "runNow").mockReturnValueOnce(pending).mockResolvedValue({ started: true });
   const v = await open({ tab: "routines" });
-  const row = (i: number) => [...v.root.querySelectorAll(".rc-row")][i]!;
-  const button = (i: number) => [...row(i).querySelectorAll("button")].find(b => b.textContent === "Run now")!;
+  const row = (i: number) => v.root.querySelectorAll(".rc-row").item(i);
+  const button = (i: number) => {
+    const runNow = [...row(i).querySelectorAll("button")].find(b => b.textContent === "Run now");
+    if (!runNow) throw new Error(`Missing Run now button in routine row ${i}`);
+    return runNow;
+  };
   try {
     const first = button(0), second = button(1);
     await act(() => { first.click(); first.click(); second.click(); });
     expect(run.mock.calls).toEqual([["first"], ["second"]]);
-    await vi.waitFor(() => expect(button(1)?.disabled).toBe(false));
+    await vi.waitFor(() => expect(button(1).disabled).toBe(false));
     const stillRunning = [...row(0).querySelectorAll("button")].find(b => b.textContent === "Running…");
     expect(stillRunning?.disabled).toBe(true);
     await act(async () => { finish(); await pending; });
-    await vi.waitFor(() => expect(button(0)?.disabled).toBe(false));
+    await vi.waitFor(() => expect(button(0).disabled).toBe(false));
     await act(() => button(0).click());
     expect(run.mock.calls).toEqual([["first"], ["second"], ["first"]]);
   } finally {
