@@ -107,8 +107,9 @@ it("reports the exact latest pilot note even if clicked before repaint", async (
   try {
     await act(() => render(<Rollouts />, root));
     await vi.waitFor(() => expect(root.querySelector("textarea")).not.toBeNull());
-    const note = root.querySelector("textarea")!;
-    const pass = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Report pass")!;
+    const note = root.querySelector("textarea");
+    const pass = [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === "Report pass");
+    if (!note || !pass) throw new Error("Expected the rollout note field and Report pass button");
     await act(() => {
       note.value = "Verified the keyboard flow";
       note.dispatchEvent(new Event("input", { bubbles: true }));

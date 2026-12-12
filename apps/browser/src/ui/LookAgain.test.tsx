@@ -140,12 +140,15 @@ describe("with the switch on", () => {
     await visit(P("Alpha"), P("Bravo"));
     t += DAY;
     await visit(P("Alpha"), P("Bravo"), P("Charlie"));
-    await act(async () => { chip()!.click(); });
+    const changes = chip();
+    if (!changes) throw new Error("Expected a changes button after revisiting the page");
+    await act(async () => { changes.click(); });
     await settle();
     const outside = document.createElement("input");
     document.body.append(outside);
     try {
-      const close = root.querySelector<HTMLButtonElement>('[aria-label="Close changes"]')!;
+      const close = root.querySelector<HTMLButtonElement>('[aria-label="Close changes"]');
+      if (!close) throw new Error("Expected the changes panel close button");
       await act(() => { close.click(); outside.focus(); });
       await settle();
       expect(panel()).toBeNull();
