@@ -260,10 +260,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const gate = agentGate(task, personal);
   const decide = async (step: "request" | "approve" | "reject") => {
     if (!sheet.open || decisionInFlight.current) return;
+    const reviewedAt = baseTask.updatedAt;
+    if (step !== "request" && !Number.isSafeInteger(reviewedAt)) {
+      setError("Mini could not verify the version of this approval request. Reopen the task before deciding.");
+      return;
+    }
     decisionInFlight.current = true;
     setDeciding(true); setError(null); setNote(null);
     try {
-      const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id) : api.rejectTask(task.id));
+      const done = await (step === "request" ? api.requestApproval(task.id) : step === "approve" ? api.approveTask(task.id, reviewedAt) : api.rejectTask(task.id, reviewedAt));
       if (!sheet.open) return;
       const status = step === "request" ? "pending" : step === "approve" ? "approved" : "rejected";
       onSaved({ ...task, approvalStatus: status, ...(done ?? {}) });
