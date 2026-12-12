@@ -1771,7 +1771,8 @@ export function App() {
     return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
   }, [inTrash, trash, query, hits, notes, tag]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
-  const dryRun = useBarDryRun(notes);
+  // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
+  const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
   const sections = useMemo(() => {
     const list = shown ?? [];
     if (query.trim() || inTrash) return [{ label: "", items: list }];

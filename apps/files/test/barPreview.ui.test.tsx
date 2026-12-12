@@ -85,6 +85,15 @@ it("shows which lines a write to the open file would change", async () => {
   const lines = [...host.querySelectorAll(".bar-dry-line")].map((l) => `${l.classList.contains("add") ? "+" : "-"}${l.querySelector("code")?.textContent}`);
   expect(lines).toEqual(["+hello there", "-hello"]);
   expect(strip()?.textContent).toContain("kept as a checkpoint first");
+  // The look before the press says what the safety net after it is.
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can put it back from that checkpoint, if nothing else changes it first.");
+  untouched();
+});
+
+it("says a new file can't be taken away by Undo", async () => {
+  await mount();
+  await ask("files.create.v1", { path: "plan.md", content: "a\n" });
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("Undo in the bar can't take a new file away.");
   untouched();
 });
 

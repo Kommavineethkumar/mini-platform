@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { checkActionPreview } from "@mini/types";
 import manifest from "../manifest.json";
-import { changeFromDiff, changeOf, dryRowMark, DRY_LINES, filesDryRun, lineCount, MAX_BOOKMARKS, type FilesDryContext } from "../src/barPreview";
+import { changeFromDiff, changeOf, dryRowMark, dryUndo, DRY_LINES, filesDryRun, lineCount, MAX_BOOKMARKS, type FilesDryContext } from "../src/barPreview";
 import type { Checkpoint, FileEntry } from "../src/core";
 import { unifiedDiff } from "../src/core";
 
@@ -129,6 +129,34 @@ describe("checkpoints and bookmarks", () => {
     expect(must(filesDryRun(ask("files.bookmark.add.v1", { path: "docs" }), ctx({ bookmarks: Array.from({ length: MAX_BOOKMARKS }, (_, i) => `f${i}`) }))).run).toMatchObject({ state: "full" });
     expect(must(filesDryRun(ask("files.bookmark.remove.v1", { path: "docs" }), ctx())).run).toMatchObject({ state: "absent" });
     expect(must(filesDryRun(ask("files.bookmark.remove.v1", { path: "docs" }), ctx({ bookmarks: ["docs"] }))).label).toBe("“docs” would leave the folder bookmarks");
+  });
+});
+
+describe("whether Undo in the bar could take it back", () => {
+  const undo = (action: string, input: Record<string, string | number | boolean>, over: Partial<FilesDryContext> = {}) => dryUndo(must(filesDryRun(ask(action, input), ctx(over))).run);
+  it("names the way back for each change Files answers with an undo", () => {
+    expect(undo("files.rename.v1", { path: "docs/draft.md", name: "final.md" })).toBe("For 10 minutes, Undo in the bar can rename it back, if the old name is still free.");
+    expect(undo("files.write.v1", { path: "docs/draft.md", content: "one\n" })).toBe("For 10 minutes, Undo in the bar can put it back from that checkpoint, if nothing else changes it first.");
+    expect(undo("files.write.v1", { path: "notes/x.md", content: "one\n" })).toContain("If the file is already there, Undo in the bar can put it back");
+    expect(undo("files.checkpoint.restore.v1", { id: "cp_1" }, { checkpoints: [cp("cp_1", "docs/draft.md")] })).toBe("For 10 minutes, Undo in the bar can put the file back as it is now, if nothing else changes it first.");
+    expect(undo("files.bookmark.add.v1", { path: "docs" })).toBe("For 10 minutes, Undo in the bar can remove the bookmark again.");
+    expect(undo("files.bookmark.remove.v1", { path: "docs" }, { bookmarks: ["docs"] })).toBe("For 10 minutes, Undo in the bar can bookmark it again.");
+  });
+  it("says a new file or a write with no checkpoint can't be taken back", () => {
+    expect(undo("files.create.v1", { path: "docs/new.md" })).toBe("Undo in the bar can't take a new file away.");
+    expect(undo("files.write.v1", { path: "docs/new.md", content: "x" })).toBe("Undo in the bar can't take a new file away.");
+    expect(undo("files.write.v1", { path: "docs/draft.md", content: "x", checkpoint: false })).toBe("With no checkpoint kept first, Undo in the bar can't take this write back.");
+  });
+  it("says nothing when nothing would change, or Files would refuse", () => {
+    expect(undo("files.write.v1", { path: "docs/draft.md", content: "one\ntwo\nthree\n" })).toBeNull();
+    expect(undo("files.rename.v1", { path: "docs/draft.md", name: "old.md" })).toBeNull();
+    expect(undo("files.rename.v1", { path: "docs/gone.md", name: "x.md" })).toBeNull();
+    expect(undo("files.create.v1", { path: "docs/old.md" })).toBeNull();
+    expect(undo("files.bookmark.add.v1", { path: "docs" }, { bookmarks: ["docs"] })).toBeNull();
+    expect(undo("files.checkpoint.create.v1", { path: "docs/draft.md" })).toBeNull();
+    expect(undo("files.rename.v1", { path: "../x", name: "y" })).toBeNull();
+    const same = unifiedDiff("kept\n", "kept\n");
+    expect(undo("files.checkpoint.restore.v1", { id: "cp_1" }, { checkpoints: [cp("cp_1", "docs/draft.md")], inspected: { id: "cp_1", diff: same } })).toBeNull();
   });
 });
 

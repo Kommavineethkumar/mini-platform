@@ -6,7 +6,7 @@
 // row moved, the bar closed, or the action is about to run).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { filesDryRun, MAX_BOOKMARKS, type DryAsk, type DryChange, type FilesDryContext, type FilesDryRun } from "./barPreview";
+import { dryUndo, filesDryRun, MAX_BOOKMARKS, type DryAsk, type DryChange, type FilesDryContext, type FilesDryRun } from "./barPreview";
 
 /** The part of `mini.bar` Files uses; absent with an older SDK or outside Mini, and then nothing is drawn. */
 export interface BarLike { onPreview?: (h: (req: DryAsk) => { label?: string; end: () => void } | null) => () => void }
@@ -104,6 +104,7 @@ export function BarDryRunView({ run }: { run: FilesDryRun }) {
         </div>
       )}
       <div class="bar-dry-sub">{detail(run)}</div>
+      {dryUndo(run) && <div class="bar-dry-sub bar-dry-undo">{dryUndo(run)}</div>}
     </div>
   );
 }

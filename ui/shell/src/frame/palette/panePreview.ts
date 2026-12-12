@@ -16,6 +16,7 @@ import type { PaletteItem } from "../../state/rank";
 import { isSensitiveField, looksLikeCardNumber } from "../../state/recdo";
 import { frameById, handleCentrally, post } from "../bridge";
 import { rowAction } from "./appPreview";
+import type { BarUndo } from "./barUndo";
 
 /** What the bar asks a pane to draw: the action, its app, and the plain input to draw it with. */
 export interface PanePreviewAsk { actionId: string; appId: string; input: Record<string, BarPreviewValue> }
@@ -30,19 +31,35 @@ const hasCard = (s: string): boolean => (s.match(/\d[\d -]{11,22}\d/g) ?? []).so
 export function panePreviewAsk(item: PaletteItem | undefined, formValues: Readonly<Record<string, unknown>>, paneApp: string | null): PanePreviewAsk | null {
   if (!paneApp) return null;
   const r = rowAction(item, formValues);
-  if (!r) return null;
-  const a: ActionInfo = r.action;
+  return r ? askOf(r.action, r.values, paneApp, false) : null;
+}
+
+/**
+ * The dry run for the bar's one Undo row (barUndo.ts), so the pane draws what the undo would put back before the person
+ * presses it, as it does for an action row. The undo is one of the pane's own app's actions, with the input that app
+ * answered when the change ran; the same gates hold (a declared preview, nothing outside the app, no secret, the pane's
+ * own app). A guard value that is not a plain value (Files' `review`, an object) is left out of the ask rather than
+ * refusing it: the app only draws, and the undo itself still carries the guard when the person presses it. Never for an
+ * undo that deletes or sends data out: that keeps its confirm step and draws nothing.
+ */
+export function undoPanePreviewAsk(u: { undo: Pick<BarUndo, "appId" | "input">; action: ActionInfo } | null, paneApp: string | null): PanePreviewAsk | null {
+  if (!u || !paneApp || u.undo.appId !== paneApp) return null;
+  return askOf(u.action, u.undo.input, paneApp, true);
+}
+
+/** The ask for action `a` with `values`, or null when it gets none. With `dropUnplain`, a non-plain value is left out instead. */
+function askOf(a: ActionInfo, values: Readonly<Record<string, unknown>>, paneApp: string, dropUnplain: boolean): PanePreviewAsk | null {
   if (a.appId !== paneApp || !actionPreviewOf(a)) return null;
   if (a.sideEffect !== "none" && a.sideEffect !== "local") return null;
   const props = isObj(a.input) && isObj((a.input as { properties?: unknown }).properties) ? (a.input as { properties: Record<string, unknown> }).properties : {};
   // A secret anywhere in the schema keeps the whole action out: a dry run is never worth carrying one.
   for (const [k, p] of Object.entries(props)) if (isSensitiveField(k, p, undefined)) return null;
   const input: Record<string, BarPreviewValue> = {};
-  for (const [k, raw] of Object.entries(r.values)) {
+  for (const [k, raw] of Object.entries(values)) {
     if (!(k in props) || raw === undefined || raw === null || raw === "") continue;
     if (isSensitiveField(k, props[k], raw)) return null;
     const v = barPreviewValue(raw);
-    if (v === undefined) return null;
+    if (v === undefined) { if (dropUnplain && typeof raw === "object") continue; return null; }
     if (typeof v === "string" && hasCard(v)) return null;
     input[k] = v;
   }

@@ -9,6 +9,9 @@
 // Pure: worked out here only from what the view already holds (the folder on screen, the open file's text, the checkpoints
 // and comparison the person opened, the bookmarks). Nothing is read from disk or storage, written, stored or sent. Return in
 // the bar runs the action as before, through the usual path.
+//
+// Since one undo came to Files (undo.ts), the strip also says whether Undo in the bar can take the change back (`dryUndo`),
+// so the look before the press says what the safety net after it is, and that a new file can't be taken away.
 import { unifiedDiff, type Checkpoint, type FileEntry } from "./core";
 import { joinPath, normalizePath, parentPath, pathSafety, requireLeafName } from "./policy";
 
@@ -274,5 +277,29 @@ export function dryRowMark(run: FilesDryRun | null, folder: string): DryRowMark 
     case "restore": return run.path ? { path: run.path, ghost: false, name: null } : null;
     case "checkpoint": return { path: run.path, ghost: false, name: null };
     default: return null;
+  }
+}
+
+/**
+ * Whether Undo in the bar could take the change back (undo.ts), or null when there is nothing to say (nothing would change,
+ * or Files would refuse). The undo is kept only for a change run from the bar, the only place this strip shows.
+ */
+export function dryUndo(run: FilesDryRun): string | null {
+  switch (run.kind) {
+    case "rename": return run.state === "ok" || run.state === "unseen" ? "For 10 minutes, Undo in the bar can rename it back, if the old name is still free." : null;
+    case "create": return run.state === "taken" ? null : "Undo in the bar can't take a new file away.";
+    case "write":
+      if (run.state === "same") return null;
+      if (run.state === "new") return "Undo in the bar can't take a new file away.";
+      if (!run.checkpoint) return "With no checkpoint kept first, Undo in the bar can't take this write back.";
+      return run.state === "unseen"
+        ? "If the file is already there, Undo in the bar can put it back from that checkpoint for 10 minutes, if nothing else changes it first."
+        : "For 10 minutes, Undo in the bar can put it back from that checkpoint, if nothing else changes it first.";
+    case "restore":
+      if (run.change && !run.change.added && !run.change.removed) return null;
+      return "For 10 minutes, Undo in the bar can put the file back as it is now, if nothing else changes it first.";
+    case "checkpoint": return null;
+    case "bookmark": return run.state === "ok" ? `For 10 minutes, Undo in the bar can ${run.add ? "remove the bookmark again" : "bookmark it again"}.` : null;
+    case "refused": return null;
   }
 }
