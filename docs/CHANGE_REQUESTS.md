@@ -352,3 +352,10 @@ Design, plan and progress log: `docs/superpowers/specs/2026-11-23-bot-experience
 - **From:** sdk-apps (branch `claude/notes-shelf-s4-runs`).
 - **Needs:** Integrator: regenerate `packages/catalog.json`, and bump versions. Notes (1.5.0) adds six exact ids to `actions.invoke` (a wider permission: an existing install keeps the old manifest until a new version is reviewed, KI2) and maps `kind` in its `create.note` intent. Recipes (1.3.2) adds four actions and `provides: kept.items`; Moldable (0.2.0) adds four actions and `provides: kept.items`.
 - **Status:** open
+
+## notes-capture-NC2 — pictures in Notes (what a lassoed region's image would need)
+
+- **From:** sdk-apps (Browser "Lasso a region" → "Save text to Notes", branch `claude/notes-shelf-s5-lasso`).
+- **Why not now:** Notes holds `storage.docs` and `storage.kv` only; a note is one Markdown text capped at `MAX_TEXT`. There is no place for bytes beside a note, and base64 in the text would bloat search, revisions, rooms and every `notes.*` answer. So a lassoed region goes to Notes as the page's own text inside it (a clip citing the page); a region with no text says "This area has no text to keep. Notes keeps text." and saves nothing. "Copy image" and "Ask about it" still carry the picture.
+- **Needs, for image notes:** (1) a per-app blob store the host owns (put/get/delete by id, a size cap per item and per workspace, counted in storage use, removed with the app's data and on workspace delete; private-tab data never written); (2) Notes: an attachment reference in a note (`![alt](mini-blob:<id>)` or a sibling `attachments` field), drawn from the blob store only in Notes' own views, kept through revisions, Trash, Copy and export, and left out of `notes.list.v1` / `search` / `kept.items` answers except as a count; (3) team rooms: either sync the blob with the room or keep pictures to personal notes, decided before (2) ships; (4) the capture sheet: an "Image" choice beside Clip, with the picture shown at the size kept; (5) `share.image` or an `image` field on `share.text`, with a byte cap, so senders other than the Browser can use it.
+- **Status:** proposed (nothing built)
