@@ -17,6 +17,20 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
     currentDraft.current = { to, text: { ...currentDraft.current.text, ...patch } };
     paintDraft(currentDraft.current);
   };
+  const composing = useRef(false);
+  const [isComposing, paintComposing] = useState(false);
+  const setComposing = (active: boolean) => {
+    composing.current = active;
+    paintComposing(active);
+  };
+  const composition = (field: keyof OfferText) => ({
+    onCompositionStart: () => setComposing(true),
+    onCompositionEnd: (event: CompositionEvent) => {
+      const input = event.target;
+      if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) changeDraft({ [field]: input.value });
+      setComposing(false);
+    },
+  });
   const [reviewing, paintReviewing] = useState<Draft>();
   const currentReview = useRef<Draft>();
   const setReviewing = (review?: Draft) => {
@@ -94,11 +108,11 @@ export function GraphHandoffOffer({ mini, store, graph, onSaved }: {
         <>
           <Select label="Project teammate" value={draft.to} disabled={busy} onChange={to => changeDraft({}, to)}
             options={[{ value: "", label: "Choose a teammate" }, ...members.map((m) => ({ value: m.userId, label: `${m.name} · ${m.email}` }))]} />
-          <Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} />
-          <TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} />
-          <TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} />
-          <Button size="sm" disabled={busy || !ready(draft)}
-            onClick={() => { if (!ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
+          <div {...composition("task")}><Field label="Title to share" value={text.task} disabled={busy} onInput={(task) => changeDraft({ task })} /></div>
+          <div {...composition("note")}><TextArea label="What’s already done (optional)" value={text.note} disabled={busy} maxLength={4000} onInput={(note) => changeDraft({ note })} /></div>
+          <div {...composition("question")}><TextArea label="Decision you need" value={text.question} disabled={busy} maxLength={1000} onInput={(question) => changeDraft({ question })} /></div>
+          <Button size="sm" disabled={busy || isComposing || !ready(draft)}
+            onClick={() => { if (composing.current || !ready(currentDraft.current)) return; setError(""); setReviewing({ ...currentDraft.current }); }}>Review offer</Button>
         </>
       )}
       {error && <div role="alert">{error}</div>}
