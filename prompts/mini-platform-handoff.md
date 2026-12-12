@@ -16486,3 +16486,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block saving while title, description or prompt input is composing. Capture the committed value on composition end and save only on a fresh request.
 
 **Verification:** 28 Recipes tests and TypeScript passed. No routine or provider action.
+
+## Prompt 1914: Retry an undelivered Browser highlight on the next update
+
+**Status:** Verified on main (88ea27aa8). Not deployed.
+
+**Prompt:** If the current renderer draw or clear request fails temporarily, allow the next ordinary update to retry. Do not poll or retry a superseded operation.
+
+**Verification:** 56 focused Browser tests and TypeScript passed. No native renderer proof.
+
+## Prompt 1915: Preserve unsaved Team Board notes across one teammate’s reconnect
+
+**Status:** Planned. Existing mounted tests inject a reconnect, and the installed suite has a shared Portal outage test; neither proves this one-client installed flow. A narrower SDK/API test can verify independent event interruption and field merge without proving UI draft retention.
+
+**Prompt:** Use two separate disposable installed Mini profiles with ordinary invited teammates in the same shared project. In the first, open an exact task and type unsaved notes. Interrupt only that client’s link, keeping the second online. From the second client, edit the same task’s title and blocker. Reconnect the first client without reopening its task sheet, confirm the updated title and blocker and the unchanged unsaved notes, and confirm that reconnection caused no task write. Then explicitly Save the notes once. Verify the exact task has both sets of edits, both teammates agree on readback, and a same-titled task in another project is unchanged.
+
+**Verification needed:** Pin fixture Host, Portal, Shell and Team Board bytes. Use provider-disabled test profiles and a verified loopback-only client fault. No shared Portal outage or profile restart can substitute for the in-memory draft check. Keep the narrower SDK/API receipt separate if no safe installed-client environment is available.
