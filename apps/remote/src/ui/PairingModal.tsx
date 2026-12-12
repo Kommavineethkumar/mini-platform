@@ -63,6 +63,9 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const api = ctl.source.pairing;
   const p = ctl.pairing;
   const [busy, setBusy] = useState<string | null>(null);
+  const changingPairing = useRef(false);
+  const activeDialog = useRef(true);
+  const close = () => { activeDialog.current = false; onClose(); };
   const [error, setError] = useState<string | null>(null);
   const [portal, setPortal] = useState<string>("");
   const [scope,setScope] = useState<NonNullable<StartPairingRequest["scope"]>>("full");
@@ -74,7 +77,8 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
 
   // A layout effect, so Escape works from the moment the dialog is on screen (a passive effect runs a frame later).
   useLayoutEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    activeDialog.current = true;
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     document.addEventListener("keydown", key);
     ref.current?.querySelector<HTMLElement>("button, select, input")?.focus({ preventScroll: true });
     // While open and visible, pick up phones as they connect (the host may also push them with remote.state).
@@ -89,6 +93,7 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
     if (!document.hidden) { fetchStatus(); start(); }
     document.addEventListener("visibilitychange", onVis);
     return () => {
+      activeDialog.current = false;
       document.removeEventListener("keydown", key);
       document.removeEventListener("visibilitychange", onVis);
       stop();
@@ -98,8 +103,10 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
   const selectedPortal = portals.find(x => x.url === portal) ?? portals[0];
 
   async function act(label: string, fn: () => Promise<PairingStatus>) {
-    setBusy(label); setError(null);
-    try { await fn(); } catch (e) { setError(friendlyError(e)); } finally { setBusy(null); }
+    if (!activeDialog.current || changingPairing.current) return;
+    changingPairing.current = true; setBusy(label); setError(null);
+    try { await fn(); } catch (e) { if (activeDialog.current) setError(friendlyError(e)); }
+    finally { changingPairing.current = false; if (activeDialog.current) setBusy(null); }
   }
   const start = (req: StartPairingRequest, label: string) => act(label, () => api!.start({ ttlMinutes: 10, scope, deviceTtlMinutes:duration, selectedApps, ...req }));
 
@@ -113,12 +120,12 @@ export function PairingModal({ ctl, onClose }: { ctl: RemoteCtl; onClose: () => 
 
   return (
     <div class="modal-wrap">
-      <div class="scrim" aria-hidden="true" onClick={onClose} />
+      <div class="scrim" aria-hidden="true" onClick={close} />
       <div ref={ref} class="modal pairing" role="dialog" aria-modal="true" aria-label="Pair a phone">
         <header class="modal-head">
           <Icon name="qr" size={16} />
           <div><strong>Pair a phone</strong><span class="muted">Control Mini from your phone, here or away.</span></div>
-          <button type="button" class="tb-btn icon" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>
+          <button type="button" class="tb-btn icon" aria-label="Close" onClick={close}><Icon name="x" size={14} /></button>
         </header>
         <div class="modal-body">
           {!api && <p class="muted">This Mini does not support phone pairing yet.</p>}

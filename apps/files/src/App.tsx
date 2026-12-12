@@ -17,7 +17,8 @@ import { chooseFolderTarget, FOLDER_SEEN_KEY, NO_FOLDER_RETRY_MS, noFolderReason
 const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 const basename = (path: string) => path.slice(path.lastIndexOf("/") + 1) || "Workspace";
 
-type RestoreChoice = { checkpoint: Checkpoint; review: RestoreReview; diff: string; workspace: string | undefined };
+type CheckpointScope = { workspace?: string; preview?: number; list: number };
+type RestoreChoice = CheckpointScope & { checkpoint: Checkpoint; review: RestoreReview; diff: string };
 
 type NameMode = "create" | "rename" | "copy";
 
@@ -153,6 +154,9 @@ export function App() {
   const creatingCheckpoint = useRef(false);
   const [checkpointCreating, setCheckpointCreating] = useState(false);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
+  const [checkpointList, setCheckpointList] = useState<"loading" | "ready" | {
+    error: string; file?: string; workspace?: string; request: number; preview: number;
+  }>("loading");
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
@@ -197,11 +201,16 @@ export function App() {
   const folderRequest = useRef(0);
   const folderListing = useRef(false);
   const previewRequest = useRef(0);
+  const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
   const readerFlights = useRef(new Set<string>());
   const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
   const readerKey = (file: string) => JSON.stringify([mini.context?.workspace, file]);
   const diffRequest = useRef(0);
   const checkpointListRequest = useRef(0);
+  const checkpointScope = useRef<CheckpointScope>();
+  const currentCheckpointScope = (scope: CheckpointScope | undefined) => !!scope &&
+    scope.workspace === mini.context?.workspace && (scope.preview === undefined || scope.preview === previewRequest.current) &&
+    scope.list === checkpointListRequest.current;
   const narrow = isNarrowWidth || mini.view.slot === "sidebar-panel";
 
   const dirty = edit && !!preview && draft !== (rawText(preview) ?? "");
@@ -251,6 +260,7 @@ export function App() {
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     closeDiskReview();
+    setPreviewError(undefined);
     setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
     try {
       const value = await api.read(file);
@@ -261,7 +271,8 @@ export function App() {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setPreview(null);
       const reason = noFolderReason(e);
-      if (reason) { setSelection(null); void showNoFolder(reason); } else setError(explain(e));
+      if (reason) { setSelection(null); void showNoFolder(reason); }
+      else setPreviewError({ file, workspace, request, message: explain(e) });
     }
   }, [guard, closeDiskReview]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
@@ -305,6 +316,11 @@ export function App() {
   }, [showingNoFolder, loadFolder, openFirstFile]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
+    const workspace = mini.context?.workspace, preview = previewRequest.current;
+    const scope = { workspace, preview: filePath ? preview : undefined, list: request };
+    checkpointScope.current = scope;
+    const current = () => mounted.current && currentCheckpointScope(scope) && relevant();
+    setCheckpointList("loading");
     diffRequest.current++;
     restoreComparison.current = null;
     setCheckpointRows([]);
@@ -312,9 +328,9 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (request === checkpointListRequest.current && relevant()) setCheckpointRows(result.checkpoints);
+      if (current()) { setCheckpointRows(result.checkpoints); setCheckpointList("ready"); }
     } catch (e) {
-      if (request === checkpointListRequest.current && relevant()) setError(explain(e));
+      if (current()) setCheckpointList({ error: explain(e), file: filePath, workspace, request, preview });
     }
   }, []);
   const closeCheckpoints = () => {
@@ -333,6 +349,7 @@ export function App() {
     catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else void loadFolder("").then(openFirstFile);
+    if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
     void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
     void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
     const ro = new ResizeObserver(([entry]) => {
@@ -456,8 +473,9 @@ export function App() {
     setNameValue(mode === "rename" ? target.split("/").at(-1) ?? "" : "");
     setNameError("");
   };
-  const restoreNow = async ({ checkpoint: target, review, workspace }: RestoreChoice) => {
-    if (!mounted.current || restoreFlight.current || workspace !== mini.context?.workspace) return;
+  const restoreNow = async (choice: RestoreChoice) => {
+    const { checkpoint: target, review, workspace } = choice;
+    if (!mounted.current || restoreFlight.current || !currentCheckpointScope(choice)) return;
     restoreFlight.current = true;
     setRestoring(true);
     const view = previewRequest.current, list = checkpointListRequest.current;
@@ -487,6 +505,13 @@ export function App() {
       restoreComparison.current = null;
       setRestoreTarget(null);
       setError("The workspace changed. Reopen checkpoints and review the file again.");
+      return;
+    }
+    if (!currentCheckpointScope(target)) {
+      restoreComparison.current = null;
+      setRestoreTarget(null);
+      setDiffText("");
+      setError("The file changed. Reopen checkpoints and review the file again.");
       return;
     }
     if (dirtyRef.current) {
@@ -647,31 +672,34 @@ export function App() {
     }
   };
   const inspectCheckpoint = async (id: string, forRestore = false) => {
-    const request = ++diffRequest.current, workspace = mini.context?.workspace;
+    const listScope = checkpointScope.current;
+    if (!listScope || !currentCheckpointScope(listScope)) return;
+    const scope = { ...listScope, preview: previewRequest.current };
+    const request = ++diffRequest.current;
     restoreComparison.current = null;
     setInspectId(id);
     setDiffText("");
     if (id === CURRENT_ID) return;
     try {
       const result = await api.diff(id);
-      if (request !== diffRequest.current || workspace !== mini.context?.workspace) return;
+      if (request !== diffRequest.current || !currentCheckpointScope(scope)) return;
       setDiffText(result.diff);
       const checkpoint = checkpointRows.find(row => row.id === id);
       if (checkpoint && result.review?.path === checkpoint.path) {
-        const choice = { checkpoint, review: result.review, diff: result.diff, workspace };
+        const choice = { ...scope, checkpoint, review: result.review, diff: result.diff };
         restoreComparison.current = choice;
         if (forRestore) setRestoreTarget(choice);
       } else if (forRestore) {
         setError("This comparison could not be verified. Refresh checkpoints before restoring.");
       }
     } catch (e) {
-      if (request === diffRequest.current && workspace === mini.context?.workspace) setError(explain(e));
+      if (request === diffRequest.current && currentCheckpointScope(scope)) setError(explain(e));
     }
   };
   const askRestore = (id: string) => {
-    if (restoreFlight.current || !checkpointRows.some(row => row.id === id)) return;
+    if (restoreFlight.current || !currentCheckpointScope(checkpointScope.current) || !checkpointRows.some(row => row.id === id)) return;
     const compared = restoreComparison.current;
-    if (compared?.checkpoint.id === id && compared.workspace === mini.context?.workspace) setRestoreTarget(compared);
+    if (compared?.checkpoint.id === id && currentCheckpointScope(compared)) setRestoreTarget(compared);
     else void inspectCheckpoint(id, true);
   };
   const timeline = useMemo(() => rewindItems(checkpointRows, selection), [checkpointRows, selection]);
@@ -746,6 +774,13 @@ export function App() {
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const renderPreview = () => {
     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+    if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
+      const { file, workspace, request, message } = previewError;
+      return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
+        action={{ label: "Retry preview", icon: "refresh", onClick: () => {
+          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file);
+        } }} />;
+    }
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
     if (preview.kind === "pdf") {
       const request = previewRequest.current, workspace = openedWorkspace.current;
@@ -842,7 +877,16 @@ export function App() {
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) setNameValue(e.currentTarget.value); }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
+      {typeof checkpointList === "object" && <div class="error-note">
+        <p role="alert">{checkpointList.error}</p>
+        <Button size="sm" onClick={() => {
+          const { file, request, workspace, preview } = checkpointList;
+          if (mounted.current && request === checkpointListRequest.current && workspace === mini.context?.workspace &&
+              (!file || preview === previewRequest.current)) void loadCheckpointList(file);
+        }}>Retry checkpoints</Button>
+      </div>}
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}

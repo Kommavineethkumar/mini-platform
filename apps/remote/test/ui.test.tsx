@@ -85,6 +85,8 @@ const m = vi.hoisted(() => {
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
 import { mount } from "../src/ui/App";
+import { PairEntry } from "../src/ui/PairEntry";
+import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
@@ -371,6 +373,31 @@ describe("desktop Touch Bar and Control Deck", () => {
     expect(byLabel("Pairing QR code")).toBeTruthy();
   });
 
+  it("starts phone pairing only once on fast repeat clicks", async () => {
+    await openPairing();
+    const start = btn("Start Direct Link Pairing");
+    await act(async () => { start.click(); start.click(); });
+    await vi.waitFor(() => expect(btn("Stop Sharing")).toBeTruthy());
+    expect(starts()).toHaveLength(1);
+    await click(btn("Stop Sharing"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(2);
+  });
+
+  it("retires the old pairing window controls before the close repaint", async () => {
+    const dialog = await openPairing();
+    const old = btn("Start Direct Link Pairing");
+    const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]');
+    expect(close).not.toBeNull();
+    await act(async () => { close?.click(); old.click(); });
+    expect(starts()).toHaveLength(0);
+    await click(byLabel("Pair a phone"));
+    await vi.waitFor(() => expect(btn("Start Direct Link Pairing")).toBeTruthy());
+    await click(btn("Start Direct Link Pairing"));
+    expect(starts()).toHaveLength(1);
+  });
+
   it("offers connected portals with phone addresses and shows the selected relay QR and devices", async () => {
     m.state.pairing.localPortalRunning = true;
     m.state.pairing.availablePortals = [
@@ -582,6 +609,26 @@ describe("phone remote over a relay pairing link", () => {
     document.head.append(meta);
   });
   afterEach(() => { meta.remove(); });
+
+  it("exchanges a manually entered pairing code at most once before the screen redraws", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const pair = vi.fn((_code: string) => wait);
+    const source = { pair } as unknown as LinkSource;
+    await act(() => render(<PairEntry source={source} />, host));
+    const first = host.querySelector<HTMLInputElement>(".code-cells input");
+    if (!first) throw new Error("Missing pairing code input");
+    const fill = () => {
+      first.value = "ABCD2345";
+      first.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      await act(() => { fill(); fill(); });
+      expect(pair.mock.calls).toEqual([["ABCD-2345"]]);
+    } finally {
+      await act(async () => { finish(); await wait; });
+    }
+  });
 
   it("exchanges #pair=CODE, strips it from the URL, streams snapshots and sends commands", async () => {
     const { env, loc, store, requests, setSnap } = linkEnv("#pair=K7QX29MF");

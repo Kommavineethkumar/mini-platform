@@ -29,9 +29,9 @@ const draw = () => act(() => { render(<Probe />, el); });
 /** Let kept-place reads and writes, and the renders they cause, settle. */
 const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await Promise.resolve(); }); };
 
-const room = (over: { key?: string; status?: string; name?: string } = {}) => ({
+const room = (over: { key?: string; status?: string; name?: string; workspaceId?: string } = {}) => ({
   name: over.name ?? CANVAS_ROOM, status: over.status ?? "live", readonly: false,
-  scope: { key: over.key ?? KEY, kind: "personal", label: { workspace: "My space" } },
+  scope: { key: over.key ?? KEY, workspaceId: over.workspaceId ?? "w1", kind: "personal", label: { workspace: "My space" } },
 }) as unknown as CanvasRoom;
 
 const mount = async (over: Partial<PinsHost> = {}) => {
@@ -70,6 +70,14 @@ beforeEach(() => {
 afterEach(() => { act(() => { render(null, el); }); el.remove(); vi.useRealTimers(); });
 
 describe("usePins", () => {
+  it("does not pin or restore a board owned by a different workspace", async () => {
+    await mount({ room: room({ workspaceId: "w2" }) });
+    await act(async () => { await api.togglePin(); });
+    await expect(api.placeAction(KEY, "place")).resolves.toEqual({ done: false });
+    expect(kv.set).not.toHaveBeenCalled();
+    expect(sidebar.set).not.toHaveBeenCalled();
+  });
+
   it("stageSize reads the stage, 0 by 0 without one", async () => {
     await mount();
     expect(api.stageSize()).toEqual({ w: 800, h: 600 });
