@@ -4,6 +4,7 @@ import { Component, type ComponentChildren } from "preact";
 import { Checkbox } from "@mini/kit";
 import { TAG_BODY, TASK_LINE, WIKI_LINK, safeUrl } from "./core";
 import { trimBareLinkTail } from "./kinLinks";
+import { stainParts, stainWords, type StainMark } from "./stainMarks";
 
 export interface MarkdownProps {
   text: string;
@@ -21,6 +22,11 @@ export interface MarkdownProps {
    * link does not also open as a plain link. Without it, or answering false, a link opens as it always did.
    */
   onLink?: (url: string) => boolean;
+  /**
+   * Stain (Labs): values the Agent wrote into Notes from web pages. Each whole copy in the text gets a quiet mark that says
+   * where it came from; the text itself is never changed. Without it nothing is marked.
+   */
+  stain?: readonly StainMark[];
 }
 
 type Line = { text: string; n: number };
@@ -47,6 +53,18 @@ const INLINE_RE = new RegExp(INLINE, "g");
 const TAG_TRAIL = /[/-]+$/;
 const DIGIT_RE = /\d/;
 
+/** Plain text, with each whole copy of a Stain value marked (./stainMarks.ts); the text is shown exactly as it is. */
+function marked(text: string, c: Ctx): ComponentChildren {
+  if (!c.stain?.length || !text) return text;
+  const parts = stainParts(text, c.stain);
+  if (parts.length === 1 && typeof parts[0] === "string") return text;
+  return parts.map((p) => {
+    if (typeof p === "string") return p;
+    const words = stainWords(p.origin);
+    return <mark class="md-stain" title={words} aria-description={words} data-stain-origin={p.origin}>{p.text}</mark>;
+  });
+}
+
 /** A link's press: handed to `onLink` first, and kept from opening as a plain link only when that handled it. */
 const follow = (url: string, c: Ctx) => (c.onLink ? (e: MouseEvent) => { if (c.onLink?.(url)) e.preventDefault(); } : undefined);
 
@@ -55,9 +73,9 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
   let at = 0;
   for (const m of text.matchAll(INLINE_RE)) {
     const i = m.index ?? 0;
-    if (i > at) out.push(text.slice(at, i));
+    if (i > at) out.push(marked(text.slice(at, i), c));
     at = i + m[0].length;
-    if (m[1] !== undefined) out.push(<code>{m[2]!.trim() || m[2]}</code>);
+    if (m[1] !== undefined) { const code = m[2] ?? ""; out.push(<code>{marked(code.trim() || code, c)}</code>); }
     else if (m[3] !== undefined) {
       const title = m[3].trim();
       const missing = c.hasNote ? !c.hasNote(title) : false;
@@ -78,8 +96,8 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       const raw = trimBareLinkTail(m[10]);
       const tail = m[10].slice(raw.length);
       const url = safeUrl(raw);
-      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{raw}</a> : raw);
-      if (tail) out.push(tail);
+      out.push(url ? <a href={url} target="_blank" rel="noopener noreferrer" onClick={follow(url, c)}>{marked(raw, c)}</a> : marked(raw, c));
+      if (tail) out.push(marked(tail, c));
     } else if (m[12] !== undefined) {
       const tag = m[12].replace(TAG_TRAIL, "");
       if (m[11]) out.push(m[11]);
@@ -87,7 +105,7 @@ function inline(text: string, c: Ctx): ComponentChildren[] {
       if (tag.length < m[12].length) out.push(m[12].slice(tag.length));
     }
   }
-  if (at < text.length) out.push(text.slice(at));
+  if (at < text.length) out.push(marked(text.slice(at), c));
   return out;
 }
 
@@ -209,7 +227,8 @@ export class Markdown extends Component<MarkdownProps> {
       next.onTag !== p.onTag ||
       next.hasNote !== p.hasNote ||
       next.readOnly !== p.readOnly ||
-      next.onLink !== p.onLink
+      next.onLink !== p.onLink ||
+      next.stain !== p.stain
     );
   }
   render({ text, ...c }: MarkdownProps) {
