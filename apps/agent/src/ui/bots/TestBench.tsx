@@ -235,7 +235,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
   };
   const saveCase = () => {
     if (inFlight.current) return;
-    const { name, contains, lacks, maxSteps, noWrites } = latestCase.current;
+    const reviewedCase = latestCase.current;
+    const { name, contains, lacks, maxSteps, noWrites } = reviewedCase;
     if (!name.trim()) { setError("Name the test case."); return; }
     const current = latestDraft.current;
     const problem = validatePayload(current.payload);
@@ -257,7 +258,8 @@ export function TestBench({ c, s, conv, seed, onChanged }: { c: Controller; s: U
     const replaces = cases.some((t) => t.id === made.id);
     if (!replaces && cases.length >= MAX_BOT_TEST_CASES) { setError(`A bot keeps at most ${MAX_BOT_TEST_CASES} test cases.`); return; }
     void exclusively(async () => {
-      if (await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`)) setCase("name", "");
+      const saved = await store(replaces ? cases.map((t) => (t.id === made.id ? made : t)) : [...cases, made], `Saved test case “${made.label}”.`);
+      if (saved && latestCase.current === reviewedCase) setCase("name", "");
     });
   };
   const picked = triggers.find((t) => t.id === triggerId);

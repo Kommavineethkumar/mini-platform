@@ -272,6 +272,24 @@ describe("saving a test case", () => {
     ], []);
   });
 
+  it("keeps a new Agent test case draft when the previous save comes back", async () => {
+    let finish = () => {};
+    const held = new Promise<BotTestCase[]>(resolve => { finish = () => resolve([]); });
+    mocked.saveBotTestCases.mockImplementationOnce(() => held).mockResolvedValue([]);
+    mount(<TestBench c={C} s={S} conv={conv([])} />);
+    await type(field("Event topic"), "deploy.finished");
+    await type(field("Name"), "Original check");
+    await click(byText("Save test case"));
+    await type(field("Name"), "Next check");
+    await type(field("Answer must contain"), "rollback");
+    await act(async () => { finish(); await held; });
+    await tick();
+    expect(field("Name").value).toBe("Next check");
+    expect(field("Answer must contain").value).toBe("rollback");
+    expect(mocked.saveBotTestCases).toHaveBeenCalledOnce();
+    expect(mocked.saveBotTestCases.mock.calls[0]?.[2]?.[0]?.label).toBe("Original check");
+  });
+
   it("stops showing a pass or fail once the case it described is changed", async () => {
     const kase: BotTestCase = { id: "case1", label: "Quick check", event: "a" };
     const out = { status: "ok", triggerMatched: true, assertions: { passed: true, checks: [] }, metrics: { durationMs: 1, steps: 1, tokens: { inputTokens: 1, outputTokens: 1 } }, proposedMutations: [], stateDiff: { changedKeys: [], before: {}, after: {} }, handoffPreview: [], trace: [] } as unknown as BotTestOutput;
