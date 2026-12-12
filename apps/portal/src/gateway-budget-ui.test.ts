@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { setAccount } from "./portal";
 import { Gateway } from "./sections/Gateway";
-import type { GatewayUsage } from "./types";
+import type { GatewayProvider, GatewayUsage } from "./types";
 import { PortalError } from "./host";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 
@@ -41,6 +41,7 @@ const root = document.createElement("div");
 let revision: number, budget: number, calls: number, supported: boolean, loseConfirmation: boolean;
 const route = "/orgs/org-1/gateway";
 let budgetCapacity: GatewayUsage["budgetCapacity"];
+let providers: GatewayProvider[];
 beforeEach(() => {
   fx.account = "fixture";
   fx.org = "org-1";
@@ -48,7 +49,7 @@ beforeEach(() => {
   setAccount(fx.account);
   fx.role = "admin";
   fx.go.mockReset();
-  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined;
+  revision = 1; budget = 2_000_000; calls = 0; supported = true; loseConfirmation = false; budgetCapacity = undefined; providers = [];
   fx.request.mockReset().mockImplementation(async (_account: string, method: string, path: string, body?: { workspaceBudgetsMicros: Record<string, number>; expectedUpdatedAt?: number | null }) => {
     if (path === route && (method === "GET" || method === "PUT")) {
       if (method === "PUT" && body) {
@@ -60,7 +61,7 @@ beforeEach(() => {
       }
       return {
         ...(supported ? { supportsConditionalSave: true } : {}),
-        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget } },
+        gateway: { enabled: false, updatedAt: revision, workspaceBudgetsMicros: { "ws-1": budget }, providers },
         usage: { requests: calls, budgetCapacity },
         canManage: fx.role === "admin",
       };
@@ -92,6 +93,29 @@ const type = (value: string) => act(async () => {
 });
 const save = () => [...root.querySelectorAll("button")].find((b) => b.textContent === "Save changes");
 const refresh = () => act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+
+it("saves changes to the exact provider rows after rapid removals and edits", async () => {
+  providers = [
+    { id: "a", kind: "anthropic", keySet: true, baseUrl: null },
+    { id: "b", kind: "openai", keySet: true, baseUrl: null },
+    { id: "c", kind: "google", keySet: true, baseUrl: null },
+  ];
+  await mount();
+  const first = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 1"]'), "first provider");
+  const second = need(root.querySelector<HTMLButtonElement>('button[aria-label^="Remove provider 2"]'), "second provider");
+  const edit = need(root.querySelectorAll<HTMLInputElement>('input[placeholder="https://"]')[2], "third provider URL");
+  await act(() => {
+    first.click();
+    second.click();
+    edit.value = "https://fixture.example";
+    edit.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const save = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save changes"), "save");
+  await act(() => { save.click(); });
+  const writes = fx.request.mock.calls.filter(([, method, path]) => method === "PUT" && path === route);
+  expect(writes).toHaveLength(1);
+  expect(writes[0]?.[3]).toMatchObject({ expectedUpdatedAt: 1, providers: [{ id: "c", kind: "google", baseUrl: "https://fixture.example" }] });
+});
 
 it("a usage-only refresh updates the totals without losing a typed budget", async () => {
   await mount();
