@@ -15038,3 +15038,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not claim that nothing changed if a stopped local tool never sent its final report; keep known read-only results definitive.
 
 **Verification:** 64c1af3f4: 29 focused Agent tests and full TypeScript; no live provider.
+
+## Prompt 1733: Do not show partial checkpoint comparisons as complete
+
+**Status:** Verified on main (2ee30b9c7). Not deployed.
+
+**Prompt:** Detect oversize input on either side before showing a Restore comparison; explicitly say when the diff is too large.
+
+**Verification:** 2ee30b9c7: 56 focused Files tests and TypeScript passed; disposable fixtures only.
+
+## Prompt 1734: Keep original feedback scoped to its Portal workspace
+
+**Status:** Verified on main (129c4fef1). Not deployed.
+
+**Prompt:** Reject stale clicks and late original-feedback replies after the workspace changes.
+
+**Verification:** 129c4fef1: 31 mocked Portal tests, 5 opt-ins skipped, focused TypeScript.
+
+## Prompt 1735: Preserve Team Board completion recovery while checking
+
+**Status:** Verified on main (a3771a860). Not deployed.
+
+**Prompt:** Allow only one completion recovery action at a time, and keep the record if a Portal check fails.
+
+**Verification:** a3771a860: 37 focused tests, 2 opt-ins skipped, full Team Board TypeScript. No real records.
+
+## Prompt 1736: Keep delayed team drawings out of personal Canvas copies
+
+**Status:** Verified on main (4134a96a6). Not deployed.
+
+**Prompt:** Before applying a delayed Agent board update, verify the same team board is still active; leave a personal copy unchanged.
+
+**Verification:** 4134a96a6: 55 focused tests including mounted Canvas regression, Canvas TypeScript; no real collaborators or native deployment.
+
+## Prompt 1737: Retry dismissed-download lookup after temporary errors
+
+**Status:** Verified on main (b02d43368). Not deployed.
+
+**Prompt:** When opening Downloads again, reload dismissed items instead of treating a failed read as a cached success.
+
+**Verification:** b02d43368: 61 focused Browser tests, 1 opt-in skipped and Browser TypeScript; no native launcher.
