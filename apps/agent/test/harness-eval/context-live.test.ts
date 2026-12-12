@@ -48,6 +48,8 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     violations.push(reason);
     throw new Error(reason);
   };
+  // Distinguish a repeated call from a revised query without recording prompts or arguments.
+  const distinctInputs = (calls: typeof p.invocations) => new Set(calls.map(c => JSON.stringify(c.input))).size;
   const ask = async (text: string, forbidden: RegExp, conversationId?: string) => {
     const before = p.invocations.length;
     let calls = 0;
@@ -67,7 +69,10 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     expect(calls).toBeGreaterThan(0);
     expect(sawWorkspaceNote).toBe(conversationId !== "pinned");
     expect(turn.text).not.toMatch(forbidden);
-    expect(p.invocations.slice(before).map(i => i.action)).toEqual(["mcp.tickets.search"]);
+    const searches = p.invocations.slice(before);
+    expect(searches.map(i => i.action), JSON.stringify({
+      distinctInputs: distinctInputs(searches), steps: turn.run.steps.map(s => [s.virtual ?? s.kind, s.status]),
+    })).toEqual(["mcp.tickets.search"]);
     return { query: JSON.stringify(p.invocations[before].input), answer: turn.text, id: turn.conversation.id };
   };
   const first = await ask("Use the tickets connection to search for my open tickets. Include my current display name and project in the search text. Return the ticket number.", /private-id|NOVA-712/);
@@ -176,14 +181,20 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     children: run.steps.filter(step => step.virtual === "handoff").map(step =>
       calls.filter(call => call.task === step.subRunId).length),
   }));
-  const outcomes = handed.map(({ run, text }, i) => ({
+  const outcomes = await Promise.all(handed.map(async ({ run, text }, i) => ({
+    childRuns: await Promise.all(run.steps.filter(s => s.virtual === "handoff").map(async s => {
+      const lookups = calls.filter(c => c.task === s.subRunId);
+      if (!s.subRunId || lookups.length === 1) return;
+      const child = await store.getRun(s.subRunId);
+      return { distinctInputs: distinctInputs(lookups), steps: child?.steps.map(step => [step.virtual ?? step.kind, step.status]) };
+    })),
     question: /[?？؟]/u.test(text),
     mentionsTicket: text.includes(recipients[i].ticket),
     mentionsBot: /bot|reference desk/i.test(text),
     mentionsTool: /handoff_to_bot|botId/i.test(text),
     status: run.status,
     steps: run.steps.map(s => [s.virtual ?? s.kind, s.status]),
-  }));
+  })));
   expect(counts, JSON.stringify(outcomes)).toEqual(recipients.map(() => ({ parent: 0, children: [1] })));
   expect(calls).toHaveLength(recipients.length);
   for (const [i, turn] of handed.entries()) {
@@ -196,6 +207,7 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     if (!childId) throw new Error("Missing persisted handoff run");
     const child = await store.getRun(childId);
     expect(child).toMatchObject({ mode: "read", status: "done", parentRunId: turn.run.id, rootConversationId: t.id, handoffDepth: 1 });
+    expect(child?.prompt === `Provide its review code for ${t.ticket}.`).toBe(true);
     expect(child?.steps.some(step => step.action === "release.lookup.v1" && step.status === "ok")).toBe(true);
     const index = p.invocations.findIndex(call => call.task === childId);
     expect(index).toBeGreaterThanOrEqual(before);
