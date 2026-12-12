@@ -16,8 +16,8 @@ it("finds teammates using only the finished name, including a click in the compo
   const root = document.body.appendChild(document.createElement("div"));
   try {
     await act(() => render(<AssignmentNomineeReview account="fixture" order="fixture-order" />, root));
-    const input = root.querySelector("input")!;
-    const find = root.querySelector("button")!;
+    const input = root.querySelector("input") as HTMLInputElement;
+    const find = root.querySelector("button") as HTMLButtonElement;
     const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
     await act(() => type("earlier"));
     await act(() => {

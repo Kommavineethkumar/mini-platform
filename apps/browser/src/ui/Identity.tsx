@@ -23,7 +23,7 @@ const ICON: Record<Identity["kind"], string> = { personal: "user", project: "fol
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
   const choices = pickerChoices(profiles.value);
   const current = Math.max(0, choices.findIndex((c) => sameIdentity(c, newTabIdentity.value)));
-  const [highlighted, setHighlighted] = useState(() => choices[current]!);
+  const [highlighted, setHighlighted] = useState(() => choices[current] as Identity);
   const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
@@ -35,7 +35,7 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
     e.preventDefault(); e.stopPropagation();
     if ((e.repeat && r.chose !== undefined) || (index < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;
-    setHighlighted(choices[r.state.index]!);
+    setHighlighted(choices[r.state.index] as Identity);
     if (r.chose !== undefined) onChose(choices[r.chose]!);
   };
   return (
