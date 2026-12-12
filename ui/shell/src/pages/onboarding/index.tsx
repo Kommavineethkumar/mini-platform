@@ -8,7 +8,7 @@
 // step. Picked apps are installed on the last step, so a quit before it leaves the profile untouched (first run shows again).
 import "./onboarding.css";
 import { LeadTile } from "../../frame/LeadTile";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
 import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, textPx, useScrollEdges } from "@mini/kit";
 import type { AccountNode, CatalogEntry } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type ProviderDiscovery } from "../../api/client";
@@ -428,18 +428,33 @@ function Workspace(c: Ctx & { name: string; onName: (v: string) => void }) {
 }
 
 // ------------------------------------------------------------------ starter apps (installed on the last step)
-function Apps(c: Ctx & { picked?: string[]; onPick: (ids: string[]) => void }) {
+function Apps(c: Ctx & { picked?: string[]; onPick: Dispatch<StateUpdater<string[] | undefined>> }) {
   const cat = useLoad(() => api.catalog(), []);
   const entries = sortFirstParty(localEntries(cat.data ?? []));
-  useEffect(() => { if (cat.data && !c.picked) c.onPick(defaultSelection(entries)); }, [cat.data]);
-  const chosen = (c.picked ?? []).filter((id) => entries.some((e) => e.packageId === id && !e.installed));
-  const toggle = (id: string) => c.onPick(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  const leaving = useRef(false);
+  const defaults = () => defaultSelection(entries);
+  const selectable = (ids: string[]) => ids.filter(id => entries.some(e => e.packageId === id && !e.installed));
+  useEffect(() => { if (cat.data && !leaving.current) c.onPick(previous => previous ?? defaults()); }, [cat.data]);
+  const chosen = selectable(c.picked ?? defaults());
+  const toggle = (id: string) => {
+    if (leaving.current) return;
+    c.onPick(previous => {
+      const current = selectable(previous ?? defaults());
+      return current.includes(id) ? current.filter(x => x !== id) : [...current, id];
+    });
+  };
+  const leave = (direction: "back" | "next" | "skip") => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (direction === "skip") c.onPick([]);
+    if (direction === "back") c.back(); else c.next();
+  };
   return (
     <Frame title="Pick your starter apps" sub="Every built-in app is picked for you, so Mini is complete from the start. Untick any you do not want." left={stepText(c)}
       right={<>
-        <Button kind="ghost" onClick={c.back}>Back</Button>
-        <Button onClick={() => { c.onPick([]); c.next(); }}>Skip</Button>
-        <Button kind="primary" onClick={c.next}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
+        <Button kind="ghost" onClick={() => leave("back")}>Back</Button>
+        <Button onClick={() => leave("skip")}>Skip</Button>
+        <Button kind="primary" onClick={() => leave("next")}>{chosen.length ? `Continue with ${chosen.length}` : "Continue"}</Button>
       </>}>
       {cat.error && !cat.data ? <ErrorState error={cat.error} cause={cat.cause} onRetry={cat.reload} title="Mini cannot load the catalog" safe="Nothing was installed." />
         : cat.loading && !cat.data ? <Loading rows={4} />

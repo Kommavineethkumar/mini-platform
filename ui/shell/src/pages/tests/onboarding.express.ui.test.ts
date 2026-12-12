@@ -197,6 +197,33 @@ describe("Welcome and the opening steps", () => {
     expect(setupDraft.value!.apps.map((a) => a.id)).not.toContain("dev.mini.notes");
   });
 
+  it("keeps both starter-app changes made before the picker repaints", async () => {
+    const m = mockHost();
+    localStorage.setItem(PROGRESS_KEY,JSON.stringify({ v:1,start:"me",step:"apps" }));
+    await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
+    await settle();
+    const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
+    const terminal = need<HTMLButtonElement>('[data-app="dev.mini.terminal"]');
+    await act(() => { notes.click(); terminal.click(); });
+    expect(notes.getAttribute("aria-checked")).toBe("false");
+    expect(terminal.getAttribute("aria-checked")).toBe("false");
+    expect(setupDraft.value?.apps.map(x=>x.id)).not.toContain("dev.mini.notes");
+    expect(setupDraft.value?.apps.map(x=>x.id)).not.toContain("dev.mini.terminal");
+    expect(m.install).not.toHaveBeenCalled();
+  });
+
+  it("does not put apps back if an old checkbox runs after Skip", async () => {
+    const m = mockHost();
+    localStorage.setItem(PROGRESS_KEY,JSON.stringify({ v:1,start:"me",step:"apps" }));
+    await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
+    await settle();
+    const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
+    const skip = button("Skip")!;
+    await act(() => { skip.click(); notes.click(); });
+    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY)!).apps).toEqual([]);
+    expect(m.install).not.toHaveBeenCalled();
+  });
+
   it("names the workspace, connects the local model it found, and installs the full starter pack as trusted first-party apps", async () => {
     const toast = vi.fn();
     const m = mockHost();
