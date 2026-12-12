@@ -12,6 +12,7 @@ import { TriggerPrecheck } from "../src/ui/bots/TriggerPrecheck";
 import { useCtl } from "../src/ui/common";
 import { Controller } from "../src/ui/controller";
 import { action } from "./fake";
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
 
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 const SCHEDULE: BotTrigger = { id: "trg_hourly", kind: "schedule", label: "Hourly", enabled: true, scheduleHint: "every 1 hour" };
@@ -148,7 +149,7 @@ describe("check first, in Bot Studio", () => {
     const { data, id, procs } = await setup();
     await click("Add a check");
     await type("test -f harmless.fixture");
-    const cancel = button("Cancel")!, save = button("Save check")!, run = button("Run check now")!;
+    const cancel = must(button("Cancel")), save = must(button("Save check")), run = must(button("Run check now"));
     await act(() => { cancel.click(); run.click(); save.click(); });
     await settle();
     expect(procs).toHaveLength(0);
@@ -166,7 +167,7 @@ describe("check first, in Bot Studio", () => {
     let finish!: (result: unknown) => void;
     host.result = new Promise(resolve => { finish = resolve; });
     try {
-      const run = button("Run check now")!;
+      const run = must(button("Run check now"));
       await act(() => { run.click(); run.click(); });
       await settle();
       expect(procs).toHaveLength(1);
