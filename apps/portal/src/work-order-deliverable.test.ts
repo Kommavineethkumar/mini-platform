@@ -353,9 +353,16 @@ if (base && process.env.MINI_P55_COMPOSE_MODE) it("previews the provider draft, 
   await act(async()=>{render(null,root);});
   await showOrder("provider",to);
   await click("Prepare delivery report");
+  fx.kv.compareExchange.mockRejectedValueOnce(new Error("Fixture could not clear this device's check"));
   await click("Check exact submission");
   await vi.waitFor(()=>expect(composer()?.textContent).toContain("Report submitted as revision 2"));
-  expect(fx.receipts.size).toBe(0);
+  await vi.waitFor(()=>expect(composer()?.textContent).toContain("Retry local cleanup"));
+  expect(fx.receipts.size).toBe(1);
+  const portalCalls = fx.request.mock.calls.length;
+  await click("Retry local cleanup");
+  await vi.waitFor(()=>expect(fx.receipts.size).toBe(0));
+  expect(fx.request.mock.calls).toHaveLength(portalCalls);
+  expect(composer()?.textContent).toContain("Report submitted as revision 2");
   await showOrder("requester",from);
   await choose(2);
   await vi.waitFor(()=>expect(text()).toContain("Provider reviewed report · revision 2"));
