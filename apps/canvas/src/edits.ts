@@ -23,12 +23,22 @@ function stages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrite[][]
   const ids = new Set<string>(writes.map((op) => op.id));
   const depth = new Map<string, number>();
   for (const id of tree.order) {
-    const parent = tree.parents.get(id)!;
-    depth.set(id, ids.has(parent) ? depth.get(parent)! + 1 : 0);
+    if (!ids.has(id)) continue;
+    const parent = tree.parents.get(id) ?? "root";
+    depth.set(id, (depth.get(parent) ?? -1) + 1);
   }
   const groups: CanvasWrite[][] = [];
-  for (const op of writes) (groups[depth.get(op.id)!] ??= []).push(op);
+  for (const op of writes) {
+    const level = depth.get(op.id) ?? 0;
+    groups[level] ??= [];
+    groups[level].push(op);
+  }
   return deleting ? groups.reverse() : groups;
+}
+
+function historyValue<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error("Missing Canvas edit history.");
+  return value;
 }
 
 export function boardEdits(room: CanvasRoom, board: Board) {
@@ -62,18 +72,18 @@ export function boardEdits(room: CanvasRoom, board: Board) {
       else values.delete(id);
     }
     if (dir) {
-      const source = history[dir].pop()!;
+      const source = historyValue(history[dir].pop());
       const remaining = source.filter((op) => !confirmed.has(op.id));
       if (remaining.length) {
         // A partially successful undo can be retried for the original edits that remain.
         history[dir].push(remaining);
-        expected.set(remaining, expected.get(source)!);
+        expected.set(remaining, historyValue(expected.get(source)));
       }
       history[dir === "undo" ? "redo" : "undo"].push(inverse);
       expected.set(inverse, values);
     } else {
       history = record(history, inverse, extend);
-      expected.set(history.undo.at(-1)!, values);
+      expected.set(historyValue(history.undo.at(-1)), values);
     }
     changed();
   }
@@ -119,7 +129,8 @@ export function boardEdits(room: CanvasRoom, board: Board) {
           })) throw new Error("The original frame changed. Review it before bringing back its contents.");
           await room.batch(part, { onApplied: (i, seq) => {
             if (started !== generation) return;
-            const op = part[i]!;
+            const op = part[i];
+            if (!op) throw new Error("Unexpected Canvas edit acknowledgement.");
             confirmed.add(op.id);
             if (op.op === "del") acknowledged.delete(op.id);
             else acknowledged.set(op.id, seq);
@@ -143,7 +154,8 @@ export function boardEdits(room: CanvasRoom, board: Board) {
         }
         return;
       }
-      if (!pending && requested.length) travel(requested.shift()!);
+      const next = pending ? undefined : requested.shift();
+      if (next) travel(next);
     }
     void save();
     return true;
@@ -155,7 +167,7 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (pending) { requested.push(dir); return; }
     const step = history[dir].at(-1);
     if (!step) { requested.length = 0; return; }
-    const doc = board.doc(), values = expected.get(step)!;
+    const doc = board.doc(), values = historyValue(expected.get(step));
     for (const op of step) {
       const current = doc.get(op.id), was = values.get(op.id);
       const replaced = op.op === "delete" && was && acknowledged.get(op.id) !== room.get(op.id)?.seq;
