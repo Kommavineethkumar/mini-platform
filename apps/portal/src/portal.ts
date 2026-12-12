@@ -1963,12 +1963,12 @@ export const jointRuns = async (accountId: string, o: string): Promise<JointRun[
   asList<JointRun>(await req("GET", jr(o), undefined, accountId), "jointRuns").map(normRun);
 
 async function jointRunWrite(accountId: string, path: string, body: unknown) {
-  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Joint runs.");
+  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Runs with partners.");
   return normRun((await req<{ jointRun: unknown }>("POST", path, body, accountId)).jointRun);
 }
 
 export async function jointRunReceipt(accountId: string, o: string, id: string) {
-  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Joint runs.");
+  if (getAccount() !== accountId) throw new Error("The Portal account changed. Reopen Runs with partners.");
   return normRun((await req<{ jointRun: unknown }>("GET", jr(o, `/${enc(id)}`), undefined, accountId)).jointRun);
 }
 

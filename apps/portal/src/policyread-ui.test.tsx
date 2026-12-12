@@ -324,3 +324,37 @@ describe("usePolicyReadSwitch", () => {
     expect(seen).toBe(false);
   });
 });
+
+describe("Policies areas", () => {
+  it("lists the areas under plain headings beside the editor, not as a second row of tabs, and opens the one chosen", async () => {
+    render(h(Harness, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('nav[aria-label="Policy areas"]')).toBeTruthy());
+    expect(root.querySelector('[role="tablist"]')).toBeNull();
+    const nav = root.querySelector<HTMLElement>('nav[aria-label="Policy areas"]');
+    const pick = root.querySelector<HTMLSelectElement>(".portal-policy-pick select");
+    if (!nav || !pick) throw new Error("Policy area list or select missing");
+    expect([...nav.querySelectorAll("section")].map((g) => g.querySelector(".cap")?.textContent)).toEqual(["Agent and AI", "Apps and publishing", "Devices and data", "Look and alerts"]);
+    expect(nav.querySelectorAll("button[data-area]")).toHaveLength(12);
+    const current = () => nav.querySelector('button[aria-current="page"]')?.getAttribute("data-area");
+    expect(current()).toBe("agent");
+    await act(() => { nav.querySelector<HTMLButtonElement>('button[data-area="devices"]')?.click(); });
+    expect(current()).toBe("devices");
+    expect(root.querySelector(".portal-policy-title")?.textContent).toBe("Devices");
+    // A narrow pane shows the same choice as one labelled select.
+    expect(root.querySelector(".portal-policy-pick")?.textContent).toContain("Policy area");
+    expect(pick.value).toBe("devices");
+    expect(pick.querySelectorAll("optgroup")).toHaveLength(4);
+    await act(() => { pick.value = "apps"; pick.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(current()).toBe("apps");
+  });
+
+  it("opens the area named in the link", async () => {
+    function Linked() {
+      const { boot } = useBoot("acct", "acme", { section: "policies", params: { area: "notifications" } }, () => {});
+      if (boot.state !== "ready") return null;
+      return h(SessionProvider, { session: boot.session }, h(Policies, {}));
+    }
+    render(h(Linked, {}), root);
+    await vi.waitFor(() => expect(root.querySelector('button[aria-current="page"]')?.getAttribute("data-area")).toBe("notifications"));
+  });
+});

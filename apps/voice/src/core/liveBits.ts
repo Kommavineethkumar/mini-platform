@@ -21,7 +21,7 @@ export function replayMessage(r: { spoken?: boolean; reason?: string } | undefin
   if (r.spoken) return "Replaying the answer.";
   switch (r.reason) {
     case "busy": return "Voice is listening. Replay when it has finished.";
-    case "replies_off": return "Spoken replies are off, so the answer is shown instead.";
+    case "replies_off": return "Speak replies is off, so the answer is shown instead.";
     case "unsupported": return "This device has no voice to read it, so the answer is shown instead.";
     case "empty": return "There is nothing to replay.";
     default: return "The answer could not be replayed.";

@@ -100,5 +100,5 @@ export function sizeWords(delta: number): string {
  */
 export function ownSubmissionNote(listing: Pick<Listing, "requestedBy">, meId: string | undefined): string | null {
   if (!meId || listing.requestedBy !== meId) return null;
-  return "You submitted this. You can approve it yourself because you approve for this place; your decision is kept in the audit log under your name.";
+  return "You submitted this. You can approve it yourself because you approve for this place; your decision is kept in the activity log under your name.";
 }

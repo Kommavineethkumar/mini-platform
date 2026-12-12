@@ -142,7 +142,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
     setShowErrors(true);
     if (hasErrors(validateGateway(current.draft))) return;
     return whenCurrent(async () => {
-      await run({ done: "AI Gateway saved", signal }, async () => {
+      await run({ done: "AI budgets saved", signal }, async () => {
         try {
           const next = await api.putGateway(org, { ...gatewayBody(current.draft), expectedUpdatedAt: current.base.updatedAt ?? null }, account);
           acceptSaved(next);
@@ -173,7 +173,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
 
   return (
     <>
-      <PageHead icon="cpu" title="AI Gateway" sub="Give members models without handing out provider keys. Booking, estimates, and joint reservations share the same monthly limits."
+      <PageHead icon="cpu" title="AI budgets" sub="Give members models without handing out provider keys. Booking, estimates, and joint reservations share the same monthly limits."
         right={guarded ? <Button kind="primary" disabled={busy || !dirty || stale || !!recovery} onClick={save}>Save changes</Button> : <Pill kind={saved.enabled ? "ok" : "neutral"} dot>{saved.enabled ? "On" : "Off"}</Pill>} />
       {!canEdit && <Note icon="lock">Only owners and admins can change the gateway. You can see the budget and your own spend.</Note>}
       {canEdit && !view.supportsConditionalSave && <Note icon="lock">Update Portal to edit Gateway settings without overwriting another administrator’s changes.</Note>}
@@ -228,7 +228,7 @@ function GatewayBody({ view, account, org, workspaces, onSaved, onRefresh, refre
             <div class="hint">Leave empty to allow any model your providers offer.</div>
           </Section>
 
-          <Section title="Upstream providers" sub="keys stay on the portal" right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
+          <Section title="AI providers" sub="Upstream providers. Keys stay on the portal." right={editable && draft.providers.length < 10 ? <Button size="sm" icon="plus" onClick={addProvider}>Add provider</Button> : undefined}>
             {draft.providers.length === 0 && <EmptyState icon="key" title="No provider yet" sub="Add the provider whose models your organisation pays for. Members never see its key." />}
             {draft.providers.map((p, i) => {
               const key = providerKey(p);
@@ -336,7 +336,7 @@ function ProviderCard({ p, index, editable, error, onChange, onRemove }: { p: Pr
       </div>
       <div class="portal-provider">
         <Select label="Kind" value={p.kind} options={PROVIDER_KINDS} disabled={!editable || !!p.id} onChange={(v) => onChange({ kind: v })} />
-        <Field label="Base URL (optional)" placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} />
+        <Field label="Provider address (optional)" hint="The base URL. Leave empty for the provider's usual address." placeholder="https://" mono disabled={!editable} value={p.baseUrl} onInput={(v) => onChange({ baseUrl: v })} />
         <div style={{ gridColumn: "1 / -1" }}>
           <Field label={p.keySet ? "Replace API key" : "API key"} type="password" mono disabled={!editable} value={p.secret} placeholder={hasKey ? "Leave empty to keep the current key" : "Paste the key"} name={`provider-key-${index}`}
             onInput={(v) => onChange({ secret: v, removeKey: false })}

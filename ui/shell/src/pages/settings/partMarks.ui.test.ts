@@ -90,6 +90,7 @@ describe("on the Settings page", () => {
     expect(words.endsWith("Look and Reduce transparency.")).toBe(true);
     // The line names only rows that are on the page.
     if (!m.includes("topbar-search")) expect(words).not.toContain("Search entry");
+    if (!m.includes("island")) expect(words).not.toContain("Live activity in the top bar");
   });
 
   it("follows the part's row to another section, and takes the old marks away", async () => {

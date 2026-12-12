@@ -1,5 +1,5 @@
 // "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
-// acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Run desk; not a feed of its own.
+// acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Agent runs; not a feed of its own.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";

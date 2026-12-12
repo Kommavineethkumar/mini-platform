@@ -63,7 +63,7 @@ describe("AgentHarness", () => {
 
   it("lists the built-in loop and each registered agent, with what each is", async () => {
     await mount();
-    const group = need(root.querySelector('[role="radiogroup"][aria-label="Agent harness"]'));
+    const group = need(root.querySelector('[role="radiogroup"][aria-label="Which assistant runs your chats"]'));
     expect([...group.querySelectorAll('[role="radio"]')].map((r) => r.getAttribute("data-name"))).toEqual(["builtin", "acp_1", "acp_2", "acp_3"]);
     expect(radio("builtin").getAttribute("aria-checked")).toBe("true");
     expect(radio("acp_1").textContent).toContain("asks before each of its tool calls");
@@ -124,8 +124,8 @@ describe("AgentHarness", () => {
 
   it("opens the Register dialog with a preset from Set up another", async () => {
     await mount();
-    const select = need(root.querySelector<HTMLSelectElement>('select[aria-label="Set up another harness"]'));
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose a runtime…", "Claude", "ChatGPT (Codex)", "Pi", "Antigravity", "OpenCode", "Hermes"]);
+    const select = need(root.querySelector<HTMLSelectElement>('select[aria-label="Set up another assistant"]'));
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Choose an assistant…", "Claude", "ChatGPT (Codex)", "Pi", "Antigravity", "OpenCode", "Hermes"]);
     await act(async () => { select.value = "Pi"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(onSetUp).toHaveBeenCalledWith(expect.objectContaining({ label: "Pi", command: "pi" }));
   });

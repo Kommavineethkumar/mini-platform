@@ -157,7 +157,7 @@ describe("hero starters go through the composer's own submission", () => {
   const show = async ({ c, s }: { c: unknown; s: unknown }) => {
     await act(async () => { render(<Composer c={c as never} s={s as never} hero={{ tagline: "test", starters }} />, root); });
   };
-  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.textContent === `/${slug}`)!;
+  const chip = (slug: string) => [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")].find((b) => b.dataset.slug === slug)!;
   const type = async (value: string) => {
     const input = root.querySelector("textarea")!;
     await act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -339,19 +339,19 @@ describe("hero starters go through the composer's own submission", () => {
   });
 
   it("puts a starter to finish in front of an unsent draft, not over it", async () => {
-    const t = setup();
+    const t = setup({ skills: [{ id: "profile:recap", name: "recap", description: "Recap a thread", source: "profile", shadowed: false }] });
     await show(t);
     await click("draft-reply");
     expect(root.querySelector("textarea")!.value).toBe("Draft a reply to ");
     // Another chip's untouched words are not a draft: the next chip replaces them.
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact ");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap ");
     await type("the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
-    expect(t.drafts.get(undefined)).toBe("/compact the vendor about pricing");
-    await click("compact");
-    expect(root.querySelector("textarea")!.value).toBe("/compact the vendor about pricing");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
+    expect(t.drafts.get(undefined)).toBe("/recap the vendor about pricing");
+    await click("recap");
+    expect(root.querySelector("textarea")!.value).toBe("/recap the vendor about pricing");
     expect(t.c.send).not.toHaveBeenCalled();
   });
 });

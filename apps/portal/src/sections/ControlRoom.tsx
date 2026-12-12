@@ -40,7 +40,7 @@ export function ControlRoom() {
   };
   return (
     <Page>
-      <PageHead title="Run desk" sub="Shared Agent runs you may see. Pause new dispatch for one piece of work, review what is in flight, then resume." />
+      <PageHead title="Agent runs" sub="Shared Agent runs you may see. Pause new work for one work order, review what is running, then resume." />
       {elsewhere.length > 0 && (
         <Note icon="warn" tone="warn">
           {elsewhere.length === 1 ? "1 blocked job is" : `${elsewhere.length} blocked jobs are`} not on this list. Who it was escalated to and their acknowledgement are in Approvals.{" "}
@@ -56,7 +56,7 @@ export function ControlRoom() {
                 { key: "team", title: "Team", width: 140, render: (o) => <span class="muted">{o.team?.name ?? "Another team"}</span> },
                 { key: "st", title: "State", width: 150, render: (o) => <span style={{ display: "inline-flex", flexWrap: "wrap", gap: "var(--sp-1)" }}>
                   {blocked.has(o.id) && <Pill kind="danger" dot>Blocked</Pill>}
-                  {o.paused ? <Pill kind="warn" dot>Dispatch paused</Pill> : <Pill kind="ok" dot>Dispatching</Pill>}
+                  {o.paused ? <Pill kind="warn" dot>New work paused</Pill> : <Pill kind="ok" dot>Handing out work</Pill>}
                 </span> },
               ]} />
             </div>
@@ -102,9 +102,9 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
   const pause = async () => {
     const { signal } = lifetime;
     if (needsAccessCheck || signal.aborted || !isSelected()) return;
-    const confirmed = await confirmDialog({ signal, title: "Pause new dispatch?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" });
+    const confirmed = await confirmDialog({ signal, title: "Pause new work?", body: "No new work in this work order is handed to a bot until it is resumed. Work already claimed, running or finished is not stopped or undone.", confirmLabel: "Pause dispatch" });
     if (!confirmed || signal.aborted || !isSelected()) return;
-    await run({ done: "Dispatch paused", signal }, () => intervene(() => api.pauseDispatch(order.id, { revision: order.revision, reason })), reload);
+    await run({ done: "New work paused", signal }, () => intervene(() => api.pauseDispatch(order.id, { revision: order.revision, reason })), reload);
   };
   const resume = async () => {
     if (needsAccessCheck || !reviewed) return;
@@ -144,12 +144,12 @@ function Order({ order, reload, onOpenRun, isSelected, escalation }: {
             <input type="checkbox" checked={reviewed} onChange={(e) => setReviewed((e.target as HTMLInputElement).checked)} />
             I reviewed what is still in flight. Resuming dispatches again under current permissions.
           </label>
-          <Button kind="primary" disabled={!reviewed} onClick={resume}>Resume dispatch</Button>
+          <Button kind="primary" disabled={!reviewed} onClick={resume} title="Resume dispatch">Resume work</Button>
         </div>
       ) : (
         <div style={{ marginTop: "var(--sp-3)" }}>
           <TextArea label="Reason (shown to other supervisors)" value={reason} rows={2} onInput={setReason} />
-          <Button kind="danger" onClick={pause}>Pause new dispatch</Button>
+          <Button kind="danger" onClick={pause} title="Pause new dispatch">Pause new work</Button>
         </div>
       )}
     </section>

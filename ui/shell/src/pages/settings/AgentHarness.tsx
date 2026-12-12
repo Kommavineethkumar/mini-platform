@@ -53,27 +53,27 @@ export function AgentHarness({ providers, registrations, onChanged, onSetUp, toa
     else void choose(choice);
   };
 
-  return <SettingGroup id="agent-harness" title="Agent harness" sub="Which engine runs new chats in Agent. The plan card and approvals look the same whichever you pick.">
+  return <SettingGroup id="agent-harness" title="Which assistant runs your chats" sub="What runs new chats in Agent (the agent harness). The plan card and approvals look the same whichever you pick.">
     {settings.loading && !settings.data ? <Loading rows={2} /> : (
-      <div role="radiogroup" aria-label="Agent harness" style={{ display: "grid", gap: "var(--sp-2)", padding: "var(--sp-1) 0 var(--sp-3)" }}>
+      <div role="radiogroup" aria-label="Which assistant runs your chats" style={{ display: "grid", gap: "var(--sp-2)", padding: "var(--sp-1) 0 var(--sp-3)" }}>
         <Choice name={BUILTIN} selected={chosen === BUILTIN} disabled={action.busy || !builtin} onClick={() => pick(BUILTIN)}
-          title="Built-in loop" sub={builtin ? HARNESS_LINES.builtin : `${HARNESS_LINES.builtin} Add a provider above first.`} />
+          title="Mini's own assistant" sub={builtin ? HARNESS_LINES.builtin : `${HARNESS_LINES.builtin} Add a provider above first.`} />
         {regs.map((row) => {
           const ready = harnessReady(row);
           const why = inOrg ? "Runs only in personal workspaces."
             : row.checkError ? `Unreachable: ${row.checkError.reason}`
-            : !ready ? "Press Refresh under Agent providers to read its models first."
+            : !ready ? "Press Refresh under Other assistants to read its models first."
             : !row.allowTurns ? "Off in Agent now: choosing it turns it on." : "";
           return <Choice key={row.id} name={row.id} selected={chosen === row.id} disabled={action.busy || inOrg || !ready} onClick={() => pick(row.id)}
             title={row.name} sub={why ? `${HARNESS_LINES[harnessKind(row, detected.data)]} ${why}` : HARNESS_LINES[harnessKind(row, detected.data)]} />;
         })}
       </div>
     )}
-    <Setting id="agent-harness-add" title="Set up another" sub="Claude, Codex, Pi, Antigravity, OpenCode and Hermes can run your turns once registered."
-      control={<Select ariaLabel="Set up another harness" width={220} value="" onChange={(v) => {
+    <Setting id="agent-harness-add" title="Set up another assistant" sub="Claude, Codex, Pi, Antigravity, OpenCode and Hermes can run your chats once registered."
+      control={<Select ariaLabel="Set up another assistant" width={220} value="" onChange={(v) => {
         const preset = RUNTIME_PRESETS.find((p) => p.label === v);
         if (preset) onSetUp(preset);
-      }} options={[{ value: "", label: "Choose a runtime…" }, ...RUNTIME_PRESETS.map((p) => ({ value: p.label, label: p.label }))]} />} />
+      }} options={[{ value: "", label: "Choose an assistant…" }, ...RUNTIME_PRESETS.map((p) => ({ value: p.label, label: p.label }))]} />} />
     <ErrorNote error={!enabling ? action.error ?? settings.error : undefined} />
     {enabling && <Dialog title={`Enable ${enabling.name} in Agent?`} width={500}
       onClose={() => { if (!action.busy) setEnabling(undefined); }}

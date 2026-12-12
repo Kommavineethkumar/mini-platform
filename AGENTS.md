@@ -1,0 +1,13 @@
+# Agents working on Mini
+
+Start here, then read the pages it points to.
+
+- **Working rules, ownership and the quality bar:** [`docs/AGENTS.md`](docs/AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
+- **Code, words, security and budgets:** [`docs/dev/CONVENTIONS.md`](docs/dev/CONVENTIONS.md).
+- **Simple first (every change a person can see):** [`docs/dev/SIMPLE_FIRST.md`](docs/dev/SIMPLE_FIRST.md). Mini has many
+  features; a person should still meet a calm screen with one clear next step and plain words. Keep toolbars, navs, menus,
+  tabs and settings cards inside its budgets, put the rest behind "More" or "Advanced", never show codenames or ids as
+  labels, and keep every moved feature reachable by search, route and shortcut. Claude Code loads the same rule as the
+  `simple-ui` skill in `.claude/skills/simple-ui/`.
+- **Building an app for Mini (not changing Mini itself):** [`developer/`](developer/welcome.md) and
+  [`developer/skills/mini-app/SKILL.md`](developer/skills/mini-app/SKILL.md).
