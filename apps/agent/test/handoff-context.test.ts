@@ -205,6 +205,10 @@ it.each(["delegate", "handoff_to_bot"])("allows follow-up app actions but keeps 
   });
   expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
   expect(p.requests[2].tools?.some(t => t.name === method)).toBe(false);
+  expect(p.requests[2].tail ?? "").not.toContain("lookup succeeded");
+  expect(p.requests[3].tail).toContain("lookup succeeded");
+  expect(p.requests[3].tools?.some(t => t.name === "release__lookup__v1")).toBe(true);
+  expect(p.requests[4].tail ?? "").not.toContain("lookup succeeded");
   expect(p.requests).toHaveLength(6);
   expect(turn.text).toBe("Reviewed, notes checked.");
   for (const request of [p.requests[0], p.requests[2]]) {
@@ -230,6 +234,8 @@ it.each(["same reply", "next reply"])("does not repeat a successful restricted r
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   expect(turn.run.steps.filter(s => s.virtual === "handoff")).toHaveLength(1);
   expect(p.requests[2].tools?.some(t => t.name === "handoff_to_bot") ?? false).toBe(false);
+  expect(p.requests[2].tail).toContain("The requested bot already ran");
+  expect(p.requests[2].system).toBe(p.requests[0].system);
   expect(turn.text).toBe("Approved.");
 });
 
@@ -245,6 +251,7 @@ it("still offers a restricted handoff after invalid arguments are corrected", as
   const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22.",
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   expect(p.requests[1].tools?.some(t => t.name === "handoff_to_bot")).toBe(true);
+  expect(p.requests[1].tail ?? "").not.toContain("already ran");
   expect(turn.run.steps.filter(s => s.virtual === "handoff" && s.status === "ok")).toHaveLength(1);
   expect(turn.text).toBe("Approved.");
 });
@@ -264,7 +271,18 @@ it.each(["recovers", "still missing", "question", "ambiguous"])("nudges a skippe
     options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
   expect(p.requests).toHaveLength(kind === "recovers" ? 4 : kind === "still missing" ? 2 : 1);
   expect(turn.run.steps.filter(s => s.virtual === "handoff")).toHaveLength(kind === "recovers" ? 1 : 0);
-  if (kind === "recovers") expect(turn.text).toBe("Approved.");
+  if (kind === "recovers" || kind === "still missing") {
+    expect(JSON.stringify(p.requests[1].messages)).not.toContain("No review code available.");
+    expect(p.requests[1].tail).toContain("has not been contacted");
+    const saved = await store.getConversation(turn.conversation.id);
+    expect(JSON.stringify(saved?.history)).toContain("Share only SHIP-22");
+    expect(JSON.stringify(saved?.history)).not.toMatch(/No review code available|has not been contacted/);
+  }
+  if (kind === "recovers") {
+    expect(turn.text).toBe("Approved.");
+    expect(p.requests[3].tail).toContain("The requested bot already ran");
+    expect(JSON.stringify(p.requests[3].messages)).toContain("Approved.");
+  }
 });
 
 it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
