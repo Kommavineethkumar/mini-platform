@@ -556,7 +556,9 @@ export function InviteFlow({ s, checkOnly = false, onClose, onSent }: InviteFlow
         try {
           next = await api.findInviteReplacement(s.account, org, current.id);
         } catch (error) {
-          if (toPortalError(error).status === 404) break; // An ordinary revoke has no replacement.
+          const failure = toPortalError(error);
+          // Only an exact absence confirms an ordinary revocation; an older Portal can lack the route entirely.
+          if (failure.status === 404 && failure.code === "not_found" && failure.message === "Invitation replacement not found.") break;
           throw error;
         }
         if (!isCurrent()) return;
