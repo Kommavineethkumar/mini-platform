@@ -520,3 +520,25 @@ describe("AGT-50 · Bot Studio's limits on board tasks", () => {
     expect(button(root, "Start")).toBeTruthy();
   });
 });
+
+it("recovers when the Agent Work controller cannot open without moving an assignment", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const loadWork = vi.fn(async () => {}).mockRejectedValueOnce(new Error("Synthetic Work startup failure"));
+  const workAct = vi.fn();
+  const c = { loadWork, workAct, scheduledRuns: vi.fn(async () => []) } as unknown as Controller;
+  const s = { convs: [{ id: "b1", title: "Triage", bot: true }], sessions: {}, runs: {} } as UiState;
+  try {
+    await act(() => render(<WorkView c={c} s={s} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not open Agent Work"));
+    expect(root.querySelector('[aria-label="Scheduled runs waiting for you"]')).not.toBeNull();
+    const retry = must(button(root, "Retry Agent Work"), "Work Retry");
+    await act(() => { retry.click(); retry.click(); });
+    expect(loadWork).toHaveBeenCalledTimes(2);
+    await act(() => render(<WorkView c={c} s={{ ...s, work: { loading: false, team: true, bots: [] } }} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("No bots yet"));
+    expect(workAct).not.toHaveBeenCalled();
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
