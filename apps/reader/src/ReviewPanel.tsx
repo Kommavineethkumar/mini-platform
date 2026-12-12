@@ -86,7 +86,8 @@ function ReviewPane(p: ReviewPanelProps) {
   const account = p.client?.account, workspace = p.draftWorkspace;
   const storage = useMemo(() => p.draftKv && account && workspace ? reviewDraftStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
-  const scopeCurrent = () => !!account && !!workspace && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const reviewScopeCurrent = () => !!account && (p.isDraftScopeCurrent?.(account, workspace) ?? true);
+  const scopeCurrent = () => !!workspace && reviewScopeCurrent();
   const replyStorage = useMemo(() => p.draftKv && account && workspace ? replyReceiptStore(p.draftKv, account, workspace) : null,
     [p.draftKv, account, workspace]);
   const savedReplyStorage = useMemo(() => p.draftKv && account && workspace ? savedReplyStore(p.draftKv, account, workspace) : null,
@@ -232,10 +233,10 @@ function ReviewPane(p: ReviewPanelProps) {
     return fresh?.review.id === id && fresh.review.projectId === project ? fresh : null;
   };
   const refreshAfterSend = async (client: ReviewClient, id: string, kind: "Comment" | "Reply") => {
-    if (visibleKey.current !== key) return;
+    if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     setReceiptNote(undefined);
     const fresh = await readOriginalReview(client, id);
-    if (visibleKey.current !== key) return;
+    if (!reviewScopeCurrent() || visibleKey.current !== key) return;
     if (fresh) p.onChanged(fresh);
     else setReceiptNote({ key, message:`${kind} sent. Reopen the review to refresh it.` });
   };
@@ -244,7 +245,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const [replyStatus, setReplyStatus] = useState<{ key: string; message: string }>();
   const sendReply = (note: Note, body: string) => run(async () => {
     const client = p.client;
-    if (!client || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
+    if (!client || !reviewScopeCurrent() || visibleKey.current !== key || !body.trim() || !mayEditReply(note.id)) return;
     setReplyStatus(undefined);
     const saved = savedReply(note);
     const sentDraft = saved?.body === body ? saved : undefined;
@@ -320,7 +321,7 @@ function ReviewPane(p: ReviewPanelProps) {
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
   const submitComment = (d: OpenDraft) => run(async () => {
-    const onDraftPage = () => !closed.current && visibleKey.current === key && visiblePage.current === d.ref.page;
+    const onDraftPage = () => !closed.current && reviewScopeCurrent() && visibleKey.current === key && visiblePage.current === d.ref.page;
     if (!p.client || !meta || !key || !onDraftPage()) return;
     let requestId: string | undefined;
     if (d.savedId) {

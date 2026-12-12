@@ -127,6 +127,33 @@ describe("review panel", () => {
     expect(posts()[0]?.[3]).toMatchObject({ body: "確認済み" });
   });
 
+  it.each(["comment", "reply"])("does not post an old review %s after the Portal workspace changes", async (kind) => {
+    const { c, request } = client();
+    const note: Note = { id:"note-1", revision:1, contentHash:meta.sha256, body:"Original question",
+      author:meta.createdBy, createdAt:1, anchor:{ kind:"page", page:2, quote:null, prefix:null, suffix:null },
+      outdated:false, onLatest:{ revision:2, state:"same_page", pages:[2] },
+      cites:{ revision:1, contentHash:meta.sha256, page:2, quote:null, text:"Revision 1, page 2" },
+      reference:{ reviewId:"drv_1", revision:1, page:2 }, replies:[] };
+    let currentWorkspace = "original";
+    const panel = () => <ReviewPanel {...base} client={c} draftWorkspace="original"
+      isDraftScopeCurrent={(account, workspace) => account === "acct" && workspace === currentWorkspace}
+      active={active({ view:{ ...view, comments:[note] } })} selection={() => "two percent"} />;
+    await act(() => render(panel(), host));
+    const field = must(host.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+      kind === "comment" ? "#note-body" : '[name="reply"]'));
+    await type(field, "Keep this in the original review");
+    const form = must(field.form);
+    const posts = () => request.mock.calls.filter(([, method]) => method === "POST");
+    currentWorkspace = "other";
+    await submit(form);
+    expect(posts()).toHaveLength(0);
+    expect(field.value).toBe("Keep this in the original review");
+    currentWorkspace = "original";
+    await submit(form);
+    expect(posts()).toHaveLength(1);
+    expect(posts()[0]?.[3]).toMatchObject({ body: "Keep this in the original review" });
+  });
+
   it("retires old revision and comment links as soon as the review closes", async () => {
     const { c, request } = client();
     const onClose = vi.fn(), onOpen = vi.fn(), onGoto = vi.fn();
