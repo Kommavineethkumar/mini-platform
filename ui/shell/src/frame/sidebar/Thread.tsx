@@ -447,7 +447,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       return { meta: <span class="rm-kin-rel">{words}</span>, metaLabel: kinRelLabel(rel) };
     }
     const mine = graph.of(k);
-    const mark = mine.length ? kinMarkLabel(mine) : "";
+    const mark = mine.length ? kinMarkLabel(mine, graph.ofCount(k)) : "";
     return {
       meta: mark ? <span class="rm-kin-mark" title={mark} aria-hidden="true"><Icon name="branch" size={11} /></span> : undefined,
       metaLabel: mark || undefined,

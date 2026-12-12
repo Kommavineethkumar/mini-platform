@@ -204,6 +204,14 @@ describe("Kin in Rooms, lab on", () => {
     expect(root.querySelector(".rm-kin-list")!.hasAttribute("data-long")).toBe(false);
   });
 
+  it("the mark on a row that opened 15 tabs counts them all: 15 related", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    expect(rowOf("t1").querySelector(".rm-kin-mark")?.getAttribute("title")).toBe("15 related");
+    expect(btnOf("t1").getAttribute("aria-label")).toContain("15 related");
+  });
+
   it("a thread longer than what is listed says so: 12 of 15 related, and a line for the rest that is not an item", async () => {
     sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
     folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded

@@ -107,7 +107,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     drawn.add(k);
     const mine = graph ? graph.of(k) : [];
     const rel = kinBy.get(k);
-    const mark = mine.length ? kinMarkLabel(mine) : "";
+    const mark = mine.length ? kinMarkLabel(mine, graph?.ofCount(k)) : "";
     // On a row, a relative further along the thread says only which way it is; the thread under the row says how.
     const relWords = rel ? ((rel.depth ?? 1) > 1 ? (rel.dir === "from" ? "further back" : "further on") : kinLabel(rel.rel, rel.dir)) : "";
     const meta = rel ? <span class="rm-kin-rel">{relWords}</span>
