@@ -79,9 +79,11 @@ it("ignores a retry from the comparison just closed and still allows an explicit
   await act(() => render(<AgentPlanComparison from={2} to={3} current={() => true} load={load} />, root));
   await click("Compare versions 2 and 3");
   await vi.waitFor(() => expect(button("Retry comparison")).toBeDefined());
-  const oldRetry = button("Retry comparison")!;
+  const oldRetry = button("Retry comparison");
+  const close = button("Close plan comparison");
+  if (!oldRetry || !close) throw new Error("Expected both comparison controls");
   await act(() => {
-    button("Close plan comparison")!.click();
+    close.click();
     oldRetry.click();
   });
   expect(load).toHaveBeenCalledTimes(1);
