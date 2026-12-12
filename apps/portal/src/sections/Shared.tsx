@@ -455,6 +455,11 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const [body, setBody] = useState(existing?.body ?? "");
   const [show, setShow] = useState(false);
   const [busy, wrap] = useBusy();
+  const scopeId = scope.kind === "org" ? "" : scope.id;
+  const review = useMemo(() => ({ open: true, sending: false }), [s.account, org, scope.kind, scopeId, existing?.name]);
+  useLayoutEffect(() => () => { review.open = false; }, [review]);
+  const currentReview = () => review.open && api.getAccount() === s.account;
+  const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
   const errors = skillErrors(draft);
   const current = all.find((k) => k.name === draft.name) ?? null;
@@ -463,20 +468,26 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const bytes = utf8Bytes(body);
   const where = skillScopeLabel(scope, s.org);
 
-  const publish = () => wrap(async () => {
+  const publish = async () => {
+    if (!currentReview() || review.sending || unchanged) return;
     setShow(true);
     if (Object.keys(errors).length) return;
+    review.sending = true;
     try {
-      const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
-      toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
-      await onPublished(k);
-    } catch (e) { toast((e as Error).message, "error"); }
-  });
+      await wrap(async () => {
+        const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
+        if (!currentReview()) return;
+        toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
+        await onPublished(k);
+      });
+    } catch (e) { if (currentReview()) toast((e as Error).message, "error"); }
+    finally { review.sending = false; }
+  };
 
   return (
     <Dialog title={existing ? `Publish ${existing.name} v${next}` : scope.kind === "org" ? "New team skill" : `New skill for ${where.replace(/^(Workspace|Project) · /, "")}`}
-      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
+      sub={`${scope.kind === "org" ? "Every member's agent" : `Agents working in ${where.replace(/^(Workspace|Project) · /, "")}`} use the latest version on their next sync. Every version stays in the history.`} width={620} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
         onInput={(v) => setName(v.toLowerCase().includes(" ") ? skillSlug(v) : v.toLowerCase())} />
