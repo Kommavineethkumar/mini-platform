@@ -477,8 +477,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const folderCounts = useMemo(() => {
     const counts = new Map<string, number>();
     let unfiled = 0;
-    for (let i = 0; i < b.items.length; i++) {
-      const f = b.items[i]!.folder;
+    for (const { folder: f } of b.items) {
       if (!f) unfiled++;
       else counts.set(f, (counts.get(f) ?? 0) + 1);
     }

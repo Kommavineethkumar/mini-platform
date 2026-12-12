@@ -13,7 +13,7 @@ function makeTabs(n: number): TabsState {
       id: `t_${i}`,
       url: `https://site${i % 50}.example.com/docs/section-${i % 10}/page-${i}?q=test`,
       title: `Documentation Page ${i} — Mini Platform`,
-      group: i % 3 === 0 ? groups[i % groups.length]!.id : null,
+      group: i % 3 === 0 ? groups[i % groups.length].id : null,
       pinned: i < 5,
       private: false,
       agent: false,
@@ -32,7 +32,7 @@ function makeBookmarks(n: number): BookmarksState {
     id: `b_${i}`,
     url: `https://www.site${i % 80}.example.com/articles/item-${i}/`,
     title: `Saved Article ${i}`,
-    folder: folders[i % folders.length]!.id,
+    folder: folders[i % folders.length].id,
     addedAt: 1_700_000_000_000 - i * 1000,
   }));
   return { folders, items };
@@ -56,7 +56,7 @@ describe("browser perf regression guard", () => {
   it("benchmarks sidebar buildEntries + diffEntries at 300 tabs", () => {
     let state = makeTabs(300);
     const thumbs: Record<string, string> = {};
-    for (let i = 0; i < 40; i++) thumbs[`t_${i}`] = "data:image/jpeg;base64," + "A".repeat(12_000);
+    for (let i = 0; i < 40; i++) thumbs[`t_${i}`] = `data:image/jpeg;base64,${"A".repeat(12_000)}`;
     const env: EntryEnv = { now: 1_700_000_000_000, activeId: "t_0", thumbs };
     let sent: SentEntries = new Map();
     const initial = buildEntries(state, env);
@@ -68,7 +68,7 @@ describe("browser perf regression guard", () => {
     for (let i = 0; i < iterations; i++) {
       // Mutate 1 tab title out of 300
       const tabs = state.tabs.slice();
-      tabs[5] = { ...tabs[5]!, title: `Updated Title ${i}` };
+      tabs[5] = { ...tabs[5], title: `Updated Title ${i}` };
       state = { ...state, tabs };
       const next = buildEntries(state, env);
       const diff = diffEntries(sent, next);

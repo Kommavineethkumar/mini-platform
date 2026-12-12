@@ -160,8 +160,8 @@ function paint(s: Surface, img: ImageBitmap | HTMLImageElement | null, f: FrameE
       if (s.cssW !== s.viewport.width) { s.cssW = s.viewport.width; c.style.width = `${s.viewport.width}px`; }
       if (s.cssH !== s.viewport.height) { s.cssH = s.viewport.height; c.style.height = `${s.viewport.height}px`; }
       if (s.cssCursor !== s.cursor) { s.cssCursor = s.cursor; c.style.cursor = s.cursor; }
-      const ctx = s.ctx ?? (s.ctx = c.getContext("2d", { alpha: false }) ?? c.getContext("2d"));
-      ctx?.drawImage(img as CanvasImageSource, 0, 0);
+      s.ctx ??= c.getContext("2d", { alpha: false }) ?? c.getContext("2d");
+      s.ctx?.drawImage(img as CanvasImageSource, 0, 0);
     }
   } finally { (img as ImageBitmap | null)?.close?.(); }
   s.listeners.forEach((l) => l());

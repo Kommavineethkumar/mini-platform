@@ -579,8 +579,8 @@ async function recordVerdicts(ids: string[], me: string): Promise<{ verdict: Map
   for (const { id, rec } of results) {
     if (!rec || rec === "corrupt" || !rec.holder) continue;
     if (rec.holder !== me) { if (!ownTxn(rec.txn, me)) out.set(id, "lost"); continue; }
-    const foreign = rec.txn && !ownTxn(rec.txn, me);
-    out.set(id, foreign && now - rec.txn!.at >= HANDOFF_LEASE_MS ? "stranded" : "kept");
+    const stranded = rec.txn && !ownTxn(rec.txn, me) && now - rec.txn.at >= HANDOFF_LEASE_MS;
+    out.set(id, stranded ? "stranded" : "kept");
     if (!rec.txn) { settled.set(id, rec.epoch); recordGen.set(id, rec.epoch); }
   }
   return { verdict: out, settled };
