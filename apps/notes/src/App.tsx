@@ -535,7 +535,17 @@ export function App() {
       if (action === "place" || action === "spot" || action === "forgetSpot" || action === "addPlace" || /^(place|movedPlace|forgetPlace|restorePlace):[a-z0-9]{1,40}$/i.test(action)) return placeActs.current(id, action);
       if (action !== "unpin") return { done: false };
       if (readOnlyRef.current) { denied(); return { done: false }; }
-      try { upsert(await store.current.update(id, { pinned: false }, mini.context?.workspace)); } catch (e) { setError(explain(e)); return { done: false }; }
+      const source = store.current, ws = workspace.current, account = mini.context?.account, generation = connectGen.current;
+      const current = () => !connecting.current && source === store.current && generation === connectGen.current &&
+        ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
+      if (!current()) return { done: false };
+      try {
+        const saved = await source.update(id, { pinned: false }, ws);
+        if (current()) upsert(saved);
+      } catch (e) {
+        if (current()) setError(explain(e));
+        return { done: false };
+      }
       return { done: true };
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => setWidth(e!.contentRect.width));

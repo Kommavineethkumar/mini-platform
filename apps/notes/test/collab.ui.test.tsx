@@ -9,6 +9,7 @@ import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabRole, 
 const mocks = vi.hoisted(() => ({
   state: { collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" as string | undefined } },
   toast: vi.fn(),
+  sidebar: new Map<string, (value: { id: string; action: string }) => Promise<unknown>>(),
   request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(),
   api: {
     list: vi.fn(async () => [{ id: "n_local", text: "Only mine", title: "Only mine", pinned: false, createdAt: 1, updatedAt: 1 }]),
@@ -23,7 +24,10 @@ vi.mock("@mini/sdk", async (actual) => ({
     request: mocks.request,
     kv: { get: async () => undefined, list: async () => [] },
     settings: {}, view: { params: {}, slot: "pane" },
-    on: () => () => {}, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: () => () => {}, handle: () => () => {}, sidebar: { on: (name: string, cb: (value: { id: string; action: string }) => Promise<unknown>) => {
+      mocks.sidebar.set(name, cb);
+      return () => { mocks.sidebar.delete(name); };
+    } },
     ui: { setTitle: vi.fn(), toast: mocks.toast, openView: vi.fn() },
   },
 }));
@@ -686,4 +690,25 @@ it("keeps a late personal Trash restore out of the active team list", async () =
   expect(titles()).toEqual(["Team plan"]);
   expect(host.textContent).not.toContain("Private deleted note");
   expect(asha.get("n_deleted")).toBeUndefined();
+});
+
+it("does not put a privately unpinned sidebar note in the active team list", async () => {
+  const asha = await teammate();
+  await asha.update("n_team", note("n_team", "Team plan"));
+  const c = await mount(personalCollabScope("ws_1", { workspace: "Design" }));
+  const sidebarAction = mocks.sidebar.get("action");
+  if (!sidebarAction) throw new Error("Missing sidebar actions");
+  let finish: (value: Note) => void = () => { throw new Error("Unpin did not start"); };
+  mocks.api.update.mockImplementationOnce(() => new Promise<Note>(resolve => { finish = resolve; }));
+  const unpin = sidebarAction({ id: "n_local", action: "unpin" });
+  expect(mocks.api.update).toHaveBeenCalledWith("n_local", { pinned: false }, "ws_1");
+  await act(() => c.setScope(teamScope("member")));
+  await vi.waitFor(() => expect(titles()).toEqual(["Team plan"]));
+  await act(async () => {
+    const unpinned = { ...note("n_local", "Only mine"), title: "Only mine" };
+    finish(unpinned);
+    expect(await unpin).toEqual({ done: true });
+  });
+  expect(titles()).toEqual(["Team plan"]);
+  expect(asha.get("n_local")).toBeUndefined();
 });
