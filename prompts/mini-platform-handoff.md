@@ -15614,3 +15614,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Recheck the exact active review and setting after module load before calling a provider.
 
 **Verification:** 66 focused Browser tests with mocked providers and full TypeScript.
+
+## Prompt 1805: Report incomplete search coverage in Reader Find
+
+**Status:** Verified on main (4ae8a0839). Not deployed.
+
+**Prompt:** If extraction stopped early, distinguish no matches from not searching all pages, while counting successfully read blank pages.
+
+**Verification:** 126 focused Reader tests and full TypeScript.
+
+## Prompt 1806: Keep both titles for case-distinct Browser visits
+
+**Status:** Verified on main (0e15ce85f). Not deployed.
+
+**Prompt:** Key delayed title batches by exact history identity so path/query spelling remains distinct.
+
+**Verification:** 91 focused Browser tests, one opt-in skipped, full TypeScript.
+
+## Prompt 1807: Keep Portal verification reports visible when a newer check replaces the marker
+
+**Status:** Verified on main (324c592c8). Not deployed.
+
+**Prompt:** Show the exact verified report, preserve the newer check, and make the next read use its ID without resend.
+
+**Verification:** 14 mocked Portal tests and focused TypeScript.
