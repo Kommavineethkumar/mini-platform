@@ -10,6 +10,13 @@ import { handoffStatus, type RunHandoff, type RunHandoffAction } from "../runHan
 
 export function RunHandoffs({ account, org }: { account: string; org: string }) {
   const s = useSession();
+  if (s.account !== account || bare(s.org.id) !== bare(org)) return null;
+  const scope = JSON.stringify([account, s.portalOrigin ?? s.portalHost, org, s.me.user.id]);
+  return <ScopedRunHandoffs key={scope} account={account} org={org} />;
+}
+
+function ScopedRunHandoffs({ account, org }: { account: string; org: string }) {
+  const s = useSession();
   const [direction, setDirection] = useState<"received" | "sent">("received");
   const [open, setOpen] = useState<{ id: string; selection: number } | null>(null);
   const active = useRef<typeof open>(null);

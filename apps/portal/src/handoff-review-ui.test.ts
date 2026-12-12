@@ -21,7 +21,7 @@ const root = document.createElement("div");
 let offer: RunHandoff;
 
 beforeEach(() => {
-  fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
+  fx.account = "receipt-fixture"; fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
   offer = { id: "handoff", orgId: "org", projectId: "project", from: { id: "sender", name: "Sender" }, to: { id: "recipient", name: "Recipient" },
     status: "offered", version: 1, task: "Release notes", note: "Parked waiting for a decision", expiresAt: Date.now() + 600_000,
     completedSteps: [{ id: "done", title: "Collect changes" }], nextSteps: [{ id: "next", title: "Write the draft" }],
@@ -190,6 +190,28 @@ it("accepts a Portal handoff only with the finished composed answer", async () =
   await click("Accept handoff");
   await waitText("Recorded decision:");
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "見せてください" }]]);
+});
+
+it("clears Portal handoff content when the same account points to a new person", async () => {
+  await open(); await choose("Release notes");
+  const accept = button("Accept handoff");
+  if (!accept) throw new Error("Missing previous account review");
+  let next!: (r: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { next = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    fx.user = "second-reviewer";
+    await open();
+    expect(root.textContent).not.toContain("Release notes");
+    expect(root.textContent).not.toContain("Shared test log");
+    expect(button("Accept handoff")).toBeUndefined();
+    await act(() => accept.click());
+    expect(posts()).toEqual([]);
+  } finally {
+    await act(async () => { next({ received: [{ ...offer, id: "new-handoff", task: "New reviewer task", to: { id: "second-reviewer" } }], sent: [] }); await held; });
+  }
+  await waitText("New reviewer task");
+  expect(root.textContent).not.toContain("Release notes");
 });
 
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.
