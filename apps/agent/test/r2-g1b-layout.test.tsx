@@ -117,9 +117,9 @@ describe("inspector", () => {
 
   it("draws no stub of a tab the row's edge cuts (Files read as a faded 'File', or 'F' beside the Agents dot)", async () => {
     // The mask is opaque to the last whole tab and clear from where the cut one begins, measured per edge.
-    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="end"]')).toContain("linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full, var(--sp-12))), transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6))))");
-    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="start"]')).toContain("var(--ag-tabs-start-full, var(--sp-12))");
-    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="both"]')).toContain("transparent calc(100% - var(--ag-tabs-end-cut, var(--sp-6)))");
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="end"]')).toContain("linear-gradient(to right, black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut)))");
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="start"]')).toContain("linear-gradient(to left, black calc(100% - var(--ag-tabs-start-full)), transparent calc(100% - var(--ag-tabs-start-cut)))");
+    expect(rule('.ag-insp-tabs .mini-tabs[data-more-x="both"]')).toContain("transparent var(--ag-tabs-start-cut), black var(--ag-tabs-start-full), black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut))");
     const { tabRowCuts } = await import("../src/ui/Inspector");
     // Five tabs, gap 10: the 269px row shows them all whole; the sixth starts past the edge, so nothing is cut.
     const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left, width]) => ({ left: left!, width: width! }));
