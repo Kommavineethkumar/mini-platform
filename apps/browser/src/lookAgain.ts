@@ -617,17 +617,26 @@ type Outcome = "kept" | "sealed" | "no";
 
 async function readPage(tabId: string, url: string, evaluate: Evaluate, cacheRules?: CacheRules, read?: { doc?: string }): Promise<Outcome> {
   const before = current(tabId);
-  if (!before || !mayKeep(before, lookAgainOn.peek(), await loadNeverList()) || normalisePageUrl(before.url) !== url) return "no";
+  const load = loadCounts.get(tabId);
+  if (!before || !mayKeep(before, lookAgainOn.peek(), []) || normalisePageUrl(before.url) !== url) return "no";
+  const eligible = () => {
+    const tab = current(tabId);
+    return !!tab && loadCounts.get(tabId) === load && (tab.profile ?? "") === (before.profile ?? "") &&
+      normalisePageUrl(tab.url) === url && mayKeep(tab, lookAgainOn.peek(), neverHosts.peek());
+  };
+  await loadNeverList();
+  if (!eligible()) return "no";
   // The site's own word on its response: no-store asks that no copy be kept, private says it was made for one person (signed
   // in). Either way nothing is read, and a copy kept on an earlier visit is forgotten too. Engines that cannot say answer null,
   // and the address and page guesses below still apply.
   const rules = cacheRules ? await cacheRules().catch(() => null) : null;
   if (sealedBy(rules)) { await forgetSealed(url, before.profile); return "sealed"; }
+  if (!eligible()) return "no";
   const r = await evaluate(LOOK_FETCH_SCRIPT);
   if (read && typeof r?.doc === "string" && r.doc) read.doc = r.doc;
   const tab = current(tabId);
   // The page moved on, the tab went, the switch went off or the site went on the never-store list while the page was read: keep nothing.
-  if (!r?.html || !tab || !mayKeep(tab, lookAgainOn.peek(), neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== url || normalisePageUrl(tab.url) !== url) return "no";
+  if (!r?.html || !tab || !eligible() || normalisePageUrl(r.url ?? "") !== url) return "no";
   if (looksSignedIn(url, r.html)) return "no";
   const article = extractFromHtml(r.html);
   if (article.words < MIN_WORDS) return "no";
