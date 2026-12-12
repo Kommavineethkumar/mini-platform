@@ -18,6 +18,7 @@
 // Counts only: never a note's text, a result or a reply, so the record says nothing a Room keeps. It is a picture of the
 // wall; it changes nothing a run reads, and nothing here widens what a run may see or do. A run with no Room (the lab off)
 // records nothing and shows as before. Pure; no I/O.
+import { cleanArrival, crossedLine, type Arrival } from "./customs-arrival";
 import { carriesRoom, readableIn, type ResultRoom } from "./customs-results";
 import { cleanStop, type CustomsStop } from "./memory/customs";
 import { MAX_ROOM_NAME, cleanRoom, isHallway, type RoomTag } from "./memory/rooms";
@@ -59,6 +60,11 @@ export interface Carrying {
   brought: CarriedFrom[];
   /** What the run's own tool calls returned as it worked, kept where it writes: its Room, or no room in the hallway. */
   read?: CarriedCounts;
+  /**
+   * Round fifty-nine: the run's chat began from a crossing (core/customs-arrival.ts): the person's customs note from another
+   * Room, as a number of characters, or a fresh start with nothing. The note is the person's own message, counted above.
+   */
+  crossed?: Arrival;
 }
 
 /** Most other Rooms one record names; more are folded into the last. */
@@ -173,7 +179,8 @@ export function cleanCarrying(raw: unknown): Carrying | undefined {
   // The hallway keeps nothing of its own, whatever a record says.
   const here = isHallway(room.id) ? NONE() : counts(r.here);
   const read = counts(r.read);
-  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought, ...(total(read) ? { read } : {}) };
+  const crossed = cleanArrival(r.crossed);
+  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought, ...(total(read) ? { read } : {}), ...(crossed ? { crossed } : {}) };
 }
 
 /**
@@ -227,7 +234,7 @@ const named = (r: { roomName?: string }): string => (r.roomName ? r.roomName.sli
 
 /** One line of the panel: what it says, and whether it names something that crossed (brought) or stayed out (kept). */
 export interface CarryingLine {
-  kind: "here" | "shared" | "brought" | "read" | "kept";
+  kind: "here" | "shared" | "brought" | "read" | "kept" | "crossed";
   text: string;
 }
 
@@ -241,6 +248,7 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
       ? `This run read what is kept in ${where}, what belongs to no room, and only what you brought in from other rooms.`
       : `This run read only what is kept in ${where} and what belongs to no room.`;
   const lines: CarryingLine[] = [];
+  if (c.crossed) lines.push({ kind: "crossed", text: crossedLine(c.crossed) });
   const here = carriedWords(c.here);
   if (!hall && here) lines.push({ kind: "here", text: `Kept in ${where}: ${here}.` });
   const shared = carriedWords(c.shared);
@@ -256,7 +264,7 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
     const one = total(k) === 1;
     if (w) lines.push({ kind: "kept", text: `Stayed in ${named(k)}: ${w}. The agent did not see ${one ? "it" : "them"}.` });
   }
-  if (!lines.length) lines.push({ kind: hall ? "shared" : "here", text: "Nothing from memory or earlier in this chat." });
+  if (lines.length === (c.crossed ? 1 : 0)) lines.push({ kind: hall ? "shared" : "here", text: "Nothing from memory or earlier in this chat." });
   return { lead, lines };
 }
 
@@ -274,7 +282,8 @@ export function carryingSummary(c: Carrying, stops: readonly unknown[] = [], end
   const kept = keptOut(stops);
   const first = kept[0];
   const border = !first ? "" : kept.length === 1 ? ` ${cap(carriedWords(first))} stayed in ${named(first)}.` : ` Things in ${kept.length} other rooms stayed there.`;
-  return `${ended ? "The last run carried" : "Carrying"} ${places}: ${held}.${border}`;
+  const crossed = !c.crossed ? "" : c.crossed.fresh ? ` This chat began fresh from ${c.crossed.from ?? "the hallway"}.` : ` This chat began with only your note from ${c.crossed.from ?? "the hallway"}.`;
+  return `${ended ? "The last run carried" : "Carrying"} ${places}: ${held}.${border}${crossed}`;
 }
 
 const cap = (s: string): string => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);

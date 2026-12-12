@@ -131,7 +131,8 @@ export type AppMessage =
   | { type: "developerMode.ask"; id: string }
   // Customs (labs), the crossing: the Agent asks to take the person's question to another Room (state/roomAsk.ts checks the
   // sender, the lab and the Room; only the person's press on the shell's own card switches). Answered with `room.ask.result {re}`.
-  | { type: "room.ask"; id: string; room: string; text: string }
+  // `fresh` (round fifty-nine): start a new chat in that Room with nothing at all, the hub's "Start fresh, no note".
+  | { type: "room.ask"; id: string; room: string; text: string; fresh?: true }
   // Widget suggestions (AK10): an app suggests one of its widgets (`mini.widgets.suggest`, answered with `widgets.suggest.result`); the
   // Dashboard's shelf tells the shell what the person pressed and whether it is on screen.
   | { type: "widgets.suggest"; id: string; widget: string; reason: string; until?: number; level?: string }
@@ -473,7 +474,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return id ? { type: "developerMode.ask", id } : null;
     case "room.ask": { // Customs (labs): needs an id (the answer is `room.ask.result {re}`); a Room id and a question, both bounded
       const room = str(d.room, ROOM_ASK_ID_MAX), text = str(d.text, ROOM_ASK_TEXT_MAX);
-      return id && room && text !== undefined ? { type: "room.ask", id, room, text } : null;
+      if (d.fresh !== undefined && d.fresh !== true) return null;
+      return id && room && text !== undefined ? { type: "room.ask", id, room, text, ...(d.fresh === true ? { fresh: true as const } : {}) } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);

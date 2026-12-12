@@ -40,6 +40,7 @@ import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Q
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
 import { splitFiles } from "../core/files";
@@ -564,7 +565,7 @@ export class Controller {
       autoCompact: cfg.autoCompact,
       tzOffsetMinutes: -new Date().getTimezoneOffset(),
       // Customs (labs): the shell names the window's Room only while the lab is on; with it off this adds nothing.
-      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom() },
+      context: { workspace: this.mini.context?.workspace, project: this.mini.context?.project, workspaceName: this.state.workspaceName, org: this.mini.context?.org, ...this.customsRoom(), ...this.customsCrossed(conversationId) },
       origin: "ui" as const,
       // Always sent, "act" included: an explicit mode overrides a stored `conv.interactionMode` (e.g. "plan" after approving a plan).
       interactionMode: this.state.interactionMode,
@@ -593,6 +594,15 @@ export class Controller {
    * The Room the shell says this window is in (Customs, labs), as run context fields: the hallway outside every Room (a
    * run there reads only what belongs to no Room), none with the lab off.
    */
+  /**
+   * Customs, round fifty-nine: the new chat on screen came across the wall, so its first run says so on its record (the loop
+   * keeps it on the chat). Only for the new chat itself, never another chat's run.
+   */
+  private customsCrossed(conversationId: string | undefined): { customsCrossed?: NonNullable<UiState["customsArrival"]> } {
+    const a = this.state.customsArrival;
+    return a && !conversationId && !this.state.conv ? { customsCrossed: a } : {};
+  }
+
   private customsRoom(): { room?: string; roomName?: string } {
     try {
       return roomFields(roomFromShell((this.mini as { room?: unknown }).room));
@@ -1214,6 +1224,8 @@ export class Controller {
    */
   applyLaunch(l: Launch) {
     if (!hasLaunch(l)) return;
+    // Customs (labs), round fifty-nine: a chat that came across the wall says where from, over its message box.
+    if (l.crossing) this.set({ customsArrival: { ...(l.crossing.from ? { from: l.crossing.from } : {}), chars: l.crossing.chars, fresh: l.crossing.fresh } });
     const attachments = mergeAttachments(this.state.attachments, l.attachments);
     // RC4: a hand-off can make the run stricter (a read-only recipe), never looser than the person's own mode.
     if (l.mode) this.set({ mode: stricterMode(this.state.mode, l.mode) });
@@ -1225,6 +1237,16 @@ export class Controller {
       return;
     }
     this.set({ attachments, ...(l.prefill ? { prefill: { text: l.prefill, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
+  }
+
+  /**
+   * Customs (labs), round fifty-nine: a crossing is used once. A hand-off whose crossing was already used here (the Room's
+   * saved arrangement reopened with the Agent pane's old params) is no hand-off: the chat list opens as it would, and the
+   * question is not put back in the message box. Any other hand-off is returned as it is.
+   */
+  async claimArrival(l: Launch): Promise<Launch> {
+    if (!l.crossing) return l;
+    return (await claimCrossing(this.platform.store, l.crossing.id)) ? l : parseLaunch({});
   }
 
   /**
@@ -1329,11 +1351,17 @@ export class Controller {
           // Customs (labs): a question the person took to this Room starts a new chat here, so the chat on screen (perhaps
           // the other Room's, in a view this window kept) goes with it in no form; it waits as a draft and is never sent.
           // (No message kept aside is restored into it: the question is the draft.)
-          if (!hasLaunch(launch)) return;
-          this.enterNewChat(false);
-          void this.loadTemplates();
-          void this.restoreReview(undefined);
-          this.applyLaunch(launch);
+          // Round fifty-nine: a crossing is used once; a fresh start (no question) opens an empty new chat the same way.
+          // A hand-off with no crossing (an older shell) is taken at once, as before.
+          const take = (l: Launch) => {
+            if (!hasLaunch(l)) return;
+            this.enterNewChat(false);
+            void this.loadTemplates();
+            void this.restoreReview(undefined);
+            this.applyLaunch(l);
+          };
+          if (launch.crossing) void this.claimArrival(launch).then(take);
+          else take(launch);
         } else this.applyLaunch(launch);
       }
     });
@@ -1859,7 +1887,7 @@ export class Controller {
     // unused new chat, it starts with none as ever.
     const skillContextChanged = !this.sameSkillContext(this.composerSkillContext(this.state.conv), this.composerSkillContext());
     this.set({
-      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false,
+      conv: undefined, attachments, failedSend: undefined, session: idleSession(), botStatus: undefined, routines: undefined, ensemble: false, customsArrival: undefined,
       ...(started || leftBinding ? { newChatKey: this.state.newChatKey + 1 } : {}),
       ...(skillContextChanged ? { skills: [] } : {}),
     });
@@ -4348,6 +4376,23 @@ export class Controller {
     if (ok) this.patchCrossing(x.stepId, { state: "copied" });
     else this.patchCrossing(x.stepId, { state: "failed", error: "Could not copy. Select the text and copy it yourself." });
     return ok;
+  }
+
+  /**
+   * Customs (labs), round fifty-nine: the hub's "Start fresh in Birch, no note". The person's press asks Mini (`room.ask`
+   * with `fresh`) to open an empty new chat in the other Room: nothing crosses, not even their question. Mini shows its own
+   * card, and only their press there moves the window. Offered only where Mini can ask; there is nothing to copy.
+   */
+  async startFresh(): Promise<boolean> {
+    const x = this.state.customsCrossing;
+    if (!x || x.state === "asking" || !this.canAskAcross(x)) return false;
+    this.patchCrossing(x.stepId, { state: "asking", fresh: true });
+    const r = await this.mini.ui.askInRoom(x.room, "", { fresh: true }).catch(() => ({ ok: false as const, reason: "refused" as const }));
+    if (r.ok) this.patchCrossing(x.stepId, { state: "started" });
+    else if (r.reason === "declined") this.patchCrossing(x.stepId, { state: "editing", declined: true, fresh: undefined });
+    else if (r.reason === "busy") this.patchCrossing(x.stepId, { state: "failed", error: "Mini is already asking about another room. Answer that first.", fresh: undefined });
+    else this.patchCrossing(x.stepId, { state: "editing", noAsk: true, error: crossingRefusedText(x), fresh: undefined });
+    return r.ok;
   }
 
   /** Close the customs note; nothing crossed unless the person already copied it or Mini took it across. */

@@ -82,6 +82,12 @@ function on() { twoRooms(); m.labs.labCustoms.value = true; }
 describe("room.ask on the wire", () => {
   const win = {} as Window;
   const ev = (data: unknown) => ({ data, source: win, origin: "null" });
+  it("takes fresh: true only, and nothing else in its place", () => {
+    expect(m.msg.parseAppMessage(ev({ mini: 1, type: "room.ask", id: "a1", room: "rm_birch001", text: "", fresh: true }), win)).toEqual({ type: "room.ask", id: "a1", room: "rm_birch001", text: "", fresh: true });
+    expect(m.msg.parseAppMessage(ev({ mini: 1, type: "room.ask", id: "a1", room: "rm_birch001", text: "", fresh: "yes" }), win)).toBeNull();
+    expect(m.msg.parseAppMessage(ev({ mini: 1, type: "room.ask", id: "a1", room: "rm_birch001", text: "", fresh: false }), win)).toBeNull();
+  });
+
   it("needs an id, a Room id and a question, each bounded", () => {
     expect(m.msg.parseAppMessage(ev({ mini: 1, type: "room.ask", id: "a1", room: "rm_birch001", text: Q }), win)).toEqual({ type: "room.ask", id: "a1", room: "rm_birch001", text: Q });
     expect(m.msg.parseAppMessage(ev({ mini: 1, type: "room.ask", room: "rm_birch001", text: Q }), win)).toBeNull();
@@ -104,6 +110,21 @@ describe("decideRoomAsk (pure)", () => {
     expect(m.ask.decideRoomAsk("dev.mini.agent", { room: ATLAS.id, text: Q }, world)).toEqual({ ok: false, reason: "refused" });
     expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: " \n\t" }, world)).toEqual({ ok: false, reason: "refused" });
     expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: Q }, { ...world, busy: true })).toEqual({ ok: false, reason: "busy" });
+  });
+
+  it("a fresh start carries no words: with words it is refused, so it is never half of each", () => {
+    expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: "", fresh: true }, world)).toEqual({ ok: true, room: BIRCH, text: "", fresh: true });
+    expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: " \u0007 ", fresh: true }, world)).toEqual({ ok: true, room: BIRCH, text: "", fresh: true });
+    expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: Q, fresh: true }, world)).toEqual({ ok: false, reason: "refused" });
+    expect(m.ask.decideRoomAsk("dev.test.app", { room: BIRCH.id, text: "", fresh: true }, world)).toEqual({ ok: false, reason: "refused" });
+    expect(m.ask.decideRoomAsk("dev.mini.agent", { room: ATLAS.id, text: "", fresh: true }, world)).toEqual({ ok: false, reason: "refused" });
+    expect(m.ask.decideRoomAsk("dev.mini.agent", { room: BIRCH.id, text: "", fresh: true }, { ...world, lab: false })).toEqual({ ok: false, reason: "refused" });
+  });
+
+  it("each press gets its own crossing id", () => {
+    const a = m.ask.crossingParams("q", undefined, false), b = m.ask.crossingParams("q", undefined, false);
+    expect(a.crossing).not.toBe(b.crossing);
+    expect(a).not.toHaveProperty("from");
   });
 
   it("cleans the question: line breaks kept, control and direction marks dropped", () => {
@@ -134,9 +155,11 @@ describe("the shell's card", () => {
     await act(() => ([...dlg.querySelectorAll(".df button")].find((b) => b.textContent === "Go to Client Birch and ask") as HTMLButtonElement).click());
     expect(m.rooms.currentRoomId.value).toBe(BIRCH.id);
     expect(m.store.openView).toHaveBeenCalledTimes(1);
-    expect(m.store.openView).toHaveBeenCalledWith({ appId: "dev.mini.agent", viewId: "main", params: { prefill: Q, source: "customs" } });
+    // Round fifty-nine: a one-time crossing id, and the shell's own name for the Room it left.
+    expect(m.store.openView).toHaveBeenCalledWith({ appId: "dev.mini.agent", viewId: "main", params: { prefill: Q, source: "customs", crossing: expect.stringMatching(/^cx_[a-z0-9]{16}$/), from: "Client Atlas" } });
     const params = vi.mocked(m.store.openView).mock.calls[0]![0].params as Record<string, unknown>;
     expect(params).not.toHaveProperty("send");
+    expect(params).not.toHaveProperty("fresh");
     expect(agent.results()).toEqual([{ mini: 1, type: "room.ask.result", re: "a1", ok: true }]);
     expect(m.ask.roomAskCard.value).toBeNull();
     expect(document.querySelector("[role=dialog]")).toBeNull();
@@ -155,6 +178,38 @@ describe("the shell's card", () => {
     expect(agent.results()).toEqual([{ mini: 1, type: "room.ask.result", re: "a2", ok: false, reason: "declined" }]);
     // A late second answer counts for nothing.
     expect(m.ask.roomAskCard.value).toBeNull();
+  });
+
+  it("start fresh: the card shows no question, and only the press opens an empty new chat there", async () => {
+    on();
+    const agent = frame("dev.mini.agent");
+    agent.send({ type: "room.ask", id: "f1", room: BIRCH.id, text: "", fresh: true });
+    expect(m.ask.roomAskCard.value).toMatchObject({ roomId: BIRCH.id, text: "", fresh: true });
+    expect(m.store.openView).not.toHaveBeenCalled();
+    root = document.createElement("div");
+    document.body.appendChild(root);
+    await act(() => render(h(m.Card, {}), root!));
+    const dlg = document.querySelector("[role=dialog]")!;
+    expect(dlg.textContent).toContain("Start fresh in Client Birch?");
+    expect(dlg.textContent).toContain("Nothing crosses, not even your question.");
+    expect(document.querySelector("[data-testid=room-ask-question]")).toBeNull();
+    const buttons = [...dlg.querySelectorAll(".df button")].map((b) => b.textContent);
+    expect(buttons).toEqual(["Cancel", "Go to Client Birch and start fresh"]);
+    await act(() => ([...dlg.querySelectorAll(".df button")].find((b) => b.textContent === "Go to Client Birch and start fresh") as HTMLButtonElement).click());
+    expect(m.rooms.currentRoomId.value).toBe(BIRCH.id);
+    expect(m.store.openView).toHaveBeenCalledWith({ appId: "dev.mini.agent", viewId: "main", params: { source: "customs", crossing: expect.stringMatching(/^cx_/), from: "Client Atlas", fresh: true } });
+    expect(agent.results()).toEqual([{ mini: 1, type: "room.ask.result", re: "f1", ok: true }]);
+  });
+
+  it("from the hallway the hand-off names no Room it came from", () => {
+    on();
+    m.rooms.currentRoomId.value = null;
+    const agent = frame("dev.mini.agent");
+    agent.send({ type: "room.ask", id: "w1", room: BIRCH.id, text: Q });
+    m.ask.roomAskCard.value!.settle(true);
+    const params = vi.mocked(m.store.openView).mock.calls[0]![0].params as Record<string, unknown>;
+    expect(params).toMatchObject({ prefill: Q, source: "customs" });
+    expect(params).not.toHaveProperty("from");
   });
 
   it("refuses every other app, a hidden Agent view and the lab off, with no card", () => {

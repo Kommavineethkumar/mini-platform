@@ -1304,7 +1304,11 @@ export interface RunOptions {
    * (`labs.customs`); notes the run saves are tagged with it and it reads only shared notes and that Room's
    * (core/memory/rooms.ts). Kept on the run (`Run.context`), so a memory action the run calls reads the same Room.
    */
-  context?: { workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string };
+  context?: {
+    workspace?: string; project?: string; workspaceName?: string; projectName?: string; org?: string; room?: string; roomName?: string;
+    /** Customs (labs), round fifty-nine: the new chat came across the wall (core/customs-arrival.ts); untrusted, cleaned by the loop. */
+    customsCrossed?: { from?: string; chars: number; fresh: boolean };
+  };
   /** The context a sub-agent's calls run in: the project its parent's chat is scoped to. */
   scope?: RunContext;
   /** Memory settings (the Agent's settings, read once per run). Absent: the defaults. */
