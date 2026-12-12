@@ -393,6 +393,23 @@
   "@media (forced-colors: active){.chip.mini-chip:is([aria-pressed=\"true\"], [data-pressed]):is(:disabled, [data-disabled]){background: Canvas;}}",
   "@media (forced-colors: active){.chip.mini-chip[data-disabled] .mini-chip-x::before{border-color: GrayText;}}"
  ],
+ "parts/disclosure.css": [
+  ".mini-disc{display: flex;flex-direction: column;min-width: 0;}",
+  ".mini-disc-head{display: flex;align-items: center;gap: var(--sp-2);box-sizing: border-box;width: 100%;min-width: 0;min-height: var(--row);margin: 0;padding: var(--sp-1) var(--sp-2);border: 0;border-radius: var(--r-md);background: transparent;color: var(--ink);font: inherit;font-size: var(--fs-body);font-weight: var(--fw-regular);line-height: var(--lh-tight);letter-spacing: var(--track-body);text-align: start;cursor: default;user-select: none;-webkit-user-select: none;transition: background-color var(--dur-fast) var(--ease);}",
+  ".mini-disc-head:hover{background: var(--hover);}",
+  ".mini-disc-head:active{background: var(--press);}",
+  ".mini-disc-head:focus-visible{outline-offset: calc(-1 * var(--bw-strong));}",
+  ".mini-disc-chev{display: flex;flex: none;align-items: center;justify-content: center;color: var(--muted);transition: transform var(--dur-base) var(--ease);}",
+  "[dir=\"rtl\"] .mini-disc-chev{transform: scaleX(-1);}",
+  ".mini-disc-head[aria-expanded=\"true\"] .mini-disc-chev{transform: rotate(90deg);}",
+  ".mini-disc-text{display: flex;flex: 1;flex-direction: column;min-width: 0;}",
+  ".mini-disc-title, .mini-disc-sub{overflow-wrap: anywhere;}",
+  ".mini-disc-sub{color: var(--muted);font-size: var(--fs-sm);}",
+  ".mini-disc-body{min-width: 0;padding: var(--sp-2);}",
+  ".mini-disc-body[hidden]{display: none;}",
+  ":root[data-motion=\"reduced\"] :is(.mini-disc-head, .mini-disc-chev){transition: none;}",
+  "@media (prefers-reduced-motion: reduce){:root:not([data-motion=\"full\"]) :is(.mini-disc-head, .mini-disc-chev){transition: none;}}"
+ ],
  "parts/emptyState.css": [
   ".mini-empty-panel{display: flex;flex-direction: column;align-items: center;text-align: center;box-sizing: border-box;min-width: 0;gap: var(--sp-2);padding: var(--sp-8) var(--sp-6);color: var(--ink);animation: mini-line-in var(--dur-enter) var(--ease) backwards;}",
   ".mini-empty-panel-art{flex: none;display: inline-flex;align-items: center;justify-content: center;box-sizing: border-box;min-height: var(--sp-10);}",

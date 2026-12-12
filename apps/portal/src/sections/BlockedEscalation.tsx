@@ -1,6 +1,6 @@
-// Blocked-job view (Prompt 59): why a job is blocked, who the escalation went to, and the
-// acknowledgement both teams see. Shown inside the Mentions inbox and Approvals; not a feed of its own.
-import { useState } from "preact/hooks";
+// "Waiting on a decision" (Prompt 59): why a job is held up, who the escalation went to, and the
+// acknowledgement both teams see. Shown inside Home's "Needs you", Approvals and the Run desk; not a feed of its own.
+import { useEffect, useState } from "preact/hooks";
 import { Button, Pill } from "@mini/kit";
 import { Async, useBusy, useNow, useResource } from "../kitx";
 import { useSession } from "../session";
@@ -15,23 +15,38 @@ const KIND: Record<EscStatus, "ok" | "warn" | "danger" | "neutral" | "progress">
   waiting: "neutral", blocked: "danger", unrouted: "danger", routed: "warn", acknowledged: "progress", resolved: "ok",
 };
 
-export function BlockedEscalation({ org, routedToMe = false, workOrderId }: { org: string; routedToMe?: boolean; workOrderId?: string }) {
+export const WAITING_TITLE = "Waiting on a decision";
+
+/**
+ * `hideEmpty` (Home): nothing at all is rendered while there is nothing to decide, and the heading sits one level lower,
+ * inside the list that hosts it. `onCount` reports how many decisions are listed, so the host can count them and choose
+ * its own empty state.
+ */
+export function BlockedEscalation({ org, routedToMe = false, workOrderId, hideEmpty = false, onCount }: {
+  org: string; routedToMe?: boolean; workOrderId?: string; hideEmpty?: boolean; onCount?: (count: number) => void;
+}) {
   const s = useSession();
   const account = s.account;
   const meId = s.me.user.id;
   // A scope change is not a refresh: never keep the previous scope's rows on screen.
-  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId }} />;
+  return <ScopedBlockedJobs key={JSON.stringify([account, meId, org, routedToMe, workOrderId])} {...{ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }} />;
 }
 
-function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId }: {
-  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string;
+function ScopedBlockedJobs({ account, meId, org, routedToMe, workOrderId, hideEmpty, onCount }: {
+  account: string; meId: string; org: string; routedToMe: boolean; workOrderId?: string; hideEmpty: boolean; onCount?: (count: number) => void;
 }) {
   const now = useNow();
   const res = useResource(() => blockedDecisions(account, org, { routedToMe, workOrderId }), [], false, ["tasks"]);
+  const count = res.data?.length ?? 0;
+  useEffect(() => { onCount?.(count); }, [count]);
+  useEffect(() => () => onCount?.(0), []);
+  // On Home an empty list is not a panel: no heading, no "nothing here" line. A failed read still says so.
+  if (hideEmpty && count === 0 && !res.error) return null;
+  const Heading = hideEmpty ? "h4" : "h2";
   return (
-    <section aria-labelledby="blocked-jobs-h" style={{ marginBottom: "var(--sp-4)" }}>
-      <h2 id="blocked-jobs-h" style={{ fontSize: "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>Blocked jobs</h2>
-      <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">No decisions are waiting on a deadline.</p>}>
+    <section aria-label={WAITING_TITLE} style={{ marginBottom: "var(--sp-4)" }}>
+      <Heading style={{ fontSize: hideEmpty ? "var(--fs-body)" : "var(--fs-lead)", margin: "0 0 var(--sp-2)" }}>{WAITING_TITLE}</Heading>
+      <Async res={res} rows={2} isEmpty={(l) => l.length === 0} empty={<p class="muted">Nothing is waiting on a decision. A job that needs one before its deadline shows up here.</p>}>
         {(list) => (
           <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
             {sortDecisions(list).map((d) => (

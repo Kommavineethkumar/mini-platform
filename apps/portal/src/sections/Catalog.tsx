@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, Tabs, TextArea, Tile, Who, ago } from "@mini/kit";
+import { Button, Dialog, Field, FilePicker, ListRow, Pill, Section, Segmented, Select, Sheet, Table, TextArea, Tile, Who, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini, publishPackage, toPortalError, type PortalError, uploadPackage } from "../host";
 import { Async, EmptyState, ErrorState, Note, Page, StatusPill, confirmDialog, toast, useResource, PageHead } from "../kitx";
@@ -36,7 +36,8 @@ export function Catalog() {
   return (
     <Page>
       <PageHead title="Catalog" sub="What members can find, get, or must have." right={mayTry(s.role, "publish") ? <Button kind="primary" icon="upload" onClick={() => setPublishing(true)}>Publish…</Button> : undefined} />
-      <Tabs value={active} onChange={setTab} items={tabs} />
+      {/* Apps' page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
+      <div class="portal-subtabs"><Segmented label="Catalog views" value={active} onChange={setTab} items={tabs} /></div>
       {active === "listings" && <Listings onOpen={setOpen} />}
       {active === "review" && (
         <Async res={pending} isEmpty={(d) => d.length === 0} empty={<EmptyState icon="check" title="Nothing to review" sub="Requests for project, workspace and organisation listings you can decide arrive here." />}>

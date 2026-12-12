@@ -4,7 +4,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api, HostError, type Channel } from "../../api/client";
 import { eventTaps } from "../../state/store";
-import { GROUPS, sectionOf } from "../settings";
+import { sectionOf } from "../settings";
+import { navItemById } from "../settings/nav";
 import { ChannelsPanel } from "./index";
 
 const TOKEN = "123456:AAH-secret-bot-token";
@@ -64,7 +65,7 @@ afterEach(() => { render(null, root); root.remove(); vi.useRealTimers(); vi.rest
 
 describe("Channels settings", () => {
   it("is a Settings section next to Mini Relay", () => {
-    const system = found(GROUPS.find((g) => g.id === "system"), "System group").items.map((i) => i.value);
+    const system = found(navItemById("devices"), "Devices and remote access").tabs.map((t) => t.section);
     expect(system.indexOf("channels")).toBe(system.indexOf("relay") + 1);
     expect(sectionOf("channels")).toBe("channels");
     expect(sectionOf("telegram")).toBe("channels");

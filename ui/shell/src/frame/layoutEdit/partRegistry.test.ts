@@ -56,9 +56,9 @@ describe("part registry", () => {
   });
 
   it("matches the Settings page's section names", async () => {
-    const { GROUPS } = await import("../../pages/settings/index");
-    const labels = new Map(GROUPS.flatMap((g) => g.items).map((i) => [i.value as string, i.label]));
-    for (const [section, label] of Object.entries(SECTION_LABELS)) expect(labels.get(section), section).toBe(label);
+    // "Open … settings" names the side-list item the section opens under.
+    const { navItemOf } = await import("../../pages/settings/nav");
+    for (const [section, label] of Object.entries(SECTION_LABELS)) expect(navItemOf(section)?.label, section).toBe(label);
   });
 
   it("finds a part by region id; a top-bar action belongs to the top-bar controls; others have none", () => {
