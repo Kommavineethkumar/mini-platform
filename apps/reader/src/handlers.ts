@@ -58,7 +58,7 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
   return {
     async "reader.open.v1"(input: { path?: string; page?: number }) {
-      const s = await target(input?.path, intOr(input?.page, 1));
+      const s = await target(input?.path, 1);
       if (input?.page !== undefined) session.goto(pageIn(input.page, s.pages));
       const model = await session.ensureModel();
       return { ...meta(s), page: session.state.page, author: s.author || null, hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, outlineEntries: session.state.outline.length };
