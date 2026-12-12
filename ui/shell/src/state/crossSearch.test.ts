@@ -58,7 +58,7 @@ describe("crossSearch", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
   it("prefers an agent search action when the agent has one", async () => {
-    const invoke = vi.fn(async (r: InvokeRequest) => ok({ results: [{ id: "c9", title: "Mini roadmap" }] }));
+    const invoke = vi.fn(async () => ok({ results: [{ id: "c9", title: "Mini roadmap" }] }));
     const hits = await crossSearch("roadmap", [act("agent.conversations.list.v1", "a"), act("agent.conversations.search.v1", "a")], invoke);
     expect(invoke).toHaveBeenCalledWith({ action: "agent.conversations.search.v1", input: { q: "roadmap", limit: 10 } });
     expect(hits[0]).toMatchObject({ ref: "c9" });

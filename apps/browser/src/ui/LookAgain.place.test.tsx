@@ -264,3 +264,28 @@ describe("with the switch on", () => {
     expect(P_.noteAtPlace("t1")).toBe(false);
   });
 });
+
+it("does not navigate back to the old pin when the reader follows a new link while its baseline loads", async () => {
+  settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
+  await visitPlace(P("Alpha"), P("Bravo"));
+  await leave();
+  const store = L.snapshots();
+  const original = store.read.bind(store);
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.spyOn(store, "read").mockImplementationOnce(async (...args) => {
+    await gate;
+    return original(...args);
+  });
+  const newer = "https://news.example/newer-link";
+  try {
+    const result = P_.returnToPlace("t1", PLACE, go);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    tabs.value = { ...tabs.value, tabs: [pinned(newer)] };
+    release();
+    await result.went;
+    expect(go).not.toHaveBeenCalled();
+    expect(tabs.value.tabs[0]?.url).toBe(newer);
+    expect(await result.said).toBeNull();
+  } finally { release(); read.mockRestore(); }
+});

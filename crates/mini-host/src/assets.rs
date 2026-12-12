@@ -1,5 +1,6 @@
 //! Static serving: the embedded shell and unpacked app packages.
 
+use crate::bundled::{bundled, ShellFileRef};
 use crate::relay::gateway::Relayed;
 use crate::state::{HostState, S};
 use axum::body::{Body, Bytes};
@@ -13,25 +14,10 @@ use std::io::{Read as _, Write as _};
 use std::path::{Component, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
-/// One file of the embedded shell (`MINI_SHELL_DIST`), as build.rs stores it: gzip unless gzip would not be smaller.
-/// The stored gzip is served as it is to a request that takes it; anyone else gets the file's own bytes, decoded once.
-struct ShellFile {
-    /// Relative to the shell's root, forward slashes.
-    path: &'static str,
-    /// The validator of the file's own bytes (`"` + 16 hex digits of their SHA-256 + `"`), whatever is sent.
-    etag: &'static str,
-    /// The file's own length.
-    len: usize,
-    gzip: bool,
-    stored: &'static [u8],
-    /// Starts empty in the table build.rs writes; see `plain()`.
-    plain: OnceLock<Option<Box<[u8]>>>,
-}
-
-impl ShellFile {
+impl ShellFileRef {
     /// The file's own bytes: the stored ones, or the stored gzip decoded on first use and kept. `None` only if the
     /// stored gzip does not decode, which `tests::every_embedded_shell_file_decodes_to_the_shell_build` rules out.
-    fn plain(&'static self) -> Option<&'static [u8]> {
+    fn plain(self) -> Option<&'static [u8]> {
         if !self.gzip {
             return Some(self.stored);
         }
@@ -39,12 +25,21 @@ impl ShellFile {
     }
 }
 
-// `static SHELL: [ShellFile; N]`, sorted by path (build.rs `write_shell_table`).
-include!(concat!(env!("OUT_DIR"), "/shell_files.rs"));
-
 /// The embedded shell file at `rel` (relative, forward slashes).
-fn shell_file_at(rel: &str) -> Option<&'static ShellFile> {
-    SHELL.binary_search_by(|f| f.path.cmp(rel)).ok().map(|i| &SHELL[i])
+fn shell_file_at(rel: &str) -> Option<ShellFileRef> {
+    let b = bundled();
+    let mut lo = 0usize;
+    let mut hi = (b.shell_len)();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let entry = (b.shell_get)(mid)?;
+        match entry.path.cmp(rel) {
+            std::cmp::Ordering::Equal => return Some(entry),
+            std::cmp::Ordering::Less => lo = mid + 1,
+            std::cmp::Ordering::Greater => hi = mid,
+        }
+    }
+    None
 }
 
 /// The bytes `gz` (one gzip member) stands for, when it decodes to exactly `len` bytes.
@@ -57,7 +52,7 @@ fn gunzip(gz: &[u8], len: usize) -> Option<Vec<u8>> {
 /// SHA-256 (64 lowercase hex chars) of the embedded shell, computed by build.rs. It is the embedded shell's id even when
 /// `MINI_DEV_UI=1` serves the files from disk, so a client and a server can tell whether they run the same shell.
 pub fn shell_build_id() -> &'static str {
-    env!("MINI_SHELL_BUILD_ID")
+    bundled().shell_build_id
 }
 
 fn accepts_gzip(headers: &HeaderMap) -> bool {
@@ -241,12 +236,12 @@ fn build_app_csp(app: &mini_contract::InstalledApp, port: u16) -> String {
 // screen works in the desktop window and in `mini serve` without any file on disk.
 pub const LICENSE_TEXT: &str = include_str!("../../../LICENSE");
 pub const NOTICE_TEXT: &str = include_str!("../../../NOTICE");
-/// third-party-licenses.json, embedded gzipped by build.rs (it is most of the notices' bytes) and decoded on first use.
+/// third-party-licenses.json, embedded gzipped by mini-assets and decoded on first use.
 pub static THIRD_PARTY_JSON: LazyLock<String> = LazyLock::new(|| {
-    static GZ: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/third-party-licenses.json.gz"));
+    let gz = bundled().third_party_licenses_gz;
     // A gzip member ends with the decoded length (ISIZE, little-endian).
-    let len = GZ.len().checked_sub(4).and_then(|at| GZ[at..].try_into().ok()).map_or(0, |b| u32::from_le_bytes(b) as usize);
-    gunzip(GZ, len).and_then(|json| String::from_utf8(json).ok()).unwrap_or_default()
+    let len = gz.len().checked_sub(4).and_then(|at| gz[at..].try_into().ok()).map_or(0, |b| u32::from_le_bytes(b) as usize);
+    gunzip(gz, len).and_then(|json| String::from_utf8(json).ok()).unwrap_or_default()
 });
 
 /// `GET /licenses/{name}`: the embedded notice files. `None` for any other path.
@@ -328,7 +323,7 @@ fn shell_cache(name: &str) -> &'static str {
 }
 
 /// The embedded shell file for `rel`, or for a route (see [`is_route`]) index.html.
-fn shell_entry(rel: &str) -> Option<&'static ShellFile> {
+fn shell_entry(rel: &str) -> Option<ShellFileRef> {
     shell_file_at(rel).or_else(|| if is_route(rel) { shell_file_at("index.html") } else { None })
 }
 
@@ -813,7 +808,7 @@ mod tests {
     }
 
     /// The build.rs rule, recomputed at run time from the embedded files as the host serves them uncompressed.
-    fn digest_of(files: &'static [ShellFile]) -> String {
+    fn digest_of(files: &[ShellFileRef]) -> String {
         let mut h = Sha256::new();
         for f in files {
             h.update(f.path.as_bytes());
@@ -824,12 +819,17 @@ mod tests {
         hex::encode(h.finalize())
     }
 
+    fn all_shell_files() -> Vec<ShellFileRef> {
+        let b = bundled();
+        (0..(b.shell_len)()).filter_map(|i| (b.shell_get)(i)).collect()
+    }
+
     #[test]
     fn shell_build_id_is_sha256_hex_of_the_embedded_shell() {
         let id = shell_build_id();
         assert_eq!(id.len(), 64);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
-        assert_eq!(id, digest_of(&SHELL)); // recomputed at run time from the embedded files
+        assert_eq!(id, digest_of(&all_shell_files())); // recomputed at run time from the embedded files
     }
 
     /// build.rs's deterministic flate2 gzip: every stored file decodes (and so the build id test above, recomputed from the
@@ -837,9 +837,10 @@ mod tests {
     /// (lookups are binary searches).
     #[test]
     fn every_embedded_shell_file_decodes_to_the_shell_build() {
-        assert!(SHELL.windows(2).all(|w| w[0].path < w[1].path));
-        assert!(SHELL.iter().any(|f| f.gzip), "the shell's files are stored gzipped");
-        for f in &SHELL {
+        let shell = all_shell_files();
+        assert!(shell.windows(2).all(|w| w[0].path < w[1].path));
+        assert!(shell.iter().any(|f| f.gzip), "the shell's files are stored gzipped");
+        for f in &shell {
             let plain = f.plain().unwrap();
             assert_eq!(plain.len(), f.len, "{}", f.path);
             assert_eq!(f.etag, format!("\"{}\"", &crate::state::sha256_hex(plain)[..16]), "{}", f.path);

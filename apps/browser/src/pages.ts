@@ -48,7 +48,7 @@ import { noteCrash } from "./core/pageFailure";
 import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
 import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
-import { noteFrameLoad, readFrameHref } from "./frameRefused";
+import { noteFrameLoad, readFrameDocument } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -1381,6 +1381,8 @@ function lifeView(): LifeView {
     audible: audible.value,
     // Pages only this module knows are busy: inspected, internal, mid hand-off, being made or closed, or held by a profile wait.
     protect: ({ id, url }) => {
+      // A sandboxed preview cannot prove a form is clean. Keep it without scheduling a doomed probe per frame.
+      if (frames[id] && !p[id]?.wvId && window.origin === "null") return true;
       if (!canPlace(owners.value, id, viewInstance(), Date.now()) || owners.value[id]?.transferring) return true;
       return isInternal(url) || (activeTab.value?.peek && activeTab.value.parentId === id) || inspectedTabs.has(id) || creating.has(id) || closing.has(id) || taking.has(id)
         || pendingCommits.has(id) || pendingTransferOwners.has(id) || !!p[id]?.starting;
@@ -1932,7 +1934,7 @@ export function engineOfTab(tabId: string): string | undefined {
 export const engineInfoOfTab = (tabId: string) => engineById(engineOfTab(tabId));
 
 const frame = (tabId: string) => frames.get(tabId);
-const sameOrigin = (tabId: string): Window | null => { try { const w = frame(tabId)?.contentWindow; if (w && w.document) return w; } catch { /* cross-origin */ } return null; };
+const sameOrigin = (tabId: string): Window | null => readFrameDocument(frame(tabId))?.defaultView ?? null;
 
 function reconcileNavigation(tabId: string, id: string, version: number, result?: NavigationResult) {
   if (!result || pages.value[tabId]?.wvId !== id || loads.loadVersion.get(tabId) !== version || !loads.accepts(tabId, result.loadVersion)) return;
@@ -2345,14 +2347,14 @@ export function onFrameLoad(tabId: string) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   fire(tabId);
   completeDocumentLoad(tabId);
-  let title = "";
-  try { title = frame(tabId)?.contentDocument?.title ?? ""; } catch { /* cross-origin */ }
+  const doc = readFrameDocument(frame(tabId));
+  const title = doc?.title;
   if (tab && title && title !== tab.title) { void dispatch({ type: "update", id: tabId, patch: { title } }); noteTitle(tab, tab.url, title); }
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
-  // A same-origin frame can also be read for its address and icon.
-  try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  const href = doc?.URL ?? null;
+  if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
   // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], readFrameHref(frame(tabId)));
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
   afterLoad(tabId);
   fire(tabId);
 }

@@ -27,7 +27,7 @@ import { stainForHost } from "./stain";
 import { ambiguousContact } from "./contact-target";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
-import { carryBookFor, type CarryBook } from "./stain-carry";
+import { carryBookFor, personTexts, type CarryBook } from "./stain-carry";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
@@ -982,7 +982,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // back from there (./stain-carry.ts); the values it writes into Mini now are remembered on this device.
   const stainTable = guard.stainTable;
   const carry: CarryBook | undefined = stainTable ? await carryBookFor(stainTable, p.store, opts.context?.workspace) : undefined;
-  if (carry && !parent) carry.markHistory(conv.history);
+  if (carry && !parent) {
+    carry.markHistory(conv.history);
+    // A page's value the person pasted into this message, or an earlier one of the chat, from a copy out of the Agent that
+    // carried the private clipboard flavour is marked again too (round seventy-seven, ./stain-clipboard.ts).
+    carry.markPrompt([input.resume?.prompt ?? input.text ?? "", ...personTexts(conv.history)]);
+  }
   // What the run's writes replaced, for its checkpoint; a sub-agent's go to the run that started it.
   const recorder: SnapshotRecorder = (parent ? SNAPSHOT_SINKS.get(parent.guard) : undefined) ?? new SnapshotRecorder(p.store, runId, () => syncCheckpoint());
   const startCounts = { items: conv.items.length, history: conv.history.length };

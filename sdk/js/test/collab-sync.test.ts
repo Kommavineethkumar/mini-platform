@@ -37,7 +37,8 @@ function deltaPortal() {
 describe("sync", () => {
   it("keeps delayed window echoes out of a replacement room", async () => {
     const portal = fakePortal();
-    let roomGeneration = portal.roomGeneration = "original";
+    portal.roomGeneration = "original";
+    let roomGeneration = portal.roomGeneration;
     const host = () => fakeCollabHost(teamScope("member"), {
       async request(method, path, body) {
         const answer = await portal.request(method, path, body);
@@ -66,7 +67,8 @@ describe("sync", () => {
   it("keeps a late receipt and the edits queued behind it out of a replacement board", async () => {
     const portal = fakePortal();
     portal.set("card", { title: "original" });
-    let generation = portal.roomGeneration = "first";
+    portal.roomGeneration = "first";
+    let generation = portal.roomGeneration;
     let release = () => {};
     const paused = new Promise<void>((resolve) => { release = resolve; });
     portal.reject = (op) => op.roomGeneration !== generation ? { code: "room_replaced" } : null;
@@ -102,7 +104,8 @@ describe("sync", () => {
   it("keeps an offline edit local when the board is replaced before reconnection", async () => {
     const portal = fakePortal();
     portal.set("card", { title: "original" });
-    let roomGeneration = portal.roomGeneration = "first";
+    portal.roomGeneration = "first";
+    let roomGeneration = portal.roomGeneration;
     const h = fakeCollabHost(teamScope("member"), {
       async request(method, path, body) {
         const result = await portal.request(method, path, body);
@@ -623,7 +626,8 @@ describe("sync", () => {
 
   it.each(["hello", "events.lagged", "reopen"])("detects a missed board replacement on %s without merging reused sequences", async (signal) => {
     const { portal, request } = deltaPortal();
-    let roomGeneration = portal.roomGeneration = "first";
+    portal.roomGeneration = "first";
+    let roomGeneration = portal.roomGeneration;
     const h = fakeCollabHost(teamScope("member"), {
       async request(method, path, body) {
         const answer = await request(method, path, body);

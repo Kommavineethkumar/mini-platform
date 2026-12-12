@@ -1446,8 +1446,8 @@ export function App() {
       if (saves.current.size || savingCopy.current) return { saved: false };
       if (!before.length) return { saved: true };
       if (mini.settings?.["general.reopenWindowsAndTabs"] === false) return { saved: false };
-      if (before.some((t) => t.draft || !t.doc)) return { saved: false };
-      const ok = await Promise.all([openTabs.confirmed(ws, before.map(t => t.path)), ...before.map((t) => store.confirmed(ws, t.path, t.doc!.toString()))]);
+      if (!before.every((t): t is typeof t & { doc: Text } => !t.draft && !!t.doc)) return { saved: false };
+      const ok = await Promise.all([openTabs.confirmed(ws, before.map(t => t.path)), ...before.map((t) => store.confirmed(ws, t.path, t.doc.toString()))]);
       return { saved: live(seq) && !saves.current.size && !savingCopy.current && ok.every(Boolean) && dirty().length === before.length &&
         before.every((t) => stateOf(t.path)?.doc === t.doc) };
     });
@@ -1631,7 +1631,7 @@ export function App() {
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}><bdi>{crumbs.join(" › ")}</bdi></span></>}
           {!tab && <span style={{ flex: 1 }} />}
-          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab!.path)}>{saving.has(tab!.path) ? "Saving…" : tab?.unavailable ? "Save a copy" : "Save"}</Button>}
+          {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable ? "Save a copy" : "Save"}</Button>}
           {isText && modes.length > 1 && <Segmented label="View" items={modes} value={shown} onChange={setMode} />}
           {isText && !tab.draft && mini.kv && <IconButton icon="pin" label="Pin this file" title={pinnedNow ? "Unpin this file" : "Pin this file to the sidebar"} pressed={pinnedNow} active={pinnedNow} onClick={() => void togglePin()} />}
           {showEditor && <IconButton icon="agent" label="Ask Agent about the selection" haspopup="menu" expanded={!!askMenu} color="var(--agent-ink)"

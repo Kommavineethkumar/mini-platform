@@ -304,6 +304,9 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   };
   const change = (value: string) => {
     if (closed.current) return;
+    if (blank && s.tabId && !s.private && !s.agent && !edited && !currentText.current && value) {
+      void toolbarCall(view.itemId, "toolbar.item", { id: "addressEdited", tabId: s.tabId });
+    }
     currentText.current = value;
     if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
     setText(value);

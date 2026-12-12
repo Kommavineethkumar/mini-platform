@@ -143,6 +143,7 @@ webview2-com = "0.39"
 window-vibrancy = "0.8"
 
 [dev-dependencies]
+mini-assets = { workspace = true }
 tempfile = { workspace = true }
 # only for examples/smoke.rs, which installs a tiny app through the host API
 zip = { workspace = true }

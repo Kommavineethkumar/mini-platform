@@ -165,6 +165,7 @@ export const mainMounted = new Promise<void>((resolve) => { markMounted = resolv
 
 export function Main() {
   const omni = useRef<OmniApi | null>(null);
+  const idleBlank = useRef<string | null>(null);
   const [addressRequest, requestAddress] = useState<{ id: string | null }>();
   const commandRef = useRef<(name: string) => void>(() => {});
   const toolbarRef = useRef<{ item(id: string, anchor: unknown): Promise<void>; suggest(text: string): Promise<{ rows: unknown[] }>; commit(a: { text: string; row: unknown; alt: boolean; meta: boolean }): Promise<void> }>({ item: async () => {}, suggest: async () => ({ rows: [] }), commit: async () => {} });
@@ -295,14 +296,24 @@ export function Main() {
     const offNewTab = mini.handle("browser.tab.new.v1", async () => { commandRef.current("browser.newTab"); return { opened: true }; });
     stops.push(mini.handle("browser.open.v1", openAction));
     // The shell's top band draws this view's bar (docs/design/browser-chrome-in-topbar.md): it says when, and sends its presses here.
-    const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => { hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs }; return { ok: true }; });
-    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown }) => { await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor); return { ok: true }; });
+    const offHosted = mini.handle("toolbar.hosted", async (a: { on?: boolean; tabs?: boolean }) => {
+      if (!a?.on) idleBlank.current = null;
+      hostedBar.value = { on: !!a?.on, tabs: !!a?.tabs };
+      return { ok: true };
+    });
+    const offTbItem = mini.handle("toolbar.item", async (a: { id?: string; anchor?: unknown; tabId?: string }) => {
+      if (a?.id === "addressEdited") {
+        if (a.tabId === idleBlank.current) idleBlank.current = null;
+      } else await toolbarRef.current.item(String(a?.id ?? ""), a?.anchor);
+      return { ok: true };
+    });
     const offTbSuggest = mini.handle("toolbar.suggest", async (a: { text?: string; tabId?: string | null }) => {
       if (a?.tabId !== undefined && a.tabId !== (activeTab.peek()?.id ?? null)) return { rows: [] };
       return toolbarRef.current.suggest(String(a?.text ?? ""));
     });
     const offTbCommit = mini.handle("toolbar.commit", async (a: { text?: string; row?: unknown; alt?: boolean; meta?: boolean; tabId?: string | null }) => {
       if (a?.tabId !== undefined && a.tabId !== (activeTab.peek()?.id ?? null)) return { ok: false };
+      if (idleBlank.current === activeTab.peek()?.id) idleBlank.current = null;
       await toolbarRef.current.commit({ text: String(a?.text ?? ""), row: a?.row ?? null, alt: !!a?.alt, meta: !!a?.meta });
       return { ok: true };
     });
@@ -400,16 +411,24 @@ export function Main() {
   function openBlank(isPrivate: boolean) {
     // Dispatch selects synchronously. Wait for the new tab's toolbar to render before focusing it.
     void newTab({ private: isPrivate }).catch(toastErr);
-    requestAddress({ id: tabs.peek().activeId });
+    const id = tabs.peek().activeId;
+    idleBlank.current = !isPrivate && hostedBar.peek().on ? id : null;
+    requestAddress({ id });
+  }
+  function reusableBlank(t: Tab) {
+    return t.url === "mini://newtab" && !t.private && !t.agent && !t.peek && !t.pinned &&
+      !t.group && !t.parentId && !t.openedBy && !t.forkedFrom && sameIdentity(identityOf(t), newTabIdentity.peek());
   }
   function runCommand(name: string) {
     switch (name) {
       case "browser.newTab": {
         const current = activeTab.peek();
-        if (current?.url === "mini://newtab" && !current.private && !current.agent && !current.peek &&
-            !current.pinned && !current.group && !current.parentId && !current.openedBy && !current.forkedFrom &&
-            sameIdentity(identityOf(current), newTabIdentity.peek())) {
-          requestAddress({ id: current.id });
+        // Only consider this pane's last blank. Switchable tabs exclude closing, snoozed and foreign tabs.
+        let blank = current && reusableBlank(current) ? current : undefined;
+        if (!blank && idleBlank.current) blank = switchableTabs().find(t => t.id === idleBlank.current && reusableBlank(t));
+        if (blank) {
+          if (blank !== current) void activate(blank.id).catch(toastErr);
+          requestAddress({ id: blank.id });
         } else openBlank(false);
         break;
       }

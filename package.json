@@ -5,6 +5,9 @@
   "packageManager": "pnpm@10.28.0",
   "scripts": {
     "build": "node tools/build-js.mjs",
+    "build:mini": "node tools/build.mjs",
+    "build:prune": "node tools/build.mjs --prune",
+    "ci:local": "node tools/ci-local.mjs",
     "build:ui": "pnpm --filter @mini/shell build",
     "build:apps": "pnpm -r --filter \"./apps/**\" --filter \"@mini/sdk...\" build && node tools/pack-apps.mjs",
     "typecheck": "pnpm -r typecheck",

@@ -135,3 +135,27 @@ it("locks the reviewed settings and target while the save is pending, then allow
   expect(put).toHaveBeenCalledTimes(2);
   expect(close).toHaveBeenCalledTimes(1);
 });
+
+it("does not save an organisation-wide edit after changing the target to this project", async () => {
+  const source = data({ ...board, sources: { fields: "org" } });
+  const { put, close } = mount({ ...source, can: { ...source.can, levels: { org: true, workspace: true, project: true } } });
+  const level = [...root.querySelectorAll("select")].find(el => Array.from(el.options).some(option => option.value === "org"));
+  const column = root.querySelector<HTMLInputElement>('[aria-label="Column 1 name"]');
+  if (!level || !column) throw new Error("Missing Board settings controls");
+  expect(level.value).toBe("org");
+  await act(() => { column.value = "Project review"; column.dispatchEvent(new Event("input", { bubbles: true })); });
+  const stale = save();
+  if (!stale || stale.disabled) throw new Error("Missing enabled Save");
+  await act(async () => {
+    level.value = "project";
+    level.dispatchEvent(new Event("change", { bubbles: true }));
+    stale.click();
+  });
+  expect(put).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  await submit();
+  expect(put).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ level: "project", projectId: "proj" }), expect.objectContaining({
+    columns: expect.arrayContaining([expect.objectContaining({ id: "review", name: "Project review" })]),
+  }));
+  expect(close).toHaveBeenCalledTimes(1);
+});

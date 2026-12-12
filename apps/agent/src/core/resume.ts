@@ -371,8 +371,8 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
  * unanswered question leaves the exact interrupted record available for inspection or discard.
  * Older checkpoints have no attempt ID but may have saved model or agent steps past the boundary.
  */
-async function reconcileProvider(p: AgentPlatform, run: Run, signal?: AbortSignal): Promise<Run> {
-  const point = run.resume!;
+async function reconcileProvider(p: AgentPlatform, run: Run & { resume: ResumePoint }, signal?: AbortSignal) {
+  const point = run.resume;
   const observed = run.steps.slice(point.stepIndex).filter(s => s.kind === "model" || s.kind === "agent");
   // An older local agent could already be running before it saved its first report.
   if (!point.providerAttempt && !observed.length && !(run.provider?.startsWith("acp_") && !point.turn)) return run;
@@ -417,8 +417,8 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   }
   const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
   await verifiedResumeSkills(p, run, chatScope(conv, options));
-  const reviewed = await reconcileProvider(p, run, input.signal);
-  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume!, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
+  const reviewed = await reconcileProvider(p, { ...run, resume: run.resume }, input.signal);
+  const next: Run = { ...reviewed, status: "running", reason: undefined, endedAt: undefined, resume: { ...reviewed.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);

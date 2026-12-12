@@ -196,7 +196,7 @@ export async function searchWorkspace(q: string, actions: readonly ActionInfo[],
   /** A search action by id, only when it is read-only: the palette never runs something that changes things just because a person typed. */
   const read = (id: string) => { const a = byId.get(id); return a?.sideEffect === "none" ? a : undefined; };
   const call = async (a: ActionInfo | undefined, input: Record<string, unknown>, map: (out: unknown, q: string, appId: string) => CrossHit[]): Promise<CrossHit[]> => {
-    if (!a || a.sideEffect !== "none") return [];
+    if (a?.sideEffect !== "none") return [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const deadline = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), SEARCH_SOURCE_TIMEOUT_MS); });

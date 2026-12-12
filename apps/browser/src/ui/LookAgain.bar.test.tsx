@@ -288,6 +288,31 @@ describe("opening at the change", () => {
     expect(L.lookingAgain.value).toBeNull();
   });
 
+  it.each([true, false])("keeps a newer navigation when the old suggestion's baseline returns (found: %s)", async found => {
+    await unseenChanges();
+    await visit("t1", OTHER, P("Somewhere"), P("Else"));
+    const store = L.snapshots();
+    const readCurrent = store.read.bind(store);
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const read = vi.spyOn(store, "read").mockImplementationOnce(async (...args) => {
+      await hold;
+      return found ? readCurrent(...args) : undefined;
+    });
+    const g = go("t1", P("Alpha"), P("Delta"), P("Charlie"));
+    const newer = "https://other.example/replacement";
+    try {
+      const pending = R.openAtChange("t1", STORY, g);
+      await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+      setTab("t1", { url: newer });
+      release();
+      await pending;
+      expect(g).not.toHaveBeenCalled();
+      expect(tabOf("t1").url).toBe(newer);
+      expect(L.lookingAgain.value).toBeNull();
+    } finally { release(); read.mockRestore(); }
+  });
+
   it("a navigation that fails rejects and leaves nothing behind", async () => {
     await unseenChanges();
     await visit("t1", OTHER, P("Somewhere"), P("Else"));

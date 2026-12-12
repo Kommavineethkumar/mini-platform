@@ -29,7 +29,7 @@ const sdk = vi.hoisted(() => {
         must(handlers.get(type), "handlers.get(type)").add(cb);
         return () => must(handlers.get(type), "handlers.get(type)").delete(cb);
       },
-      sidebar: { on: (type: string, cb: (e: any) => void) => {
+      sidebar: { on: (type: string, cb: (e: { id: string }) => void) => {
         const set = handlers.get(`sidebar.${type}`) ?? new Set();
         set.add(cb); handlers.set(`sidebar.${type}`, set);
         return () => set.delete(cb);

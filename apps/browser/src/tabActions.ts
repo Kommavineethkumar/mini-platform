@@ -209,8 +209,17 @@ export async function reopenClosed(ids?: readonly string[]): Promise<{ id: strin
   return opened.reverse().map(({ id, entry }) => ({ id, entry }));
 }
 
+// Sidebar closes refresh shared tabs before closeTab can reserve a history slot.
+const sidebarCloses = new Set<Promise<unknown>>();
+export async function trackSidebarClose<T>(command: Promise<T>): Promise<T> {
+  sidebarCloses.add(command);
+  try { return await command; }
+  finally { sidebarCloses.delete(command); }
+}
+
 /** Shift+Cmd+T: open the tab that was closed last (see `reopenClosed`). Null when there is none. */
 export async function reopenClosedTab(): Promise<ClosedTab | null> {
+  if (sidebarCloses.size) await Promise.allSettled(sidebarCloses);
   return (await reopenClosed())[0]?.entry ?? null;
 }
 

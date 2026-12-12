@@ -6,11 +6,12 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mini } from "@mini/sdk";
-import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, eventGroups, runFailure } from "../src/core";
+import { BUILTIN, KEY, KNOWN_EVENTS, type RunRecord, type Routine, eventGroups, runFailure } from "../src/core";
 import { type DeletedRoutine, type RoutineRow, api } from "../src/ui/api";
 import { App, UNDO } from "../src/ui/App";
 import { HeartbeatSheet } from "../src/ui/Heartbeat";
 import { RoutineSheet } from "../src/ui/RoutineSheet";
+import { planSteps } from "../src/barPreview";
 import { EventTrigger } from "../src/ui/parts";
 
 const data = vi.hoisted(() => ({ routines: [] as unknown[], refresh: vi.fn(async () => {}) }));
@@ -421,6 +422,40 @@ it("routes Run now in the routine editor through the scheduler and reports a ski
     expect(onSaved).toHaveBeenCalledTimes(1);
     expect(root.textContent).toContain("Routine saved. It is already running, so no second run was started.");
     expect(root.textContent).not.toContain("2/2 steps done");
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});
+
+it("uses the narrowed recipe-action permission when Run now follows the checkbox in the same frame", async () => {
+  const action = "notes.list.v1";
+  const recipe = { ...must(BUILTIN[0]), inputs: [], actions: [action], steps: [{ action }] };
+  const actions = [{ id: action, appId: "notes", title: "Read notes", sideEffect: "none" as const }];
+  const routine = row("rt_a", "Weekly digest", [], { recipeId: recipe.id });
+  const saved = new Map<string, Routine>();
+  const save = vi.spyOn(api, "saveRoutine").mockImplementation(async (draft) => {
+    saved.set(draft.id, draft);
+    return { id: draft.id, nextAt: null, runs: 0, describe: "Daily 09:00", enabled: true };
+  });
+  const outcomes = vi.fn();
+  const run = vi.spyOn(api, "runNow").mockImplementation(async (id) => {
+    outcomes(planSteps(recipe, must(saved.get(id)).allow, actions).map(step => step.fate));
+    return { started: true };
+  });
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<RoutineSheet recipe={recipe} routine={routine}
+      actions={actions}
+      installed={new Set()} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const sheet = must(root.querySelector('[role="dialog"][aria-label="Routine"]'));
+    const label = [...sheet.querySelectorAll("label")].find(el => el.textContent?.includes("Read notes"));
+    const permission = must(label?.querySelector("input"));
+    expect(permission.checked).toBe(true);
+    await act(async () => { permission.click(); must(byText("Run now", sheet)).click(); });
+    expect(permission.checked).toBe(false);
+    expect(run).toHaveBeenCalledExactlyOnceWith(routine.id);
+    expect(outcomes).toHaveBeenCalledExactlyOnceWith(["notAllowed"]);
+    expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: routine.id, allow: ["-"] }));
   } finally {
     await act(() => render(null, root)); root.remove();
   }

@@ -30,6 +30,11 @@ afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = "
 
 const text = () => document.body.textContent ?? "";
 const button = (label: string | RegExp) => [...document.querySelectorAll("button")].find((b) => (typeof label === "string" ? b.textContent?.trim() === label : label.test(b.textContent ?? "")));
+const needButton = (label: string) => {
+  const el = button(label);
+  if (!el) throw new Error(`Missing button: ${label}`);
+  return el;
+};
 /** The element `sel` finds, failing the test when there is none. */
 const need = <T extends Element = HTMLElement>(sel: string): T => { const e = document.querySelector<T>(sel); if (!e) throw new Error(`nothing matches ${sel}`); return e; };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(() => { (el as HTMLElement).click(); }); };
@@ -218,9 +223,11 @@ describe("Welcome and the opening steps", () => {
     await act(() => render(h(OnboardingPage,{ toast:vi.fn(),navigate:vi.fn(),openApp:vi.fn(),params:{} } as never),root));
     await settle();
     const notes = need<HTMLButtonElement>('[data-app="dev.mini.notes"]');
-    const skip = button("Skip") as HTMLButtonElement;
+    const skip = needButton("Skip");
     await act(() => { skip.click(); notes.click(); });
-    expect(JSON.parse(localStorage.getItem(PROGRESS_KEY) ?? "{}").apps).toEqual([]);
+    const progress = localStorage.getItem(PROGRESS_KEY);
+    if (progress == null) throw new Error("Missing onboarding progress after Skip");
+    expect(JSON.parse(progress).apps).toEqual([]);
     expect(m.install).not.toHaveBeenCalled();
   });
 
@@ -307,10 +314,10 @@ describe("Done: install progress and review fallback", () => {
     await settle(60);
     expect(text()).toContain("Review permissions");
     const allow = need<HTMLInputElement>('[role="dialog"] input[type="checkbox"]');
-    const submit = button("Install and allow") as HTMLButtonElement;
+    const submit = needButton("Install and allow");
     expect(allow.checked).toBe(true);
     await act(() => {
-      if (outcome === "Not now") (button("Not now") as HTMLButtonElement).click();
+      if (outcome === "Not now") needButton("Not now").click();
       else allow.click();
       submit.click();
       if (outcome === "latest choice") submit.click();
@@ -341,7 +348,7 @@ describe("Done: install progress and review fallback", () => {
     expect(confirmed).toHaveBeenCalledTimes(1);
     const before = reads;
     refuse = false;
-    const retry = button("Retry app list") as HTMLButtonElement;
+    const retry = needButton("Retry app list");
     await act(() => { retry.click(); retry.click(); });
     await settle();
     expect(reads).toBe(before+1);

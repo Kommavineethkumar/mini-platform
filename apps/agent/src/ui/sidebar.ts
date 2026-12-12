@@ -50,15 +50,19 @@ export function chatEntries(convs: readonly ConversationSummary[], openId?: stri
       ...(original && original !== c.id && rows.has(original) ? { from: [{ rel: "forked" as const, id: original }] } : {}),
     });
     if ((going || interrupted) && c.lastRunId) {
+      const candidate = runs?.[c.lastRunId];
+      const run = candidate?.conversationId === c.id ? candidate : undefined;
+      const paused = run && live(run.status) && run.paused;
+      const liveTitle = paused ? (run.takenOver ? "Taken over" : "Paused") : liveRowTitle(run);
       out.push({
         id: `run:${c.lastRunId}`,
         kind: "run",
-        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveRowTitle(runs?.[c.lastRunId]),
+        title: interrupted ? "Interrupted" : c.lastStatus === "waiting" ? "Needs your approval" : liveTitle,
         // A flat list (Tabs, sorted by recency or weight) does not nest the row under its chat: name the chat it belongs to.
         subtitle: c.title || "New chat",
         parentId: c.id,
         lastActiveAt: c.updatedAt,
-        state: { agent: going, loading: going && c.lastStatus !== "waiting", ...(interrupted ? { unread: true } : {}) },
+        state: { agent: going, loading: going && c.lastStatus !== "waiting" && !paused, ...(interrupted ? { unread: true } : {}) },
         actions: interrupted ? [{ id: "resume", label: "Resume" }, { id: "discard", label: "Discard", destructive: true }] : [{ id: "stop", label: "Stop run", destructive: true }],
       });
     }

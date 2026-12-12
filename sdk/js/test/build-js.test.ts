@@ -196,7 +196,48 @@ it("produces identical clean and warm packages after deleting a static asset", a
 });
 
 describe("build-js incremental orchestration", () => {
-  it("skips all builds and packing on warm no-op, leaving outputs untouched", () => {
+  it("repacks only Agent when either imported automation fixture changes", async () => {
+    const root = realpathSync(mk());
+    const assets = join(root, "assets/automation");
+    const contracts = join(assets, "shared-action-fixture-contracts.json");
+    const records = join(assets, "shared-action-fixture-records.json");
+    writeJson(contracts, { id: "contract-v1" });
+    writeJson(records, { id: "record-v1" });
+    for (const file of [contracts, records]) utimesSync(file, OLD_TIME, OLD_TIME);
+    for (const name of ["agent", "other"]) {
+      const dir = join(root, "apps", name);
+      writeJson(join(dir, "package.json"), { name, type: "module", scripts: { build: "vite build" } });
+      writeJson(join(dir, "manifest.json"), makeManifest(`dev.test.${name}`, { entry: { worker: "worker.js" } }));
+      writeFileSync(join(dir, "icon.svg"), "<svg/>");
+      mkdirSync(join(dir, "src"));
+      writeFileSync(join(dir, "src/worker.ts"), name === "agent" ? `
+        import contracts from "../../../assets/automation/shared-action-fixture-contracts.json";
+        import records from "../../../assets/automation/shared-action-fixture-records.json";
+        export default { contracts, records };
+      ` : "export default {};");
+    }
+    const run = () => buildJs({
+      root, quiet: true, runCheckCase: () => {},
+      runBuild: async (_root: string, selected: { dir: string }[]) => {
+        for (const { dir } of selected) {
+          await build({ ...defineMiniApp({ root: dir, headless: true }), configFile: false, logLevel: "silent" });
+        }
+      },
+    });
+    await run();
+    writeJson(join(assets, "unrelated.json"), {});
+    expect((await run()).skippedAll).toBe(true);
+    for (const [file, id] of [[contracts, "contract-v2"], [records, "record-v2"]] as const) {
+      writeJson(file, { id });
+      utimesSync(file, OLD_TIME, OLD_TIME);
+      await expect(run()).resolves.toMatchObject({ rebuilt: ["apps/agent"], packed: ["agent"] });
+      const pkg = unzipSync(readFileSync(join(root, "packages/dev.test.agent.minipkg")));
+      expect(new TextDecoder().decode(pkg["worker.js"])).toContain(id);
+    }
+    expect((await run()).skippedAll).toBe(true);
+  });
+
+  it("skips all builds and packing on warm no-op, leaving outputs untouched", async () => {
     const root = makeWorkspace();
     let checkCaseRuns = 0;
     const calls: string[][] = [];
@@ -209,7 +250,7 @@ describe("build-js incremental orchestration", () => {
         ...opts,
       });
 
-    const first = run();
+    const first = await run();
     expect(checkCaseRuns).toBe(1);
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
     expect(first.packed.sort()).toEqual(["notes", "remote"]);
@@ -220,7 +261,7 @@ describe("build-js incremental orchestration", () => {
     for (const f of [shellOut, notesPkg, cat]) utimesSync(f, OLD_TIME, OLD_TIME);
 
     calls.length = 0;
-    const second = run();
+    const second = await run();
     expect(checkCaseRuns).toBe(2); // check-case always runs
     expect(calls).toEqual([]);
     expect(second.skippedAll).toBe(true);
@@ -229,87 +270,87 @@ describe("build-js incremental orchestration", () => {
     expect(statSync(cat).mtimeMs).toBe(OLD_TIME.getTime());
   });
 
-  it("prunes old IDs and removed apps without repacking unchanged apps", () => {
+  it("prunes old IDs and removed apps without repacking unchanged apps", async () => {
     const warm = makeWorkspace();
     const cold = makeWorkspace();
     const run = (root: string) => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, []) });
     const notes = join(warm, "apps/notes");
     const packages = join(warm, "packages");
     const remote = join(packages, "dev.test.remote.minipkg");
-    run(warm);
+    await run(warm);
     utimesSync(remote, OLD_TIME, OLD_TIME);
 
     writeJson(join(notes, "manifest.json"), makeManifest("dev.test.renamed"));
-    expect(run(warm).packed).toEqual(["notes"]);
+    expect((await run(warm)).packed).toEqual(["notes"]);
     expect(existsSync(join(packages, "dev.test.notes.minipkg"))).toBe(false);
     expect(existsSync(join(packages, "dev.test.renamed.minipkg"))).toBe(true);
 
     // A removed app may leave its ignored dist directory in a warm checkout.
     rmSync(join(notes, "package.json"));
-    expect(run(warm)).toMatchObject({ packed: [], rebuilt: [], skippedAll: false });
+    await expect(run(warm)).resolves.toMatchObject({ packed: [], rebuilt: [], skippedAll: false });
     expect(existsSync(join(notes, "dist/manifest.json"))).toBe(true);
     expect(existsSync(join(packages, "dev.test.renamed.minipkg"))).toBe(false);
     expect(statSync(remote).mtimeMs).toBe(OLD_TIME.getTime());
-    expect(run(warm).skippedAll).toBe(true);
+    expect((await run(warm)).skippedAll).toBe(true);
 
     rmSync(join(cold, "apps/notes"), { recursive: true });
-    run(cold);
+    await run(cold);
     expect(readFileSync(join(packages, "catalog.json"))).toEqual(readFileSync(join(cold, "packages/catalog.json")));
   });
 
-  it("rebuilds and repacks only the edited app, and invalidates cross-package importers", () => {
+  it("rebuilds and repacks only the edited app, and invalidates cross-package importers", async () => {
     const root = makeWorkspace();
     const calls: string[][] = [];
     const run = () => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
-    run();
+    await run();
 
     // Edit apps/notes -> only apps/notes rebuilds and repacks.
     calls.length = 0;
     writeFileSync(join(root, "apps/notes/src/protocol.ts"), 'export const proto = "notes-v2";\n');
-    const rNotes = run();
+    const rNotes = await run();
     expect(calls).toEqual([["apps/notes"]]);
     expect(rNotes.packed).toEqual(["notes"]);
 
     // Edit apps/remote -> apps/remote AND ui/shell (cross-package relative import) rebuild together in the leaf wave; apps/notes stays cached.
     calls.length = 0;
     writeFileSync(join(root, "apps/remote/src/protocol.ts"), 'export const proto = "remote-v2";\n');
-    const rRemote = run();
+    const rRemote = await run();
     expect(calls).toEqual([["ui/shell", "apps/remote"]]);
     expect(rRemote.packed).toEqual(["remote"]);
     expect(readFileSync(join(root, "ui/shell/dist/index.html"), "utf8")).toContain("remote-v2");
   });
 
-  it("invalidates dependents on shared workspace dep or root config edits, and recovers from missing outputs", () => {
+  it("invalidates dependents on shared workspace dep or root config edits, and recovers from missing outputs", async () => {
     const root = makeWorkspace();
     const calls: string[][] = [];
     const run = (opts: Record<string, unknown> = {}) =>
       buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls), ...opts });
-    run();
+    await run();
 
     // Edit ui/kit -> ui/kit (prereq wave), then ui/shell + apps/notes + apps/remote (leaf wave); sdk/js and sdk/types stay cached.
     calls.length = 0;
     writeFileSync(join(root, "ui/kit/src/index.ts"), "export const kit = 2;\n");
-    run();
+    await run();
     expect(calls).toEqual([["ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
 
     // Delete one .minipkg -> repacks only that app without rebuilding Vite dist/.
     calls.length = 0;
     rmSync(join(root, "packages/dev.test.notes.minipkg"));
-    const rMissingPkg = run();
+    const rMissingPkg = await run();
     expect(calls).toEqual([]);
     expect(rMissingPkg.packed).toEqual(["notes"]);
 
     // Delete ui/shell/dist -> rebuilds only ui/shell, skips apps and pack.
     calls.length = 0;
     rmSync(join(root, "ui/shell/dist"), { recursive: true, force: true });
-    const rMissingShell = run();
+    const rMissingShell = await run();
     expect(calls).toEqual([["ui/shell"]]);
     expect(rMissingShell.packed).toEqual([]);
 
     // Delete catalog.json -> rebuilds catalog without rebuilding or re-zipping apps.
     calls.length = 0;
     rmSync(join(root, "packages/catalog.json"));
-    const rMissingCat = run();
+    const rMissingCat = await run();
     expect(calls).toEqual([]);
     expect(rMissingCat.packed).toEqual([]);
     expect(JSON.parse(readFileSync(join(root, "packages/catalog.json"), "utf8")).map((e: { packageId: string }) => e.packageId)).toEqual([
@@ -320,68 +361,68 @@ describe("build-js incremental orchestration", () => {
     // Edit apps/notes/listing/listing.json -> repacks notes without rebuilding Vite dist/.
     calls.length = 0;
     writeJson(join(root, "apps/notes/listing/listing.json"), { summary: "Updated summary", keywords: ["notes"] });
-    const rListing = run();
+    const rListing = await run();
     expect(calls).toEqual([]);
     expect(rListing.packed).toEqual(["notes"]);
 
     // Edit tsconfig.base.json -> invalidates all packages.
     calls.length = 0;
     writeJson(join(root, "tsconfig.base.json"), { compilerOptions: { strict: true, target: "ES2023" } });
-    run();
+    await run();
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
 
     // Corrupt cache -> recovers cleanly.
     calls.length = 0;
     writeFileSync(join(root, "node_modules/.cache/mini-build.json"), "{broken json");
-    run();
+    await run();
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
   });
 
-  it("invalidates warm output when Vite build environment changes", () => {
+  it("invalidates warm output when Vite build environment changes", async () => {
     const root = makeWorkspace();
     const calls: string[][] = [];
     const run = () => buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     vi.stubEnv("VITE_MINI_RELEASE_REPO", "example/first");
-    run();
+    await run();
     calls.length = 0;
-    expect(run().skippedAll).toBe(true);
+    expect((await run()).skippedAll).toBe(true);
     vi.stubEnv("VITE_MINI_RELEASE_REPO", "example/second");
-    run();
+    await run();
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
-    expect(run().skippedAll).toBe(true);
+    expect((await run()).skippedAll).toBe(true);
   });
 
-  it("removes a retired package left by an older checkout and keeps it out of the catalog", () => {
+  it("removes a retired package left by an older checkout and keeps it out of the catalog", async () => {
     const root = makeWorkspace();
     mkdirSync(join(root, "packages"), { recursive: true });
     const staleRetired = join(root, "packages/dev.mini.voice-island.minipkg");
     writeFileSync(staleRetired, "stale");
 
     const calls: string[][] = [];
-    const res = buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
+    const res = await buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     expect(res.packed.sort()).toEqual(["notes", "remote"]);
     expect(existsSync(staleRetired)).toBe(false);
     const catalog = JSON.parse(readFileSync(join(root, "packages/catalog.json"), "utf8"));
     expect(catalog.map((c: { packageId: string }) => c.packageId)).not.toContain("dev.mini.voice-island");
   });
 
-  it("does not cache failed builds and supports --force rebuilds", () => {
+  it("does not cache failed builds and supports --force rebuilds", async () => {
     const root = makeWorkspace();
     const calls: string[][] = [];
     const failOn = new Set(["apps/notes"]);
-    expect(() =>
+    await expect(
       buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls, failOn) }),
-    ).toThrow(/simulated build failure/);
+    ).rejects.toThrow(/simulated build failure/);
 
     // Wave 1 (prereqs) succeeded and was cached; Wave 2 (leaves) failed and must retry.
     calls.length = 0;
-    const retry = buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
+    const retry = await buildJs({ root, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     expect(calls).toEqual([["ui/shell", "apps/notes", "apps/remote"]]);
     expect(retry.packed.sort()).toEqual(["notes", "remote"]);
 
     // Force rebuild ignores cache.
     calls.length = 0;
-    buildJs({ root, force: true, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
+    await buildJs({ root, force: true, quiet: true, runCheckCase: () => {}, runBuild: makeStubBuilder(root, calls) });
     expect(calls).toEqual([["sdk/js", "sdk/types", "ui/kit"], ["ui/shell", "apps/notes", "apps/remote"]]);
   });
 });

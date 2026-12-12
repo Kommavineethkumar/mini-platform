@@ -16,6 +16,7 @@
 // "Vouched by you" record in the Trust ledger, never a yes. Pure, no I/O.
 import { normalizeStain, type StainFlag, type StainMatch, type StainSource } from "./stain";
 import { amountOf, amountWashKey, amountsIn, canonNumber, sameAmount } from "./stain-amount";
+import { CLIPBOARD_VIA } from "./stain-carry";
 import type { Run } from "./types";
 
 /**
@@ -380,8 +381,12 @@ function entryFor(rec: WashRecord | undefined, key: string, stepId: string): Was
   return undefined;
 }
 
-/** Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts). */
-export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string => (m.via ? `From ${m.origin}, by way of ${m.via}` : `From ${m.origin}`);
+/**
+ * Where a value came from, in words: its page's site, and the app it came back through when it did (./stain-carry.ts), or
+ * "the clipboard" for a value pasted with the private clipboard flavour (./stain-clipboard.ts).
+ */
+export const fromWords = (m: Pick<StainMatch, "origin" | "via">): string =>
+  m.via ? `From ${m.origin}, by way of ${m.via === CLIPBOARD_VIA ? "the clipboard" : m.via}` : `From ${m.origin}`;
 
 /** What the card says about each stained value of a step, given the run's presses and what the person trusts. */
 export function viewStain(flag: StainFlag, rec: WashRecord | undefined, known: KnownRecipients, stepId: string): StainView {

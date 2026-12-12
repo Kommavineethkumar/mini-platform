@@ -9384,6 +9384,7 @@
         "windows"
       ],
       "usedBy": [
+        "apps/remote",
         "apps/terminal"
       ],
       "source": "npm",
