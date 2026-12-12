@@ -29,7 +29,7 @@ describe("runFamily", () => {
     const [n, ...rest] = runFamily(view([root, sub]), root, NOW);
     expect(rest).toEqual([]);
     expect(n).toMatchObject({ id: "st", kind: "sub-task", name: "Researcher", role: "researcher", task: "Look into the logs", model: "deep", state: "done", runId: "sub", steps: 2, tokens: 1000, preview: "Found the cause.", depth: 1, children: [] });
-    expect(n!.botId).toBeUndefined();
+    expect(n?.botId).toBeUndefined();
   });
 
   it("names a delegate to a bot by the bot, never by its raw role", () => {
@@ -39,8 +39,8 @@ describe("runFamily", () => {
     expect(b).toMatchObject({ name: "Scout", botId: "conv_9", kind: "hand-off" });
     // A bot this view does not list is still not named by its id.
     const [c] = runFamily(view([root]), root, NOW);
-    expect(c!.name).toBe("Sub-agent");
-    expect(c!.botId).toBe("conv_9");
+    expect(c?.name).toBe("Sub-agent");
+    expect(c?.botId).toBe("conv_9");
   });
 
   it("reads a fan-out: one piece per child, each in its own state, with what it is doing or what it reported", () => {
@@ -84,7 +84,7 @@ describe("runFamily", () => {
     const root = run("r", { steps: [tool("st", { virtual: "delegate", subRunId: "sub", subRole: "worker" } as Partial<Step>)] });
     const tree = runFamily(view([root, sub, grand]), root, NOW);
     expect(tree).toHaveLength(1);
-    expect(tree[0]!.children.map((n) => [n.id, n.name, n.task, n.depth])).toEqual([["inner", "Explore", "Read the config", 2]]);
+    expect(tree[0]?.children.map((n) => [n.id, n.name, n.task, n.depth])).toEqual([["inner", "Explore", "Read the config", 2]]);
     expect(flatFamily(tree).map((n) => n.id)).toEqual(["st", "inner"]);
     expect(familyUnloaded(view([root, sub]), runFamily(view([root, sub]), root, NOW))).toEqual(["g"]);
   });
@@ -145,7 +145,7 @@ describe("counts, order and time", () => {
   it("puts going pieces first, a parent counting as going while anything under it is, and keeps the rest in order", () => {
     const sorted = sortFamily(tree);
     expect(sorted.map((n) => n.id)).toEqual(["b", "c", "a", "d", "e"]);
-    expect(sorted[0]!.children.map((n) => n.id)).toEqual(["b1", "b2"]);
+    expect(sorted[0]?.children.map((n) => n.id)).toEqual(["b1", "b2"]);
     expect(tree.map((n) => n.id)).toEqual(["a", "b", "c", "d", "e"]); // the input is left alone
   });
 

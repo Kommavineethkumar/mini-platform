@@ -1,5 +1,12 @@
 /* Sub-agents: their faces, the Agents list and the strip above the composer. Colours and type come from the kit tokens. */
 
+/* Faces overlapped in a stack: each ringed in the ground so they read apart. (Before the tile rules: a bot in a stack stays round.) */
+.ag-face-stack { display: inline-flex; align-items: center; flex: none; }
+.ag-face-stack > * + * { margin-left: calc(var(--sp-1) * -1); }
+.ag-face-stack > :is(.ag-face, .mini-bot) { box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); border-radius: var(--r-sm); }
+.ag-face-stack > .mini-bot { border-radius: var(--r-round); }
+.ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
+
 /* A sub-agent's face: the kit's avatar squared off into a tile, with the role's mark on top. */
 .ag-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
 .ag-face .mini-bot, .ag-face .mini-bot-art { border-radius: var(--r-sm); }
@@ -10,11 +17,6 @@
 .ag-face-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--bot-ground, var(--ground-solid)); pointer-events: none; }
 .ag-face:has(.mini-bot[data-state="paused"]) .ag-face-mark { opacity: .7; }
 
-.ag-face-stack { display: inline-flex; align-items: center; flex: none; }
-.ag-face-stack > * + * { margin-left: calc(var(--sp-1) * -1); }
-.ag-face-stack > :is(.ag-face, .mini-bot) { box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); border-radius: var(--r-sm); }
-.ag-face-stack > .mini-bot { border-radius: var(--r-round); }
-.ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
 
 /* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
 .ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }

@@ -881,7 +881,7 @@ export function ChildJobCards({ run, c }: { run?: Run; c: Controller }) {
     const state = JOB_STATE[job.state] ?? "stopped";
     const task = own?.title?.trim() || own?.prompt?.trim();
     return (
-      <div class="sub-card" key={job.id} role="group" aria-label={`Background helper: ${task ?? AGENT_STATE_WORD[state]}`} data-going={state === "running" ? "" : undefined}>
+      <div class="sub-card" key={job.id} data-going={state === "running" ? "" : undefined}>
         <div class="sub-head">
           <AgentFace s={s as UiState} id={job.id} kind="helper" state={state} />
           <b class="sub-name">Background helper</b>

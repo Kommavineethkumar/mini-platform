@@ -26,6 +26,7 @@ export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; 
   };
   return (
     <div class="ag-strip-wrap">
+      {/* biome-ignore lint/a11y/useSemanticElements: a named row of presses beside the composer, not a form; a fieldset brings a form's box and disabled semantics */}
       <div class="ag-strip" role="group" aria-label="Sub-agents of this run" data-going={going.length ? "" : undefined}>
         <button type="button" class="ag-strip-open" aria-label={`Sub-agents: ${line}. Show all agents`} onClick={() => open()}>
           <AgentFaceStack s={s} agents={all} />

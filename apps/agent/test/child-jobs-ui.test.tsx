@@ -22,7 +22,7 @@ it("shows persisted async states and cancels the selected child run", async () =
     // Each helper is named and its state said in a word; the raw job id and state are not shown.
     const cards = [...root.querySelectorAll(".sub-card")];
     expect(cards.map((el) => el.querySelector(".sub-name")?.textContent)).toEqual(["Background helper", "Background helper"]);
-    expect(cards[0]!.textContent).toContain("Working"); expect(cards[1]!.textContent).toContain("Done");
+    expect(cards.map((el) => /Working|Done/.exec(el.textContent ?? "")?.[0])).toEqual(["Working", "Done"]);
     expect(cards.every((el) => el.querySelector(".ag-face"))).toBe(true);
     expect(root.textContent).not.toContain("child-a");
     const cancel = [...root.querySelectorAll("button")].filter((b) => b.textContent === "Cancel child");

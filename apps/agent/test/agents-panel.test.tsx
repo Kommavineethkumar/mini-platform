@@ -52,6 +52,13 @@ afterEach(async () => {
 
 const settle = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 const one = (sel: string, within: ParentNode = root) => within.querySelector<HTMLElement>(sel);
+/** A value the test relies on being there; it fails by name when it is not. */
+function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`Missing: ${what}`);
+  return value;
+}
+const the = (sel: string, within: ParentNode = root) => must(one(sel, within), sel);
+const nth = <T,>(list: readonly T[], i: number) => must(list[i], `item ${i}`);
 const all = (sel: string, within: ParentNode = root) => [...within.querySelectorAll<HTMLElement>(sel)];
 const text = (sel: string, within: ParentNode = root) => all(sel, within).map((el) => el.textContent?.trim() ?? "");
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); await Promise.resolve(); }); };
@@ -97,7 +104,7 @@ async function setup(o: { root?: Partial<Run>; empty?: boolean } = {}) {
   await c.store.saveRun(run("sub_exp", "sub_conv2", { parentRunId: "sub_res", parentStepId: "st_exp", rootConversationId: scout, title: "Find the config", model: "fast", startedAt: 1000, endedAt: 8000, segments: [{ type: "text", text: "It is in config/app.toml." }] }));
   await c.store.saveRun(run("sub_bot", relay, { status: "error", error: "Relay could not be reached", parentRunId: "r1", parentStepId: "st_bot", rootConversationId: scout, title: "Ask Relay about the outage" }));
   await c.store.saveRun(run("sub_job", "job_conv", { title: "Index the repo", parentRunId: "r1" }));
-  await act(async () => { await c.loadRun("r1"); c.set({ conv: { ...c.state.conv!, lastRunId: "r1" } }); });
+  await act(async () => { await c.loadRun("r1"); c.set({ conv: { ...must(c.state.conv), lastRunId: "r1" } }); });
   return { c, scout, relay, opened, steps };
 }
 
@@ -127,26 +134,26 @@ describe("the Agents list", () => {
     expect(one(".ag-agents-sum")?.textContent).toBe("1 working · 2 done · 1 failed");
     const rows = all(".ag-agent-row");
     expect(rows.map((r) => r.getAttribute("data-state"))).toEqual(["running", "done", "failed", "done"]);
-    expect(rows[0]!.hasAttribute("data-going")).toBe(true);
-    expect(rows[1]!.hasAttribute("data-going")).toBe(false);
+    expect(nth(rows, 0).hasAttribute("data-going")).toBe(true);
+    expect(nth(rows, 1).hasAttribute("data-going")).toBe(false);
     // Each row is a real button with a face: a tile for a role or a helper, the bot's own round face for a bot.
     expect(rows.every((r) => r.querySelector("button.ag-agent-open"))).toBe(true);
-    expect(rows[0]!.querySelector(".ag-face .mini-bot")).not.toBeNull();
-    expect(rows[3]!.querySelector('.ag-face[data-kind="helper"]')).not.toBeNull();
+    expect(nth(rows, 0).querySelector(".ag-face .mini-bot")).not.toBeNull();
+    expect(nth(rows, 3).querySelector('.ag-face[data-kind="helper"]')).not.toBeNull();
     // The second line: the model, then what it is doing, why it failed, or the task.
-    expect(rows[0]!.querySelector(".ag-agent-l2")!.textContent).toBe("deep · Find the config");
-    expect(rows[1]!.querySelector(".ag-agent-l2")!.textContent).toBe("fast · Find the config");
-    expect(rows[2]!.querySelector(".ag-agent-l2")!.textContent).toBe("Relay could not be reached");
-    expect(rows[3]!.querySelector(".ag-agent-l2")!.textContent).toBe("Index the repo");
+    expect(the(".ag-agent-l2", nth(rows, 0)).textContent).toBe("deep · Find the config");
+    expect(the(".ag-agent-l2", nth(rows, 1)).textContent).toBe("fast · Find the config");
+    expect(the(".ag-agent-l2", nth(rows, 2)).textContent).toBe("Relay could not be reached");
+    expect(the(".ag-agent-l2", nth(rows, 3)).textContent).toBe("Index the repo");
     // A going piece ticks; one that ended says how long it took.
-    expect(rows[0]!.querySelector(".ag-agent-time")!.textContent).toMatch(/^4\ds$/);
-    expect(rows[1]!.querySelector(".ag-agent-time")!.textContent).toBe("7s");
+    expect(the(".ag-agent-time", nth(rows, 0)).textContent).toMatch(/^4\ds$/);
+    expect(the(".ag-agent-time", nth(rows, 1)).textContent).toBe("7s");
   });
 
   it("draws a delegate to a bot with that bot's face and name, never its raw role", async () => {
     const { c, relay } = await setup();
     await panel(c);
-    const bot = row("Relay")!.closest(".ag-agent-row")!;
+    const bot = must(must(row("Relay")).closest(".ag-agent-row"));
     expect(bot.querySelector(".mini-bot")).not.toBeNull();
     expect(bot.querySelector(".ag-face")).toBeNull(); // a bot is round, not a tile
     expect(root.textContent).not.toContain("bot:");
@@ -169,27 +176,27 @@ describe("the Agents list", () => {
     await panel(c);
     await click(row("Researcher"));
     expect(all(".ag-agents-head")).toHaveLength(0);
-    const detail = one(".ag-agent-detail")!;
+    const detail = the(".ag-agent-detail");
     expect(detail.getAttribute("aria-label")).toBe("Sub-agent: Researcher");
-    expect(one(".ag-agent-who .ag-agent-name", detail)!.textContent).toBe("Researcher");
+    expect(the(".ag-agent-who .ag-agent-name", detail).textContent).toBe("Researcher");
     expect(one('.ag-agent-who .ag-face[data-size="lg"]', detail)).not.toBeNull();
-    expect(one(".ag-agent-task", detail)!.textContent).toBe("Look into the logs");
-    const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
+    expect(the(".ag-agent-task", detail).textContent).toBe("Look into the logs");
+    const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
     expect(facts).toMatchObject({ Status: "Working", Steps: "2", Model: "deep" });
     expect(facts["Running for"]).toMatch(/^4\ds$/);
     // Its steps as the run view shows them, and its reply as formatted text.
     expect(text(".ag-agent-steps button.step .t", detail)).toEqual(["Read server.log · 812 lines", "Find the config"]);
-    expect(one(".ag-agent-reply strong", detail)!.textContent).toBe("timeouts");
+    expect(the(".ag-agent-reply strong", detail).textContent).toBe("timeouts");
     // What it started is listed and opens in turn, with the way back up.
     expect(text('section[aria-label="Sub-agents it started"] .ag-agent-name', detail)).toEqual(["Explore"]);
     expect(document.activeElement?.textContent).toBe("Back to all agents");
     await click(all('section[aria-label="Sub-agents it started"] button.ag-agent-open')[0]);
-    expect(one(".ag-agent-detail")!.getAttribute("aria-label")).toBe("Sub-agent: Explore");
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Explore");
     expect(text(".ag-agent-crumbs button")).toEqual(["Researcher"]);
-    expect(one('.ag-agent-crumbs [aria-current="page"]')!.textContent).toBe("Explore");
-    expect(one(".ag-agent-reply")!.textContent).toContain("It is in config/app.toml.");
+    expect(the('.ag-agent-crumbs [aria-current="page"]').textContent).toBe("Explore");
+    expect(the(".ag-agent-reply").textContent).toContain("It is in config/app.toml.");
     await click(one(".ag-agent-crumbs button"));
-    expect(one(".ag-agent-detail")!.getAttribute("aria-label")).toBe("Sub-agent: Researcher");
+    expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Researcher");
   });
 
   it("goes back with the button or Escape, and puts focus on the row that was opened", async () => {
@@ -197,12 +204,12 @@ describe("the Agents list", () => {
     await panel(c);
     await click(row("Relay"));
     expect(one(".ag-agent-detail")).not.toBeNull();
-    expect(one('.ag-agent-note[data-tone="danger"]')!.textContent).toBe("Relay could not be reached");
+    expect(the('.ag-agent-note[data-tone="danger"]').textContent).toBe("Relay could not be reached");
     await click(all("button").find((b) => b.textContent === "Back to all agents"));
     expect(one(".ag-agent-detail")).toBeNull();
     expect(document.activeElement).toBe(row("Relay"));
     await click(row("Background helper"));
-    await act(async () => { one(".ag-agent-detail")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    await act(async () => { the(".ag-agent-detail").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(one(".ag-agent-detail")).toBeNull();
     expect(document.activeElement).toBe(row("Background helper"));
   });
@@ -216,7 +223,7 @@ describe("the inspector's Agents tab", () => {
     await act(() => render(<Host />, root));
     await settle();
     expect(text('[role="tab"]').slice(0, 3)).toEqual(["Run", "Agents · 1", "Plan"]);
-    expect(one('[role="tab"][aria-selected="true"]')!.textContent).toBe("Agents · 1");
+    expect(the('[role="tab"][aria-selected="true"]').textContent).toBe("Agents · 1");
     expect(text(".ag-inspector-body .ag-agents-list > li > .ag-agent-row .ag-agent-name")).toContain("Relay");
     // The Run tab no longer lists helpers as raw job ids.
     await act(async () => { c.toggleInspector(true, "run"); });
@@ -249,14 +256,14 @@ describe("the strip above the composer", () => {
   it("shows the faces and the count, and a chip for each sub-agent that is going", async () => {
     const { c } = await setup();
     await strip(c);
-    const el = one(".ag-strip")!;
+    const el = the(".ag-strip");
     expect(el.getAttribute("role")).toBe("group");
     expect(el.getAttribute("aria-label")).toBe("Sub-agents of this run");
-    expect(one(".ag-strip-line")!.textContent).toBe("1 working · 2 done · 1 failed");
+    expect(the(".ag-strip-line").textContent).toBe("1 working · 2 done · 1 failed");
     expect(one(".ag-strip-open .ag-face-stack")).not.toBeNull();
     expect(text(".ag-strip-chip .ag-strip-name")).toEqual(["Researcher"]);
-    expect(one(".ag-strip-chip .ag-strip-time")!.textContent).toMatch(/^4\ds$/);
-    expect(one(".ag-strip-chip")!.getAttribute("aria-label")).toMatch(/^Researcher: working, 4\ds\. Open it$/);
+    expect(the(".ag-strip-chip .ag-strip-time").textContent).toMatch(/^4\ds$/);
+    expect(the(".ag-strip-chip").getAttribute("aria-label")).toMatch(/^Researcher: working, 4\ds\. Open it$/);
   });
 
   it("has no chips once everything ended", async () => {
@@ -264,7 +271,7 @@ describe("the strip above the composer", () => {
     await strip(c);
     expect(one(".ag-strip")).not.toBeNull();
     expect(all(".ag-strip-chip")).toHaveLength(0);
-    expect(one(".ag-strip-line")!.textContent).not.toContain("working");
+    expect(the(".ag-strip-line").textContent).not.toContain("working");
   });
 
   it("opens the inspector on the Agents tab, and a chip opens that sub-agent there", async () => {
@@ -305,11 +312,11 @@ describe("the transcript cards", () => {
   it("a delegate to a bot shows that bot's face and name, never a raw bot role", async () => {
     const { c, relay, steps } = await setup();
     await act(async () => { await c.loadRun("sub_bot"); });
-    await act(() => render(<SubagentCard step={steps[1]!} sub={c.state.runs.sub_bot} c={c} />, root));
-    const card = one(".sub-card")!;
+    await act(() => render(<SubagentCard step={nth(steps, 1)} sub={c.state.runs.sub_bot} c={c} />, root));
+    const card = the(".sub-card");
     expect(card.querySelector(".mini-bot")).not.toBeNull();
     expect(card.querySelector(".ag-face")).toBeNull();
-    expect(card.querySelector(".sub-name")!.textContent).toBe("Relay");
+    expect(the(".sub-name", card).textContent).toBe("Relay");
     expect(card.textContent).not.toContain("bot:");
     expect(card.textContent).not.toContain(relay);
   });
@@ -318,10 +325,10 @@ describe("the transcript cards", () => {
     const { c, steps } = await setup();
     await act(async () => { await c.loadRun("sub_res"); });
     const seen: [string, string][] = [];
-    await act(() => render(<AgentViewContext.Provider value={(runId, id) => { seen.push([runId, id]); }}><SubagentCard step={steps[0]!} sub={c.state.runs.sub_res} c={c} /></AgentViewContext.Provider>, root));
-    const card = one(".sub-card")!;
+    await act(() => render(<AgentViewContext.Provider value={(runId, id) => { seen.push([runId, id]); }}><SubagentCard step={nth(steps, 0)} sub={c.state.runs.sub_res} c={c} /></AgentViewContext.Provider>, root));
+    const card = the(".sub-card");
     expect(card.querySelector(".ag-face .mini-bot")).not.toBeNull();
-    expect(card.querySelector(".sub-name")!.textContent).toBe("Researcher");
+    expect(the(".sub-name", card).textContent).toBe("Researcher");
     expect(card.hasAttribute("data-going")).toBe(true);
     expect(text("button", card)).toEqual(expect.arrayContaining(["Cancel child", "View", "Open trace"]));
     await click(byLabel("View Researcher in the agents list", card));
@@ -330,7 +337,7 @@ describe("the transcript cards", () => {
 
   it("offers no View where there is no Agents list beside the card", async () => {
     const { c, steps } = await setup();
-    await act(() => render(<SubagentCard step={steps[0]!} c={c} />, root));
+    await act(() => render(<SubagentCard step={nth(steps, 0)} c={c} />, root));
     expect(text(".sub-card button")).not.toContain("View");
     expect(text(".sub-card button")).toContain("Open trace");
   });
@@ -341,18 +348,18 @@ describe("the transcript cards", () => {
       { id: "k1", subRunId: "sub_k1", task: "Look up A", role: "explore", status: "done", summary: "A is fine.", startedAt: 1000, endedAt: 3500 },
       { id: "k2", subRunId: "sub_k2", task: "Ask Relay", role: `bot:${relay}`, status: "running", startedAt: Date.now() },
     ] } as Partial<Step>);
-    await c.store.saveRun(run("r2", c.state.conv!.id, { steps: [fan] }));
+    await c.store.saveRun(run("r2", must(c.state.conv).id, { steps: [fan] }));
     await act(async () => { await c.loadRun("r2"); });
     const seen: [string, string][] = [];
     await act(() => render(<AgentViewContext.Provider value={(runId, id) => { seen.push([runId, id]); }}><StepRow step={fan} c={c} /></AgentViewContext.Provider>, root));
     const kids = all(".fan-child");
-    expect(kids.map((k) => k.querySelector(".fan-name")!.textContent)).toEqual(["Explore", "Relay"]);
+    expect(kids.map((k) => the(".fan-name", k).textContent)).toEqual(["Explore", "Relay"]);
     expect(kids.map((k) => k.getAttribute("aria-label"))).toEqual(["Explore: Look up A", "Relay: Ask Relay"]);
-    expect(kids[0]!.querySelector(".ag-face")).not.toBeNull();
-    expect(kids[1]!.querySelector(".mini-bot")).not.toBeNull();
-    expect(kids[1]!.querySelector(".ag-face")).toBeNull();
-    expect(one(".fan-card")!.textContent).not.toContain("bot:");
-    await click(byLabel("View Relay in the agents list", kids[1]!));
+    expect(nth(kids, 0).querySelector(".ag-face")).not.toBeNull();
+    expect(nth(kids, 1).querySelector(".mini-bot")).not.toBeNull();
+    expect(nth(kids, 1).querySelector(".ag-face")).toBeNull();
+    expect(the(".fan-card").textContent).not.toContain("bot:");
+    await click(byLabel("View Relay in the agents list", nth(kids, 1)));
     expect(seen).toEqual([["r2", "k2"]]);
   });
 });

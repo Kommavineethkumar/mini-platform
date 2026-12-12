@@ -69,9 +69,7 @@ function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: r
 }
 
 /** One sub-agent opened in place: who it is and how it went, the steps it took, what it reported, and whom it started. */
-function AgentDetail({ c, s, path, now, onOpen, onBack }: Omit<RowProps, "node"> & { path: AgentNode[]; onBack: () => void }) {
-  const node = path[path.length - 1]!;
-  const above = path.slice(0, -1);
+function AgentDetail({ c, s, node, above, now, onOpen, onBack }: RowProps & { above: AgentNode[]; onBack: () => void }) {
   const own = node.runId ? s.runs[node.runId] : undefined;
   const tools = (own?.steps ?? []).filter((x) => x.kind === "tool");
   const going = agentGoing(node);
@@ -85,7 +83,7 @@ function AgentDetail({ c, s, path, now, onOpen, onBack }: Omit<RowProps, "node">
   if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
   if (node.model) facts.push(["Model", node.model]);
   return (
-    <div class="ag-agent-detail" role="group" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
+    <section class="ag-agent-detail" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
       <div class="ag-agent-back"><Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to all agents</Button></div>
       {above.length > 0 && (
@@ -139,7 +137,7 @@ function AgentDetail({ c, s, path, now, onOpen, onBack }: Omit<RowProps, "node">
           <AgentTree c={c} s={s} nodes={node.children} now={now} onOpen={onOpen} />
         </section>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -153,7 +151,8 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   const sorted = sortFamily(tree);
   const focus = run && s.agentFocus?.runId === run.id ? s.agentFocus.id : undefined;
   const path = focus ? agentPath(sorted, focus) : undefined;
-  const openId = path?.[path.length - 1]?.id;
+  const opened = path?.at(-1);
+  const openId = opened?.id;
   const box = useRef<HTMLDivElement>(null);
   const last = useRef<string>();
   useEffect(() => {
@@ -171,8 +170,8 @@ export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run
   if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no sub-agents." body="When a run hands part of its work to a sub-agent, a bot or a background helper, each one is listed here." />;
   return (
     <div class="ag-agents" ref={box}>
-      {path
-        ? <AgentDetail c={c} s={s} path={path} now={now} onOpen={open} onBack={() => open()} />
+      {path && opened
+        ? <AgentDetail c={c} s={s} node={opened} above={path.slice(0, -1)} now={now} onOpen={open} onBack={() => open()} />
         : (
           <>
             <div class="ag-agents-head">
