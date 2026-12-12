@@ -20,7 +20,7 @@ const SNIPPET = 180, LEAD = 40;
 export function snippet(lineText: string, matches: [number, number][]): { text: string; ranges: [number, number][] } {
   const indent = lineText.length - lineText.trimStart().length;
   let from = indent, lead = "";
-  const first = matches[0]![0];
+  const first = matches[0]?.[0] ?? indent;
   if (first - indent > LEAD && lineText.length - indent > SNIPPET) { from = first - LEAD; lead = "…"; }
   const to = Math.min(lineText.length, from + SNIPPET);
   const text = lead + lineText.slice(from, to).trimEnd() + (to < lineText.length ? "…" : "");
@@ -51,9 +51,9 @@ export function findInText(text: string, query: string, opts: SearchOptions = {}
         for (let i = 0; i < char.toLowerCase().length; i++) { offsets.push(at); ends.push(end); }
         at = end;
       }
-      for (const match of matches) { match[0] = offsets[match[0]]!; match[1] = ends[match[1] - 1]!; }
+      for (const match of matches) { match[0] = offsets[match[0]] ?? match[0]; match[1] = ends[match[1] - 1] ?? match[1]; }
     }
-    hits.push({ line: n + 1, col: matches[0]![0] + 1, ...snippet(line, matches) });
+    hits.push({ line: n + 1, col: (matches[0]?.[0] ?? 0) + 1, ...snippet(line, matches) });
   }
   return { hits, more: false };
 }

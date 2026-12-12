@@ -28,7 +28,7 @@ it("does not undo receipt files after Keep changes, and confirms a fresh review 
     files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
   const button = (name: string) => {
     const found = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
-    if (!found) throw new Error("Missing " + name);
+    if (!found) throw new Error(`Missing ${name}`);
     return found;
   };
   const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
