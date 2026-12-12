@@ -240,3 +240,16 @@ describe("usePrint", () => {
     expect(calls[0].pages).toEqual([3]);
   });
 });
+
+it("does not start a PDF print from a view that has closed", async () => {
+  const retired = out.start;
+  await act(async () => { render(null, host); });
+  await run(() => retired([1]));
+  expect(print).not.toHaveBeenCalled();
+  expect(onDone).not.toHaveBeenCalled();
+  await show({ doc: DOC2, generation: 2 });
+  await run(() => { retired([1]); out.start([2]); });
+  expect(print).toHaveBeenCalledTimes(1);
+  expect(calls[0].doc).toBe(DOC2);
+  expect(calls[0].pages).toEqual([2]);
+});
