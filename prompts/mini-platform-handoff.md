@@ -16454,3 +16454,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When switching documents with focus already in the thumbnail list, focus the new current page. Do not move focus from other controls.
 
 **Verification:** 86 Reader tests and TypeScript passed.
+
+## Prompt 1910: Keep private Notes restore results in their personal view
+
+**Status:** Verified on main (7e9b91a67). Not deployed.
+
+**Prompt:** Apply restore results only to the personal account, workspace and view that started them. Do not display them if the user has switched to the team list.
+
+**Verification:** 63 Notes tests and TypeScript passed. The observed bug was wrong local display, not a shared write.
