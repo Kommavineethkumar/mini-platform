@@ -366,6 +366,12 @@ function ProviderSummary({ account, target, other, decision }: {
     "Preview unavailable. This Portal may not support summaries, or you may no longer review both reports.");
   const [checked, setChecked] = useState<ProviderSummaryPreview>();
   const [stage, setStage] = useState<"view" | "confirm" | "saving" | "needs_check" | "checking">("view");
+  const [review, showReview] = useState<symbol>();
+  const exactReview = useRef<symbol>();
+  const setReview = (next: symbol | undefined) => {
+    exactReview.current = next;
+    showReview(next);
+  };
   const [message, setMessage] = useState("");
   const alive = useRef(true);
   const busy = useRef(false);
@@ -374,9 +380,9 @@ function ProviderSummary({ account, target, other, decision }: {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const preview = active() ? checked ?? result?.data : undefined;
   const publish = async () => {
-    if (!active() || busy.current || stage !== "confirm" || preview?.kind !== "ready") return;
+    if (!active() || busy.current || !review || exactReview.current !== review || preview?.kind !== "ready") return;
     busy.current = true;
-    setStage("saving"); setMessage("");
+    setReview(undefined); setStage("saving"); setMessage("");
     try {
       const publishedAt = await publishRecommendationSummary(account, target, other, preview);
       if (active()) { setChecked({ kind: "published", outcome: preview.outcome, publishedAt }); setStage("view"); }
@@ -407,11 +413,11 @@ function ProviderSummary({ account, target, other, decision }: {
       : preview && stage !== "needs_check" && stage !== "checking" && stage !== "saving" && <p class="muted">Not shared</p>}
     {preview && preview.kind !== "different_review" && <p>{SUMMARY_OUTCOME_TEXT[preview.outcome]}</p>}
     {preview?.kind === "ready" && stage === "view" &&
-      <Button size="sm" onClick={() => setStage("confirm")}>Review publication</Button>}
+      <Button size="sm" onClick={() => { if (!busy.current) { setReview(Symbol()); setStage("confirm"); } }}>Review publication</Button>}
     {preview?.kind === "ready" && stage === "confirm" && <>
       <p>Publish this outcome to {target.order.to.name}? Only this provider’s work order will show it. Your rationale and evidence check stay private.</p>
       <ComparisonEvidence account={account} left={target} right={other} binding={decision.binding} beforePublication />
-      <Button size="sm" onClick={() => setStage("view")}>Cancel publication</Button>{" "}
+      <Button size="sm" onClick={() => { if (review && exactReview.current === review) { setReview(undefined); setStage("view"); } }}>Cancel publication</Button>{" "}
       <Button size="sm" kind="primary" onClick={() => void publish()}>Publish summary</Button>
     </>}
     {stage === "saving" && <p role="status">Publishing the reviewed summary…</p>}
