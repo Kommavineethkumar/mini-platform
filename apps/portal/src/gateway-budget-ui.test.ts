@@ -5,7 +5,8 @@ import { request as httpRequest } from "node:http";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { setAccount } from "./portal";
+import { normGatewayRequest, setAccount } from "./portal";
+import { GatewayEstimateReview } from "./sections/GatewayEstimateReview";
 import { Gateway } from "./sections/Gateway";
 import type { GatewayProvider, GatewayUsage } from "./types";
 import { PortalError } from "./host";
@@ -132,6 +133,48 @@ it("a usage-only refresh updates the totals without losing a typed budget", asyn
     providers: [], expectedUpdatedAt: 1,
   })));
   await vi.waitFor(() => expect(save()?.disabled).toBe(true));
+});
+
+it("requires fresh Gateway estimate confirmation after editing a reviewed amount", async () => {
+  const settledAt = Date.UTC(2026, 0, 1), requestId = "estimate-fixture";
+  const before = { costMicros: 10000, inputTokens: 10, outputTokens: 20 };
+  const review = { requestId, workspaceId: "ws-1", usageStatus: "booked_estimate", settledAt, billingDay: "2026-01-01",
+    billingMonth: "2026-01", providerReference: "req_fixture_usage", supportsEstimateCorrection: true, ...before };
+  const request = normGatewayRequest({ id: requestId, workspaceId: review.workspaceId, updatedAt: settledAt, ...before });
+  fx.request.mockImplementation(async (_account, method, path, body) => {
+    if (path.endsWith("/estimate-review") && method === "GET") return review;
+    if (path.endsWith("/estimate-correction") && method === "POST") {
+      return { receipt: { ...review, ...body, before, recordedBy: fx.person, recordedAt: settledAt } };
+    }
+    throw new Error("Unexpected correction fixture request");
+  });
+  await act(() => render(h(GatewayEstimateReview, { account: fx.account, person: fx.person, org: fx.org, request,
+    close: () => {}, onRefresh: () => {} }), root));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Record correction");
+  await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+  const input = (label: string) => need([...root.querySelectorAll<HTMLInputElement>("input")].find(el =>
+    el.getAttribute("aria-label") === label || el.closest("label")?.textContent?.trim() === label), label);
+  const type = (label: string, value: string) => {
+    const el = input(label); el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const confirm = () => {
+    const box = input("Confirm exact correction"); box.checked = true; box.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  await act(() => type("Correction provider case", "case_fixture"));
+  await act(() => type("Actual cost (USD)", "0.025"));
+  await act(() => type("Actual input tokens", "123"));
+  await act(() => type("Actual output tokens", "0"));
+  await act(() => confirm());
+  await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  const writes = () => fx.request.mock.calls.filter(([, method]) => method === "POST");
+  await act(async () => { type("Actual cost (USD)", "0.04"); button()?.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(writes()).toHaveLength(0);
+  expect(fx.kv.size).toBe(0);
+  expect(button()?.disabled).toBe(true);
+  await act(() => confirm());
+  await act(() => button()?.click());
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[3]).toMatchObject({ after: { costMicros: 40000, inputTokens: 123, outputTokens: 0 } });
 });
 
 it("shows only confirmed capacity and preserves a budget draft while the reservation settles", async () => {
