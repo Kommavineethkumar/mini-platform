@@ -210,6 +210,23 @@ describe("downloading", () => {
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.svg"]);
   });
 
+  it("does not download or copy after dismissing the Canvas export menu", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    const download = item("Download SVG"), copy = item("Copy as PNG");
+    await act(() => { button().click(); download.click(); copy.click(); });
+    await settle();
+    expect(w.downloads).toEqual([]);
+    expect(w.write).not.toHaveBeenCalled();
+    expect(items()).toHaveLength(0);
+    await click(button());
+    const fresh = item("Download SVG");
+    await act(() => { fresh.click(); fresh.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+  });
+
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {
     const w = world();
     mount(board(), [id(3)]);
