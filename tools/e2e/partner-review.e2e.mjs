@@ -191,8 +191,8 @@ async function main() {
 
   const bobAddress = `user:${bob.user}@${B.host}`;
 
-  if (!(await check("Alice turns the pilot on in Portal (Shared and skills → Partner review)", async () => {
-    fa = await openPortal(pa, hostA, "Shared and skills");
+  if (!(await check("Alice turns the pilot on in Portal (Library → Shared → Partner review)", async () => {
+    fa = await openPortal(pa, hostA, "Library");
     await fa.getByRole("tab", { name: "Partner review" }).click();
     const sw = fa.getByRole("switch", { name: "Partner review for this organisation" });
     await sw.waitFor({ timeout: 15000 });
@@ -294,7 +294,7 @@ async function main() {
   });
 
   await check("the origin team sees the sharing record and revokes; Bob's next open is refused", async () => {
-    await go(fa, "Shared and skills");
+    await go(fa, "Library");
     await fa.getByRole("tab", { name: "Partner review" }).click();
     const list = fa.getByRole("list", { name: "Partner shares" });
     const row = list.getByRole("listitem").filter({ hasText: title });
@@ -307,7 +307,7 @@ async function main() {
     await fa.getByRole("dialog").getByRole("button", { name: "Revoke" }).click({ timeout: 10000 });
     await row.getByText("Revoked", { exact: true }).waitFor({ timeout: 15000 });
     await shot(pa, "7-origin-revoked");
-    await go(fb, "Shared and skills");
+    await go(fb, "Library");
     await fb.getByRole("tab", { name: "Partner review" }).click();
     await fb.getByRole("textbox", { name: "Share reference" }).fill(reference);
     await fb.getByRole("button", { name: /^Open/ }).first().click();

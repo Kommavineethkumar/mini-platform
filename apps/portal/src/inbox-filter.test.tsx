@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// NTF-11: the Mentions inbox labels each row (Mention, Hand-off, Review, Bot work), filters by kind with unread counts,
+// NTF-11: Needs you labels each inbox row (Mention, Handed to you, Review, From your bots), filters by kind with unread counts,
 // and announces a mention that arrives while it is open ("Marcus Lee mentioned you in #atlas-release"), with Open.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -86,10 +86,10 @@ describe("the inbox", () => {
     await mount();
     const rows = () => [...root.querySelectorAll(".portal-row")].map((r) => r.textContent ?? "");
     expect(rows()[0]).toContain("Mention");
-    expect(rows()[1]).toContain("Hand-off");
+    expect(rows()[1]).toContain("Handed to you");
     const chip = (name: string) => { const b = buttons().find((x) => x.textContent?.startsWith(name)); if (!b) throw new Error(`no chip ${name}`); return b; };
     expect(chip("All")).toBeTruthy();
-    act(() => chip("Hand-offs").click());
+    act(() => chip("Handed to you").click());
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain("Review the Atlas launch checklist");
     act(() => chip("All").click());

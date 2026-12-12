@@ -1,16 +1,25 @@
-import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
+import { createContext, type ComponentChildren } from "preact";
+import { useContext, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Icon, IconButton, MenuItem, Popover, textPx } from "@mini/kit";
 import "./settingsUi.css";
 
+/**
+ * True inside the Settings page's layout, which draws the page title itself (the side-list item's name) with the item's
+ * tabs under it. A section's own `SectionHead` then leaves its title out, so a page never shows two titles; its one line
+ * of help and its actions stay. Outside the layout (a section shown on its own) the head is whole.
+ */
+export const TitledByLayout = createContext(false);
+
 /** Page head used by every settings section: title, one line of help, optional actions. */
 export function SectionHead({ title, sub, right }: { title: string; sub?: string; right?: ComponentChildren }) {
+  const titled = useContext(TitledByLayout);
+  if (titled && !sub && !right) return null;
   return (
-    <div style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
+    <div class={titled ? "set-lead" : undefined} style={{ display: "flex", alignItems: "flex-start", gap: "var(--sp-3)" }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>
-        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: "var(--sp-05)" }}>{sub}</div>}
+        {!titled && <h1 class="t-head" style={{ margin: 0 }}>{title}</h1>}
+        {sub && <div class="muted" style={{ fontSize: textPx(12.5), marginTop: titled ? 0 : "var(--sp-05)" }}>{sub}</div>}
       </div>
       {right}
     </div>

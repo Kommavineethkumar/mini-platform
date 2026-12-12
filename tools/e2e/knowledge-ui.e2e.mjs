@@ -178,7 +178,9 @@ async function main() {
         // the section counts as open only once it has stayed open.
         const head = f.getByRole("heading", { name: "Knowledge", exact: true }).first();
         for (let i = 0; ; i++) {
-          await f.getByRole("button", { name: "Knowledge", exact: true }).first().click({ timeout: 10000 });
+          // Knowledge is a tab of the Library nav item.
+          await f.getByRole("button", { name: "Library", exact: true }).first().click({ timeout: 10000 });
+          await f.getByRole("tab", { name: "Knowledge", exact: true }).first().click({ timeout: 10000 });
           try { await head.waitFor({ timeout: 4000 }); await sleep(700); if (await head.isVisible()) break; } catch {}
           if (i >= 3) throw new Error("the Knowledge section did not open");
         }

@@ -38,6 +38,16 @@
   gap: 28px;
 }
 
+/* Home › Needs you: a row is a label, what it is about, and its own buttons; in a narrow pane the buttons wrap under the text. */
+.pt-need { align-items: flex-start; flex-wrap: wrap; }
+.pt-need-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-body); }
+.pt-need-body p { margin: var(--sp-05) 0 0; }
+.pt-need-due { display: block; font-size: var(--fs-meta); color: var(--muted); }
+.pt-need-due[data-overdue] { color: var(--danger-ink); }
+.pt-need-dot { color: var(--accent); font-size: var(--fs-micro); }
+.pt-need-presence { display: flex; gap: var(--sp-2); flex-wrap: wrap; align-items: center; }
+.pt-need-empty { margin: 0; font-size: var(--fs-sm); }
+
 /* List on the left, detail on the right; stacks in narrow panes. */
 .portal-split {
   display: grid;
@@ -197,6 +207,23 @@
   border-bottom: 1px solid var(--hair);
   min-width: 0;
 }
+/* The page beside the side nav: the nav item's tab strip (when it owns more than one section) over the open section. */
+.portal-pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.portal-pane[hidden] { display: none; }
+/* Page-level tabs. They line up with .portal-page's side padding; the kit's Tabs scrolls sideways when they do not fit,
+   so a narrow pane never scrolls the page. Tabs inside a section are a Segmented control, one level down. */
+.portal-navtabs { flex: none; min-width: 0; padding: var(--sp-2) 26px 0; }
+.portal-navtabs .mini-tabs { gap: var(--sp-5); }
+.portal-navtabs .mini-tabs > button { font-weight: var(--fw-semibold); }
+.portal-navtabs-count { margin-left: var(--sp-15); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill); color: var(--on-accent); font-size: var(--fs-micro); font-weight: var(--fw-semibold); }
+@container (max-width: 520px) { .portal-navtabs { padding-left: var(--sp-4); padding-right: var(--sp-4); } }
+/* A section's own tabs (Segmented) under the page tabs: they scroll inside their row when they do not fit. */
+.portal-subtabs { display: flex; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.portal-subtabs::-webkit-scrollbar { display: none; }
+/* Side nav footer: the live indicator. */
+.portal-navfoot { display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-2) var(--sp-35) var(--sp-1); font-size: var(--fs-meta); min-width: 0; }
+.portal-navfoot-live { display: inline-flex; align-items: center; gap: var(--sp-1); flex: none; }
+.portal-navfoot .portal-live-dot { width: 6px; height: 6px; border-radius: var(--r-pill); background: var(--ok); }
 /* PTL-46 drill-down: the section list with a chevron on each row, and the Back button over an open section. */
 .portal-drill-title { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .portal-drill-back {

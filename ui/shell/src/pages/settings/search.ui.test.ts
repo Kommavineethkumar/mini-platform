@@ -3,7 +3,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../../api/client";
-import { GROUPS, SettingsPage, sectionOf } from "./index";
+import { SettingsPage, sectionOf } from "./index";
+import { SECTIONS, SETTINGS_NAV } from "./nav";
 
 let root: HTMLElement;
 const navigate = vi.fn();
@@ -24,10 +25,9 @@ afterEach(() => { act(() => render(null, root)); root.remove(); vi.unstubAllGlob
 
 it("keeps navigation selected and navigable", () => {
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  // Eight groups; the three single sections stand alone and the others sit under a heading.
-  expect(rows).toHaveLength(23);
-  expect(rows.find((row) => row.textContent === "Mini Relay")).toBeDefined();
-  expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
+  // Eleven items, no group headings; an item with several sections shows them as tabs on its page.
+  expect(rows.map((row) => row.textContent)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+  expect(root.querySelector(".set-layout nav .sec")).toBeNull();
   expect(rows.find((row) => row.textContent === "General")?.getAttribute("aria-current")).toBe("page");
   act(() => rows.find((row) => row.textContent === "Notifications")!.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "notifications" });
@@ -41,7 +41,7 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(f.getAttribute("role")).toBe("combobox");
   expect(f.getAttribute("aria-expanded")).toBe("true");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
-  expect(opts[0]!.textContent).toContain("Privacy and data");
+  expect(opts[0]!.textContent).toContain("Privacy and security › Privacy and data");
   expect(opts[0]!.textContent).toContain("Recovery key");
   expect(f.getAttribute("aria-activedescendant")).toBe(opts[0]!.id);
   // The section list gives way to the results while searching.
@@ -70,9 +70,9 @@ it("moves through results with the arrow keys", async () => {
   expect(field().getAttribute("aria-activedescendant")).toBe(opts()[opts().length - 1]!.id);
 });
 
-it("groups the sections into eight, each section id still reachable", () => {
-  expect(GROUPS.map((g) => g.label)).toEqual(["Appearance", "General", "Notifications", "Voice", "Agent", "Workspace", "Privacy and security", "System"]);
-  const ids = GROUPS.flatMap((g) => g.items.map((i) => i.value)).sort();
+it("lists eleven items, each section id still reachable", () => {
+  expect(SETTINGS_NAV.map((g) => g.label)).toEqual(["General", "Appearance", "Notifications", "Voice", "Agent", "Privacy and security", "Accounts", "Shortcuts", "Devices and remote access", "Advanced", "About"]);
+  const ids = [...SECTIONS].sort();
   expect(ids).toEqual(["about", "accounts", "agent", "agents", "appearance", "channels", "developer", "diagnostics", "engine", "general", "handoff", "labs", "lasso", "mcp-servers", "menubar", "models", "notifications", "privacy", "relay", "running", "shortcuts", "vault", "voice", "workspaces"]);
   // Old links keep landing somewhere sensible.
   for (const old of ["notification", "alerts", "agent-access", "mcp", "mcp-client", "providers", "browser", "diagnose", "services", "background", "privacy-and-data", "organisation", "dev"]) expect(ids).toContain(sectionOf(old));
@@ -110,7 +110,7 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
   try {
     await type("add rule");
     const first = root.querySelector<HTMLElement>('#set-hits [role="option"]')!;
-    expect(first.textContent).toContain("Agent and access");
+    expect(first.textContent).toContain("Agent › Access");
     expect(first.textContent).toContain("Add rule");
     key("Enter");
     expect(navigate).toHaveBeenCalledWith("settings", { section: "agent", row: "add-rule" });
@@ -119,4 +119,53 @@ it("jumps to a row in a section that loads late, whichever of the eighteen secti
     expect(row).not.toBeNull();
     expect(row!.classList.contains("set-flash")).toBe(true);
   } finally { vi.useRealTimers(); }
+});
+
+const tabs = () => [...root.querySelectorAll<HTMLButtonElement>('.set-head [role="tab"]')];
+const open = (section: string) => act(() => render(h(SettingsPage, { params: { section }, navigate, toast: vi.fn() } as never), root));
+
+it("titles the page with the item's name once, and shows no tabs for an item with one section", () => {
+  expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["General"]);
+  expect(tabs()).toHaveLength(0);
+});
+
+it("opens a section on its item and its tab, by whatever address", () => {
+  open("models");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Agent");
+  expect([...root.querySelectorAll("h1")].map((x) => x.textContent)).toEqual(["Agent"]);
+  expect(tabs().map((t) => t.textContent)).toEqual(["Access", "Models", "Lasso", "Connected agents", "MCP servers"]);
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Models");
+  // The less-used tabs start after a divider.
+  expect(tabs().filter((t) => t.querySelector(".set-tab-adv")).map((t) => t.textContent)).toEqual(["Connected agents"]);
+  open("mcp");
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Connected agents");
+  open("vault");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Privacy and security");
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Vault");
+});
+
+it("moves between an item's sections with its tabs, and opens an item on its first tab", () => {
+  open("appearance");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Look", "Menu bar"]);
+  act(() => tabs()[1]!.click());
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "menubar" });
+  expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Menu bar");
+  expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Appearance");
+  const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
+  act(() => rows.find((row) => row.textContent === "Advanced")!.click());
+  expect(navigate).toHaveBeenCalledWith("settings", { section: "engine" });
+  expect(tabs().map((t) => t.textContent)).toEqual(["Browser engine", "Running", "Diagnostics", "Developer", "Labs"]);
+});
+
+it("lists Hand-off as a tab only while it is the section shown (the Cairn lab is off)", () => {
+  open("relay");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Mini Relay", "Channels"]);
+  open("handoff");
+  expect(tabs().map((t) => t.textContent)).toEqual(["Mini Relay", "Channels", "Hand-off"]);
+});
+
+it("finds a section by its tab's name and by its item's name", async () => {
+  await type("devices and remote");
+  const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')].map((o) => o.textContent);
+  expect(opts.slice(0, 2)).toEqual(["Devices and remote access › Mini Relay", "Devices and remote access › Channels"]);
 });
