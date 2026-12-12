@@ -25,8 +25,8 @@ import { CLEAR_KINDS, CLEAR_NOT_COVERED, CLEAR_RANGES, CLEAR_WHO, type ClearRang
 
 type Release = "ask" | "allow" | "deny";
 const RELEASE: { key: "cli" | "mcp" | "integration"; title: string; sub: string }[] = [
-  { key: "cli", title: "Command line", sub: "mini call and scripts on this computer" },
-  { key: "mcp", title: "External agents (MCP)", sub: "Claude Code, Cursor and other connected agents" },
+  { key: "cli", title: "Scripts on this computer", sub: "The mini command and scripts that use it" },
+  { key: "mcp", title: "Other AI assistants", sub: "Claude Code, Cursor and other connected agents (MCP)" },
   { key: "integration", title: "Other apps", sub: "One app reading another app's private content" },
 ];
 const CLASSES: { id: RetentionClass; title: string; sub: string }[] = [
@@ -69,20 +69,28 @@ function Ready({ s, reload, navigate }: { s: DataProtectionStatus; reload: () =>
       <Status s={s} />
       <ReceiptSection />
       <RecoverySection s={s} reload={reload} />
-      <PassphraseSection s={s} reload={reload} />
       <LockSection s={s} reload={reload} />
-      <WidgetsSection />
       <GlanceSection />
       <TouchSection navigate={navigate} />
-      <ReleaseSection />
+      <SettingGroup id="clear-history" title="Delete browsing data"><ClearHistory /></SettingGroup>
       <RetentionSection />
       <RecallSection />
       <TapeSection />
       <JournalSection />
-      <ClipboardSection />
-      <SealedSection />
       <BackupSection />
       <ExportSection />
+      {/* Simple first (docs/dev/SIMPLE_FIRST.md): the rows most people never change. Search and links open this on their own
+          (focusSetting opens a closed disclosure around the row it finds). */}
+      <details class="set-disc">
+        <summary>More privacy options · passphrase, lock screen widgets, who can read private content, clipboard</summary>
+        <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)", marginTop: "var(--sp-3)" }}>
+          <PassphraseSection s={s} reload={reload} />
+          <WidgetsSection />
+          <ReleaseSection />
+          <ClipboardSection />
+          <SealedSection />
+        </div>
+      </details>
     </>
   );
 }
@@ -211,7 +219,6 @@ function RetentionSection() {
       })}
       <ErrorNote error={act.error} />
       <div style={{ padding: "var(--sp-1) 0 var(--sp-3)" }}><Button kind="primary" disabled={!changed.length || bad || act.busy} onClick={() => void save()}>{act.busy ? "Saving..." : "Save"}</Button></div>
-      <ClearHistory />
     </SettingGroup>
   );
 }
