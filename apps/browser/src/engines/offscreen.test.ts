@@ -345,8 +345,29 @@ describe("native Chromium input regressions", () => {
     ta.dispatchEvent(new KeyboardEvent("keydown", { key: action === "copy" ? "c" : "x", code: action === "copy" ? "KeyC" : "KeyX", metaKey: true, cancelable: true }));
     await tick();
     expect(wv.edit).toHaveBeenCalledWith("clipboard", action);
-    expect(copyText).toHaveBeenCalledWith("Selected text");
+    expect(copyText).toHaveBeenCalledWith("Selected text", expect.any(Function));
     binding.unbind(); O.closeSurface("clipboard");
+  });
+  it("keeps the newer copied selection when an older clipboard reply arrives late", async () => {
+    const { wv } = await import("../webview"), { copyText } = await import("../clipboard");
+    const write = vi.mocked(copyText);
+    write.mockClear();
+    let finish: (value: { text: string }) => void = () => {};
+    vi.mocked(wv.edit)
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce({ text: "New fixture selection" });
+    const surface = O.openSurface("copy-order", "a", { ack: () => {}, input: () => {} });
+    const ta = document.createElement("textarea");
+    const binding = O.bindInput(surface, fakeCanvas().el, ta);
+    const copy = () => ta.dispatchEvent(new KeyboardEvent("keydown", { key: "c", code: "KeyC", metaKey: true, cancelable: true }));
+    try {
+      copy();
+      copy();
+      await tick();
+      finish({ text: "Old fixture selection" });
+      await tick();
+      expect(write.mock.calls.map(([text]) => text)).toEqual(["New fixture selection"]);
+    } finally { finish({ text: "Old fixture selection" }); binding.unbind(); O.closeSurface("copy-order"); }
   });
   it("releases a drag when the mouse leaves the canvas or the window blurs", async () => {
     const input = vi.fn(async (_id: string, _events: unknown[]) => {});

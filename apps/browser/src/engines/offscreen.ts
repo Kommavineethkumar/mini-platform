@@ -229,6 +229,8 @@ const MOMENTUM_STALE_MS = 64;
 interface TouchPoint { identifier?: number; clientX: number; clientY: number }
 interface TouchLikeEvent extends Event { touches?: ArrayLike<TouchPoint>; changedTouches?: ArrayLike<TouchPoint> }
 
+let clipboardRequest = 0;
+
 /**
  * Pointer, touch and wheel on the canvas, keys, soft-keyboard `beforeinput`, IME and paste on a hidden textarea next to it.
  * Click or tap puts the keyboard on the textarea; a key the Browser keeps for itself (⌘T, ⌘L …) is not forwarded and keeps
@@ -398,7 +400,13 @@ export function bindInput(s: Surface, canvas: HTMLElement, ta: HTMLTextAreaEleme
 
   const clipboard = async (action: "copy" | "cut") => {
     if (!interactive) return;
-    try { const result = await wv.edit(s.wvId, action); if (typeof result.text === "string") await copyText(result.text); } catch { /* engine does not expose editing */ }
+    const request = ++clipboardRequest;
+    // A newer explicit copy or cut supersedes a delayed copy. A cut may already have removed text, so keep its result.
+    const current = () => action === "cut" || request === clipboardRequest;
+    try {
+      const result = await wv.edit(s.wvId, action);
+      if (typeof result.text === "string" && current()) await copyText(result.text, current);
+    } catch { /* engine does not expose editing */ }
   };
   const copy = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("copy"); };
   const cut = (e: ClipboardEvent) => { e.preventDefault(); void clipboard("cut"); };
