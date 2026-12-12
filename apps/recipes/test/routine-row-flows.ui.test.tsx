@@ -322,3 +322,39 @@ it("can turn off waiting for Focus on an existing heartbeat schedule", async () 
     await act(() => render(null, root)); root.remove();
   }
 });
+
+it.each(["known", "manual"] as const)("does not label a replacement heartbeat chat with the old title (%s)", async replacement => {
+  const routine = row("rt_a", "Weekly vendor check", [], {
+    kind: "heartbeat", heartbeat: { conversationId: "old-chat", chatTitle: "Old vendor discussion", prompt: "Review the queue" },
+  });
+  const list = vi.spyOn(mini, "call");
+  if (replacement === "known") list.mockResolvedValue({ conversations: [
+    { id: "old-chat", title: "Old vendor discussion" }, { id: "new-chat", title: "Release discussions" },
+  ] });
+  else list.mockRejectedValue(new Error("Chat list unavailable"));
+  const save = vi.spyOn(api, "saveRoutine").mockRejectedValue(new Error("Fixture captures draft without saving"));
+  const root = document.createElement("div"); document.body.append(root);
+  try {
+    await act(() => render(<HeartbeatSheet routine={routine} onSaved={vi.fn()} onClose={vi.fn()} />, root));
+    const dialog = must(document.querySelector('[role="dialog"][aria-label="Heartbeat routine"]'));
+    if (replacement === "known") {
+      const picker = () => [...dialog.querySelectorAll("select")].find(select => Array.from(select.options).some(o => o.value === "new-chat"));
+      await vi.waitFor(() => expect(picker()).toBeTruthy());
+      const chat = must(picker());
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("change", { bubbles: true })); });
+    } else {
+      const advanced = () => buttons(dialog).find(b => b.textContent?.includes("Advanced: enter chat ID"));
+      await vi.waitFor(() => expect(advanced()).toBeTruthy());
+      await click(advanced());
+      const chat = must(dialog.querySelector<HTMLInputElement>('input[placeholder="conv_…"]'));
+      await act(() => { chat.value = "new-chat"; chat.dispatchEvent(new Event("input", { bubbles: true })); });
+    }
+    await click(byText("Save", dialog));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0]?.[0].heartbeat).toEqual({
+      conversationId: "new-chat", prompt: "Review the queue", ...(replacement === "known" ? { chatTitle: "Release discussions" } : {}),
+    });
+  } finally {
+    await act(() => render(null, root)); root.remove();
+  }
+});

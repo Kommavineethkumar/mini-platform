@@ -93,12 +93,16 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
     const bad = validateSchedule(form);
     if (bad) { setError(bad); return; }
     const now = Date.now();
+    const previous = routine?.heartbeat;
+    const chatTitle = previous && previous.conversationId !== conversationId
+      ? conversations?.find(c => c.id === conversationId)?.title
+      : previous?.chatTitle;
     const r: Routine = {
       ...(routine ?? {}),
       id: routine?.id ?? newId("rt", now),
       kind: "heartbeat",
       recipeId: "",
-      heartbeat: { conversationId, prompt: prompt.trim(), ...(routine?.heartbeat?.chatTitle ? { chatTitle: routine.heartbeat.chatTitle } : {}) },
+      heartbeat: { conversationId, prompt: prompt.trim(), ...(chatTitle ? { chatTitle } : {}) },
       mode,
       createdBy: routine?.createdBy ?? "you",
       label: (label.trim() || prompt.trim()).slice(0, 80),
@@ -141,7 +145,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
           { value: "", label: "Select a Bot or chat" },
           ...(conversations ?? []).filter((c) => c.bot).map((c) => ({ value: c.id, label: `${c.title} · Bot` })),
           ...(conversations ?? []).filter((c) => !c.bot).map((c) => ({ value: c.id, label: c.title })),
-          ...(chat && !conversations?.some((c) => c.id === chat) ? [{ value: chat, label: routine?.heartbeat?.chatTitle ?? chat }] : []),
+          ...(chat && !conversations?.some((c) => c.id === chat) ? [{ value: chat, label: (routine?.heartbeat?.conversationId === chat ? routine.heartbeat.chatTitle : undefined) ?? chat }] : []),
           { value: "+create", label: "+ Create a new Bot" },
         ]}
         onChange={(value) => { if (value === "+create") setCreating(true); else setChat(value); }} />}
