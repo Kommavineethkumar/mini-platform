@@ -153,13 +153,14 @@ describe("the worker publishes recipe rows", () => {
 });
 
 it("does not publish stale running-row cleanup from a closed Recipes view", async () => {
-  const rows: SidebarEntry[] = [{ id: "recipe:daily-standup", kind: "item", title: "Standup", state: { loading: true },
-    subtitle: "Running", lastActiveAt: Date.now() - RUNNING_STALE_MS - 1 }];
+  const cleaned: SidebarEntry = { id: "recipe:daily-standup", kind: "item", title: "Standup", lastActiveAt: Date.now() - RUNNING_STALE_MS - 1 };
+  const rows: SidebarEntry[] = [{ ...cleaned, state: { loading: true }, subtitle: "Running" }];
   let finish!: () => void;
   const pending = new Promise<SidebarEntry[]>(resolve => { finish = () => resolve(rows); });
   const list = vi.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(rows);
   const upsert = vi.fn().mockResolvedValue(1);
-  const oldSidebar = Object.getOwnPropertyDescriptor(mini, "sidebar")!;
+  const oldSidebar = Object.getOwnPropertyDescriptor(mini, "sidebar");
+  if (!oldSidebar) throw new Error("Missing sidebar descriptor");
   Object.defineProperty(mini, "sidebar", { configurable: true, value: { list, upsert, on: () => () => {} } });
   const root = document.body.appendChild(document.createElement("div"));
   const View = () => { useSidebarRows(() => {}); return null; };
@@ -170,6 +171,6 @@ it("does not publish stale running-row cleanup from a closed Recipes view", asyn
     await act(async () => { finish(); await pending; });
     expect(upsert).not.toHaveBeenCalled();
     await act(() => render(h(View, {}), root));
-    await vi.waitFor(() => expect(upsert).toHaveBeenCalledExactlyOnceWith([{ id: rows[0]!.id, kind: "item", title: rows[0]!.title, lastActiveAt: rows[0]!.lastActiveAt }]));
+    await vi.waitFor(() => expect(upsert).toHaveBeenCalledExactlyOnceWith([cleaned]));
   } finally { finish(); await act(() => render(null, root)); root.remove(); Object.defineProperty(mini, "sidebar", oldSidebar); }
 });
