@@ -39,7 +39,8 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
   const [bot, setBot] = useState<{ id: string; title: string }>({ id: routine?.botTrigger?.botId ?? "", title: routine?.botTrigger?.botTitle ?? "" });
   const [botEvent, setBotEvent] = useState(routine?.botTrigger?.event ?? ROUTINE_EVENT);
   const [botSend, setBotSend] = useState<string[]>(() => Object.keys(routine?.botTrigger?.payload ?? {}).filter((k) => routine?.botTrigger?.payload?.[k] === `{{${k}}}`));
-  const [allow, setAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
+  const [allow, paintAllow] = useState<string[]>(routine?.allow?.length ? routine.allow : recipe.actions);
+  const currentAllow = useRef(allow);
   const [values, paintValues] = useState(() => initialValues(recipe, routine?.inputs ?? presetInputs));
   const currentValues = useRef(values);
   const composingInputs = useRef(new Set<string>());
@@ -91,6 +92,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       if (typeof ref === "string") { setError(`Bot: ${ref}`); return; }
       botTrigger = ref;
     }
+    const allowedActions = currentAllow.current;
     const r: Routine = {
       id: saved?.id ?? newId("rt", now),
       recipeId: recipe.id,
@@ -106,7 +108,7 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
       triggerOnEvent: trigger || undefined,
       cooldownSec: trigger ? Math.max(0, Number(cooldown) || 0) : undefined,
       notify,
-      allow: recipe.actions.every((a) => allow.includes(a)) ? [] : allow.length ? allow : ["-"], // "-": nothing
+      allow: recipe.actions.every((a) => allowedActions.includes(a)) ? [] : allowedActions.length ? allowedActions : ["-"], // "-": nothing
       enabled: routine?.enabled ?? true,
       createdAt: saved?.createdAt ?? now,
       updatedAt: now,
@@ -206,7 +208,10 @@ export function RoutineSheet({ recipe, routine, presetInputs, actions, installed
           {choices.map((c) => (
             <Checkbox key={c.id} checked={allow.includes(c.id) || allow.some((a) => a.endsWith(".*") && allowed([a], c.id))} label={c.title}
               sub={c.side === "external" || c.side === "destructive" ? `${c.id} · subject to recipe mode and approvals` : c.id}
-              onChange={(v) => setAllow((cur) => setAllowedAction(cur, c.id, v, [...choices.map((x) => x.id), ...recipe.steps.map((x) => x.action)]))} />
+              onChange={(v) => {
+                currentAllow.current = setAllowedAction(currentAllow.current, c.id, v, [...choices.map((x) => x.id), ...recipe.steps.map((x) => x.action)]);
+                paintAllow(currentAllow.current);
+              }} />
           ))}
         </div>
       )}
