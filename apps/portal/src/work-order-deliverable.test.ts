@@ -603,3 +603,30 @@ it("distinguishes an exact undecided receipt from a failed approval and checks a
   expect(exactReads).toBe(3);
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
+
+it.each([false, true])("can retry an unreadable delivery check before exposing a draft (pending: %s)", async pending => {
+  const prior = { v: 1, deliverableId: "dlv_fixture", reviewBinding: "a".repeat(64),
+    artifactDigest: "b".repeat(64), expectedRevision: 1 };
+  fx.kv.get.mockRejectedValueOnce(new Error("Delivery check temporarily unavailable"));
+  fx.request.mockImplementation((_account, method, path) => {
+    if (method !== "GET" || !path.endsWith("/submission-context")) throw new Error("Unexpected Portal operation");
+    return { workOrderId: "order", deliverableId: "dlv_fixture", contractVersion: 1, latestRevision: null, checks: [] };
+  });
+  setAccount("provider");
+  await act(() => render(h(DeliverySubmission, {
+    account: "provider", person: "fixture", workspace: "support", order: "order", onClose: vi.fn(),
+  }), root));
+  await vi.waitFor(() => expect(root.querySelector("[role=alert]")).not.toBeNull());
+  expect(root.textContent).not.toContain("Report draft");
+  expect(fx.request).not.toHaveBeenCalled();
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Retry delivery check"), "missing Retry delivery check").toBe(true);
+  fx.kv.get.mockImplementationOnce(async () => pending ? prior : undefined);
+  await click("Retry delivery check");
+  await vi.waitFor(() => expect(root.textContent).toContain(pending ? "Check exact submission" : "Report draft"));
+  if (pending) {
+    expect(root.textContent).not.toContain("Report draft");
+    expect(fx.request).not.toHaveBeenCalled();
+  } else {
+    expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
+  }
+});
