@@ -29,9 +29,11 @@ import type { SkillInfo } from "./types";
 
 export const KEPT_LIST = "agent.kept.list.v1";
 export const KEPT_ABOUT = "agent.kept.about.v1";
+/** kept.items 1.1 (feature `item`): one row in full, for the detail Notes shows when the person opens it. */
+export const KEPT_ITEM = "agent.kept.item.v1";
 
 /** The spec's limits (`kept.items` v1). */
-export const KEPT_LIMITS = { title: 200, snippet: 300, badge: 24, scope: 60, id: 128, sourceLabel: 40, list: 100, about: 50, params: 1024 } as const;
+export const KEPT_LIMITS = { title: 200, snippet: 300, badge: 24, scope: 60, id: 128, sourceLabel: 40, list: 100, about: 50, params: 1024, text: 4000, facts: 8, factLabel: 40, factValue: 200 } as const;
 const DEFAULT_LIST = 50;
 const DEFAULT_ABOUT = 10;
 const MAX_QUERY = 200;
@@ -51,6 +53,8 @@ export interface KeptItem {
 }
 export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total: number; nextCursor?: string }
 export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
+export interface KeptFact { label: string; value: string }
+export interface KeptDetail { item: KeptItem | null; text?: string; facts?: KeptFact[] }
 
 type Actor = { kind?: string; appId?: string } | undefined;
 
@@ -346,4 +350,94 @@ export function keptMemoryParam(params: unknown): string | undefined {
   if (!isRecord(params)) return undefined;
   const id = params.memory;
   return typeof id === "string" && MEMORY_ID.test(id) ? id : undefined;
+}
+
+// ---------------------------------------------------------------- item (kept.items 1.1)
+
+export interface KeptItemInput { source?: unknown; id?: unknown }
+
+/** Several lines of plain text: no secret-looking run of characters, no control characters but the line break, within `max`. */
+function plainText(raw: unknown, max: number): string {
+  const t = redactSecrets(String(raw ?? "")).text
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .split("\n")
+    // eslint-disable-next-line no-control-regex
+    .map((l) => l.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").replace(/\s+/g, " ").trim())
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
+const fact = (label: string, value: unknown): KeptFact[] => {
+  const v = plain(value, KEPT_LIMITS.factValue);
+  return v ? [{ label: oneLine(label, KEPT_LIMITS.factLabel), value: v }] : [];
+};
+
+const day = (t: unknown) => (typeof t === "number" && Number.isFinite(t) && t > 0 ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "");
+
+const AUTHOR_WORDS: Record<MemoryItem["author"], string> = {
+  person: "You", agent: "The Agent, while working", dream: "The Agent's tidy-up", external: "Another tool, through the Agent", import: "Imported from earlier notes",
+};
+
+/** The chat a note was learned in, by its title, when that chat is still here and not being deleted. */
+async function chatTitle(kv: KeptDeps["kv"], chatId: unknown): Promise<string | undefined> {
+  if (typeof chatId !== "string" || !CHAT_ID.test(chatId)) return undefined;
+  const [conv, gone] = await Promise.all([kv.get<unknown>(K.conv(chatId)).catch(() => undefined), kv.get<unknown>(tombstoneKey(chatId)).catch(() => null)]);
+  if (!isRecord(conv) || conv.id !== chatId || gone !== undefined || typeof conv.title !== "string") return undefined;
+  return oneLine(conv.title, 80) || undefined;
+}
+
+/** What the Memory sheet says about a note, as facts: its kind and scope, who wrote it, where, how much it is used. */
+async function memoryDetail(held: Held, deps: KeptDeps): Promise<KeptDetail> {
+  const { item: i, scope } = held;
+  const row = memoryRow(held);
+  if (!row) return { item: null };
+  const body = i.type === "episode" && i.detail ? `${i.text}\n\n${i.detail}` : i.text;
+  const chat = await chatTitle(deps.kv, i.source?.chatId);
+  const sites = Array.isArray(i.source?.web) ? i.source.web.filter((w): w is string => typeof w === "string").slice(0, 3).join(", ") : "";
+  const used = typeof i.uses === "number" && i.uses > 0 ? `${i.uses === 1 ? "Once" : `${i.uses} times`}${day(i.lastUsedAt) ? `, last ${day(i.lastUsedAt)}` : ""}` : "Not used yet";
+  const facts = [
+    ...fact("Kind", row.badge),
+    ...fact("Applies to", scopeWords(scope)),
+    ...fact("Written by", AUTHOR_WORDS[i.author] ?? ""),
+    ...(chat ? fact("Learned in", `Chat “${chat}”`) : []),
+    ...(sites ? fact("Read from", sites) : []),
+    ...fact("Added", day(i.createdAt)),
+    ...fact("Used", used),
+    ...fact("In each turn", i.pinned ? "Pinned: it goes into every turn where it applies" : "When a turn is about it"),
+  ].slice(0, KEPT_LIMITS.facts);
+  const text = plainText(body, KEPT_LIMITS.text);
+  return { item: row, ...(text ? { text } : {}), facts };
+}
+
+/**
+ * `agent.kept.item.v1`: one row of `agent.kept.list.v1` in full, for the detail Notes shows when the person opens it. The
+ * same rule as the list decides who gets what: a memory note only for the Notes app with no run behind the call, and only
+ * one the list would show here (live, in this workspace's scopes, no wall); anyone else, and any id the list would not
+ * show, gets `{ item: null }`, the same answer as an id that never existed, so nothing can be learned by asking. A skill
+ * gives its name and full description, never its instructions. Reading never writes.
+ */
+export async function keptItem(input: KeptItemInput, deps: KeptDeps, withMemory: boolean): Promise<KeptDetail> {
+  const p = isRecord(input) ? input : {};
+  if (typeof p.source !== "string" || !/^[a-z0-9-]{1,32}$/.test(p.source)) throw invalid("source must be a source id from agent.kept.list.v1.");
+  if (typeof p.id !== "string" || !p.id || p.id.length > KEPT_LIMITS.id) throw invalid("id must be an item id from agent.kept.list.v1.");
+  const id = p.id;
+  if (p.source === "memory") {
+    if (!withMemory || !MEMORY_ID.test(id)) return { item: null };
+    const held = (await memoryOf(deps, locs(deps, deps.context.project))).find((h) => h.item.id === id);
+    return held ? memoryDetail(held, deps) : { item: null };
+  }
+  if (p.source === "skills") {
+    let list: SkillInfo[];
+    try {
+      list = usable(await deps.skills());
+    } catch {
+      return { item: null };
+    }
+    const s = list.find((x) => x.id === id);
+    const row = s ? skillRow(s) : undefined;
+    if (!s || !row) return { item: null };
+    const text = plainText(s.description, KEPT_LIMITS.text);
+    return { item: row, ...(text ? { text } : {}), facts: [...fact("Kind", row.badge ?? "Skill"), ...(row.scope ? fact("Applies to", row.scope) : []), ...fact("Use it", `Type /${s.name} in a chat`)] };
+  }
+  return { item: null };
 }

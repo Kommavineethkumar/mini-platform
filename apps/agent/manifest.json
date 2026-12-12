@@ -3236,6 +3236,47 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "agent.kept.item.v1",
+      "title": "One thing the Agent keeps, in full",
+      "description": "For Notes (kept.items 1.1): one row of agent.kept.list.v1 in full, with its whole text and a few facts (for a memory note: its kind, where it applies, who wrote it and where, how often it is used). The same rule as the list: memory only for the Notes app showing it to the person; any other caller, an agent run included, gets item null for a memory note. A skill gives its description, never its instructions. Read-only.",
+      "input": {
+        "type": "object",
+        "required": [
+          "source",
+          "id"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 128
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "facts": {
+            "type": "array"
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -4082,10 +4123,11 @@
   "provides": [
     {
       "id": "kept.items",
-      "version": "1.0.0",
+      "version": "1.1.0",
       "features": [
         "list",
-        "about"
+        "about",
+        "item"
       ]
     }
   ]

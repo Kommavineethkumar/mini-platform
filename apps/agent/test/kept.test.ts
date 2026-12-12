@@ -4,7 +4,7 @@
 // Memory sheet, and that neither action writes anything or asks for anything.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseKeptAbout, parseKeptList } from "@mini/sdk/kept";
+import { parseKeptAbout, parseKeptDetail, parseKeptList } from "@mini/sdk/kept";
 import worker from "../src/worker";
 import { KEPT_LIMITS, keptMemoryParam, oneLine, readsMemory, type KeptItem, type KeptSource } from "../src/core/kept";
 import { focusTab } from "../src/ui/MemorySheet";
@@ -102,6 +102,13 @@ function meetsContract<T>(kind: "list" | "about", raw: T): T {
 
 const list = async (input: unknown, ctx: never) => meetsContract("list", await worker["agent.kept.list.v1"](input as never, ctx));
 const about = async (input: unknown, ctx: never) => meetsContract("about", await worker["agent.kept.about.v1"](input as never, ctx));
+/** `agent.kept.item.v1` (kept.items 1.1), through Notes' boundary unchanged like the other two. */
+const detail = async (input: unknown, ctx: never) => {
+  const raw = await worker["agent.kept.item.v1"](input as never, ctx);
+  const json = JSON.parse(JSON.stringify(raw));
+  expect(parseKeptDetail(json), "item reply against @mini/sdk/kept").toEqual(json);
+  return raw;
+};
 
 /** A workspace with one note of each kind that must and must not be listed. */
 function stocked() {
@@ -295,6 +302,9 @@ describe("who gets memory", () => {
       expect(JSON.stringify(await list({ query: "orion" }, ctx))).not.toMatch(/Orion|m_/);
       expect(await about({ subject: { kind: "chat", chatId: "c1" } }, ctx)).toEqual({ sections: [] });
       expect(await about({ subject: { kind: "page", url: "https://docs.example.com/a" } }, ctx)).toEqual({ sections: [] });
+      // the item action (1.1): a memory note is no row for them, the same answer as an id that never existed
+      for (const id of LISTED) expect(await detail({ source: "memory", id }, ctx)).toEqual({ item: null });
+      expect((await detail({ source: "skills", id: "profile:triage" }, ctx)).item?.title).toBe("triage");
       // memory's storage is not even read for them
       expect(calls.filter((c) => c.cap.startsWith("storage."))).toEqual([]);
     });
@@ -395,12 +405,75 @@ describe("read-only", () => {
     expect(JSON.stringify([...kv.entries()]) + JSON.stringify([...person.entries()])).toBe(before);
   });
 
-  it("the manifest declares both as worker actions with no side effect, last in the list, and provides kept.items 1.0.0", () => {
+  it("the manifest declares the three as worker actions with no side effect, last in the list, and provides kept.items 1.1.0", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { version: string; actions: { id: string; sideEffect: string; handler: string; preview?: unknown }[]; provides?: unknown };
-    expect(manifest.actions.slice(-2).map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["agent.kept.list.v1", "none", "worker"], ["agent.kept.about.v1", "none", "worker"]]);
-    expect(manifest.provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
+    expect(manifest.actions.slice(-3).map((a) => [a.id, a.sideEffect, a.handler])).toEqual([["agent.kept.list.v1", "none", "worker"], ["agent.kept.about.v1", "none", "worker"], ["agent.kept.item.v1", "none", "worker"]]);
+    expect(manifest.provides).toEqual([{ id: "kept.items", version: "1.1.0", features: ["list", "about", "item"] }]);
+    expect(typeof (worker as Record<string, unknown>)["agent.kept.item.v1"]).toBe("function");
     expect(typeof (worker as Record<string, unknown>)["agent.kept.list.v1"]).toBe("function");
     expect(typeof (worker as Record<string, unknown>)["agent.kept.about.v1"]).toBe("function");
+  });
+});
+
+describe("agent.kept.item.v1 (kept.items 1.1) for Notes' detail", () => {
+  it("gives a listed memory note's whole text and the sheet's facts about it, under the row the list gives", async () => {
+    const { kv, person } = stocked();
+    const long = `${"A very long note about the release train. ".repeat(10)}End.`;
+    kv.set("mem2.p.p1", { v: 2, log: [], items: [note("m_long0001", long, { scope: "project", scopeId: "p1", author: "agent", uses: 6, lastUsedAt: NOW - 60_000, pinned: true, source: { kind: "run", at: NOW - 5_000, chatId: "c9", web: ["docs.example.com"] }, chats: ["c9"] })] });
+    kv.set("conv:c9", { id: "c9", title: "Fix the\nbuild script", history: [] });
+    const { ctx, calls } = ctxOf({ kv, person, context: { workspace: "w1", project: "p1" } });
+    const row = (await list({ source: "memory", query: "release train" }, ctx)).items[0]!;
+    expect(row.title.length).toBe(KEPT_LIMITS.title);
+    const d = await detail({ source: "memory", id: "m_long0001" }, ctx);
+    expect(d.item).toEqual(row);
+    expect(d.text).toBe(long.trim());
+    expect(d.facts).toEqual([
+      { label: "Kind", value: "Fact" },
+      { label: "Applies to", value: "This project" },
+      { label: "Written by", value: "The Agent, while working" },
+      { label: "Learned in", value: "Chat “Fix the build script”" },
+      { label: "Read from", value: "docs.example.com" },
+      { label: "Added", value: expect.any(String) },
+      { label: "Used", value: expect.stringMatching(/^6 times, last /) },
+      { label: "In each turn", value: "Pinned: it goes into every turn where it applies" },
+    ]);
+    // reading only: storage gets and nothing else
+    for (const c of calls) expect(`${c.cap}/${c.op}`).toMatch(/^(storage\.kv\/get|storage\.person\/get|actions\.invoke\/skills)$/);
+  });
+
+  it("an episode's text includes what came of it; a chat that is being deleted is not named", async () => {
+    const { kv, person } = stocked();
+    kv.set("conv:c1", { id: "c1", title: "Acme report", history: [] });
+    kv.set((await import("../src/core/store")).tombstoneKey("c1"), { pending: true });
+    const { ctx } = ctxOf({ kv, person, context: { workspace: "w1", project: "p1" } });
+    const d = await detail({ source: "memory", id: "m_epis0001" }, ctx);
+    expect(d.text).toBe("Quarterly report for Acme\n\nSent the draft to Priya");
+    expect(d.facts?.map((f) => f.label)).not.toContain("Learned in");
+  });
+
+  it("anything the list would not show here is no row: proposals, walled, faded, other places, chat notes, unknown ids", async () => {
+    const { kv, person } = stocked();
+    const { ctx } = ctxOf({ kv, person, context: { workspace: "w1", project: "p1" } });
+    for (const id of ["m_prop0001", "m_supr0001", "m_dorm0001", "m_strk0001", "m_room0001", "m_brot0001", "m_expd0001", "m_wsx00001", "m_proj0002", "m_chat0001", "m_orgx0001", "m_none0001", "../x"]) {
+      expect(await detail({ source: "memory", id }, ctx), id).toEqual({ item: null });
+    }
+    expect(await detail({ source: "bookmarks", id: "b_1" }, ctx)).toEqual({ item: null });
+    for (const id of LISTED) expect((await detail({ source: "memory", id }, ctx)).item?.id, id).toBe(id);
+  });
+
+  it("a skill gives its name and whole description, never its instructions", async () => {
+    const { ctx } = ctxOf({ skills: [...SKILLS, { id: "profile:secret", name: "secret", description: "Says hi", source: "profile", body: "INSTRUCTIONS ghp_abcdefghijklmnopqrstuvwxyz0123456789" }] });
+    const d = await detail({ source: "skills", id: "profile:triage" }, ctx);
+    expect(d).toMatchObject({ item: { id: "profile:triage", title: "triage" }, text: "Sort the inbox\nby urgency" });
+    expect(JSON.stringify(await detail({ source: "skills", id: "profile:secret" }, ctx))).not.toMatch(/INSTRUCTIONS|ghp_/);
+    expect(await detail({ source: "skills", id: "team:acme:project:p9:triage" }, ctx)).toEqual({ item: null });
+  });
+
+  it("refuses input that names no source or id", async () => {
+    const { ctx } = ctxOf();
+    for (const bad of [{}, { source: "memory" }, { id: "m_1" }, { source: "Memory", id: "m_1" }, { source: "memory", id: "" }, { source: "memory", id: "x".repeat(129) }, { source: 1, id: "m_1" }]) {
+      await expect(worker["agent.kept.item.v1"](bad as never, ctx), JSON.stringify(bad)).rejects.toMatchObject({ code: "invalid_input" });
+    }
   });
 });
 

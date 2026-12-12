@@ -89,7 +89,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, asSkills, skillContext, sourceLabel } from "./core/skills";
-import { keptAbout, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptListInput } from "./core/kept";
+import { keptAbout, keptItem, keptList, readsMemory, type KeptAboutInput, type KeptDeps, type KeptItemInput, type KeptListInput } from "./core/kept";
 import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
@@ -2004,6 +2004,11 @@ export default {
 
   async "agent.kept.about.v1"(input: KeptAboutInput, ctx: WorkerCtx) {
     return keptAbout(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
+  },
+
+  /** kept.items 1.1: one row in full, under the same rule as the list (memory only for Notes' own call with no run). */
+  async "agent.kept.item.v1"(input: KeptItemInput, ctx: WorkerCtx) {
+    return keptItem(input, keptDeps(ctx), readsMemory(ctx.actor, ctx.task));
   },
 
   // ---- skills (PAR6)
