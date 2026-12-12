@@ -2233,6 +2233,18 @@
       "default": true
     },
     {
+      "key": "pdfLinks",
+      "type": "enum",
+      "title": "PDF links",
+      "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+      "options": [
+        "reader",
+        "ask",
+        "keep"
+      ],
+      "default": "reader"
+    },
+    {
       "key": "labsHands",
       "type": "boolean",
       "title": "Labs: Visible hands",
@@ -2314,6 +2326,13 @@
       "type": "boolean",
       "title": "Labs: Point it out to the Agent",
       "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsFrameRefused",
+      "type": "boolean",
+      "title": "Labs: This site does not allow embedding",
+      "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
       "default": false
     }
   ],

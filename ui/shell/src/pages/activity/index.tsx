@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { redactSecrets } from "../common/redact";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
-import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Segmented, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
+import { Button, Empty, ErrorCard, ErrorNote, Field, HeatGrid, Icon, KV, PageHead, Pill, SegBar, Select, Sheet, Stat, Table, formatShortcut, textPx } from "@mini/kit";
 import { api } from "../../api/client";
 import { actorGroup, actorIcon, actorLabel, actorSub } from "../common/actors";
 import { appNames, useApps, useContexts } from "../common/data";
@@ -21,13 +21,17 @@ import { activityTick } from "../../state";
 import { Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { whyFailed } from "./whyFailed";
-import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, heatDays, kindLabel, resultView, ruleFromEvent, summarize, type ActorFilter, type RangeKey } from "./logic";
+import { FALLBACK_POLL_MS, applyFilter, busiestWeekday, exportPayload, externalAgents, heatDays, kindLabel, readWho, resultView, ruleFromEvent, summarize, whoOptions, type ActorFilter, type RangeKey } from "./logic";
 
 export function ActivityPage(props: PageProps) {
   const events = useLoad(() => api.activity({ limit: 500 }), []);
   const stats = useLoad(() => api.activityStats(20), []);
   const apps = useApps();
-  const [actor, setActor] = useState<ActorFilter>("all");
+  // Who (AGT-56): Mini's agent and each external agent by name. The connected list only adds names; it is read once.
+  const connected = useLoad(() => api.agents().catch(() => []), []);
+  const routeWho = readWho(props.params?.who);
+  const [actor, setActor] = useState<ActorFilter>(routeWho ?? "all");
+  useEffect(() => { if (routeWho) setActor(routeWho); }, [routeWho]);
   const [app, setApp] = useState(typeof props.params?.app === "string" ? (props.params.app as string) : "");
   const [q, setQ] = useState("");
   const [range, setRange] = useState<RangeKey>("30d");
@@ -70,6 +74,9 @@ export function ActivityPage(props: PageProps) {
   const selCall = selected ? callOf(selected) : null;
   const selOrigin = selected ? originOf(selected) : null;
 
+  const who = whoOptions(externalAgents(all, connected.data ?? []));
+  // A link to one agent that the log and the list do not know yet still filters, under its id.
+  const whoItems = who.some((o) => o.value === actor) ? who : [...who, { value: actor, label: actor === "agent" ? "Any agent" : actor.startsWith("ext:") ? actor.slice(4) : actor }];
   const appOptions = [{ value: "", label: "Any app" }, ...[...new Set(all.map((e) => e.appId).filter(Boolean) as string[])].map((id) => ({ value: id, label: names[id] ?? id }))];
 
   const doExport = () => {
@@ -104,7 +111,7 @@ export function ActivityPage(props: PageProps) {
 
         <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center", flexWrap: "wrap" }}>
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search activity" />
-          <Segmented<ActorFilter> label="Who" value={actor} onChange={setActor} items={[{ value: "all", label: "All" }, { value: "agent", label: "Agent" }, { value: "you", label: "You" }, { value: "app", label: "Apps" }, { value: "system", label: "Mini" }]} />
+          <Select<ActorFilter> width={170} ariaLabel="Who" value={actor} onChange={setActor} options={whoItems} />
           <Select width={160} value={app} onChange={setApp} options={appOptions} />
           <Select width={150} value={range} onChange={setRange} options={[{ value: "today", label: "Today" }, { value: "7d", label: "Last 7 days" }, { value: "30d", label: "Last 30 days" }, { value: "90d", label: "Last 90 days" }]} />
           <span style={{ flex: 1 }} />

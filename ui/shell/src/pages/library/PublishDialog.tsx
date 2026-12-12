@@ -8,10 +8,11 @@ import { api, type InstallReview, type PackageInspect } from "../../api/client";
 import { useAction } from "../common/hooks";
 import { approverFor, canSelfApprove, publishScopes } from "../common/scopes";
 import { validatePackagePath } from "./paths";
+import { packageFile, recentPackages, rememberPackage } from "./recentPackages";
 import { PermissionLines } from "./InstallFlow";
 import { ScopeCards } from "./ScopeCards";
 import { reviewLines } from "./logic";
-import { publishOutcome, type PublishOutcome } from "./publish";
+import { publishOutcome, type ListingRow, type PublishOutcome } from "./publish";
 import { CapabilityMap } from "../common/CapabilityMap";
 import { comparable, publishDiff, publishLines, publishNote, publishReach } from "./publishTouch";
 import { labTouch } from "../../state/labs";
@@ -28,12 +29,19 @@ export function PublishDialog(props: {
   tree: ContextsTree | undefined; initialPath?: string; onClose: () => void; goAccounts: () => void;
   /** After a submit: the host closes this dialog and shows My listings with the outcome. Without it the outcome shows here. */
   onSubmitted?: (account: string, outcome: PublishOutcome) => void;
+  /** BLD-14: publishing again after a listing was sent back. Step 1 says so, with the approver's note; step 3 warns when the
+   *  package is still the version that was sent back. */
+  resubmit?: Pick<ListingRow, "name" | "version" | "packageId" | "note">;
+  /** The account the sent-back listing is on, picked first. */
+  initialAccount?: string;
 }) {
   const accounts = props.tree?.accounts ?? [];
   const [step, setStep] = useState<Step>("package");
   const [path, setPath] = useState(props.initialPath ?? "");
+  // BLD-13: packages used here before, to choose from instead of typing (read once per dialog).
+  const [recent] = useState(recentPackages);
   const [pathErr, setPathErr] = useState<string | undefined>();
-  const [account, setAccount] = useState(accounts[0]?.id ?? "");
+  const [account, setAccount] = useState(props.initialAccount && accounts.some((a) => a.id === props.initialAccount) ? props.initialAccount : accounts[0]?.id ?? "");
   const acct = accounts.find((a) => a.id === account);
   const scopes = publishScopes(acct);
   const [scopeKey, setScopeKey] = useState("user");
@@ -100,6 +108,7 @@ export function PublishDialog(props: {
     try {
       const res = await act.run(() => api.publish({ path: path.trim(), account, scope: scope.scope }));
       if (res === undefined || !mounted.current) return;
+      rememberPackage(path);
       const out = publishOutcome(res);
       if (props.onSubmitted) { props.onClose(); props.onSubmitted(account, out); } else setOutcome(out);
     } finally { submitting.current = false; }
@@ -113,6 +122,7 @@ export function PublishDialog(props: {
           <div><Chip tone={tone}>{outcome.status === "unknown" ? "Publication not confirmed" : outcome.status[0]!.toUpperCase() + outcome.status.slice(1)}</Chip></div>
           <div class="pub-text">{outcome.text}</div>
           <div class="muted pub-small">Scope: {scope.label}. {outcome.status === "pending" && `Who decides: ${approver.who}`}</div>
+          <div class="muted pub-small" data-testid="publish-listings-pointer">Follow it in Library › My listings.</div>
         </div>
       </Dialog>
     );
@@ -125,10 +135,21 @@ export function PublishDialog(props: {
 
   if (step === "package") {
     return (
-      <Dialog title="Publish" sub={sub} width={520} onClose={close}
+      <Dialog title={props.resubmit ? `Resubmit ${props.resubmit.name}` : "Publish"} sub={sub} width={520} onClose={close}
         footer={<>{cancel}<Button kind="primary" onClick={next}>Continue</Button></>}>
+        {props.resubmit && <Banner tone="warn" role="note" title={`${props.resubmit.name} ${props.resubmit.version} was sent back`}>
+          {props.resubmit.note ? `“${props.resubmit.note}” ` : ""}Fix it, build a newer version, then choose that package here.
+        </Banner>}
         <Field label="Package path" value={path} onInput={(v) => { setPath(v); setPathErr(undefined); }} placeholder="/Users/you/builds/notes-1.1.0.minipkg" mono error={pathErr} autoFocus onEnter={next}
-          hint="Choose a package to publish. Build one with `mini app pack <folder>`." />
+          hint="Choose a package to publish, or type its path. Build one with `mini app pack <folder>`." />
+        {recent.length > 0 && (
+          <div role="radiogroup" aria-label="Packages used here before" data-testid="publish-recent" class="pub-list">
+            {recent.map((p) => (
+              <ListRow key={p} role="radio" selected={path.trim() === p} tabIndex={0} icon="box" title={packageFile(p)} sub={p}
+                onClick={() => { setPath(p); setPathErr(undefined); }} />
+            ))}
+          </div>
+        )}
       </Dialog>
     );
   }
@@ -154,6 +175,8 @@ export function PublishDialog(props: {
             {!approver.needsApproval ? "It is private to you and available at once." : self ? `It goes live at once. Normally: ${approver.who}` : `Who decides: ${approver.who} It shows as pending until then.`}
           </Banner>
           <div class="muted pub-small">Publishing as {scope.label}. You'll see the status in My listings.</div>
+          {info && props.resubmit && (info.appId === props.resubmit.packageId || !props.resubmit.packageId) && info.version === props.resubmit.version
+            && <Banner tone="warn" role="alert" title="Same version as the one sent back">Build it again with a newer version number before you resubmit.</Banner>}
           {inspected?.path === path.trim() && inspected.state === "loading" && <div class="muted pub-small" role="status">Reading what the package can use...</div>}
           {inspected?.path === path.trim() && inspected.state === "error" && <div class="muted pub-small" role="status">Mini could not read the package's permissions ({inspected.error}). Publishing will check the file again.</div>}
           {info && lab && <section aria-label="What it can touch" class="pub-stack" data-testid="publish-touch">

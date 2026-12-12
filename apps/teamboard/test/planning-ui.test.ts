@@ -430,6 +430,30 @@ describe("blockers in the task sheet", () => {
     expect(must(host.querySelector('[data-task="a4"]'), "host.querySelector('[data-task=\"a4\"]')").textContent).toContain("Blocked by"); // the card is flagged at once
   });
 
+  it("does not overlap adding and removing task blockers", async () => {
+    await mount();
+    await click(host.querySelector('[data-task="b1"]'));
+    const panel = await vi.waitFor(() => must(sheet()?.querySelector('[aria-label="Blocked by"]')));
+    const find = must(byLabel("Find a task that blocks this one", panel)) as HTMLInputElement;
+    await type(find, "ship");
+    const add = must(panel.querySelector<HTMLButtonElement>(".dep-opt"));
+    const remove = must(byLabel("Remove blocker Write docs", panel)) as HTMLButtonElement;
+    await act(async () => { add.click(); remove.click(); });
+    expect(sent("POST", /^tasks\/b1\/dependencies$/)).toHaveLength(1);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(0);
+    expect(panel.textContent).toContain("Write docs");
+    expect(panel.textContent).toContain("Ship build");
+    const ready = await vi.waitFor(() => {
+      const control = must(byLabel("Remove blocker Write docs", must(sheet()))) as HTMLButtonElement;
+      expect(control.disabled).toBe(false);
+      return control;
+    });
+    await click(ready);
+    expect(sent("DELETE", /^tasks\/b1\/dependencies\/a1$/)).toHaveLength(1);
+    expect(sheet()?.textContent).not.toContain("Write docs");
+    expect(sheet()?.textContent).toContain("Ship build");
+  });
+
   it("offers a valid blocker but not another matching task that already waits on this task through a chain", async () => {
     tasks.push(
       mk("pack", "Release checklist", "todo", 4, { blockedBy: [{ id: "b1", title: "Blocked work", done: true }] }),
@@ -487,7 +511,8 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("Doing");
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Blocked work"); // still in To do
 
-    await click(button("Cancel", d));
+    const stale = must(button("Move anyway", d));
+    await act(async () => { must(button("Cancel", d)).click(); stale.click(); });
     expect(dialog()).toBeNull();
     expect(sent("POST", /\/move$/)).toHaveLength(0);
 
@@ -611,6 +636,8 @@ describe("the blocked-move gate", () => {
     expect(d.textContent).toContain("This task is blocked");
     expect(d.textContent).toContain("Security sign-off");
     expect(button("Move anyway", d)).toBeUndefined();
+    await click(button("OK", d));
+    expect(dialog()).toBeNull();
     expect(must(host.querySelector(".tb-cols .col:nth-child(1)"), "host.querySelector(\".tb-cols .col:nth-ch").textContent).toContain("Loose task");
     expect(sdk.mini.ui.toast).not.toHaveBeenCalled();
   });

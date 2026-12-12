@@ -1,7 +1,7 @@
 // Review round's next version, wired to the engine: the board's versions room, the one draft this device is waiting on,
 // and placing a draft. Placing is the only step that writes, and it writes three things in order: the new frame and its
 // shapes (one undoable canvas change), the round's record in the versions room, then a receipt in each answered thread.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { CollabRoom, MiniCollab } from "@mini/sdk";
 import type { CanvasRoom } from "./collab";
 import { newReply, noteId, type Author, type Note, type ThreadId } from "./feedback";
@@ -61,17 +61,47 @@ export async function askForVersion(call: (action: string, input: unknown) => Pr
   }
 }
 
-/** The one draft this device is waiting on or holding. A new ask or a discard drops whatever an older ask brings back. */
-export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>) {
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const ask = useRef(0);
+/** Local draft and placement state belong to one opening of a board, not to a frame ID. */
+export function useNextVersion(call: (action: string, input: unknown) => Promise<unknown>, board?: object | null) {
+  const session = useMemo(() => ({ draft: null as Draft | null, ask: null as object | null, placing: false }), [board]);
+  const active = useRef(session);
+  active.current = session;
+  const [, redraw] = useState(0);
+  const paint = () => redraw(n => n + 1);
   const start = (brief: Brief, read: () => Doc) => {
-    const n = ++ask.current;
-    setDraft({ frame: brief.frame, status: "drafting" });
-    void askForVersion(call, brief, read).then((d) => { if (ask.current === n) setDraft(d); });
+    if (active.current !== session || session.ask || session.placing) return;
+    const request = {};
+    session.ask = request;
+    session.draft = { frame: brief.frame, status: "drafting" };
+    paint();
+    void askForVersion(call, brief, read).then((d) => {
+      if (active.current !== session || session.ask !== request) return;
+      session.ask = null;
+      session.draft = d;
+      paint();
+    });
   };
-  const discard = () => { ask.current++; setDraft(null); };
-  return { draft, start, discard };
+  const discard = () => {
+    if (active.current !== session) return;
+    session.ask = null;
+    session.draft = null;
+    paint();
+  };
+  const place = async (review: Draft, run: () => ReturnType<typeof placeVersion>) => {
+    if (active.current !== session || review.status !== "ready" || session.draft !== review || session.placing) return;
+    session.placing = true;
+    paint();
+    try {
+      const result = await run();
+      if (active.current !== session || session.draft !== review) return;
+      if ("frame" in result) discard();
+      return result;
+    } finally {
+      session.placing = false;
+      if (active.current === session) paint();
+    }
+  };
+  return { draft: session.draft, start, discard, place, placing: session.placing };
 }
 
 export interface PlaceDeps {
@@ -98,17 +128,31 @@ export async function placeVersion(d: PlaceDeps): Promise<{ frame: ShapeId; rece
   const made = versionOps(d.doc, d.tree, d.proposal, label, d.nextId);
   if (!made || !d.commit(made.ops)) return { problem: "The next version could not be placed: your access to this canvas may be view only." };
   const late: string[] = [];
+  const pending: string[] = [];
+  const history = "its place in version history";
   if (d.versions && !d.versions.readOnly) {
-    await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from))
-      .catch(() => late.push("its place in the version history"));
-  } else late.push("its place in the version history");
-  let receipts = 0;
+    try {
+      const saved = await d.versions.update((d.rand ?? versionId)(), newVersion(made.frame, d.proposal.frame, d.me, d.now, d.proposal, made.from));
+      if (saved.pending) pending.push(history);
+    } catch { late.push(history); }
+  } else late.push(history);
+  let receipts = 0, pendingReceipts = 0;
   if (d.feedback && !d.feedback.readOnly) {
     const author = miniAuthor(d.me);
     for (const a of d.proposal.answers) {
-      try { await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now)); receipts++; } catch { /* counted below */ }
+      try {
+        const saved = await d.feedback.update((d.replyId ?? (() => noteId("r")))(), newReply(a.thread as ThreadId, author, receiptText(a, label), d.now));
+        if (saved.pending) pendingReceipts++; else receipts++;
+      } catch { /* counted below */ }
     }
   }
-  if (receipts < d.proposal.answers.length) late.push(`${d.proposal.answers.length - receipts} comment receipt${d.proposal.answers.length - receipts === 1 ? "" : "s"}`);
-  return { frame: made.frame, receipts, ...(late.length ? { problem: `The version is on the board, but ${late.join(" and ")} could not be saved.` } : {}) };
+  const failedReceipts = d.proposal.answers.length - receipts - pendingReceipts;
+  const receiptCount = (count: number) => `${count} comment receipt${count === 1 ? "" : "s"}`;
+  if (pendingReceipts) pending.push(receiptCount(pendingReceipts));
+  if (failedReceipts) late.push(receiptCount(failedReceipts));
+  const notes = [
+    ...(pending.length ? [`Waiting for confirmation: ${pending.join(" and ")}.`] : []),
+    ...(late.length ? [`Could not save ${late.join(" and ")}.`] : []),
+  ];
+  return { frame: made.frame, receipts, ...(notes.length ? { problem: `The version is on this board. ${notes.join(" ")}` } : {}) };
 }

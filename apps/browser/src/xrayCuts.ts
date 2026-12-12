@@ -12,16 +12,23 @@
 // only, until the Browser closes, and a saved one is lifted from a regular tab.
 // Let through here (BRW-20, "per-site toggle"): a site cut on every site can be let through on one site, on a press, and
 // cut there again the same way. Kept like the cuts; lifting the every-site cut drops its exceptions.
-import { effect } from "@preact/signals";
+// Widen a thread's or a layer's cut (`setEverywhereFromHere`): what one press cut on this site can be cut on every site
+// with a second press, and that press's Undo puts it back to this site only.
+// What the cuts stopped (BRW-20, "7 blocked on this page"): when a page with cuts finishes loading, the engine's counts
+// for its document (CONTRACT `origins`) are read once, and the failed requests to the hosts it was told to block go to
+// the address field's mark (core/xrayStopped.ts). Counts only, in memory, per tab; nothing is read for a page with
+// nothing cut, and nothing reaches the Agent.
+import { batch, effect } from "@preact/signals";
 import { cutsFor, everywhereFor, letThroughFor, MAX_HOSTS, pageSiteOf, readCuts, readEverywhere, readPaused, withCut, withEverywhere, withoutSite, withPaused, type Cuts } from "./core/cuts";
 import { KV } from "./core/types";
 import { mini } from "./mini";
 import { control, pages } from "./pages";
 import { settings, tabs } from "./state";
-import { wv, type WebviewEvent } from "./webview";
-import { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused } from "./xrayCutsState";
+import { stoppedOf } from "./core/xrayStopped";
+import { wv, type OriginsResult, type WebviewEvent } from "./webview";
+import { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, stopped } from "./xrayCutsState";
 
-export { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused };
+export { cuts, cutUnsupported, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, stopped };
 
 let started = false;
 /** What each page was last told, as a joined list ("" for nothing), so an unchanged list costs no call. */
@@ -74,13 +81,18 @@ export function cutsForPage(wvId: string): PageCuts {
   return { page, sites, isPrivate, paused: saved || here, pausedOutside: isPrivate && saved && !here, everywhere: split.applied, everywhereOutside, spared: all.spared, letThrough: let_, letThroughOutside };
 }
 
+/** The hosts a page is told to block: none while its site's cuts are paused. Sorted, so a cut that only moves between
+ *  the lists costs no call. */
+export function blockedHostsFor(now: PageCuts): string[] {
+  return now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].slice(0, MAX_HOSTS).sort();
+}
+
 function tell(wvId: string) {
-  const now = cutsForPage(wvId);
-  // Sorted, so a cut that only moves between the lists costs no call.
-  const hosts = now.paused ? [] : [...new Set([...now.sites, ...now.everywhere])].slice(0, MAX_HOSTS).sort();
+  const hosts = blockedHostsFor(cutsForPage(wvId));
   const key = hosts.join(",");
   if ((sent.get(wvId) ?? "") === key) return;
   sent.set(wvId, key);
+  if (!key) forgetStopped(wvId);
   wv.setBlocked(wvId, hosts).then(
     () => {},
     (e: { code?: string }) => {
@@ -93,11 +105,48 @@ function tell(wvId: string) {
 const pageIds = () => [...new Set(Object.values(pages.peek()).map((p) => p.wvId).filter((id): id is string => !!id))];
 
 function onPageEvent(e: WebviewEvent) {
-  if (e.event === "closed") { sent.delete(e.id); eventUrl.delete(e.id); return; }
+  if (e.event === "closed") { forgetStopped(e.id); sent.delete(e.id); eventUrl.delete(e.id); return; }
+  if (e.event === "loaded" || (e.event === "loading" && e.loading === false)) { readStopped(e.id); return; }
+  // A new load starts a new document, whose counts start again.
+  if (e.event === "loading" && e.loading === true) { forgetStopped(e.id); return; }
   if (e.event !== "navigated") return;
   if (e.url) eventUrl.set(e.id, e.url);
   if (!pageIds().includes(e.id)) return;
   tell(e.id);
+}
+
+/** A page with cuts finished loading: read its document's counts once, for the mark. Nothing for a page with none. */
+function readStopped(wvId: string) {
+  if (!(sent.get(wvId) ?? "") || !pageIds().includes(wvId)) return;
+  let read: Promise<OriginsResult>;
+  try { read = wv.origins(wvId); } catch { return; }
+  void read.then((r) => noteStopped(wvId, r), () => {});
+}
+
+/** Keep, for the tab showing `wvId`, how many of its document's requests to the hosts it was told to block didn't go
+ *  through (`origins`, read on load or by X-ray in site information). Counts only, in memory. */
+export function noteStopped(wvId: string, r: OriginsResult): void {
+  const tab = tabOfPage(wvId);
+  const hosts = (sent.get(wvId) ?? "").split(",").filter(Boolean);
+  if (!tab || settings.peek().labsXray !== true) return;
+  const page = pageSiteOf(eventUrl.get(wvId) ?? tab.url);
+  const total = stoppedOf(r, hosts).total;
+  const prev = stopped.peek()[tab.id];
+  if (prev && prev.page === page && prev.total === total) return;
+  // Tabs closed since go too.
+  const open = new Set(tabs.peek().tabs.map((t) => t.id));
+  const next = Object.fromEntries(Object.entries(stopped.peek()).filter(([id]) => open.has(id)));
+  if (total > 0 && page) next[tab.id] = { page, total };
+  else delete next[tab.id];
+  stopped.value = next;
+}
+
+function forgetStopped(wvId: string) {
+  const tab = tabOfPage(wvId);
+  if (!tab || !stopped.peek()[tab.id]) return;
+  const next = { ...stopped.peek() };
+  delete next[tab.id];
+  stopped.value = next;
 }
 
 /** Cut `site` (or lift the cut) on pages of the site `wvId` shows, and tell every open page of that site. */
@@ -133,20 +182,41 @@ export function setPaused(wvId: string, on: boolean): void {
  *  it out of this page site's own list, so lifting it later lifts it here too. In a private tab it changes only the
  *  private list, never what is saved. */
 export function setEverywhere(wvId: string, site: string, on: boolean): void {
+  setEverywhereSites(wvId, [site], on);
+}
+
+/** Cut several sites on every site (or lift those) as one change, on the person's press: the known trackers X-ray
+ *  gathered (core/xrayTrackers.ts), or Undo of that press. One save per list and one call per page. */
+export function setEverywhereSites(wvId: string, sites: readonly string[], on: boolean): void {
   const { page, isPrivate } = cutsForPage(wvId);
-  if (!page) return;
-  if (isPrivate) {
-    privateEverywhere.value = withEverywhere(privateEverywhere.peek(), site, on);
-    if (on) privateCuts.value = withCut(privateCuts.peek(), page, site, false);
-    return;
-  }
-  everywhere.value = withEverywhere(everywhere.peek(), site, on);
-  void mini.kv.set(KV.xrayEverywhere, everywhere.peek()).catch(() => {});
-  if (on && cutsFor(cuts.peek(), page).includes(site)) {
-    cuts.value = withCut(cuts.peek(), page, site, false);
-    void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
-  }
-  if (!on) dropLetThrough(site);
+  if (!page || !sites.length) return;
+  batch(() => {
+    if (isPrivate) {
+      privateEverywhere.value = sites.reduce((l, site) => withEverywhere(l, site, on), privateEverywhere.peek());
+      if (on) privateCuts.value = sites.reduce((m, site) => withCut(m, page, site, false), privateCuts.peek());
+      return;
+    }
+    everywhere.value = sites.reduce((l, site) => withEverywhere(l, site, on), everywhere.peek());
+    void mini.kv.set(KV.xrayEverywhere, everywhere.peek()).catch(() => {});
+    const mine = cutsFor(cuts.peek(), page);
+    if (on && sites.some((site) => mine.includes(site))) {
+      cuts.value = sites.reduce((m, site) => withCut(m, page, site, false), cuts.peek());
+      void mini.kv.set(KV.xrayCuts, cuts.peek()).catch(() => {});
+    }
+    if (!on) for (const site of sites) dropLetThrough(site);
+  });
+}
+
+/** Widen a cut a thread's or a layer's Cut just made on this site to every site (or narrow it back), on the person's
+ *  press. Widening moves the sites out of this site's own list into the every-site cut (`setEverywhereSites`); narrowing,
+ *  that press's Undo, lifts the every-site cut and cuts them on this site again, as before the press, in one change, so
+ *  this page is told nothing new. In a private tab it changes only the private lists, never what is saved. */
+export function setEverywhereFromHere(wvId: string, sites: readonly string[], on: boolean): void {
+  if (on) { setEverywhereSites(wvId, sites, true); return; }
+  batch(() => {
+    setEverywhereSites(wvId, sites, false);
+    setCuts(wvId, sites, true);
+  });
 }
 
 /** A site's every-site cut was lifted: its saved exceptions go, and its private ones once no private cut holds it either. */
@@ -201,8 +271,9 @@ export function startXrayCuts(): void {
     void privateEverywhere.value;
     void letThrough.value;
     void privateLetThrough.value;
-    void settings.value.labsXray;
+    const on = settings.value.labsXray === true;
     for (const id of pageIds()) tell(id);
+    if (!on && Object.keys(stopped.peek()).length) stopped.value = {};
   });
 }
 
@@ -220,4 +291,5 @@ export function resetXrayCutsForTests(): void {
   letThrough.value = {};
   privateLetThrough.value = {};
   cutUnsupported.value = new Set();
+  stopped.value = {};
 }

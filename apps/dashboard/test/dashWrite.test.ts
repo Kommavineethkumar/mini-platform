@@ -195,8 +195,8 @@ describe("toggle what you did this week", () => {
     expect(css).toContain('@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .dw-because.dw-changed { animation: none; } }');
     // The switches are the kit's Toggle: the kit stops their knobs under either form of reduced motion.
     const kit = readFileSync(new URL("../../../ui/kit/src/tokens.css", import.meta.url), "utf8");
-    expect(kit).toContain(':root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch > span,');
-    expect(kit).toContain(':root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch > span,');
+    expect(kit).toContain(':root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch .thumb,');
+    expect(kit).toContain(':root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch .thumb,');
   });
 
   describe("a widget's removal offer counts only the days left on", () => {

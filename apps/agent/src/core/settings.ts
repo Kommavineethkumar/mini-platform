@@ -29,6 +29,7 @@ export interface AgentSettings {
   modelPrices?: unknown;
   memory: boolean;
   rememberTasks: boolean;
+  suggestSkills: boolean;
   autoCompact: boolean;
   /** Run health: notice a run that went wrong, keep Issues. Off only for an explicit false. */
   runHealth: boolean;
@@ -112,6 +113,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): A
     modelPrices: s.modelPrices,
     memory: s.memory !== false,
     rememberTasks: s.rememberTasks !== false,
+    suggestSkills: s.suggestSkills !== false,
     autoCompact: s.autoCompact !== false,
     runHealth: s.runHealth !== false,
     failureAlerts: s.failureAlerts === true,

@@ -11,6 +11,7 @@ import { createTypeahead, listStep, matchTypeahead, typeaheadChar } from "./keys
 import { textPx } from "./textScale";
 import { minTopBelowTraffic } from "./trafficZone";
 import { useScrollEdges } from "./scrollEdge";
+import { useTooltip } from "./tooltip";
 
 type Kind = "ok" | "agent" | "warn" | "danger" | "progress" | "neutral" | "private" | "ink";
 const KIND: Record<Kind, [string, string]> = {
@@ -54,13 +55,21 @@ export function Button(props: { children?: ComponentChildren; kind?: BtnKind; si
   );
 }
 
-/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected. */
-export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string }) {
+/** An icon-only button: `label` is its accessible name and tooltip. `pressed` makes it a toggle; `active` only shows it selected.
+ *  `shortcut` ("Mod+K") is shown after the label as keycaps. The tooltip is the kit's (tooltip.tsx) where the page has switched
+ *  it on, else the OS `title`; a disabled button always keeps the `title`. */
+export function IconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: { icon: IconName | string; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string }) {
+  const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
+  // The tooltip is a description only when it says more than the control's name: a shortcut, or a title that differs from the label.
+  if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={title ?? label} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
-      style={color ? { color } : undefined}>
-      <Icon name={icon} size={size} />
-    </button>
+    <>
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={onClick} disabled={disabled} aria-pressed={pressed} aria-expanded={expanded} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+        style={color ? { color } : undefined}>
+        <Icon name={icon} size={size} />
+      </button>
+      {tip}
+    </>
   );
 }
 
@@ -86,9 +95,8 @@ export const Kbd = ({ children }: { children?: ComponentChildren }) => <span cla
 
 export function Toggle({ on, onChange, label, disabled }: { on: boolean; onChange?: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}
-      style={{ position: "relative", width: 30, height: 18, flex: "none", border: 0, borderRadius: 9, background: on ? "var(--ok)" : "var(--fill2)", padding: 0, boxShadow: "inset 0 0 0 1px var(--hair)", opacity: disabled ? 0.45 : 1, transition: "background-color var(--dur-base) var(--ease)", boxSizing: "content-box", outlineOffset: 2 }}>
-      <span style={{ position: "absolute", left: 2, top: 2, width: 14, height: 14, borderRadius: "var(--r-round)", background: "#fff", boxShadow: "0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25)", transform: on ? "translateX(12px)" : "none", transition: "transform var(--dur-base) var(--ease)" }} />
+    <button type="button" role="switch" class="mini-switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange?.(!on)}>
+      <span class="thumb" />
     </button>
   );
 }
@@ -97,7 +105,7 @@ export function Checkbox({ checked, onChange, label, sub, disabled, id, inputRef
   // The tick pops in only after the person has changed this box (motion.css): a page of ticked boxes does not move when it opens.
   const [touched, setTouched] = useState(false);
   return (
-    <label class={`mini-check${touched ? " touched" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", opacity: disabled ? 0.5 : 1, position: "relative" }}>
+    <label class={`mini-check${touched ? " touched" : ""}${disabled ? " disabled" : ""}`} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input id={id} ref={inputRef} type="checkbox" checked={checked} disabled={disabled} onChange={(e) => { setTouched(true); onChange?.((e.target as HTMLInputElement).checked); }} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
       <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1, display: "inline-flex", alignItems: "center", justifyContent: "center" }}>
         {checked && <Icon name="check" size={11} />}
@@ -111,7 +119,7 @@ export function Radio({ checked, onChange, label, sub, name }: { checked: boolea
   return (
     <label class="mini-radio" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", fontSize: "var(--fs-body)", position: "relative" }}>
       <input type="radio" name={name} checked={checked} onChange={() => onChange?.()} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-      <span class="box" aria-hidden="true" style={{ width: 16, height: 16, flex: "none", marginTop: 1, borderRadius: "var(--r-round)", boxShadow: `inset 0 0 0 ${checked ? "5px var(--accent)" : "1.5px var(--hair3)"}`, transition: "box-shadow var(--dur-base) var(--ease)" }} />
+      <span class="box" aria-hidden="true" data-checked={checked ? "" : undefined} style={{ width: 16, height: 16, flex: "none", marginTop: 1 }} />
       <span>{label}{sub && <span class="muted" style={{ display: "block", fontSize: "var(--fs-sm)" }}>{sub}</span>}</span>
     </label>
   );
@@ -228,7 +236,7 @@ export function Field(props: { label?: string; ariaLabel?: string; value: string
             if (e.repeat) { e.preventDefault(); return; }
             props.onEnter();
           }}
-          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? 0.55 : 1 }} />
+          style={{ paddingLeft: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? 12 : undefined, boxShadow: props.error || props.invalid ? "0 0 0 1.5px var(--danger)" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
         {props.trailing && <span style={{ position: "absolute", right: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div id={`${id}-d`} class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -500,8 +508,8 @@ export function SubNav<T extends string>({ title, items, value, onChange, header
             <div class="sec" style={{ padding: "var(--sp-3) var(--sp-3) var(--sp-1)" }}>{it.group}</div>
           ) : (
             <button type="button" class="row" onClick={() => onChange(it.value)} aria-current={it.value === value ? "page" : undefined}
-              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--info-wash)" : "transparent", color: it.value === value ? "var(--accent)" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
-              <span style={{ color: it.value === value ? "var(--accent)" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
+              style={{ margin: "0 var(--sp-15)", width: "calc(100% - 12px)", border: 0, textAlign: "left", fontSize: "var(--fs-sm)", background: it.value === value ? "var(--c-row-sel-c, var(--info-wash))" : "transparent", color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : undefined, fontWeight: it.value === value ? "var(--fw-semibold)" : "var(--fw-regular)" }}>
+              <span style={{ color: it.value === value ? "var(--c-row-sel-ink-c, var(--accent))" : "var(--muted)", display: "flex" }}><Icon name={it.icon} size={14} /></span>
               <span class="t">{it.label}</span>
               {it.right !== undefined && <span class="num" style={{ fontSize: "var(--fs-micro)", fontWeight: "var(--fw-semibold)", lineHeight: "var(--lh-flat)", padding: "0 var(--sp-15)", borderRadius: "var(--r-pill)", background: "var(--accent-fill)", color: "var(--on-accent)" }}>{it.right}</span>}
             </button>
@@ -568,7 +576,7 @@ export function Table<T>({ columns, rows, onRowClick, selected, compact, empty, 
       <thead><tr>{columns.map((c) => <th style={{ width: c.width, textAlign: c.align }}>{c.title}</th>)}</tr></thead>
       <tbody ref={body}>
         {rows.map((r, i) => (
-          <tr class={selected?.(r) ? "sel" : ""} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
+          <tr class={selected?.(r) ? "sel" : ""} data-clickable={keyed ? "" : undefined} onClick={() => onRowClick?.(r)} style={{ cursor: onRowClick ? "default" : undefined }}
             tabIndex={keyed ? (i === stop ? 0 : -1) : undefined} onKeyDown={keyed ? (e) => onKey(e, r, i) : undefined} onFocus={keyed ? () => setCursor(i) : undefined}>
             {columns.map((c) => <td style={{ height: compact ? 34 : undefined, textAlign: c.align }}>{c.render(r)}</td>)}
           </tr>

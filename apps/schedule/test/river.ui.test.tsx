@@ -158,6 +158,28 @@ describe("the River in Schedule", () => {
     expect(root.textContent).toContain("back off the river");
   });
 
+  it("does not plan a task from the River control after the lab is turned off", async () => {
+    await act(async () => render(<App />, root));
+    const openRiver = async () => {
+      await vi.waitFor(() => expect(button("River")).toBeTruthy());
+      await act(() => need(button("River"), "River").click());
+      await vi.waitFor(() => expect(root.textContent).toContain("Write the release notes"));
+      await act(() => need(buttonStarting("Write the release notes"), "task").click());
+      return need(buttonStarting("Plan here"), "Plan here");
+    };
+    const oldPlan = await openRiver();
+    await act(async () => { mock.onSettings?.({ labsRiver: false }); oldPlan.click(); });
+    expect(mineUpdate).not.toHaveBeenCalled();
+    expect(sharedUpdate).not.toHaveBeenCalled();
+
+    await act(() => mock.onSettings?.({ labsRiver: true }));
+    const plan = await openRiver();
+    await act(async () => { plan.click(); });
+    expect(mineUpdate).toHaveBeenCalledTimes(1);
+    expect(sharedUpdate).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+  });
+
   it("shows no undo from a plan that finished after the lab was turned off", async () => {
     let finish: () => void = () => {};
     mineUpdate.mockImplementationOnce((id: string, value: unknown) => new Promise((resolve) => {
@@ -445,6 +467,52 @@ describe("due dates as flags", () => {
     expect(sharedUpdate).not.toHaveBeenCalled();
   });
 
+  it("shows a late River plan receipt only on the day it belongs to", async () => {
+    await openRiver();
+    let finish!: () => void;
+    const waiting = new Promise<void>(resolve => { finish = resolve; });
+    mineUpdate.mockImplementationOnce(async (id, value) => {
+      await waiting;
+      mock.mine.push({ id, value, seq: 7 });
+      return { id, value, seq: 7 };
+    });
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
+    try {
+      await act(() => flag("Ship the docs").click());
+      await act(() => need(buttonStarting("Plan here"), "Plan here").click());
+      expect(mineUpdate).toHaveBeenCalledTimes(1);
+      await act(() => nav("Next day").click());
+      await act(async () => { finish(); await waiting; });
+      expect(buttonStarting("Undo")).toBeUndefined();
+      expect(mock.mine).toHaveLength(1);
+      await act(() => nav("Previous day").click());
+      expect(buttonStarting("Undo")).toBeDefined();
+    } finally { finish(); }
+  });
+
+  it.each(["success", "refusal"] as const)("keeps a late River Undo %s off the next day", async outcome => {
+    await openRiver();
+    let finish!: () => void;
+    const held = new Promise<void>((resolve, reject) => {
+      finish = () => outcome === "success" ? resolve() : reject(new Error("Undo fixture refused"));
+    });
+    mineRemove.mockReturnValueOnce(held);
+    const nav = (label: string) => need(root.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`), label);
+    await act(() => flag("Ship the docs").click());
+    await act(async () => need(buttonStarting("Plan here"), "Plan here").click());
+    await vi.waitFor(() => expect(button("Undo")).toBeTruthy());
+    const id = need(mineUpdate.mock.calls[0], "private plan")[0];
+    await act(() => need(button("Undo"), "Undo").click());
+    expect(mineRemove).toHaveBeenCalledExactlyOnceWith(id, { ifSeq: 7 });
+    await act(() => nav("Next day").click());
+    await act(async () => { finish(); await held.catch(() => {}); });
+    expect(root.textContent).not.toContain(outcome === "success" ? "back off the river" : "Undo fixture refused");
+    expect(button("Undo")).toBeUndefined();
+    await act(() => nav("Previous day").click());
+    expect(Boolean(button("Undo"))).toBe(outcome === "refusal");
+    expect(sharedUpdate).not.toHaveBeenCalled();
+  });
+
   it("stands on the bank across the pane too", async () => {
     await openRiver();
     const across = need([...root.querySelectorAll<HTMLButtonElement>(".river-direction [role=tab]")].find((b) => b.textContent === "Across"), "Across");
@@ -480,6 +548,22 @@ describe("the River on its own", () => {
     Object.defineProperty(drop, "clientY", { value: (3 * 60 + 40) * 1.2 });
     await act(() => { pool.dispatchEvent(drop); });
     expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(task, { from: 11 * 60 + 30, to: 12 * 60 + 30 });
+  });
+
+  it("does not plan the previous River task after selecting another one", async () => {
+    const second = { ...task, id: "board:t2", title: "Review launch notes" };
+    const p = props({ tasks: [task, second] });
+    await act(() => render(<River {...p} />, root));
+    await act(() => need(buttonStarting("Write the release notes"), "first task").click());
+    const oldPlan = need(buttonStarting("Plan here"), "previous Plan here");
+    await act(() => {
+      need(buttonStarting("Review launch notes"), "second task").click();
+      oldPlan.click();
+    });
+    expect(p.onPlan).not.toHaveBeenCalled();
+    const current = need(buttonStarting("Plan here"), "current Plan here");
+    await act(() => { current.click(); current.click(); });
+    expect(p.onPlan).toHaveBeenCalledExactlyOnceWith(second, expect.anything());
   });
 
   it("says a planned block is Only me only where there is an Only me room to put it in", async () => {

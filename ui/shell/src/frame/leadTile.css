@@ -1,0 +1,11 @@
+/* The accent tile on the lead of an entry-point row (spec 2.1 rows 17 and 18, section 10 item 17). `.lead-tile` draws nothing itself.
+   Each declaration reads the accent tile's variable with the tile's present value as its fallback, so with no look, or a look that
+   does not set `tile-accent`, the tile computes exactly what the kit's `.mini-tile` gives it. The glyph ink follows the same gate:
+   while --c-tilea-c is unset, --lead-ink is invalid at computed-value time and `var(--lead-ink, var(--ink))` takes its fallback. */
+.lead-tile { display: contents; }
+.lead-tile > .mini-tile {
+  --lead-ink: color-mix(in srgb, var(--c-tilea-c) 0%, var(--accent-text));
+  background: var(--c-tilea-c, var(--c-tile-c, var(--raised)));
+  box-shadow: var(--c-tilea-sh, var(--c-tile-sh, var(--pill-shadow)));
+  color: var(--lead-ink, var(--ink));
+}

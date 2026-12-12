@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { makeSeam, seamPairs, type Seam } from "./seams";
-import { dividerSeams, kindsLine, ledgerLine, ledgerRows, quietIn, resolveEnd, rowLine, SEAM_QUIET_MS, seamEnds, sessionLine } from "./seamDivider";
+import { crossedFar, dividerSeams, kindsLine, ledgerLine, ledgerRows, paneNames, quietIn, resolveEnd, rowLine, rowLineBoth, SEAM_QUIET_MS, seamEnds, sessionLine, spanEnds, spanLedgerLine } from "./seamDivider";
 
 function must<T>(v: T | null | undefined, what = "value"): T { if (v == null) throw new Error(`missing ${what}`); return v; }
 
@@ -35,10 +35,51 @@ describe("dividerSeams", () => {
     const [d] = dividerSeams(seamPairs(log), [right, left], [left, right]);
     expect(d).toMatchObject({ index: 0, left: "p2", right: "p1", ltr: 0, rtl: 3 });
   });
-  it("draws nothing for panes that are not neighbours, or not on screen", () => {
-    const mid = { id: "m", appId: A };
-    expect(dividerSeams(seamPairs(log), [left, mid, right], [left, mid, right])).toEqual([]);
+  it("draws nothing for panes not on screen, or across an empty slot", () => {
     expect(dividerSeams(seamPairs(log), [left, null], [left])).toEqual([]);
+    expect(dividerSeams(seamPairs(log), [left, null, right], [left, right])).toEqual([]);
+  });
+  it("draws a crossing between panes that are not neighbours on every divider it went over (round forty-eight)", () => {
+    const mid = { id: "m", appId: A };
+    const ds = dividerSeams(seamPairs(log), [left, mid, right], [left, mid, right]);
+    expect(ds.map((d) => d.index)).toEqual([0, 1]);
+    expect(ds[0]).toMatchObject({ left: "p1", right: "m", count: 3, ltr: 3, rtl: 0, far: 3, lefts: ["p1"], rights: ["p2"], contents: { link: 2, file: 1 } });
+    expect(ds[1]).toMatchObject({ left: "m", right: "p2", count: 3, ltr: 3, rtl: 0, far: 3, lefts: ["p1"], rights: ["p2"] });
+  });
+  it("keeps neighbours and panes further apart apart on one divider", () => {
+    const mid = { id: "m", appId: A };
+    const s = [
+      ...log,
+      seam({ from: { app: A, item: "m" }, to: { app: N, item: "p2" }, kind: "paste", content: "text" }, 4000),
+      seam({ from: { app: N, item: "p2" }, to: { app: B, item: "p1" }, kind: "drop", content: "link" }, 5000),
+    ];
+    const [d0, d1] = dividerSeams(seamPairs(s), [left, mid, right], [left, mid, right]);
+    expect(d0).toMatchObject({ index: 0, count: 4, ltr: 3, rtl: 1, far: 4, lefts: ["p1"], rights: ["p2"] });
+    expect(d1).toMatchObject({ index: 1, count: 5, ltr: 4, rtl: 1, far: 4, lefts: ["p1", "m"], rights: ["p2"] });
+    const nameOf = (id: string) => ({ p1: "Browser", m: "Agent", p2: "Notes" })[id] ?? "?";
+    expect(spanEnds(must(d1, "d1"), nameOf)).toBe("Browser and Agent ↔ Notes");
+    expect(spanLedgerLine(must(d0, "d0"), nameOf, "10:42")).toBe("Browser ↔ Notes: 3 links, 1 file, last at 10:42");
+    expect(crossedFar(must(d0, "d0"))).toBe(true);
+  });
+  it("counts a dock under the first column as that column", () => {
+    const dock = { id: "t", appId: A };
+    const s = [
+      seam({ from: { app: A, item: "t" }, to: { app: N, item: "p2" }, kind: "paste", content: "text" }, 1),
+      seam({ from: { app: A, item: "t" }, to: { app: B, item: "p1" }, kind: "paste", content: "text" }, 2), // the dock's own edge
+    ];
+    const shown = [left, right, dock];
+    const [d, ...rest] = dividerSeams(seamPairs(s), [left, right], shown, dock);
+    expect(rest).toEqual([]);
+    expect(d).toMatchObject({ index: 0, count: 1, ltr: 1, far: 1, lefts: ["t"], rights: ["p2"] });
+    expect(dividerSeams(seamPairs(s), [left, right], shown)).toEqual([]); // a dock under every column is its edge's alone
+    const { rows } = ledgerRows(s, must(d, "divider"), shown);
+    expect(rows.map((r) => [r.source, r.target, r.side])).toEqual([["t", "p2", "left"]]);
+  });
+  it("names both ends of a row between panes further apart, and each pane once", () => {
+    expect(rowLineBoth({ kind: "drop", content: "link" }, "Browser", "Notes")).toBe("Link dropped from Browser into Notes");
+    expect(paneNames([{ id: "a", name: "Browser" }, { id: "b", name: "Notes" }, { id: "c", name: "Browser" }], { id: "t", name: "Terminal" }))
+      .toEqual({ a: "Browser (left)", b: "Notes", c: "Browser (right)", t: "Terminal (dock)" });
+    expect(paneNames([{ id: "a", name: "Browser" }, null], null)).toEqual({ a: "Browser" });
   });
   it("finds the right divider of three", () => {
     const mid = { id: "m", appId: A };

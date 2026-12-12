@@ -6,7 +6,7 @@ import { api } from "../api/client";
 import { eventTaps, failToast, toast } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import {
-  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndUntil, overviewOf, patchApp, withTrigger,
+  ALERTS_KEY, alertsOf, dndOn, dndPatch, dndPatchUntil, dndUntil, overviewOf, patchApp, withTrigger,
   type AppAlerts, type Overview,
 } from "./proactiveModel";
 
@@ -33,6 +33,12 @@ export function setDnd(on: boolean, ms?: number): Promise<void> {
   const now = Date.now();
   dndNow.value = now;
   return save(dndPatch(on, now, ms), settings.value);
+}
+
+/** Do Not Disturb on until `until` (a time, from `dndChoices`), or until turned off when there is none. */
+export function setDndUntil(until?: number): Promise<void> {
+  dndNow.value = Date.now();
+  return save(dndPatchUntil(until), settings.value);
 }
 
 /** Change one app's alert choices (mute, allow urgent, trigger switches). */

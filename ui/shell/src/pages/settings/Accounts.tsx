@@ -8,16 +8,18 @@ import { useContexts } from "../common/data";
 import { connectError, type ConnectFailure } from "../common/errors";
 import { useAction, useLoad, useWatch } from "../common/hooks";
 import { plural } from "../common/format";
-import { ConfirmDialog, Loading } from "../common/ui";
+import { Code, ConfirmDialog, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { accountStatus, connectBody, connectDoneText, connectLabel, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
+import { DEMO_COMMAND, accountStatus, connectBody, connectDoneText, connectLabel, connectedToDemo, demoConnectInitial, normalisePortalUrl, parseInvite, validateConnect, type ConnectForm } from "./accountsLogic";
 import { SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { DOOR_CONTINUE, DoorButtons, DoorPanel, LobbyPanel, doorApplies, useDoorGate, useLobby } from "./Door";
 import type { InvitePreview } from "../../state/door";
+import { labDoor } from "../../state/labSignals";
+import { inviteCard } from "../../state/orgJoin";
 
 export function Accounts(props: PageProps) {
   const tree = useContexts();
-  const [connect, setConnect] = useState(false);
+  const [connect, setConnect] = useState<Partial<ConnectForm> | false>(false);
   const [leaving, setLeaving] = useState<AccountNode | undefined>();
   const act = useAction();
   const rules = useLoad(() => api.rules(), []);
@@ -30,15 +32,17 @@ export function Accounts(props: PageProps) {
       <SettingGroup id="connect-portal-group">
         <Setting id="connect-portal" title="Connect a portal" sub="Sign in or join an organisation."
           help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."
-          control={<Button icon="plus" onClick={() => setConnect(true)}>Connect a portal</Button>} />
+          control={<Button icon="plus" onClick={() => setConnect({})}>Connect a portal</Button>} />
       </SettingGroup>
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect(true)}>Connect a portal</Button>} /></div>
+          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
 
-      {connect && <ConnectDialog onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
+      {t && <DemoOrg connected={connectedToDemo(t.accounts)} onConnect={() => setConnect(demoConnectInitial())} />}
+
+      {connect && <ConnectDialog initial={connect} onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
           onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this Mac."); } }}>
@@ -46,6 +50,20 @@ export function Accounts(props: PageProps) {
         </ConfirmDialog>
       )}
     </>
+  );
+}
+
+/** SET-42: the Acme demo org. The terminal starts it and prints its passwords; Mini only shows the command and fills in the sign-in. */
+export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnect: () => void }) {
+  return (
+    <SettingGroup id="demo-org-group" title="Try the demo organisation">
+      <Setting id="demo-org" title="Acme demo organisation"
+        sub={connected ? "This Mac is signed in to the demo portal. Switch between Personal and Acme › Engineering › Mini 1.4 with the workspace switcher in the sidebar."
+          : "Run this in a terminal. It starts a portal with the Acme demo org and prints each demo account's password once. Then sign in as its admin."}
+        help="The demo is made up: nothing in it is real, and it keeps its data in its own folder. Mini does not start it or read its passwords. Your personal workspace stays separate."
+        control={connected ? <Pill kind="ok" dot>Connected</Pill> : <Button onClick={onConnect}>Sign in to the demo</Button>} />
+      {!connected && <div data-testid="demo-org-command" style={{ padding: "0 0 var(--sp-25)" }}><Code copy>{DEMO_COMMAND}</Code></div>}
+    </SettingGroup>
   );
 }
 
@@ -218,6 +236,7 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       {f.mode === "invite" && <Field label="Invite link or token" name="invite" invalid={c.atFault.includes("invite")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.invite} onInput={(v) => { const p = parseInvite(v); set({ invite: v, ...(p?.portalUrl ? { portal: p.portalUrl } : {}) }); }} placeholder="https://acme.mini.host/invite/..." error={errs.invite} mono autoFocus />}
       <Field label="Portal address" name="portal" invalid={c.atFault.includes("portal")} describedBy={CONNECT_ERROR_ID} onEnter={go} value={f.portal} onInput={(v) => set({ portal: v })} placeholder="acme.mini.host" error={errs.portal} mono autoFocus={f.mode !== "invite"}
         hint={inv?.portalUrl ? "Taken from your invite link." : normalisePortalUrl(f.portal) ? `Mini connects to ${normalisePortalUrl(f.portal)}` : undefined} />
+      {f.mode === "invite" && !labDoor.value && <InviteCardView invite={inv} portal={f.portal} />}
       {(f.mode === "create" || f.mode === "invite") && <Field label="Your name" name="name" onEnter={go} value={f.name} onInput={(v) => set({ name: v })} error={errs.name} />}
       <Field label="Email" name="email" invalid={c.atFault.includes("email")} describedBy={CONNECT_ERROR_ID} type="email" onEnter={go} value={f.email} onInput={(v) => set({ email: v })} error={errs.email} />
       <Field label={f.mode === "signin" ? "Password" : "Choose a password"} name="password" invalid={c.atFault.includes("password")} describedBy={CONNECT_ERROR_ID} type="password" value={f.password} onInput={(v) => set({ password: v })} onEnter={go} error={errs.password}
@@ -230,6 +249,27 @@ export function ConnectFields({ c, onSubmit }: { c: ReturnType<typeof useConnect
       <ErrorNote id={CONNECT_ERROR_ID} error={c.error} />
       {c.error && c.detail && <details class="muted" style={{ fontSize: "var(--fs-meta)" }}><summary>Technical detail</summary><span class="mono">{c.detail}</span></details>}
     </div>
+  );
+}
+
+/**
+ * Before Join, what the invite itself says (flow ACC-03): the portal it points at, and plainly what an invite link does not
+ * carry. Built from the pasted text alone; nothing is read from the portal. With The door on (Labs), the door shows instead.
+ */
+export function InviteCardView({ invite, portal }: { invite: ReturnType<typeof parseInvite>; portal: string }) {
+  const card = inviteCard(invite, normalisePortalUrl(portal));
+  if (!card) return null;
+  return (
+    <section class="invite-card" aria-label="Your invite" data-invite-card
+      style={{ display: "grid", gap: "var(--sp-1)", padding: "var(--sp-2) var(--sp-25)", border: "1px solid var(--hair)", borderRadius: "var(--r-md)" }}>
+      <div style={{ fontSize: "var(--fs-sm)", fontWeight: "var(--fw-semibold)", display: "inline-flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="org" size={13} />Your invite</div>
+      {card.rows.length > 0 && (
+        <dl style={{ margin: 0, display: "grid", gridTemplateColumns: "auto 1fr", gap: "var(--sp-05) var(--sp-2)" }}>
+          {card.rows.map((r) => [<dt key={`${r.label}-t`} class="muted">{r.label}</dt>, <dd key={`${r.label}-d`} style={{ margin: 0 }} class="ell">{r.value}</dd>])}
+        </dl>
+      )}
+      <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{card.note}</div>
+    </section>
   );
 }
 

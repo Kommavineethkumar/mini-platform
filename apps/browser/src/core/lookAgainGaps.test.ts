@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { meaningfulChanges } from "./lookAgain";
 import { rewritePairs } from "./lookAgainBefore";
-import { gapStepLine, gapStops, hasStops, keptGapsLine, stopIndex, stopsOf, unseenGapCount, unseenStopIndex, whereLine } from "./lookAgainGaps";
+import { gapStepLine, gapStops, hasStops, keptCountLabel, keptGapsLine, keptMixedLine, stopIndex, stopsOf, unseenGapCount, unseenStopIndex, whereLine } from "./lookAgainGaps";
 import { markablePassages, marksScript } from "./lookAgainMarks";
 import { runScript } from "./testScript";
 
@@ -157,5 +157,12 @@ describe("removal stops kept for a later look", () => {
   it("says what is left in plain words", () => {
     expect(keptGapsLine(1)).toBe("1 removed paragraph hasn’t been seen yet. Next change shows where it was.");
     expect(keptGapsLine(3)).toBe("3 removed paragraphs haven’t been seen yet. Next change shows where they were.");
+  });
+  it("counts unseen removed paragraphs beside the marks on a mixed page", () => {
+    expect(keptCountLabel(3, 0)).toBe("3 marked");
+    expect(keptCountLabel(0, 2)).toBe("2 not seen");
+    expect(keptCountLabel(3, 1)).toBe("3 marked, 1 removed");
+    expect(keptMixedLine(1, 1)).toBe("1 change is still marked in the page, and 1 removed paragraph hasn’t been seen yet. Next change goes to the first one you haven’t seen.");
+    expect(keptMixedLine(2, 3)).toBe("2 changes are still marked in the page, and 3 removed paragraphs haven’t been seen yet. Next change goes to the first one you haven’t seen.");
   });
 });

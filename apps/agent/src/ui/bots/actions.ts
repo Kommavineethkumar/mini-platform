@@ -14,7 +14,7 @@ import type { RunStamp } from "../../core/run-health";
 import { readStamps } from "../../core/run-health-strip";
 import { readSettings } from "../../core/settings";
 import { parseModelKey } from "../../core/tools";
-import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, Conversation, RunOptions } from "../../core/types";
+import type { AgentPlatform, BotHealth, BotMemoryDoc, BotMemoryEntry, BotPackV2, BotRunEntry, BotTestCase, BotTestInput, BotTestOutput, BotTrigger, Conversation, RunOptions } from "../../core/types";
 import { windowFor } from "../../platform/common";
 import { createUiPlatform } from "../../platform/ui";
 import type { Controller } from "../controller";
@@ -72,9 +72,17 @@ export const loadBots = async (c: Controller): Promise<Conversation[]> => {
 
 // ---------------------------------------------------------------- fleet
 
-/** Every bot that is not archived, as the fleet sees it: circuit, paused, open dead letters, triggers switched on. */
-export function loadFleet(c: Controller): Promise<BotRuntimeState[]> {
-  return readBotRuntime(c.store.kv);
+/** One bot on the fleet page: its runtime state, and its triggers, so the page can say when it runs next. */
+export interface FleetBot extends BotRuntimeState { triggers: BotTrigger[] }
+
+/**
+ * Every bot that is not archived, as the fleet sees it: circuit, paused, open dead letters, triggers switched on, and
+ * the triggers themselves (the "Next run" column reads its schedules from them). A record that cannot be read has none.
+ */
+export async function loadFleet(c: Controller): Promise<FleetBot[]> {
+  const [list, bots] = await Promise.all([readBotRuntime(c.store.kv), loadBots(c).catch(() => [] as Conversation[])]);
+  const triggers = new Map(bots.map((b) => [b.id, b.botTriggers ?? []]));
+  return list.map((b) => ({ ...b, triggers: triggers.get(b.id) ?? [] }));
 }
 
 // ---------------------------------------------------------------- packs
@@ -319,9 +327,9 @@ export async function setBotMemory(c: Controller, botId: string, key: string, va
   return c.store.withBotLock(botId, () => setBotMemoryEntry(c.store.kv, botId, k, value, kind ? { kind } : {}), true);
 }
 
-export async function deleteBotMemory(c: Controller, botId: string, key: string): Promise<BotMemoryDoc> {
+export async function deleteBotMemory(c: Controller, botId: string, key: string, expectedEntry: string): Promise<BotMemoryDoc> {
   assertIdle(c, botId);
-  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key), true);
+  await c.store.withBotLock(botId, () => deleteBotMemoryEntry(c.store.kv, botId, key, undefined, expectedEntry), true);
   return readBotMemory(c, botId);
 }
 

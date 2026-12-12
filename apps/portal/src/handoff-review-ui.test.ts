@@ -83,6 +83,55 @@ it("shows the decision and shared evidence, and accepts the reviewed version exa
   expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "Casual", continueStep: "next" }]]);
 });
 
+it("retires an old Portal handoff decision while refreshing its status", async () => {
+  let finish!: (result: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const pending = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  await open(); await choose("Release notes");
+  fx.request.mockImplementationOnce(() => pending);
+  const accept = button("Accept handoff"), refresh = button("Refresh handoffs"), evidence = button("Shared test log");
+  if (!accept || !refresh || !evidence) throw new Error("Missing current handoff controls");
+  const reads = fx.request.mock.calls.filter(call => call[1] === "GET").length;
+  await act(() => { refresh.click(); accept.click(); evidence.click(); refresh.click(); });
+  expect(posts()).toEqual([]);
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls.filter(call => call[1] === "GET")).toHaveLength(reads + 1);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  await act(async () => { finish({ received: [offer], sent: [] }); await pending; });
+  await vi.waitFor(() => expect(button("Accept handoff")?.disabled).toBe(false));
+  await click("Accept handoff");
+  await waitText("No Agent run was started");
+  expect(posts()).toHaveLength(1);
+});
+
+it("retires the received handoff decision as soon as the reviewer changes direction", async () => {
+  await open(); await choose("Release notes");
+  const accept = button("Accept handoff"), sent = button("Sent"), evidence = button("Shared test log");
+  if (!accept || !sent || !evidence) throw new Error("Missing handoff controls");
+  await act(async () => { sent.click(); accept.click(); evidence.click(); });
+  expect(posts()).toEqual([]);
+  expect(fx.go).not.toHaveBeenCalled();
+  expect(button("Accept handoff")).toBeUndefined();
+  await click("Received"); await choose("Release notes"); await click("Accept handoff");
+  await waitText("No Agent run was started");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1 }]]);
+});
+
+it.each(["Accept handoff", "Withdraw offer"] as const)("does not post %s after a visible offer expires between clock ticks", async label => {
+  if (label === "Withdraw offer") fx.user = "sender";
+  await open();
+  if (fx.user === "sender") await click("Sent");
+  await choose("Release notes");
+  expect(button(label)?.disabled).toBe(false);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(offer.expiresAt);
+  try {
+    await click(label);
+    expect(posts()).toEqual([]);
+    expect(root.textContent).toContain("Expired");
+    expect(button(label)).toBeUndefined();
+    expect(fx.openView).not.toHaveBeenCalled();
+  } finally { clock.mockRestore(); }
+});
+
 it("can decline but cannot accept or see the title of evidence it cannot open", async () => {
   offer = { ...offer, evidence: [{ snapshotId: "hidden", title: "Private title", accessible: false }] };
   await open(); await choose("Release notes");

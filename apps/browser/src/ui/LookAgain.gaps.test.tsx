@@ -43,6 +43,8 @@ const DAY = 86_400_000;
 /** Every marks script a page was asked to run: which tab, the passages (null = clear), the index and whether it was quiet. */
 let runs: { tabId: string; passages: string[] | null; index: number; quiet: boolean; place: { t: string; e: boolean } | null; script: string }[] = [];
 const pageHtml: Record<string, string> = {};
+/** The page no longer has any of the passages to mark (they changed again since the reading). */
+let findNone = false;
 
 /** What the Browser hands Look again to run a script in a tab's page. */
 type Evaluator = Parameters<typeof L.noteLoaded>[1];
@@ -55,6 +57,7 @@ const pageOf = (tabId: string): Evaluator => (async (script: string): Promise<un
   const index = Number(m[2]);
   runs.push({ tabId, passages, index, quiet: m[3] === "1", place: JSON.parse(m[4]) as { t: string; e: boolean } | null, script });
   if (!passages) return { ok: true, found: [], count: 0, index: 0, how: "none" };
+  if (findNone) return { ok: true, found: passages.map(() => false), count: 0, index: 0, how: "highlight" };
   return { ok: true, found: passages.map(() => true), count: passages.length, index: index < passages.length ? index : 0, how: "highlight" };
 }) as Evaluator;
 
@@ -100,6 +103,7 @@ beforeEach(async () => {
   settings.value = { ...DEFAULT_SETTINGS, labsLookAgain: true };
   tabs.value = { tabs: [tab1, tab2], groups: [], activeId: "t1", rev: 1 };
   runs = [];
+  findNone = false;
   stopKept = M.startKeptMarks();
   await act(async () => { render(h(View, {}), root); });
 });
@@ -157,7 +161,7 @@ describe("A step for removed paragraphs", () => {
     await showMarks();
     expect(L.changeNotes.value.t1.unseen).toBe(1);
     await act(async () => { L.pageMarks.value = { ...must(L.pageMarks.value), quiet: true }; });
-    expect(count()).toBe("1 marked");
+    expect(count()).toBe("1 marked, 1 removed");
     await next();
     expect(count()).toBe("1 of 2");
     expect(L.changeNotes.value.t1.seen).toBe(true);
@@ -306,5 +310,66 @@ describe("Removal stops kept until every one is seen", () => {
     await settle();
     expect(M.keptMarks.value.size).toBe(0);
     expect(steps()).toBeNull();
+  });
+});
+
+describe("A mixed page's kept marks count its unseen removed paragraphs", () => {
+  /** Bravo removed (nothing in its place) and Delta added; the person sees Delta in the page, not Bravo, and the page loads again. */
+  const leftRemovalUnseen = async () => {
+    await removed();
+    await showMarks();
+    expect(count()).toBe("2 of 2");
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+    t += 60_000; runs = [];
+    await visit("t1", P("Alpha"), P("Charlie"), P("Delta"));
+  };
+
+  it("says how many removed paragraphs are not seen beside the marks, and Next goes to the first one", async () => {
+    await leftRemovalUnseen();
+    expect(M.marksKeptFor(URL_)).toBe(true);
+    expect(L.pageMarks.value).toMatchObject({ tabId: "t1", quiet: true });
+    expect(count()).toBe("1 marked, 1 removed");
+    expect(live()).toBe("1 change is still marked in the page, and 1 removed paragraph hasn’t been seen yet. Next change goes to the first one you haven’t seen.");
+    expect(steps()?.querySelector(".la-steps-n")?.getAttribute("title")).toBe(live());
+    // Quiet: nothing more counted as seen, and the removed text never went to the page.
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+    for (const r of runs) expect(r.script).not.toContain("Bravo");
+
+    await next();
+    expect(count()).toBe("1 of 2");
+    expect(live()).toContain("removed: Bravo");
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+    expect(M.marksKeptFor(URL_)).toBe(false);
+  });
+
+  it("keeps the unseen removals as controls only when the marked passages are no longer on the page", async () => {
+    await removed();
+    await showMarks();
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+    findNone = true;
+    t += 60_000; runs = [];
+    await visit("t1", P("Alpha"), P("Charlie"), P("Delta"));
+    expect(L.pageMarks.value).toMatchObject({ tabId: "t1", quiet: true, passages: [] });
+    expect(count()).toBe("1 not seen");
+    expect(live()).toBe("1 removed paragraph hasn’t been seen yet. Next change shows where it was.");
+    expect(M.marksKeptFor(URL_)).toBe(true);
+
+    await next();
+    expect(live()).toContain("removed: Bravo");
+    expect(L.changeNotes.value.t1.seen).toBe(true);
+    expect(M.marksKeptFor(URL_)).toBe(false);
+  });
+
+  it("still ends quietly when the only unseen changes are marks that cannot be found", async () => {
+    await visit("t1", P("Alpha"), P("Charlie"));
+    t += DAY * 2;
+    await visit("t1", P("Alpha"), P("Charlie"), P("Delta"), P("Echo"));
+    await showMarks();
+    expect(L.changeNotes.value.t1.unseen).toBe(1);
+    findNone = true;
+    t += 60_000;
+    await visit("t1", P("Alpha"), P("Charlie"), P("Delta"), P("Echo"));
+    expect(L.pageMarks.value).toBeNull();
+    expect(M.marksKeptFor(URL_)).toBe(false);
   });
 });

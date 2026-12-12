@@ -146,7 +146,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .backlink { max-width: 220px; }
 
 /* Edit conflict banner: tokens only, so it follows the light and dark themes. */
-.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
+.notes .conflict { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--danger-ink, var(--hair)); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); }
 .notes .conflict-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .conflict-help, .notes .conflict-error { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .conflict-error { color: var(--danger-ink, var(--ink)); }
@@ -162,6 +162,11 @@ body { overflow: hidden; background: var(--ground); }
 .notes .brief-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
 .notes .brief-section { border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-sm)); }
 .notes .brief-section.sel { border-color: var(--accent); }
+/* Under a look the card edge is a hairline a few percent dark, so the resting section takes the stronger hairline and the selected one also takes the selection fill: it reads by more than its 1px border colour. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :root[data-look]:not([data-contrast="more"]) .notes .brief-section:not(.sel) { border-color: var(--hair2); }
+  :root[data-look]:not([data-contrast="more"]) .notes .brief-section.sel { background: var(--sel); }
+}
 .notes .brief-read, .notes .brief-editor { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2) var(--sp-25); }
 .notes .brief-read:focus-visible, .notes .brief-editor :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .notes .brief-read h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
@@ -184,7 +189,7 @@ body { overflow: hidden; background: var(--ground); }
 .notes .baton-holder { color: var(--ink2); }
 .notes .baton-marker { color: var(--agent-ink); box-shadow: inset 0 0 0 1px var(--agent-line); background: var(--agent-wash); }
 .notes .baton-marker.on { background: var(--agent-wash); color: var(--ink); }
-.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; }
+.notes .baton-review { margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-25) var(--sp-3); border: 1px solid var(--agent-line); border-radius: min(var(--c-card-r, var(--r-md)), 10px); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); max-height: 45%; overflow: auto; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 .notes .baton-title { margin: 0; font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .notes .baton-help, .notes .baton-note { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
 .notes .baton-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
@@ -201,7 +206,7 @@ body { overflow: hidden; background: var(--ground); }
 
 /* The bar knows the pane: a dry run drawn along the bottom of Notes' pane while the command bar is open over it (the bar
    covers the top). Only drawn: nothing in it takes a press, so the pointer goes through to what is under it. */
-.notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); pointer-events: none; }
+.notes .bar-dry { position: fixed; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 5; /* style-ok: above the list and editor, below kit dialogs */ max-height: 45%; overflow: hidden; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-15); border: 2px dashed var(--accent); border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, none); color: var(--ink); pointer-events: none; }
 .notes .bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); min-width: 0; }
 .notes .bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .notes .bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -216,3 +221,14 @@ body { overflow: hidden; background: var(--ground); }
 
 /* Pre-mended (labs, STA-17): a failed save's three-part card above the status bar (saveFailure.ts). */
 .notes .notes-save-fail { padding: var(--sp-2) var(--sp-3) 0; flex-shrink: 0; max-height: 50%; overflow: auto; }
+
+/* Gravity, Pins as places (labs; placeLight.ts): going back to a note's place lights the paragraph for a moment, then fades it.
+   In Preview the block itself; in the text box a box over its lines that the pointer passes through. It only shows. */
+.notes .preview [data-place-lit] { background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); border-radius: var(--r-xs); }
+.notes .preview [data-place-lit="out"] { background: transparent; box-shadow: none; }
+.notes-place-lit { position: fixed; pointer-events: none; box-sizing: border-box; border-radius: var(--r-xs); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); }
+.notes-place-lit[data-place-lit="out"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .notes .preview [data-place-lit] { transition: background var(--dur-slow) var(--ease), box-shadow var(--dur-slow) var(--ease); }
+  :root:not([data-motion="reduced"]) .notes-place-lit { transition: opacity var(--dur-slow) var(--ease); }
+}

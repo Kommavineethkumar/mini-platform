@@ -133,7 +133,7 @@ it("refuses a stale restore and accepts a fresh comparison on disposable bytes",
   }
 });
 
-it("keeps the current file when a canceled checkpoint confirmation fires again", async () => {
+it.each(["Cancel", "Switch workspace"])("keeps the current file when a checkpoint confirmation fires after %s", async action => {
   const { f, ctx, rootEl, press, cleanup } = await diskFixture();
   try {
     await writeFile(f, "Saved checkpoint contents");
@@ -152,9 +152,14 @@ it("keeps the current file when a canceled checkpoint confirmation fires again",
     const cancel = buttons.find(b => b.textContent?.trim() === "Cancel");
     const stale = buttons.find(b => b.textContent?.trim() === "Restore file");
     if (!cancel || !stale) throw new Error("Checkpoint confirmation controls missing");
-    await act(() => { cancel.click(); stale.click(); });
+    await act(() => {
+      if (action === "Cancel") cancel.click();
+      else wired.context.workspace = "replacement-workspace";
+      stale.click();
+    });
     expect(wired.restore).not.toHaveBeenCalled();
     expect(await readFile(f, "utf8")).toBe("Current fixture contents");
+    wired.context.workspace = "fixture-workspace";
     await press("Restore");
     await vi.waitFor(() => expect(rootEl.querySelector('[aria-label="Reviewed checkpoint comparison"]')).not.toBeNull());
     await press("Restore file");
@@ -214,6 +219,29 @@ it("keeps a private edit when an external save changes the opened file", async (
   } finally {
     await cleanup();
   }
+});
+
+it("keeps a Files draft and refuses the old Save after a workspace switch", async () => {
+  const { f, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "original A");
+    await act(async () => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("original A"));
+    await press("Edit");
+    const draft = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    if (!draft) throw new Error("Missing file edit fixture");
+    await act(() => {
+      draft.value = "Only this workspace's draft";
+      draft.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    wired.context.workspace = "other-workspace";
+    await press("Save file");
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(await readFile(f, "utf8")).toBe("original A");
+    expect(draft.value).toBe("Only this workspace's draft");
+    expect(rootEl.textContent).toContain("The workspace changed.");
+  } finally { await cleanup(); }
 });
 
 it("protects an immediate unsaved edit and ignores stale discard after Keep editing", async () => {

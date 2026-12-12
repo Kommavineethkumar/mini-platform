@@ -55,11 +55,13 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-view { display: flex; align-items: center; gap: var(--sp-05); }
 /* Flat, crisp icon buttons: no boxed well. The current pane count and an open picker read as a selected button. */
 .tb-layouts { display: flex; align-items: center; gap: var(--sp-05); }
-.tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--r-sm); color: var(--ink2); }
+.tb-layouts .ib, .tb-layouts .lp-btn { border-radius: var(--c-btn-r, var(--r-sm)); color: var(--ink2); }
 .tb-layouts .ib[data-on="1"], .tb-layouts .lp-btn[aria-expanded="true"] { background: var(--c-tab-sel-c, var(--sel)); color: var(--ink); box-shadow: inset 0 0 0 var(--bw) var(--hair); }
-/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper. */
-.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background: var(--c-tab-sel-c, var(--sel)); background-image: linear-gradient(var(--hover), var(--hover)); }
-.tb-layouts .ib:disabled { opacity: .35; }
+/* The count that is on keeps its fill and hairline under the pointer (a hovered neighbour has the fill alone), a shade deeper.
+   A look that sets the selected fill replaces the whole value (as on the inactive selected row in sidebar.css), so it shows that fill in all three states. */
+.tb-layouts .ib[data-on="1"]:hover:not(:disabled) { background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 8%)); }
+.tb-layouts .ib[data-on="1"]:active:not(:disabled) { background-color: var(--c-tab-sel-c, color-mix(in srgb, var(--sel), var(--ink) 14%)); }
+.tb-layouts .ib:disabled { opacity: var(--op-disabled); }
 /* The band's right-hand cluster: one flex group, so the shell can measure it (TopBand.tsx writes --tb-right-w for the mic chip). */
 .tb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; min-width: 0; }
 .tb-ctl { position: relative; display: inline-flex; }
@@ -104,7 +106,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .tb-center:hover .island.rest, .tb-center:focus-within .island.rest, .island.rest:hover, .island.rest:focus-visible { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); }
 .tb-center:hover .island.rest .rest-label, .tb-center:focus-within .island.rest .rest-label, .island.rest:hover .rest-label, .island.rest:focus-visible .rest-label { max-width: 96px; opacity: 1; margin-left: var(--sp-15); }
 :root[data-motion="reduced"] .island.rest .rest-label { transition: opacity var(--dur-base) linear; }
-.island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--r-2xl); background: var(--mat-regular); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
+.island-card { position: absolute; left: 50%; top: calc((48px - var(--isl-h, 30px)) / 2); transform: translateX(-50%); transform-origin: top center; width: min(470px, calc(100vw - 24px)); box-sizing: border-box; border-radius: var(--c-pop-r, var(--r-2xl)); background: var(--c-pop-c, var(--mat-regular)); -webkit-backdrop-filter: var(--mat-regular-filter); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-35); z-index: 31; animation: isl-in var(--dur-layout) var(--ease-pop); display: flex; flex-direction: column; gap: var(--sp-2); -webkit-app-region: no-drag; }
 @keyframes isl-in { from { opacity: 0; transform: translateX(-50%) scale(.94) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 /* Narrower than the card plus the window buttons' room on both sides (470 + 2 x 80), the card spans under the buttons: hang it below them. */
 @media (max-width: 640px) { .shell.traffic .island-card { top: calc(var(--traffic-h) + var(--sp-1)); } }
@@ -221,7 +223,7 @@ button { -webkit-tap-highlight-color: transparent; }
    spans the window and its search icon would otherwise sit under the buttons. */
 .shell.traffic { --pal-traffic-top: var(--frame-traffic-top, var(--traffic-h)); }
 .palette { --pal-top: max(calc(14 * var(--dvh)), calc(var(--safe-top) + 12px), calc(var(--pal-traffic-top, 0px) + 8px)); position: fixed; left: 50%; top: var(--pal-top); width: min(740px, calc(100vw - 32px));
-  max-height: min(520px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--r-3xl); background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
+  max-height: min(520px, calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--pal-top) - 12px - var(--bottom-inset))); transform: translateX(-50%); border-radius: var(--c-dlg-r, var(--r-3xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 61; animation: pal-in var(--dur-layout) var(--ease); transform-origin: top center; }
 @keyframes pal-in { from { opacity: 0; transform: translateX(-50%) translateY(-6px) scale(.98) } to { opacity: 1; transform: translateX(-50%) scale(1) } }
 .pal-head { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-3) var(--sp-4); border-bottom: 1px solid var(--hair); }
 .pal-head input { flex: 1; min-width: 0; border: 0; background: transparent; font-size: max(var(--field-fs), calc(17px * var(--text-scale))); letter-spacing: -.012em; color: var(--ink); outline: none; padding: var(--sp-1) 0; }
@@ -231,9 +233,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-list { flex: 1; min-width: 0; overflow-y: auto; padding: var(--sp-15); }
 .pal-detail { width: 320px; flex: none; border-left: 1px solid var(--hair); padding: var(--sp-35) var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-25); }
 .pal-sec { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); padding: var(--sp-25) var(--sp-25) var(--sp-1); letter-spacing: .01em; }
-.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); min-height: max(40px, var(--hit)); box-sizing: border-box; }
-.pal-item:hover:not([aria-selected="true"]) { background: var(--hover); }
-.pal-item[aria-selected="true"] { background: var(--sel); }
+.pal-item { display: flex; align-items: center; gap: var(--sp-25); width: 100%; border: 0; background: transparent; text-align: left; padding: var(--sp-15) var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); min-height: max(40px, var(--hit)); box-sizing: border-box; }
+.pal-item:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.pal-item[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .pal-item .tl { flex: 1; min-width: 0; }
 .pal-item .tl .a { font-size: var(--fs-body); line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 .pal-item .tl .b { font-size: calc(11.5px * var(--text-scale)); color: var(--muted); font-family: var(--mono); letter-spacing: 0; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
@@ -245,6 +247,9 @@ button { -webkit-tap-highlight-color: transparent; }
 .pal-foot[data-incomplete] > span:not(:last-of-type) { visibility: hidden; }
 .pal-foot-note { position: absolute; inset-block: 0; inset-inline: var(--sp-4) calc(var(--sp-4) + 4.5em); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .pal-foot-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* At phone widths (labs.phoneshell): which apps' commands were left out because they need a computer (SYN-17). */
+.pal-left-out { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--muted); }
+.pal-left-out > :first-child { flex: none; margin-top: var(--sp-05); }
 .pal-retry { flex: none; appearance: none; border: 0; background: none; padding: var(--sp-1) var(--sp-15); margin: calc(-1 * var(--sp-1)) 0; border-radius: var(--r-sm); font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: default; }
 .pal-retry:hover { background: var(--sel); }
 .pal-empty { padding: 28px var(--sp-3); text-align: center; color: var(--muted); }
@@ -319,7 +324,7 @@ button { -webkit-tap-highlight-color: transparent; }
 .onb-app { display: flex; gap: var(--sp-25); align-items: center; text-align: left; padding: var(--sp-25) var(--sp-3); min-height: 56px; border: 0; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); transition: box-shadow var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .onb-app:hover { box-shadow: var(--hover-shadow); }
 .onb-app.on { box-shadow: 0 0 0 1.5px var(--sys-accent), var(--card-shadow); background: color-mix(in srgb, var(--sys-accent) 5%, var(--raised)); }
-.onb-app[aria-disabled="true"] { opacity: .7; }
+.onb-app[aria-disabled="true"] { opacity: var(--op-disabled); }
 .onb-app .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .onb-app .nm { display: flex; align-items: center; gap: var(--sp-15); font-weight: var(--fw-semibold); font-size: var(--fs-body); }
 .onb-app .ds { color: var(--muted); font-size: calc(11.5px * var(--text-scale)); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -406,6 +411,19 @@ button { -webkit-tap-highlight-color: transparent; }
   .set-layout > nav:has(.set-hits) .set-title { display: none; }
   .set-layout .set-row { flex-wrap: wrap; gap: var(--sp-2); }
 }
+/* A phone-width Settings drills down (flow SET-37, pages/settings/index.tsx): the section list alone, full height, each row with
+   a chevron; pick one and the section alone, under a "‹ Settings" back button. The list keeps its search. Wider, the back bar
+   is not drawn and both show, whatever was last picked. */
+.set-back-bar { display: none; }
+@container (max-width: 440px) {
+  .set-back-bar { display: flex; flex: none; padding: var(--sp-2) var(--sp-3) 0; }
+  .set-back { color: var(--accent); }
+  /* The kit's SubNav sets `flex: none` inline, so the list fills the pane by its height. */
+  .set-responsive[data-drill="list"] .set-layout > nav { height: 100%; max-height: 100%; border-bottom: 0; }
+  .set-responsive[data-drill="list"] .set-layout > nav + div { display: none; }
+  .set-responsive[data-drill="page"] .set-layout > nav { display: none; }
+  .set-responsive[data-drill="list"] .set-layout > nav .row::after { content: ""; flex: none; width: 6px; height: 6px; margin: 0 var(--sp-1) 0 auto; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+}
 /* Only a really narrow Settings (third pane, phone) puts every control under its title. At half width a row wraps
    only when its control does not fit beside the title, so a 180px dropdown stays on its row (D-31). */
 @container (max-width: 440px) {
@@ -417,12 +435,12 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-layout > nav:has(.set-hits) .set-search-f { flex: none; }
 .set-layout > nav:has(.set-hits) .set-hits { flex: 0 1 auto; min-height: 0; }
 .set-layout > nav .sec { letter-spacing: .04em; }
-.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: 7px; cursor: default; }
-.set-layout > nav .row:hover:not([aria-current]) { background: var(--hover) !important; }
+.set-layout > nav .row { min-height: max(32px, var(--row)); border-radius: var(--c-row-r, var(--r-md)); cursor: default; }
+.set-layout > nav .row:hover:not([aria-current]) { background: var(--c-row-hov-c, var(--hover)) !important; }
 /* D-07: the selected section's label is text, and every dark accent is under 4.5:1 on the selected fill, so it uses the ink colour; the icon keeps the accent (non-text, 3:1 is enough). */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .set-layout > nav .row[aria-current] { color: var(--ink) !important; }
-.set-layout > nav .row:active { background: var(--press) !important; }
+.set-layout > nav .row:not([aria-current]):active { background: var(--press) !important; }
 .set-layout > nav .row:focus-visible { outline: 2px solid var(--sys-accent); outline-offset: -2px; }
 .set-title { margin: 0; padding: 25px var(--sp-35) var(--sp-3); font-weight: 650; font-size: var(--fs-title); letter-spacing: var(--track-title); }
 .set-search { padding: 0 var(--sp-2) var(--sp-2); }
@@ -431,10 +449,10 @@ button { -webkit-tap-highlight-color: transparent; }
 .set-search-f .inp { height: calc(var(--field-h) - 2px); padding-left: 26px; font-size: var(--field-fs); width: 100%; box-sizing: border-box; }
 .set-search-f .inp::-webkit-search-cancel-button { opacity: .6; }
 .set-hits { display: flex; flex-direction: column; gap: 1px; margin-top: var(--sp-15); max-height: 320px; overflow-y: auto; }
-.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.set-hit { display: flex; align-items: center; gap: var(--sp-2); min-height: max(28px, var(--row)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); text-align: left; font: inherit; font-size: var(--fs-body); cursor: default; transition: background-color var(--dur-fast) var(--ease); }
 .set-hit > svg { color: var(--muted); flex: none; }
-.set-hit:hover:not([aria-selected="true"]) { background: var(--hover); }
-.set-hit[aria-selected="true"] { background: var(--sel); }
+.set-hit:hover:not([aria-selected="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.set-hit[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); }
 .set-hit .tl { display: flex; flex-direction: column; min-width: 0; }
 .set-hit .tl .a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-hit .tl .b { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -477,7 +495,7 @@ body { overscroll-behavior: none; }
   .main { right: calc(6px + var(--safe-right)); bottom: calc(6px + var(--safe-bottom)); }
   .shell.nosb .main { left: calc(6px + var(--safe-left)); }
   .pane { border-radius: var(--r-lg); }
-  .palette { --pal-top: max(calc(var(--safe-top) + 8px), calc(var(--pal-traffic-top, 0px) + 8px)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--pal-top) - 8px - var(--bottom-inset)); border-radius: var(--r-2xl); }
+  .palette { --pal-top: max(calc(var(--safe-top) + 8px), calc(var(--pal-traffic-top, 0px) + 8px)); width: calc(100vw - 16px - var(--safe-left) - var(--safe-right)); max-height: calc(100 * var(--dvh) - var(--pal-top) - 8px - var(--bottom-inset)); border-radius: var(--c-dlg-r, var(--r-2xl)); }
   .pal-detail { display: none; }
 }
 
@@ -647,7 +665,7 @@ body { overscroll-behavior: none; }
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .main.has-banddock .resume-strip { top: calc(-1 * (var(--resume-h, 36px) + var(--bdock-h))); }
-.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); cursor: default; }
+.resume-off { border: 0; background: transparent; color: var(--muted); font: inherit; padding: var(--sp-1) var(--sp-2); border-radius: var(--c-btn-r, var(--r-sm)); cursor: default; }
 .resume-off:hover { color: var(--ink); background: var(--sel); }
 .resume-off:focus-visible, .first-run-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .first-run { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-25); text-align: center; padding: var(--sp-6); }
@@ -726,6 +744,10 @@ html[data-theme-wipe]::view-transition-old(mini-theme-wipe) { display: none; }
 .phead .ph-ask { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--info-ink); font-size: var(--fs-meta); }
 .phead .ph-ask-dot { display: flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--info-wash); animation: sb-ask-breathe var(--dur-loop-slow) var(--ease) infinite; }
 .phead .ph-ask-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* SYN-09: a window bound to a remote environment marks each pane "· on studio-mac" with a link glyph. */
+.phead .ph-env { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; flex: 0 1 auto; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.phead .ph-env-t { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.phead .ph-env[data-state="offline"], .phead .ph-env[data-state="revoked"], .phead .ph-env[data-state="mismatch"], .phead .ph-env[data-state="port-in-use"] { color: var(--warn-ink); }
 :root[data-motion="reduced"] .phead .ph-ask-dot { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .phead .ph-ask-dot { animation: none; } }
 

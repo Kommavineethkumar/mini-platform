@@ -253,13 +253,13 @@ describe("Library update accuracy", () => {
       expect(permissions().checked).toBe(true);
       await act(async () => permissions().click());
       expect(permissions().checked).toBe(false);
-      await click("Update without new permission");
+      await click("Update without new access");
       expect(confirm).toHaveBeenCalledWith("r1", []);
       expect(root.textContent).toContain("This update offer changed");
-      expect([...root.querySelectorAll("button")].find((b) => b.textContent === "Update and allow")?.disabled).toBe(true);
+      expect([...root.querySelectorAll("button")].find((b) => b.textContent === "Accept and update")?.disabled).toBe(true);
       expect(catalog).toHaveBeenCalledTimes(1);
       await click("Check for updates");
-      expect(root.textContent).not.toContain("Review update");
+      expect(root.textContent).not.toContain("needs more");
       expect(catalog).toHaveBeenCalledTimes(2);
       expect(update).toHaveBeenCalledTimes(1);
       expect(confirm).toHaveBeenCalledTimes(1);

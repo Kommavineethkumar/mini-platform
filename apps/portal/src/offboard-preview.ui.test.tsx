@@ -1,0 +1,83 @@
+// @vitest-environment happy-dom
+// PTL-27: the offboard sheet previews what moves from the portal's own reads, then the page keeps a done note.
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, expect, it, vi } from "vitest";
+import { ConfirmHost, ToastHost } from "./kitx";
+import { setAccount } from "./portal";
+import { Offboarding } from "./sections/Offboarding";
+
+const world = vi.hoisted(() => ({ calls: [] as string[], peopleFails: false }));
+const member = (userId: string, name: string, extra: Record<string, unknown> = {}) => ({ userId, name, email: `${userId}@x.test`, role: "member", status: "active", ...extra });
+vi.mock("./session", () => ({ useSession: () => ({
+  account: "acct", me: { user: { id: "lena" } }, org: { id: "org", name: "Halcyon" }, role: "admin", people: [], reloadPeople: async () => {},
+  nameOf: (id: string) => ({ priya: "Priya Nair", lena: "Lena Brandt" })[id] ?? id,
+}) }));
+vi.mock("./host", async (orig) => ({ ...await orig<typeof import("./host")>(), mini: { portal: { request: async (_a: string, method: string, path: string) => {
+  world.calls.push(`${method} ${path.split("?")[0]}`);
+  const p = path.split("?")[0];
+  if (p === "/orgs/org/members") return { members: [member("lena", "Lena Brandt", { role: "owner" }), member("ines", "Ines Ferreira", { managerUserId: "priya" }), member("priya", "Priya Nair")] };
+  if (p === "/orgs/org/people") {
+    if (world.peopleFails) throw { status: 503, message: "down" };
+    return { people: [{ userId: "ines", name: "Ines Ferreira", managerUserId: "priya", teams: [{ workspaceId: "w1", name: "Finance", role: "member", lead: false }] }, { userId: "kofi", name: "Kofi", managerUserId: "ines" }] };
+  }
+  if (p === "/orgs/org/devices") return { devices: [{ id: "d1", userId: "ines", name: "Mac", os: "macOS", miniVersion: "1", status: "approved" }] };
+  if (p === "/orgs/org/listings") return { listings: [] };
+  if (method === "POST") return { member: member("ines", "Ines Ferreira", { status: "removed" }) };
+  return {};
+} } } }));
+
+const root = document.body.appendChild(document.createElement("div"));
+afterEach(() => { render(null, root); world.calls.length = 0; world.peopleFails = false; });
+const button = (label: string) => [...document.body.querySelectorAll("button")].find((b) => b.textContent === label) as HTMLButtonElement;
+const preview = () => document.body.querySelector('section[aria-label="What moves"]')?.textContent ?? "";
+
+async function openSheet() {
+  setAccount("acct");
+  await act(async () => { render(<><ConfirmHost /><ToastHost /><Offboarding /></>, root); });
+  await vi.waitFor(() => expect(button("Offboard…")).toBeTruthy());
+  await act(async () => { [...document.body.querySelectorAll("button")].filter((b) => b.textContent === "Offboard…")[0].click(); });
+}
+
+it("previews what moves before the confirm, and keeps a done note after", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 workspace"));
+  expect(preview()).toContain("1 device");
+  expect(preview()).toContain("1 report");
+  expect(preview()).toContain("Move to their manager, Priya Nair.");
+  expect(preview()).toContain("They have published nothing here.");
+  const when = document.body.querySelector<HTMLSelectElement>('select[aria-label="When"]') ?? [...document.body.querySelectorAll("select")][0];
+  await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
+  await act(async () => { button("Offboard now").click(); });
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Offboard Ines Ferreira?"));
+  const review = [...document.body.querySelectorAll('[role="dialog"]')].find((d) => d.textContent?.startsWith("Offboard Ines Ferreira?"));
+  const confirm = [...(review?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Offboard now") as HTMLButtonElement;
+  await act(async () => { confirm.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Done. Ines Ferreira's access ended. Everything moved as previewed."));
+  expect(world.calls).toContain("POST /orgs/org/members/ines/offboard");
+});
+
+it("does not offboard a member from a confirmation after its sheet closes", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  const when = [...document.body.querySelectorAll("select")][0];
+  if (!when) throw new Error("Missing time picker");
+  await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
+  const cancelSheet = button("Cancel");
+  await act(async () => { button("Offboard now").click(); });
+  const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(b => b.textContent === "Offboard now");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  const stale = confirm();
+  await act(async () => { cancelSheet.click(); stale?.click(); });
+  expect(world.calls.filter(c => c.startsWith("POST "))).toEqual([]);
+  expect(root.textContent).not.toContain("Done. Ines Ferreira");
+});
+
+it("says a source could not be read rather than showing a count", async () => {
+  world.peopleFails = true;
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  expect(preview()).toContain("Workspaces");
+  expect(preview()).toContain("Could not be read.");
+});

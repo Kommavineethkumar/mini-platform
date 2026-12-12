@@ -149,6 +149,25 @@ describe("placing a version", () => {
     expect(feedback.update).toHaveBeenCalledWith("r:aaaaaaaa", expect.objectContaining({ thread: "t:aaaaaaaa", text: "Done in “Sign up · v2”: Green now", author: miniAuthor(ME) }));
   });
 
+  it("does not count queued Canvas version history or comment receipts as confirmed", async () => {
+    const commit = vi.fn(() => true);
+    const versions = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    const feedback = { readOnly: false, update: vi.fn(async () => ({ pending: true })) };
+    let n = 0;
+    const r = await placeVersion({
+      doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => `c2:${++n}` as ShapeId,
+      commit, versions: versions as never, feedback: feedback as never,
+      rand: () => "v:aaaaaaaa", replyId: () => "r:aaaaaaaa",
+    });
+    expect(r).toEqual({
+      frame: "c2:1", receipts: 0,
+      problem: "The version is on this board. Waiting for confirmation: its place in version history and 1 comment receipt.",
+    });
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(versions.update).toHaveBeenCalledTimes(1);
+    expect(feedback.update).toHaveBeenCalledTimes(1);
+  });
+
   it("says what could not be saved, and places nothing on a view-only or full canvas", async () => {
     const base = { doc, tree, proposal: proposal(), me: ME, now: 5, round: 1, count: doc.size, nextId: () => "c2:1" as ShapeId, versions: null, feedback: null };
     expect(await placeVersion({ ...base, commit: () => false })).toHaveProperty("problem");

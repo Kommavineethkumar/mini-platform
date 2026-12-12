@@ -5,6 +5,7 @@ import { buildInbox, domainOf, keyOf, snoozeLabel, type SbEntry } from "../../st
 import { AskMark, EntryIcon, Moon, type MenuAt } from "./rows";
 import { askingAway, askingOf } from "../../state/askPulse";
 import { sidebarCommand } from "./commands";
+import { closeRow } from "./closeUndo";
 import "./inbox-sites.css";
 
 export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
@@ -34,7 +35,7 @@ function InboxRow({ e, later, onMenu }: { e: SbEntry; later: boolean; onMenu: (m
       {askingAway(e) && <AskMark line={askingAway(e)!} />}
       {!askingOf(e) && e.state?.badge !== undefined && e.state.badge !== 0 && <span class="sb-meta">{e.state.badge}</span>}
     </button>
-    {!later && (e.kind === "tab" || e.kind === "session") && !isSynthetic(e) && <button type="button" class="sb-inbox-done" aria-label={`Done ${e.title} (close)`} title="Done (close)" onClick={() => void sidebarCommand(e, "close")}><Icon name="check" size={13} /></button>}
+    {!later && (e.kind === "tab" || e.kind === "session") && !isSynthetic(e) && <button type="button" class="sb-inbox-done" aria-label={`Done ${e.title} (close)`} title="Done (close)" onClick={() => void closeRow(e)}><Icon name="check" size={13} /></button>}
     {!later && <button type="button" class="sb-inbox-later" aria-label={`Snooze ${e.title}`} title="Snooze" onClick={(event) => { const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom + 4, snooze: true }); }}><Moon /></button>}
   </div>;
 }

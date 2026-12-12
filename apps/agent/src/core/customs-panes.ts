@@ -37,6 +37,11 @@ const MAX_ROOMS = 50;
 const MAX_ITEMS = 400;
 const MAX_NAME = 80;
 const ITEM = /^[\x21-\x7e]{1,200}$/;
+/**
+ * An entry id: up to 200 characters with no control characters and no space at either end. Wider than an app id, since an
+ * Editor row's id is the file's path (round fifty-one), which may hold spaces or letters outside ASCII.
+ */
+const ITEM_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
 const ROOM_ID = /^[A-Za-z0-9_-]{1,64}$/;
 /** How deep an input or output is looked through: a list, a group's tab ids, a widget's items. */
 const MAX_DEPTH = 4;
@@ -72,7 +77,7 @@ export function panesFromShell(raw: unknown): PanesRoom[] | undefined {
     if (typeof q.id !== "string" || !ROOM_ID.test(q.id) || !Array.isArray(q.items)) continue;
     const items = [...new Set(q.items.slice(0, MAX_ITEMS).flatMap((x) => {
       const it = x as { app?: unknown; id?: unknown } | null;
-      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ITEM.test(it.app) && ITEM.test(it.id) ? [keyOf(it.app, it.id)] : [];
+      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ITEM.test(it.app) && ITEM_ID.test(it.id) ? [keyOf(it.app, it.id)] : [];
     }))];
     if (items.length) out.push({ id: q.id, name: cleanName(q.name), items });
   }
@@ -152,7 +157,7 @@ function namedIds(app: string, input: unknown): string[] {
     }
   };
   walk(input, 0);
-  return out.filter((x) => ITEM.test(x));
+  return out.filter((x) => ITEM_ID.test(x));
 }
 
 /** The stop for `count` items kept in `room`. `itemId` is the app's short name, never an item's id. */
@@ -196,7 +201,7 @@ export function wallPanesOutput(rooms: PaneRooms | undefined, action: { id: stri
   const walled = (v: unknown): boolean => {
     if (!plain(v)) return false;
     const id = typeof v.id === "string" ? v.id : app === PANES_BROWSER && typeof v.tabId === "string" ? v.tabId : undefined;
-    if (!id || !ITEM.test(id)) return false;
+    if (!id || !ITEM_ID.test(id)) return false;
     let room: RoomTag | undefined;
     if (rooms) {
       room = walledRoom(rooms, keyOf(app, id), here);
@@ -228,8 +233,16 @@ export function wallPanesOutput(rooms: PaneRooms | undefined, action: { id: stri
 /** "1 tab" or "3 notes": what a panes stop counts, in words. */
 export function panesWords(stop: Pick<CustomsStop, "itemId" | "count">): string {
   const n = Math.max(1, stop.count ?? 1);
-  const noun = stop.itemId === "tab" ? "tab" : "note";
+  const noun = paneNoun(stop.itemId);
   return n === 1 ? `1 ${noun}` : `${n} ${noun}s`;
+}
+
+/**
+ * What a panes stop's item is called: a Browser tab, a Notes note, or (round fifty-one, `customs-pane-apps.ts`) a workspace
+ * file pinned in the Editor or a Terminal session.
+ */
+export function paneNoun(itemId: string | undefined): string {
+  return itemId === "tab" ? "tab" : itemId === "file" ? "workspace file" : itemId === "session" ? "terminal session" : "note";
 }
 
 /**
@@ -237,7 +250,7 @@ export function panesWords(stop: Pick<CustomsStop, "itemId" | "count">): string 
  * The same in a Room and in the hallway: what the person put in a Room is never brought across.
  */
 export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "count" | "itemId">, o: { refused?: boolean } = {}): string {
-  const noun = stop.itemId === "tab" ? "tab" : "note";
+  const noun = paneNoun(stop.itemId);
   if (stop.room === UNKNOWN_PANES_ROOM) {
     return o.refused
       ? `Mini could not tell which room this ${noun} is in, so the call was not made.`
@@ -248,5 +261,56 @@ export function panesCustomsNote(stop: Pick<CustomsStop, "room" | "roomName" | "
   const what = o.refused
     ? `This ${noun} is one the person put in ${where}, so the call was not made.`
     : `${panesWords(stop)} the person put in ${where} ${n === 1 ? "was" : "were"} left out of this result.`;
-  return `${what} Do not try to reach it another way; suggest the person ask in that room.`;
+  return `${what} Do not try to reach it another way; suggest the person ask in that room${stop.itemId === "session" ? ", or start a session of your own" : ""}.`;
+}
+
+// Round forty-five: the tab a call reaches without naming one. The Browser's tab actions take an optional `tabId`; with none
+// they act on the agent's most recently used tab, whichever Room it sits in, and a screenshot's result does not even say
+// which tab it was. The run's guard already sends later calls to the tab the run's first page opened (`guard.scope`), but
+// a run whose first Browser call is a read, a click, a screenshot or a snapshot, a `check_url` that reuses a tab, and a
+// call whose run tab the person has since moved into another Room all reached past the wall before the output was walled.
+// So, after the guard fills in the run's tab, the call is checked again: a named tab in another Room is stopped as above, a
+// page opened with no tab named opens one of the run's own, and any other call that names no tab is not sent while some
+// Room this run is walled from holds a Browser tab (or the record cannot be read). Nothing here widens what a call reaches.
+
+/** The Browser's actions that pick "the agent's latest tab" when the call names none. */
+export const LATEST_TAB_ACTIONS: ReadonlySet<string> = new Set([
+  "browser.navigate.v1", "browser.read.v1", "browser.page.compare.v1", "browser.click.v1", "browser.type.v1",
+  "browser.screenshot.v1", "browser.check_url.v1", "browser.snapshot.v1", "browser.fill.v1", "browser.press.v1",
+  "browser.select.v1", "browser.hover.v1", "browser.scroll.v1", "browser.wait_for.v1", "browser.console.v1",
+  "browser.network.v1",
+]);
+/** Of those, the ones that can open a tab of their own instead (`newTab: true`). */
+const OPENS_TAB: ReadonlySet<string> = new Set(["browser.navigate.v1", "browser.check_url.v1"]);
+
+/** Does some Room that `here` is walled from hold a Browser tab? */
+export function walledTabsFor(rooms: PaneRooms, here: RoomTag): boolean {
+  const prefix = `${PANES_BROWSER}\u0000`;
+  for (const k of rooms.keys()) if (k.startsWith(prefix) && walledRoom(rooms, k, here)) return true;
+  return false;
+}
+
+/** What the check of a scoped Browser call decided: stop it at the border, refuse it for naming no tab, or send `input`. */
+export type ScopedTabCheck = { stop: CustomsStop } | { noTab: true } | { input: Record<string, unknown> } | undefined;
+
+/**
+ * The second look at a Browser call, once the run's guard has filled in the run's own tab (`scoped`). `undefined` sends the
+ * call as it is. With no Room, or for any other app, nothing changes.
+ */
+export function scopedTabCheck(rooms: PaneRooms | undefined, action: { id: string; appId?: string }, scoped: unknown, here: RoomTag | undefined): ScopedTabCheck {
+  if (!here || paneApp(action) !== PANES_BROWSER) return undefined;
+  const stop = panesCallStop(rooms, action, scoped, here);
+  if (stop) return { stop };
+  if (!LATEST_TAB_ACTIONS.has(action.id)) return undefined;
+  const input = plain(scoped) ? scoped : {};
+  if (typeof input.tabId === "string" && input.tabId) return undefined;
+  if (OPENS_TAB.has(action.id) && input.newTab === true) return undefined;
+  if (rooms && !walledTabsFor(rooms, here)) return undefined;
+  if (OPENS_TAB.has(action.id)) return { input: { ...input, newTab: true } };
+  return { noTab: true };
+}
+
+/** What the run reads when a Browser call named no tab while tabs in another Room are walled. Never a Room, a title or an id. */
+export function noTabCustomsNote(): string {
+  return "This call names no tab, and tabs the person put in another room are walled from this run, so Mini could not tell which tab it would reach and the call was not made. Open the page with browser.navigate.v1 first; the calls after it use the tab it opens.";
 }

@@ -8,13 +8,14 @@ import { api } from "../api/client";
 import { coreLabsFrom, labRecall } from "./labs";
 import type { ShellLayout, ViewItem } from "./layout";
 import {
-  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, markNotIt, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
-  recallWhen, touchRecall, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
+  NOT_IT_KEY, RECALL_DWELL_MS, RECALL_KEY, RECALL_TITLES_KEY, captureRecall, stripRecallTitles, emptyRecall, forgetRecallSig, markNotIt, unforgetRecall, noteRecall, parseNotIt, parseRecall, pruneRecall, recallApps, recallParams as recallParamsOf, recallToSaved,
+  recallWhen, touchRecall, type NotItMark, type NotItMarks, type RecallEntry, type RecallRecord, type RecallView, type RecallWhere,
 } from "./layoutRecall";
 import { PREVIEW } from "./packPreview";
 import { thingLabel } from "./recallBeside";
 import { blocks, leftOutPhrase, listed, mayNeedCheck, presenceMessage, recallPresence, type Presence } from "./recallCheck";
 import { recallSubset, viewsOf } from "./recallMatch";
+import { forgetThing, keepsThing, sameThing, unforgetThing } from "./recallForgetThing";
 import { currentRoom } from "./roomsStore";
 import { bundleEnv, savedLayoutFor } from "./savedLayouts";
 import { activeWorkspaceId, appById, contexts, focusView, focusedId, isRuntimeWindow, itemTitle, layout, maxPanes, newItemId, openView, recordLayout, replaceLayout, titles, toast, undoLayout } from "./store";
@@ -167,6 +168,103 @@ export function forgetLayoutHistory(): void {
   recallNotIt.value = {};
   try { localStorage.removeItem(RECALL_KEY); localStorage.removeItem(NOT_IT_KEY); } catch { /* nothing stored */ }
   standing = null;
+  forgottenSig = null;
+  forgottenThing = null;
+}
+
+/** What one "Forget" took out, held only by the form that asked, so its Undo can put it back. */
+export interface ForgottenLayout { sig: string; gone: readonly RecallEntry[]; mark?: NotItMark }
+
+/**
+ * The layout whose kept times were just forgotten. While it is still the layout on screen it is not noted again; it is
+ * cleared once another layout has stood long enough to be noted, so having it again later is recorded as usual.
+ */
+let forgottenSig: string | null = null;
+
+function writeNotIt(m: NotItMarks) {
+  recallNotIt.value = m;
+  if (PREVIEW) return;
+  try {
+    if (Object.keys(m).length) localStorage.setItem(NOT_IT_KEY, JSON.stringify(m));
+    else localStorage.removeItem(NOT_IT_KEY);
+  } catch { /* kept for this session */ }
+}
+
+/**
+ * "Forget" on a result in Layouts I had (the person's press): take every kept time of the layout with signature `sig` out
+ * of the record on this device, with its "Not it" mark. Null with the lab off or when nothing is kept for it. If the store
+ * refuses the smaller record, the stored copy is deleted rather than left holding what was forgotten (as Keep titles too
+ * does). Nothing is fetched or sent.
+ */
+export function forgetRecalledLayout(sig: string, now = Date.now()): ForgottenLayout | null {
+  if (!labRecall.peek()) return null;
+  ensureLoaded(now);
+  const { record, gone } = forgetRecallSig(layoutRecall.peek(), sig);
+  if (!gone.length) return null;
+  const marks = notItMarks(now);
+  const mark = marks[sig];
+  layoutRecall.value = record;
+  writeBare(record);
+  if (mark) { const { [sig]: _m, ...rest } = marks; writeNotIt(rest); }
+  forgottenSig = sig;
+  return { sig, gone, ...(mark ? { mark } : {}) };
+}
+
+/** Undo on a forget, while the form that forgot it is still open. False with the lab off or when nothing came back. */
+export function unforgetRecalledLayout(f: ForgottenLayout, now = Date.now()): boolean {
+  if (!labRecall.peek()) return false;
+  ensureLoaded(now);
+  const before = layoutRecall.peek();
+  const next = unforgetRecall(before, f.gone, now);
+  if (forgottenSig === f.sig) forgottenSig = null;
+  if (next === before) return false;
+  commit(next);
+  if (f.mark) writeNotIt({ ...notItMarks(now), [f.sig]: f.mark });
+  return true;
+}
+
+// ------------------------------------------------------------------ forget this thing (round fifty-three)
+
+/** What one "Forget" on a thing in the sketch took out, held only by the sketch that asked, so its Undo can put it back. */
+export interface ForgottenThing { target: RecallView; before: readonly RecallEntry[]; views: number }
+
+/**
+ * The thing just forgotten: while a layout holding it is still on screen, that layout is noted with the thing stripped to
+ * its app; cleared once a layout without it has been noted, so opening it again later is recorded as usual. Memory only.
+ */
+let forgottenThing: RecallView | null = null;
+
+/**
+ * "Forget" on a result in the sketch (the person's press): view `index` of entry `id` is taken out of every layout kept on
+ * this device that held the same thing (state/recallForgetThing.ts); those layouts stay, with only the app in its place.
+ * Null with the lab off, when the entry is gone, or when the view kept nothing beyond its app. If the store refuses the
+ * smaller record, the stored copy is deleted rather than left holding what was forgotten. Nothing is fetched or sent.
+ */
+export function forgetRecalledThing(id: string, index: number, now = Date.now()): ForgottenThing | null {
+  if (!labRecall.peek()) return null;
+  ensureLoaded(now);
+  const e = layoutRecall.peek().entries.find((x) => x.id === id);
+  const v = e ? viewsOf(e)[index] : undefined;
+  if (!v || !keepsThing(v)) return null;
+  const target: RecallView = { appId: v.appId, viewId: v.viewId, app: v.app, ...(v.params ? { params: { ...v.params } } : {}), ...(v.title ? { title: v.title } : {}) };
+  const { record, before, views } = forgetThing(layoutRecall.peek(), target);
+  if (!before.length) return null;
+  layoutRecall.value = record;
+  writeBare(record);
+  forgottenThing = target;
+  return { target, before, views };
+}
+
+/** Undo on a forgotten thing, while the sketch that forgot it is still open. False with the lab off or when nothing came back. */
+export function unforgetRecalledThing(f: ForgottenThing, now = Date.now()): boolean {
+  if (!labRecall.peek()) return false;
+  ensureLoaded(now);
+  if (forgottenThing && sameThing(forgottenThing, f.target)) forgottenThing = null;
+  const before = layoutRecall.peek();
+  const next = unforgetThing(before, f.before, now);
+  if (next === before) return false;
+  commit(next);
+  return true;
 }
 
 /**
@@ -320,8 +418,18 @@ function onLayout(on: boolean, l: ShellLayout, now: number) {
     const t = Date.now();
     const e = capture(cur.l, cur.since);
     if (!e) return;
-    cur.sig = e.sig;
-    commit(noteRecall(layoutRecall.peek(), e, t));
+    // Just forgotten and still on screen: not noted again. Another layout noted clears it.
+    if (e.sig === forgottenSig) return;
+    forgottenSig = null;
+    // A thing just forgotten and still on screen: this layout is noted with only its app there. A layout without it clears that.
+    let noted = e;
+    if (forgottenThing) {
+      const f = forgetThing({ entries: [e] }, forgottenThing);
+      if (f.before.length) noted = f.record.entries[0] ?? e;
+      else forgottenThing = null;
+    }
+    cur.sig = noted.sig;
+    commit(noteRecall(layoutRecall.peek(), noted, t));
   }, RECALL_DWELL_MS);
 }
 
@@ -350,7 +458,12 @@ export function wireLayoutRecall(): () => void {
       if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
       return;
     }
-    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = keepRecallTitles() ? read() : stripRecallTitles(read());
+    if ((all || e.key === RECALL_KEY) && loaded) {
+      const prev = layoutRecall.peek();
+      const next = keepRecallTitles() ? read() : stripRecallTitles(read());
+      layoutRecall.value = next;
+      heedForgetElsewhere(prev, next);
+    }
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
     if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
   };
@@ -363,6 +476,46 @@ export function wireLayoutRecall(): () => void {
     dispose = null;
   };
   return dispose;
+}
+
+/**
+ * Another window (the floating palette, or a second main window) forgot a layout or a thing, or undid that: the record this
+ * window re-read from storage says so. A layout still on screen here that was forgotten there is not noted again while it
+ * stays, and a forgotten thing still on screen is noted with only its app, as if the Forget had been pressed here. An Undo
+ * there (the layout or thing is kept again) lifts that. Only the two records are compared; nothing is fetched or sent.
+ */
+function heedForgetElsewhere(prev: RecallRecord, next: RecallRecord): void {
+  const has = (r: RecallRecord, sig: string) => r.entries.some((x) => x.sig === sig);
+  if (forgottenSig && has(next, forgottenSig)) forgottenSig = null;
+  if (standing) {
+    // The layout on screen: its noted signature, or the one it will be noted under once it has stood long enough.
+    const sig = standing.sig ?? capture(standing.l, standing.since)?.sig ?? null;
+    if (sig && has(prev, sig) && !has(next, sig)) forgottenSig = sig;
+  }
+  if (forgottenThing) {
+    const t = forgottenThing;
+    if (next.entries.some((x) => viewsOf(x).some((v) => sameThing(v, t)))) forgottenThing = null;
+  }
+  const before = new Map(prev.entries.map((x) => [x.id, x]));
+  for (const x of next.entries) {
+    const was = before.get(x.id);
+    if (!was) continue;
+    const now = viewsOf(x);
+    const lost = viewsOf(was).find((v, k) => keepsThing(v) && now[k] && now[k].appId === v.appId && !keepsThing(now[k]));
+    if (lost) { forgottenThing = { appId: lost.appId, viewId: lost.viewId, app: lost.app, ...(lost.params ? { params: { ...lost.params } } : {}), ...(lost.title ? { title: lost.title } : {}) }; break; }
+  }
+}
+
+/**
+ * Read the record again from this device's storage, for a window that does not record (the floating palette) just before
+ * it forgets or puts back, so it never writes over layouts the main window noted since it was shown. Lab off: nothing.
+ */
+export function rereadRecall(now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  loaded = false;
+  notItLoaded = false;
+  ensureLoaded(now);
+  ensureNotIt();
 }
 
 // ------------------------------------------------------------------ the floating palette
@@ -397,6 +550,8 @@ export function __resetRecallForTests(): void {
   dispose?.();
   stop();
   standing = null;
+  forgottenSig = null;
+  forgottenThing = null;
   loaded = false;
   notItLoaded = false;
   layoutRecall.value = emptyRecall;

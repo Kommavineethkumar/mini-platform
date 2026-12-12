@@ -7,7 +7,7 @@
 import type { TrustLine } from "../../state/trustModel";
 import { isConnectionLine, isHarnessLine } from "../settings/trustLogic";
 import { clock, dayHeading } from "./format";
-import { TOUCH_AREAS, andList, tileName, type TouchLine } from "./touchMap";
+import { TOUCH_AREAS, USE_WINDOW_DAYS, andList, tileName, type AgentUse, type TouchLine } from "./touchMap";
 
 const KNOWN: readonly string[] = TOUCH_AREAS.flatMap((a) => a.tiles.map((t) => t.id));
 
@@ -222,4 +222,63 @@ export function askFirstRestoredText(back: readonly AgentHold[], of: number, ref
   const head = back.length === of ? `Put back ${yeses(of)}.` : `Put back ${back.length} of ${yeses(of)}.`;
   const tail = `${who} can use ${andList(areasOf(back))} without asking again.`;
   return [head, tail, back.length === of ? "" : refusal ?? ""].filter(Boolean).join(" ");
+}
+
+// ---------------------------------------------------------------- ask me first for what went unused
+
+/**
+ * Round forty-seven, "Ask me first for what went unused" (portal.html#touch, Installed; CRITIQUE.md's Android auto-reset of
+ * unused permissions, here only on the person's press). Round forty-six set what agents used against what they may use; a
+ * yes no agent used in 30 days is standing access with nothing to show for it. One press strikes just those, with the same
+ * 10 minute Undo as "Ask me first for all of it". It only takes yeses away.
+ *
+ * A yes is called unused only where Mini can tell: the line's own count (`uses`, `lastUsedAt`) when the host gives one; for
+ * a yes over an app's action the host counts every call it lets through (crates/mini-host/src/trust.rs `note_use`), so a
+ * host line with no count was not used; for a capability yes (`cap:vault.fill`) the host keeps no count, so it is unused
+ * only when the activity log shows no agent call to that capability in the window (`AgentUse`, round forty-six), read in
+ * full. A yes given less than 30 days ago, or one Mini can't tell about, is never called unused.
+ */
+const UNUSED_MS = USE_WINDOW_DAYS * 86_400_000;
+
+/** True when the hold can be struck with Undo, was given 30 days ago or more, and no agent used it in the last 30 days. */
+export function isUnusedHold(h: AgentHold, now = Date.now(), use?: AgentUse): boolean {
+  if (h.revoke !== "undo") return false;
+  const l = h.line;
+  if (typeof l.givenAt !== "number" || now - l.givenAt < UNUSED_MS) return false;
+  if (typeof l.uses === "number") return l.uses === 0 || (typeof l.lastUsedAt === "number" && now - l.lastUsedAt >= UNUSED_MS);
+  if (typeof l.lastUsedAt === "number") return now - l.lastUsedAt >= UNUSED_MS;
+  if (l.action.startsWith("cap:")) return !!use && !use.capped && !use.byCap[h.cap]?.count && !Object.keys(use.byCap).some((c) => c.startsWith(`${h.cap}.`) && use.byCap[c]?.count);
+  // An app's action: counted by the host on every call a rule or a task yes lets through.
+  return !!l.fromHost && (l.ref.store === "rule" || l.ref.store === "request") && !isHarnessLine(l);
+}
+
+/** The yeses the press would strike: the ones "Ask me first for all of it" would, that went unused. Reads only. */
+export function unusedPlan(holds: Readonly<Record<string, readonly AgentHold[]>>, now = Date.now(), use?: AgentUse): AgentHold[] {
+  return askFirstPlan(holds).strike.filter((h) => isUnusedHold(h, now, use));
+}
+
+const daysAgo = (at: number, now: number): number => Math.max(USE_WINDOW_DAYS, Math.floor((now - at) / 86_400_000));
+
+/** One hold in the list beside the press: "Agent on Vault (not used)", "Claude Code on Network (last used 41 days ago)". */
+const unusedItem = (h: AgentHold, now: number): string => {
+  const at = h.line.lastUsedAt;
+  return `${h.name} on ${tileName(h.cap)} (${typeof at === "number" && h.line.uses !== 0 ? `last used ${daysAgo(at, now)} days ago` : "not used"})`;
+};
+
+/** The line beside the press: which yeses no agent used in 30 days. Empty when none. */
+export function unusedText(unused: readonly AgentHold[], now = Date.now()): string {
+  if (!unused.length) return "";
+  const head = unused.length === 1 ? `1 yes was not used by any agent in the last ${USE_WINDOW_DAYS} days` : `${unused.length} yeses were not used by any agent in the last ${USE_WINDOW_DAYS} days`;
+  return `${head}: ${andList(unused.map((h) => unusedItem(h, now)))}.`;
+}
+
+/** The press's full name for screen readers. */
+export function unusedLabel(unused: readonly AgentHold[]): string {
+  return `Revoke the ${unused.length === 1 ? "yes" : `${unused.length} yeses`} no agent used in ${USE_WINDOW_DAYS} days, so agents ask before they use ${andList(areasOf(unused))}. Yeses in use stay. You can undo it for 10 minutes.`;
+}
+
+/** The note on a picked tile's row for an unused yes. Empty for one in use, too new, or one Mini can't tell about. */
+export function unusedNote(h: AgentHold, now = Date.now(), use?: AgentUse): string {
+  if (!isUnusedHold(h, now, use)) return "";
+  return h.line.uses === 0 ? `Given ${daysAgo(h.line.givenAt, now)} days ago.` : `Not used in the last ${USE_WINDOW_DAYS} days.`;
 }

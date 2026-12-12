@@ -77,14 +77,14 @@ function WorkshopPane(p: WorkshopProps) {
     catch (e) { setProblem(isCollabPermissionError(e) ? `Your role on this board is view-only, so you cannot ${what}.` : `Could not ${what}: ${explain(e)}`); return false; }
     finally { savingSession.current = false; setBusy(false); }
   };
-  const start = async () => {
-    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !startDraft.trim()) return;
-    const draft = newSession(newId(), startDraft, me, Date.now());
+  const start = async (title: string) => {
+    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
     try {
       if (await save(draft, "start a workshop")) {
-        setStartDraft(d => d === startDraft ? "" : d);
+        setStartDraft(d => d === title ? "" : d);
       }
     } finally { starting.current = false; setWaitingForStart(false); }
   };
@@ -120,10 +120,10 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={() => !closed.current} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
-                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} />}
+                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={() => !closed.current} />}
               {session.stage === "vote" && <Vote isOpen={() => !closed.current} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
@@ -159,11 +159,17 @@ function WorkshopPane(p: WorkshopProps) {
   );
 }
 
-function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(): Promise<void> }) {
+function Start(p: { allowed: boolean; again?: boolean; busy: boolean; connected: boolean; title: string; onTitle(title: string): void; onStart(title: string): Promise<void> }) {
+  const composing = useRef(false);
   const { title } = p;
   if (!p.allowed) return <p class="chat-note" role="status">No workshop is running on this board. A teammate who can edit the board can start one.</p>;
   return (
-    <form class="wk-form" onSubmit={(e) => { e.preventDefault(); if (p.connected && !p.busy && title.trim()) void p.onStart(); }}>
+    <form class="wk-form" onCompositionStart={() => { composing.current = true; }}
+      onCompositionEnd={() => { composing.current = false; }} onSubmit={(e) => {
+        e.preventDefault();
+        const current = e.currentTarget.querySelector("input")?.value;
+        if (p.connected && !p.busy && !composing.current && current?.trim()) void p.onStart(current);
+      }}>
       <label class="wk-field"><span>What should the team decide?</span>
         <input class="inp" value={title} maxLength={LIMITS.title} placeholder="Which onboarding fix do we ship first?" readOnly={p.busy} onInput={(e) => { if (!p.busy) p.onTitle(e.currentTarget.value); }} />
       </label>
@@ -261,7 +267,7 @@ function Facilitate(p: { session: Session; busy: boolean; entries: readonly Stor
 }
 
 /** My private drafts: written here while ideas are open, revealed into the room once the vote opens. */
-function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
+function Drafts(p: { isOpen(): boolean; storageKey: string; workspace: string; room: WorkshopRoom; state: WorkshopState; session: Session; me: Person; kv: Kv | undefined; readOnly: boolean }) {
   const { session: s, kv, storageKey, workspace } = p;
   const [drafts, setDrafts] = useState<Draft[] | null>(null);
   const [readProblem, setReadProblem] = useState<string | null>(null);
@@ -274,6 +280,8 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   const running = useRef(false);
   const checkedVote = useRef(false);
   const editing = useRef(false);
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -302,7 +310,7 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   }, [kv, drafts, p.room, storageKey, workspace, s.id, s.stage, p.readOnly, p.state.status, stalled]);
 
   const save = async (change: (store: Kv) => Promise<Draft[]>) => {
-    if (!kv || editing.current) return false;
+    if (!p.isOpen() || !live.current || p.readOnly || !kv || editing.current) return false;
     editing.current = true; setSaving(true); setProblem(null);
     try {
       setDrafts(await change(kv));
@@ -396,13 +404,14 @@ function Drafts(p: { storageKey: string; workspace: string; room: WorkshopRoom; 
   );
 }
 
-function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
+function EarlierDrafts(p: { isOpen(): boolean; kv: Kv; workspace: string; scope: string; author: string; session: string; entries: readonly Stored<unknown>[] }) {
   const [page, setPage] = useState<number | null>(null);
   const [result, setResult] = useState<Awaited<ReturnType<typeof loadEarlierDrafts>> | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [readFailed, setReadFailed] = useState(false);
   const [review, showReview] = useState<{ session: string; draft: Draft } | null>(null);
   const activeReview = useRef<typeof review>(null);
+  useLayoutEffect(() => () => { activeReview.current = null; }, []);
   const setReview = (next: typeof review) => {
     activeReview.current = next;
     showReview(next);
@@ -420,7 +429,7 @@ function EarlierDrafts(p: { kv: Kv; workspace: string; scope: string; author: st
   }, [page, p.kv, p.workspace, p.scope, p.author, p.session, refresh]);
   const changePage = (next: number | null) => { setReview(null); setResult(null); setProblem(null); setReadFailed(false); setPage(next); };
   const confirmDiscard = async () => {
-    if (!review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
+    if (!p.isOpen() || !review || activeReview.current !== review || discardPending.current || review.session === p.session) return;
     discardPending.current = true;
     setDiscarding(true);
     setProblem(null);
@@ -717,7 +726,7 @@ function Decide(p: { isOpen(): boolean; room: WorkshopRoom; session: Session; me
     if (!p.isOpen() || sending.current || (!retry && composingDraft.current)) return;
     if (retry ? !pending || !retryReview || retryToken.current !== retryReview || retryReady === undefined : !!pending) return;
     if (retry) clearRetryReview();
-    if (!base || !p.request) { p.onProblem("Publishing needs this board's Team board, on an organisation workspace."); return; }
+    if (!base || !p.request) { p.onProblem("Publishing needs the Board app, on an organisation workspace."); return; }
     if (problem) { p.onProblem(problem); return; }
     const revision = draftRevision.current;
     p.onProblem(null); sending.current = true; setBusy(true);

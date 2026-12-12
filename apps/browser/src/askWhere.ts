@@ -9,6 +9,8 @@ import { answerForTask, answerOnce, dropTaskAnswer, endOnce, endTasks, taskAllow
 import type { AskFrom } from "./core/askAnchor";
 import type { AnsweredAsBefore, Decision } from "./core/askBefore";
 import { dropAgentNoesFor, endAgentNoes, noteAgentNoIn, type AgentNoes } from "./core/agentNo";
+import { endPopupFroms, notePopupIn, type PopupFrom, type PopupFroms } from "./core/askPopup";
+import { endDownloadFroms, noteDownloadIn, type DownloadFroms } from "./core/askDownload";
 import { settings } from "./state";
 
 /** The Browser app's own Labs switch (manifest setting `labsAskWhere`, off by default). */
@@ -57,6 +59,10 @@ export function endFinishedTasks(tabs: readonly TaskTab[]): void {
   if (once !== onceAnswers.value) onceAnswers.value = once;
   const noes = endAgentNoes(agentNoes.value, tabs);
   if (noes !== agentNoes.value) agentNoes.value = noes;
+  const pops = endPopupFroms(popupFroms.peek(), tabs);
+  if (pops !== popupFroms.peek()) popupFroms.value = pops;
+  const downs = endDownloadFroms(downloadFroms.peek(), tabs);
+  if (downs !== downloadFroms.peek()) downloadFroms.value = downs;
   if (taskAnswers.value.length === 0) return;
   const next = endTasks(taskAnswers.value, tabs);
   if (next !== taskAnswers.value) taskAnswers.value = next;
@@ -104,6 +110,37 @@ export function dropAgentNoes(tabId: string, origin: string, permissions: readon
   if (next !== agentNoes.peek()) agentNoes.value = next;
 }
 
+/**
+ * Round fifty-two (core/askPopup.ts): where each pop-up tab came from, so site information on it can say which site opened it and
+ * from which control. Shown only. In this view's memory only, never for a private tab, and gone when the tab closes.
+ */
+export const popupFroms = signal<PopupFroms>([]);
+
+/** A page opened this tab as a pop-up; `anchor` is what was found pressed as it arrived. Only with the switch on. */
+export function notePopupFrom(e: Parameters<typeof notePopupIn>[1], now = Date.now()): void {
+  if (!askWhereOn.peek()) return;
+  const next = notePopupIn(popupFroms.peek(), e, now);
+  if (next !== popupFroms.peek()) popupFroms.value = next;
+}
+
+/** Where this tab came from as a pop-up, with the switch on. */
+export const popupFromOf = (tabId: string): PopupFrom | undefined =>
+  askWhereOn.value ? popupFroms.value.find((x) => x.tabId === tabId) : undefined;
+
+/**
+ * Round fifty-eight (core/askDownload.ts): where each download started on a tab's page came from, so site information can list the
+ * downloads started from that page and what was used. Shown only. In this view's memory only, never for a private tab, and gone
+ * when the tab closes or leaves that page.
+ */
+export const downloadFroms = signal<DownloadFroms>([]);
+
+/** A download started on this tab; `anchor` is what was found pressed as it arrived. Only with the switch on. */
+export function noteDownloadFrom(e: Parameters<typeof noteDownloadIn>[1], now = Date.now()): void {
+  if (!askWhereOn.peek()) return;
+  const next = noteDownloadIn(downloadFroms.peek(), e, now);
+  if (next !== downloadFroms.peek()) downloadFroms.value = next;
+}
+
 // The switch going off while the Browser is open: what was remembered stops applying, and does not come back if it is turned on again.
 let wasOn = askWhereOn.peek();
 effect(() => {
@@ -113,6 +150,8 @@ effect(() => {
     if (onceAnswers.peek().length) onceAnswers.value = [];
     if (Object.keys(answeredAsBefore.peek()).length) answeredAsBefore.value = {};
     if (agentNoes.peek().length) agentNoes.value = [];
+    if (popupFroms.peek().length) popupFroms.value = [];
+    if (downloadFroms.peek().length) downloadFroms.value = [];
   }
   wasOn = on;
 });

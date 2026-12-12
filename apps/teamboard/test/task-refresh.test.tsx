@@ -56,6 +56,36 @@ async function burst() {
 beforeEach(() => { vi.useFakeTimers(); sdk.setVisible(true); });
 afterEach(() => { render(null, root); vi.useRealTimers(); sdk.handlers.clear(); sdk.active.clear(); vi.clearAllMocks(); });
 
+it("posts the latest held bot report text from the personal Task Sheet", async () => {
+  const held: Task = { ...task, work: { state: "waiting_owner", wait: "result" } };
+  const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
+    { account: "acct", org: "org_1", workspace: "w1" });
+  const onPostReport = vi.fn();
+  await act(async () => {
+    render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
+      heldReport={async () => "Earlier bot report"} onPostReport={onPostReport} />, root);
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const textarea = root.querySelector<HTMLTextAreaElement>("#ts-held");
+  const post = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Post report");
+  if (!textarea || !post) throw new Error("Missing held report controls");
+  await act(() => {
+    textarea.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    textarea.value = "確認";
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).not.toHaveBeenCalled();
+  await act(() => {
+    textarea.value = "確認しました。";
+    textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    post.click();
+  });
+  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "確認しました。");
+});
+
 describe("onTaskChanges", () => {
   it("is one refetch for a burst, for this org's tasks scope only", async () => {
     const refresh = vi.fn();
@@ -140,10 +170,14 @@ describe("task sheet comments", () => {
       return { members: [] };
     });
     const named = (text: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === text)!;
-    await act(() => { named("Reply").click(); });
     const input = root.querySelector<HTMLInputElement>('input[aria-label="Write a comment"]')!;
-    await act(() => { input.value = sent.body; input.dispatchEvent(new Event("input", { bubbles: true })); });
-    await act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(() => { input.value = "Earlier draft"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => {
+      named("Reply").click();
+      input.value = sent.body;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
     expect(request.mock.calls.filter(c => c[0] === "POST")).toEqual([["POST", "/tasks/t1/comments", { body: sent.body, via: undefined, parentId: original.id }]]);
     expect(named("Reply").disabled).toBe(true);
     expect(named("Cancel reply").disabled).toBe(true);

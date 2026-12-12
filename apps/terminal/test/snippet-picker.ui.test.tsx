@@ -37,3 +37,30 @@ it("selects only the current snippet and ignores composing or held Enter", async
     root.remove();
   }
 });
+
+it("uses the new query and arrow selection even before the list repaints", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const pick = vi.fn();
+  try {
+    await act(() => render(<SnippetPicker snippets={[
+      { id: "old", name: "Archived", text: "archived fixture text", run: false },
+      { id: "first", name: "Work one", text: "first fixture text", run: false },
+      { id: "second", name: "Work two", text: "second fixture text", run: false },
+    ]} ended={false} onPick={pick} onSave={() => {}} onClose={() => {}} />, root));
+    const search = root.querySelector<HTMLInputElement>('[aria-label="Search snippets"]');
+    if (!search) throw new Error("Missing snippet search");
+    const key = (key: string) =>
+      search.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await act(() => {
+      search.value = "Work";
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+      key("ArrowDown");
+      key("Enter");
+      key("Enter");
+    });
+    expect(pick).toHaveBeenCalledExactlyOnceWith("second fixture text", false);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

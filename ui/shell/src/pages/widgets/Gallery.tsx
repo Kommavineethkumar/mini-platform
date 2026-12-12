@@ -2,7 +2,7 @@
 // A card shows the widget's `preview` (static sample data, never fetched) and the places it can go. Adding a widget of an app that
 // is not installed first installs it ("Install X to use"); nothing here runs an app action to draw a card.
 import { useMemo, useState } from "preact/hooks";
-import { Button, Empty, Icon, Pill, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
+import { Button, Empty, Icon, Pill, Segmented, WG_SIZE_LABEL, WidgetCard, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import type { CatalogEntry, ContextsTree, WidgetSize } from "@mini/types";
 import { api, explain } from "../../api/client";
@@ -43,13 +43,21 @@ export function useGallery() {
 const ORDER: WidgetSize[] = ["s", "m", "l", "xl"];
 const CELL = 160, ROW = 150, GAP = 14;
 
+/**
+ * The two looks the add-widget preview can show (LIB-20). Both are the one shipped preset: Glass as it draws where the Mac can
+ * blur, Flat as the same preset draws opaque (Reduce transparency, Increase contrast, or no glass). The picker changes the
+ * preview only: a placed widget takes Mini's look, which picks between the two.
+ */
+export type PreviewLook = "glass" | "flat";
+export const PREVIEW_LOOKS: { value: PreviewLook; label: string }[] = [{ value: "glass", label: "Glass" }, { value: "flat", label: "Flat" }];
+
 /** A widget's static preview in the shared card, drawn at its real size and scaled to `width` (the Dashboard catalog's look). */
-export function PreviewCard({ w, size, width = 272 }: { w: GalleryWidget; size: WidgetSize; width?: number }) {
+export function PreviewCard({ w, size, width = 272, look = "glass" }: { w: GalleryWidget; size: WidgetSize; width?: number; look?: PreviewLook }) {
   const cols = size === "s" ? 1 : size === "xl" ? 4 : 2, rows = size === "l" || size === "xl" ? 2 : 1;
   const W = cols * CELL + (cols - 1) * GAP, H = rows * ROW + (rows - 1) * GAP;
   const k = Math.min(1, width / W);
   return (
-    <div class="wg-pv" style={{ width: `${W * k}px`, height: `${H * k}px` }}>
+    <div class="wg-pv" data-look={look} style={{ width: `${W * k}px`, height: `${H * k}px` }}>
       <div class="wg-pv-in" style={{ width: `${W}px`, height: `${H}px`, transform: `scale(${k})` }}>
         <WidgetCard size={size} title={w.previewTitle ?? w.title} icon={<AppIcon icon={w.icon} appId={w.availability === "catalog" ? undefined : w.appId} name={w.appName} size={16} />}
           preset={widgetPreset("glass")} data={(w.preview ?? null) as WgData | null} body={w.preview ? undefined : <span class="none">No preview.</span>} />
@@ -60,6 +68,7 @@ export function PreviewCard({ w, size, width = 272 }: { w: GalleryWidget; size: 
 
 function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: GalleryWidget, t: Target, size: WidgetSize) => void }) {
   const [size, setSize] = useState<WidgetSize>(w.defaultSize);
+  const [look, setLook] = useState<PreviewLook>("glass");
   const team = teamTarget.value;
   const targets = targetsFor(w, {
     teamLayout: !!team, canEditTeam: !!team?.canEdit, sidebarFull: sidebarFull.value,
@@ -80,13 +89,18 @@ function Card({ w, busy, onAdd }: { w: GalleryWidget; busy: boolean; onAdd: (w: 
         <div style={{ minWidth: 0, flex: 1 }}><div class="tt">{w.title}</div><div class="st">{w.appName}</div></div>
         {w.availability !== "installed" && <Pill kind={w.availability === "disabled" ? "warn" : "neutral"}>{w.availability === "disabled" ? "Off" : "Not installed"}</Pill>}
       </div>
-      <div class="wg-stage" aria-label={`Preview, ${WG_SIZE_LABEL[size]}`}><PreviewCard w={w} size={size} /></div>
+      <div class="wg-stage" aria-label={`Preview, ${WG_SIZE_LABEL[size]}, ${look === "glass" ? "glass" : "flat"}`}><PreviewCard w={w} size={size} look={look} /></div>
       {w.description && <p class="wg-desc">{w.description}</p>}
-      {w.sizes.length > 1 && (
-        <span class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`}>
-          {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+      <div class="wg-pick">
+        {w.sizes.length > 1 && (
+          <span class="wg-sizes" role="radiogroup" aria-label={`Size of ${w.title}`}>
+            {ORDER.filter((s) => w.sizes.includes(s)).map((s) => <button type="button" role="radio" aria-checked={size === s} aria-label={WG_SIZE_LABEL[s]} title={WG_SIZE_LABEL[s]} onClick={() => setSize(s)}>{s.toUpperCase()}</button>)}
+          </span>
+        )}
+        <span title="Glass shows where your Mac supports it. Flat is the same widget with Reduce transparency.">
+          <Segmented<PreviewLook> label={`Preview ${w.title} as`} value={look} onChange={setLook} items={PREVIEW_LOOKS} />
         </span>
-      )}
+      </div>
       <div class="wg-actions">
         {targets.map((t) => (
           <span key={t.target} title={t.why}>

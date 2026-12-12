@@ -7,6 +7,7 @@ import { ensureDeadLetter, fenceDeletedBotDeadLetters, noteTriggerFired, recordT
 import { botMemoryKey, botStateKey } from "./bot-state";
 import { ISSUES_KEY, RING_KEY, alertBotKey, bookOf, bookWithoutRuns, ringOf, ringWithoutRuns, runStampKey, type Ring } from "./run-health-records";
 import type { IssueBook } from "./run-health-issues";
+import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
 import { PRUNED_IMAGE } from "./vision";
 import { workSteps } from "./work-step";
@@ -248,9 +249,13 @@ export const K = {
   lock: (id: string) => `conv-lock:${id}`,
   runIndex: "runs",
   run: (id: string) => `run:${id}`,
+  /** Held from an `agent.ask.v1` taking the run id its caller chose until that ask is over (`ownerExtras` in the worker). */
+  askRun: (runId: string) => `ask-run:${runId}`,
   recipes: "recipes",
   /** Setup scripts of `.mini/worktree.json` the person approved, by main checkout (`WorktreeTrust`, core/worktree-config.ts). */
   worktreeTrust: "worktree-trust",
+  /** What the Agent counts to offer a skill for a task typed again and again (`HintStore`, `core/skillHints.ts`): hashes of words, never text. */
+  skillHints: "skillHints",
   /** Set by anyone to ask the view that owns the run to stop it (the UI polls it). */
   stop: (runId: string) => `stop:${runId}`,
   /** Pause or resume a run from another view (the Tasks view): `{cmd: "pause" | "resume", at}`; the owner polls it. */
@@ -519,7 +524,7 @@ function pastChatOf(c: Conversation, now: number): BotPastChat {
 const pastSummary = ({ items: _items, branches: _branches, checkpoints: _checkpoints, ...rest }: BotPastChat): BotPastChatSummary => rest;
 
 /** What a fresh start takes out of a bot's record: the transcript and everything that describes it. The bot itself stays. */
-const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "replayUndo", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
+const FRESH_CLEARS = ["context", "compactions", "lastRunId", "lastStatus", "executionOwner", "doneAt", "seenAt", "todo", "goal", "goalRevision", "activePlan", "activeGraphId", "forkOf", "branches", "activeBranchId", "checkpoints", "marks", "replayUndo", "replayStepUndo", "replayStepUndoEarlier", "fileNotes"] as const satisfies readonly (keyof Conversation)[];
 export const TERMINAL: ReadonlySet<RunStatus> = new Set(["done", "stopped", "error"]);
 /** How long an entry of `K.queued` speaks for a waiting run: its window writes it again well inside this, and one that
  * closed while waiting leaves an entry that every reader then passes over. */
@@ -2038,6 +2043,9 @@ export class AgentStore {
     if ((await this.rawRuns()).some((r) => r.conversationId === id || runs.has(r.id))) {
       await this.updateIndex<RunSummary>(K.runIndex, (list) => list.filter((r) => r.conversationId !== id && !runs.has(r.id)));
     }
+    // The runs no longer count toward a skill offer. A task the person said "Not now" to stays dismissed.
+    // Advisory data: a failure here must never keep a deletion pending. A run id left behind is harmless (the draft skips missing runs).
+    await updateKv<HintStore>(this.kv, K.skillHints, (cur) => scrubRuns(cur, runs)).catch(() => undefined);
     await this.removeRunHealth(runs, `bot:${id}`);
   }
 

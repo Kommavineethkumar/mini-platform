@@ -15,25 +15,26 @@
         "accent": "#2f6bd0", "on-accent": "#ffffff",
         "desk": "#f4f4f4", "side": "#f9f9f9", "wash": "#f4f4f4", "raised2": "#f4f4f4", "field": "#ffffff",
         "hair": "#0000000f",
-        "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-chip": "#ffffff", "x-shade": "#111111"
+        "x-fill": "#f4f4f4", "x-pick": "#eeeeee", "x-soft": "#f2f2f2", "x-lift": "#ffffff", "x-chip": "#ffffff", "x-shade": "#111111", "x-check-ring": "#888888"
       },
       "dark": {
         "ground": "#141414", "raised": "#141414", "ink": "#f2f2f2", "muted": "#a8a8a8", "faint": "#999999",
         "accent": "#7ba5ee", "on-accent": "#0b1220",
         "wash": "#1f1f1f", "field": "#141414",
         "hair": "#ffffff1a",
-        "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-chip": "#1a1a1a", "x-shade": "#000000"
+        "x-fill": "#1f1f1f", "x-pick": "#282828", "x-soft": "#222222", "x-lift": "#2e2e2e", "x-chip": "#1a1a1a", "x-shade": "#000000", "x-check-ring": "#8a8a8a"
       }
     },
     "scales": {
-      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34 },
+      "radii": { "pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34, "pop": 16, "dialog": 26 },
       "shadows": {
         "lift": [{ "y": 1, "blur": 3, "color": "$x-shade@12" }],
         "chip": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 2, "color": "$x-shade@8" }],
         "cardsh": [{ "spread": 1, "color": "$hair" }, { "y": 1, "blur": 1, "color": "$x-shade@6" }],
-        "glow": [{ "spread": 1, "color": "$faint" }, { "y": 8, "blur": 40, "color": "$accent@16" }],
-        "glow-hov": [{ "spread": 1, "color": "$muted" }, { "y": 8, "blur": 40, "color": "$accent@22" }],
-        "foot": [{ "y": -2, "inset": true, "color": "$accent@28" }]
+        "pop": [{ "spread": 1, "color": "$hair" }, { "y": 12, "blur": 32, "color": "$x-shade@16" }],
+        "glow": [{ "spread": 1, "color": "$hair" }, { "y": 8, "blur": 40, "color": "$accent@16" }],
+        "glow-hov": [{ "spread": 1, "color": "$ink@14" }, { "y": 8, "blur": 40, "color": "$accent@22" }],
+        "foot": [{ "spread": 1, "inset": true, "color": "$accent@14" }, { "y": -2, "inset": true, "color": "$accent@22" }]
       }
     },
     "components": {
@@ -50,7 +51,9 @@
       "field": { "rest": { "radius": "$field", "elevation": "$glow", "placeholder": "accent" }, "hover": { "elevation": "$glow-hov" } },
       "card": { "rest": { "radius": "$card", "elevation": "$cardsh" } },
       "group": { "rest": { "fill": "$x-fill", "radius": "$group", "elevation": "none" } },
-      "label": { "rest": { "weight": 500, "case": "plain" } }
+      "label": { "rest": { "weight": 500, "case": "plain" } },
+      "popover": { "rest": { "fill": "$raised", "radius": "$pop", "elevation": "$pop" } },
+      "dialog": { "rest": { "radius": "$dialog" } }
     }
   }
 }

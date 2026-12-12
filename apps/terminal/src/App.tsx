@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton,
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
+import { callLineIn, openInBar, openedNote, useCopyCall, watchCopyCall, type OpenLine } from "./callOpen";
 import { watchDpr } from "./dpr";
 import { fontsReady } from "./fonts";
 import { shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -24,6 +25,7 @@ import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, t
 import { fontStack, osOf, readSettings, zoomFont, type TermSettings } from "./settings";
 import { resolvePath, type FileLink } from "./shellint";
 import { SCHEME_IDS, followPackGround, type SchemeId } from "./theme";
+import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
 
 const FIND_CLOSED: FindState = { open: false, query: "", caseSensitive: false, regex: false, index: -1, count: 0 };
 
@@ -101,11 +103,17 @@ export function App() {
   // only flip `hasSelection` when empty <-> non-empty changes.
   const selectionRef = useRef("");
   const [hasSelection, setHasSelection] = useState(false);
+  // Copy as call (callOpen.ts): a selection that is one `mini call` line can be opened in Mini's bar, shown and not run.
+  const [selCall, setSelCall] = useState<OpenLine | null>(null);
+  const copyCall = useCopyCall();
   const updateSelection = useCallback((text: string) => {
     selectionRef.current = text;
     const nonEmpty = text.trim().length > 0;
     setHasSelection((prev) => (prev === nonEmpty ? prev : nonEmpty));
+    const call = nonEmpty ? callLineIn(text) : null;
+    setSelCall((prev) => (prev?.line === call?.line ? prev : call));
   }, []);
+  useEffect(() => watchCopyCall(mini), []);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number; key: string } | null>(null);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
@@ -315,7 +323,36 @@ export function App() {
     onBell: (id) => { if (id !== activeRef.current || !lookingRef.current) setBells((b) => new Set(b).add(id)); },
     onFileLink: (l, cwd, id) => openFileLink(l, cwd || sessionsRef.current.find((s) => s.id === id)?.cwd || ""),
     onDropped: (d, id) => { void dropInto(d, id); },
+    // Living seams (labs; seams.ts): a paste that reached the shell is reported by kind, with a token when it can be taken back out.
+    onPasted: (text, id) => {
+      const now = seamNowOf(id);
+      const token = now ? seamLandings.current.land(id, text, now, Boolean(tabOf(tabsRef.current, id)?.broadcast)) : null;
+      reportPaste(text, token);
+    },
   }), []);
+
+  // ---- Living seams (labs; seams.ts, CONTRACT § 5). A paste from another pane is kept here with a token the shell gets in its
+  // place; only the person's press of Undo or Take the change in the seam's ledger sends `seam.undo` or `seam.update`, which
+  // erase (and swap) it with Backspace in that shell only, while it is in front here and nothing was typed into it since.
+  const seamLandings = useRef(createTermLandings());
+  const seamNowOf = (id: string): ShellNow | null => {
+    const s = live.current.get(id);
+    if (!s || endedRef.current.has(id)) return null;
+    return { front: activeRef.current === id && lookingRef.current, ...s.seamNow() };
+  };
+  useEffect(() => {
+    const deps: TermSeamDeps = {
+      landings: seamLandings.current,
+      now: (id) => seamNowOf(id),
+      keys: (id, data) => live.current.get(id)?.seamKeys(data) ?? false,
+      paste: (id, text) => live.current.get(id)?.seamPaste(text) ?? false,
+    };
+    const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => termSeamUndo(deps, input));
+    const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => termSeamUpdate(deps, input));
+    // A copy or drag out of here names the session in front, so "Go to where it came from" brings that shell back.
+    const offPlace = placeSeams(() => activeRef.current);
+    return () => { offUndo(); offUpdate(); offPlace(); };
+  }, []);
 
   const newLive = useCallback((scheme?: SchemeId, cwd?: string): LiveSession =>
     new LiveSession(screen.current!, { dark: mini.theme === "dark", settings: settingsRef.current, os: OS, hooks: hooks(), ...(scheme ? { scheme } : {}), ...(cwd ? { cwd } : {}) }), [hooks]);
@@ -922,7 +959,14 @@ export function App() {
     });
     const offParams = mini.on("params", (params) => {
       requestedSession = sessionParam(params);
-      if (requestedSession) void update();
+      if (!requestedSession) return;
+      // Living seams: "Go to where it came from" names a session that may have been closed since; say so rather than wait.
+      const back = seamSession(params);
+      void update().then(() => {
+        if (dead || !back || !initialized || requestedSession !== back) return;
+        requestedSession = undefined;
+        mini.ui.toast("The shell it came from has closed.");
+      });
     });
     const offDpr = watchDpr(window, () => live.current.forEach((s) => s.dprChanged()));
     // A view that is not on screen stops painting (and gives its GL context back); output keeps being parsed.
@@ -1028,6 +1072,14 @@ export function App() {
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 
+  const openSelectedCall = () => {
+    setMenu(null);
+    const o = selCall;
+    if (!o) return;
+    if (!openInBar(o)) { mini.ui.toastError("Mini could not open the bar. Copy the line and paste it there."); return; }
+    const note = openedNote(o);
+    if (note) mini.ui.toast(note);
+  };
   const doCopy = async () => { setMenu(null); const t = selectionRef.current || (activeId ? live.current.get(activeId)?.term.getSelection() : "") || ""; if (t) (await copyToClipboard(t)) ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"); };
   const doPaste = async () => {
     setMenu(null);
@@ -1072,6 +1124,7 @@ export function App() {
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
       <IconButton icon="agent" label="Ask the agent about the selection" onClick={askAgent} disabled={!hasSelection} color={hasSelection ? "var(--agent)" : undefined} />
+      {copyCall && selCall && <IconButton icon="term" label="Open the selected mini call line in Mini's bar. Nothing runs until you confirm there." onClick={openSelectedCall} />}
       <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
@@ -1279,6 +1332,7 @@ export function App() {
           <MenuItem icon="history" onClick={() => { setMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
           <MenuItem icon="zap" onClick={() => { setMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem>
           {selectionRef.current.trim() && <MenuItem icon="plus" onClick={() => { setMenu(null); openSnippets(selectionRef.current.trim()); }}>Save selection as snippet…</MenuItem>}
+          {copyCall && selCall && <MenuItem icon="term" onClick={openSelectedCall} sub="Nothing runs until you confirm there">Open in Mini's bar</MenuItem>}
           <MenuSep />
           <MenuItem icon="columns" onClick={() => { setMenu(null); void newSession({ split: "row" }); }} shortcut={sk("splitRight")}>Split right</MenuItem>
           <MenuItem icon="split" onClick={() => { setMenu(null); void newSession({ split: "col" }); }} shortcut={sk("splitDown")}>Split down</MenuItem>

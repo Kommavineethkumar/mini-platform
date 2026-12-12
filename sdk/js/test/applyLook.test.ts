@@ -82,7 +82,7 @@ describe("LOOK_PROPS", () => {
   it("equals the set of --c- names compileLook can emit", () => {
     const names = new Set(LOOK_SLOTS.flatMap((s) => (s.variable === null ? [] : [`--c-${s.variable}`])));
     expect(new Set(LOOK_PROPS)).toEqual(names);
-    expect(LOOK_PROPS).toHaveLength(37);
+    expect(LOOK_PROPS).toHaveLength(41);
     expect(typeof compileLook).toBe("function");
   });
   it("is exactly what parseLook keeps and the boot script sets, and applyLook(null) leaves none", () => {

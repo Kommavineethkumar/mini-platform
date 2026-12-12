@@ -99,7 +99,7 @@ const tick = async (labelText: string, within: ParentNode = root) => {
 const panel = (t: string) => root.querySelector<HTMLElement>(`.bs-panel[data-tab="${t}"]`)!;
 const stored = (data: Map<string, unknown>, id: string) => data.get(`conv:${id}`) as any;
 const mem = (data: Map<string, unknown>, id: string) => data.get(`bot-mem:${id}`) as any;
-const open = async (c: Controller, id: string | undefined, tab?: "overview" | "builder" | "triggers" | "playground" | "runs") => {
+const open = async (c: Controller, id: string | undefined, tab?: "overview" | "builder" | "triggers" | "playground" | "runs" | "memory") => {
   await act(() => { c.openBotStudio(id, tab); });
   await show(c);
   await settle();
@@ -142,7 +142,7 @@ describe("Bot Studio 2.0: Fleet Home", () => {
     expect(Object.keys(mem(data, botId).keys).length).toBeGreaterThan(0);
     expect(c.state.convs.some((x) => x.id === botId && x.bot)).toBe(true);
     await settle(80);
-    expect(root.querySelectorAll('.bs-tabs [role="tab"]')).toHaveLength(5);
+    expect(root.querySelectorAll('.bs-tabs [role="tab"]')).toHaveLength(6);
   });
 });
 
@@ -280,7 +280,7 @@ describe("Bot Studio 2.0: sandbox Test Bench", () => {
 describe("Bot Studio 2.0: working memory inspector", () => {
   it("adds, edits and deletes keys of bot-mem:<id>", async () => {
     const { c, data, id } = await setup();
-    await open(c, id, "overview");
+    await open(c, id, "memory");
     const box = () => root.querySelector<HTMLElement>(".bsx-memory")!;
     await type(labelled("Key", box()), "seenPrs");
     await type(byLabel<HTMLTextAreaElement>("Memory value", box()), '["pr-7"]');

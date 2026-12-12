@@ -197,6 +197,13 @@ describe("fitBand", () => {
     expect(tiny.forward).toBe(false);
     expect(tiny.pill).toBe(PILL_ICON_ONLY);
   });
+  it("BRW-04: under 1000 px (compact) the page items fold into More however much room is left; from 1000 they show", () => {
+    const narrow = fitBand({ tier: "compact", leftRoom: 600, rightRoom: 2000, band, tabChip: false });
+    expect(narrow.shown).toEqual([]);
+    expect(narrow.overflow.map((i) => i.id)).toEqual(["bookmark", "zoom", "reader"]);
+    expect(fitBand({ tier: chromeTier(999, false) as "compact", leftRoom: 600, rightRoom: 2000, band, tabChip: false }).shown).toEqual([]);
+    expect(fitBand({ tier: chromeTier(1000, false) as "full", leftRoom: 600, rightRoom: 2000, band, tabChip: false }).shown.map((i) => i.id)).toEqual(["bookmark", "zoom", "reader"]);
+  });
   it("only the full tier has a Forward button; the tight tier keeps only More", () => {
     expect(fitBand({ tier: "compact", leftRoom: 600, rightRoom: 300, band, tabChip: true }).forward).toBe(false);
     const t = fitBand({ tier: "tight", leftRoom: 600, rightRoom: 300, band, tabChip: true });

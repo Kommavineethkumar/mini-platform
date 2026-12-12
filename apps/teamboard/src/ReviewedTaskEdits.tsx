@@ -17,10 +17,12 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [latest, setLatest] = useState<TaskReview & { reviewedRevision: string }>();
+  const activeReview = useRef<typeof latest>();
   const [decisions, paintDecisions] = useState<Decisions>({});
   const currentDecisions = useRef(decisions);
   const applying = useRef(false);
   const choose = (field: Field, value: NonNullable<Decisions[Field]>) => {
+    if (!active.current || !latest || activeReview.current !== latest) return;
     currentDecisions.current = { ...currentDecisions.current, [field]: value };
     paintDecisions(currentDecisions.current);
   };
@@ -28,8 +30,9 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
   const [error, setError] = useState<string>();
 
   const load = async () => {
-    if (busy.current) return;
+    if (!active.current || busy.current) return;
     busy.current = true;
+    activeReview.current = undefined;
     setLoading(true); setError(undefined); setLatest(undefined); resetDecisions();
     try {
       const result = await api.readTaskReview?.(base.id);
@@ -39,7 +42,9 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
         return;
       }
       if (result.task?.id !== base.id) { setError("Portal did not return the task you were reviewing. Nothing was saved."); return; }
-      setLatest({ task: result.task, reviewedRevision: result.reviewedRevision });
+      const review = { task: result.task, reviewedRevision: result.reviewedRevision };
+      activeReview.current = review;
+      setLatest(review);
     } catch (e) {
       if (active.current) setError(explain(e));
     } finally {
@@ -73,9 +78,10 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
   const displayed = resolve(decisions);
   const canApply = !!latest && !displayed.unresolved && Object.keys(displayed.patch).length > 0;
   const apply = async () => {
-    if (!active.current || busy.current || !latest) return;
+    if (!active.current || busy.current || !latest || activeReview.current !== latest) return;
     const { patch, unresolved } = resolve(currentDecisions.current);
     if (unresolved || !Object.keys(patch).length) return;
+    activeReview.current = undefined;
     busy.current = true; applying.current = true;
     setSaving(true); setError(undefined);
     try {

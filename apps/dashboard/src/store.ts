@@ -11,7 +11,7 @@ import { builtinSpec } from "./core/builtins";
 import { AGENT_APP, BRIEFING_SOURCES, type AppSource, type BriefingInput, type BriefingRun } from "./core/briefing";
 import { addCommandCenter, presetDoc, presetOf, type PresetId } from "./core/presets";
 import { NO_POLICY, chooseDoc, parsePolicy, parseTeamLayout, resolveInline, type DashPolicy, type TeamLayout } from "./core/orgPolicy";
-import { Scheduler, type Clock } from "./core/scheduler";
+import { Scheduler, realClock, type Clock } from "./core/scheduler";
 import { SETUP_DISMISSED_KEY, SETUP_PROGRESS_KEY, readSetup, type PulseData, type SetupFlags, type SetupProgress } from "./core/setup";
 import type { ActionDef, ActionRef, ActionTile, CustomWidget, Doc, Instance, OpenTarget, Size, WidgetData, WidgetDecl } from "./core/types";
 
@@ -67,6 +67,10 @@ export class Store {
   private epoch = 0;
   private workspace: () => string;
   private inOrg: () => boolean;
+  private clock: Clock;
+  /** NTF-05: requests the person pressed Approve or Deny on, by id, with the widget that showed them and how long to look. */
+  private answering = new Map<string, { inst: string; until: number }>();
+  private answerTimer: unknown = null;
   private loadedWorkspace = "";
   private pending = new Map<string, Doc>();
   private dedupeCache = new Map<string, { at: number; promise: Promise<unknown> }>();
@@ -109,6 +113,7 @@ export class Store {
     this.host = o.host; this.kv = o.kv; this.mine.value = o.settings ?? {}; this.saveDelay = o.saveDelayMs ?? 400; this.now = o.now ?? Date.now;
     this.workspace = o.workspace ?? (() => "");
     this.inOrg = o.inOrg ?? (() => false);
+    this.clock = o.clock ?? realClock;
     this.scheduler = new Scheduler({ clock: o.clock });
   }
 
@@ -617,6 +622,9 @@ export class Store {
   }
 
   // ---------------------------------------------------------------- doing things
+  /** The workspace on screen belongs to an organisation (read from the SDK's context, so it follows a workspace switch). */
+  orgWorkspace(): boolean { return this.inOrg(); }
+
   open(t: OpenTarget): void {
     try { this.host.openView({ app: t.app, view: t.view ?? "main", params: t.params }); } catch (e) { this.say(asDashError(e).message); }
   }
@@ -756,10 +764,52 @@ export class Store {
     this.pulse.value = { requests, activity, at: this.now(), runs: (runs as { runs?: unknown[] } | null)?.runs ?? null };
   }
 
-  dispose(): void { this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer); }
+  // ---------------------------------------------------------------- answering in place (NTF-05)
+  /**
+   * The person pressed Approve or Deny on a waiting request: Mini's own card takes the answer, and this widget does not hear
+   * the host's `request.decided` for another app's request. So it reads the waiting list again every ANSWER_POLL_MS, for at
+   * most ANSWER_WATCH_MS, and redraws the widget once that request has left it, so its row clears in place. It reads only
+   * what the widget already reads, and stops on its own.
+   */
+  watchAnswer(instId: string, requestId: string): void {
+    this.answering.set(requestId, { inst: instId, until: this.clock.now() + ANSWER_WATCH_MS });
+    this.armAnswerWatch();
+  }
+
+  /** Whether a request is still being watched for its answer (tests). */
+  watchingAnswer(requestId: string): boolean { return this.answering.has(requestId); }
+
+  private armAnswerWatch(): void {
+    if (this.answerTimer !== null || this.answering.size === 0) return;
+    this.answerTimer = this.clock.setTimer(() => { this.answerTimer = null; void this.answerTick(); }, ANSWER_POLL_MS);
+  }
+
+  private async answerTick(): Promise<void> {
+    const now = this.clock.now();
+    for (const [id, w] of this.answering) if (w.until <= now) this.answering.delete(id);
+    if (this.answering.size === 0) return;
+    const res = await this.host.requests().catch(() => null);
+    if (res?.ok) {
+      const still = new Set(res.requests.map((r) => r.id));
+      const done = new Set<string>();
+      for (const [id, w] of this.answering) if (!still.has(id)) { this.answering.delete(id); done.add(w.inst); }
+      for (const inst of done) this.refresh(inst);
+    }
+    this.armAnswerWatch();
+  }
+
+  dispose(): void {
+    this.scheduler.dispose(); if (this.saveTimer) clearTimeout(this.saveTimer);
+    if (this.answerTimer !== null) this.clock.clearTimer(this.answerTimer);
+    this.answerTimer = null; this.answering.clear();
+  }
 }
 
 export { appKey };
+
+/** NTF-05: how often a pressed request is looked for again, and for how long at most (the host's requests last ten minutes). */
+export const ANSWER_POLL_MS = 2_000;
+export const ANSWER_WATCH_MS = 3 * 60_000;
 
 /** Teamboard uses its last column as the completed column and local calendar dates for due dates. */
 function taskPulse(value: unknown, now: number): { open: number; due: number } | null {

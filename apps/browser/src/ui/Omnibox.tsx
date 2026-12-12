@@ -10,6 +10,7 @@ import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
+import { KeptMark } from "./KeptMark";
 import { LensRing } from "./EngineLens";
 import type { LensView } from "../lens";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
@@ -109,12 +110,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       clearTimeout(blurTimer.current);
       selectAfterFocus.current = false;
       setFocused(false);
-      setEdited(false);
+      dismissSuggestions();
     };
     const dismiss = () => {
       const active = document.activeElement;
-      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
-      active.blur();
+      if (active instanceof HTMLElement && region.contains(active)) active.blur();
       reset();
     };
     // Treat the field and its suggestions as one control. Only defer when the next focus target is unknown.
@@ -190,6 +190,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
     }
   };
 
+  /** What the footer says Enter does: ask Mini on the "Ask Mini" row (BRW-02), open at the change on a row that has one, else go. */
+  const enterWord = (r: Suggestion | undefined) => r?.kind === "ask" ? "ask Mini" : changeOf(r) ? "open at the change" : "go";
   const lockLabel = sec === "secure" ? "Connection is secure. Site information" : sec === "insecure" ? "Connection is not secure. Site information" : "Site information";
   return (
     <div ref={box} class="omni" data-mini-region="address-bar" data-mini-region-label="Address bar">
@@ -227,6 +229,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
         {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
         {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
         {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
+        {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
+        {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>
@@ -239,12 +243,12 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
             <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === query) commit(query, r, { alt: e.altKey }); }}
-              lead={r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
+              lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
               trail={ch && <Chip class="omni-changes" size="sm" icon="eye" title={barChipTitle(ch, t)}>{barChipText(ch, t)}</Chip>} />
           ); })}
-          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {changeOf(enterPick(text, rows, sel, moved.current && query === text, settings.value.searchEngine)) ? "open at the change" : "go"}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
+          <div class="sug-foot"><span><Kbd>⇥</Kbd> complete</span><span><Kbd>↵</Kbd> {enterWord(enterPick(text, rows, sel, moved.current && query === text, settings.value.searchEngine))}</span><span><Kbd>⌥↵</Kbd> open beside</span><span><Kbd>⌘↵</Kbd> ask the agent</span></div>
         </div>
       )}
     </div>

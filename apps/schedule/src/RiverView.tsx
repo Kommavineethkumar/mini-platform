@@ -78,7 +78,14 @@ function dueWords(t: RiverTask, day: number, hour12: boolean): string {
 
 export function River({ day, entries, today, layout = "vertical", onLayout, tasks, tasksNote, now, hour12, cannotPlan, onlyMe, planned, onOpen, onOpenTask, onPlan, undoPending, onUndo, onDismissPlanned }: RiverProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const [picked, setPicked] = useState<string | null>(null);
+  const [selection, paintSelection] = useState<{ id: string } | null>(null);
+  const currentSelection = useRef<typeof selection>(null);
+  const picked = selection?.id ?? null;
+  const setPicked = (id: string | null) => {
+    currentSelection.current = id === null ? null : { id };
+    paintSelection(currentSelection.current);
+  };
+  const togglePicked = (id: string) => setPicked(currentSelection.current?.id === id ? null : id);
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<number | null>(null);
   const [wholeDay, setWholeDay] = useState(false);
@@ -193,7 +200,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                         draggable={canPlan}
                         aria-pressed={picked === t.id}
                         disabled={!canPlan}
-                        onClick={() => setPicked(picked === t.id ? null : t.id)}
+                        onClick={() => togglePicked(t.id)}
                         onDragStart={(e) => { setDragging(t.id); setPicked(null); e.dataTransfer?.setData("text/plain", t.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; }}
                         onDragEnd={() => { setDragging(null); setOver(null); }}
                       >
@@ -269,7 +276,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                   >
                     {label && size >= (across ? LABEL_PX_ACROSS : LABEL_PX) && <span class="river-pool-say" aria-hidden="true">{label}</span>}
                     {pickedTask && can && (
-                      <button type="button" class="river-plan-here" onClick={() => plan(pickedTask, s, s.from)}>
+                      <button type="button" class="river-plan-here" onClick={() => { if (currentSelection.current === selection) plan(pickedTask, s, s.from); }}>
                         Plan here
                         <span class="sr-only"> : {pickedTask.title}, {when}</span>
                       </button>
@@ -345,7 +352,7 @@ export function River({ day, entries, today, layout = "vertical", onLayout, task
                     aria-pressed={on}
                     aria-disabled={canPlan ? undefined : "true"}
                     title={canPlan ? `${label}. Pick it, then choose Plan here.` : label}
-                    onClick={() => { if (canPlan) setPicked(on ? null : f.id); }}
+                    onClick={() => { if (canPlan) togglePicked(f.id); }}
                   >
                     <Icon name="flag" size={11} />
                     <span class="t">{f.title}</span>

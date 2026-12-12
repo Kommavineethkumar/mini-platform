@@ -77,7 +77,7 @@ async function draftWithModel(mini: Services, params: unknown, review: Review, m
 
 export function TaskProposalDraft({ mini, params }: { mini: Services; params: unknown }) {
   const issue = useRef(0);
-  const lock = useRef(false);
+  const lock = useRef<number>();
   const [review, setReview] = useState<Review>();
   const [draft, paintDraft] = useState<Draft>();
   const currentDraft = useRef<Draft>();
@@ -95,7 +95,9 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [publicationAttempted, setPublicationAttempted] = useState(false);
+  const [publicationAttempted, paintPublicationAttempted] = useState(false);
+  const attempted = useRef(false);
+  const setPublicationAttempted = (value: boolean) => { attempted.current = value; paintPublicationAttempted(value); };
 
   useEffect(() => {
     const token = ++issue.current;
@@ -109,10 +111,10 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     return () => { issue.current++; off(); };
   }, [mini, params]);
 
+  const token = issue.current;
   const run = async (work: (current: () => void) => Promise<void>) => {
-    if (lock.current) return;
-    lock.current = true;
-    const token = issue.current;
+    if (token !== issue.current || lock.current === token) return;
+    lock.current = token;
     const current = () => {
       if (token !== issue.current) throw new Error("The active project changed.");
       scope(mini, params);
@@ -120,7 +122,10 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     setBusy(true); setError("");
     try { current(); await work(current); }
     catch (e) { if (token === issue.current) setError(e instanceof Error ? e.message : "Portal did not confirm the operation."); }
-    finally { lock.current = false; if (token === issue.current) setBusy(false); }
+    finally {
+      if (lock.current === token) lock.current = undefined;
+      if (token === issue.current) setBusy(false);
+    }
   };
 
   const choose = () => run(async current => {
@@ -133,15 +138,15 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
     if (!items.length) throw new Error("No text-only model is available.");
   });
   const model = modelChoice === "" ? undefined : models[Number(modelChoice)];
-  const makeDraft = () => run(async current => {
+  const makeDraft = () => !attempted.current && run(async current => {
     const selected = currentModelChoice.current === "" ? undefined : models[Number(currentModelChoice.current)];
-    if (!review || !selected || publicationAttempted) return;
+    if (!review || !selected) return;
     setDraft(undefined); setStatus("");
     setDraft(await draftWithModel(mini, params, review, selected, current));
   });
-  const publish = () => run(async current => {
+  const publish = () => !attempted.current && run(async current => {
     const draft = currentDraft.current;
-    if (!review || !draft || !validDraft(draft, review.task) || publicationAttempted) return;
+    if (!review || !draft || !validDraft(draft, review.task)) return;
     const r = scope(mini, params);
     setPublicationAttempted(true);
     const answer = await mini.portal.request<{ proposal?: { id: string; projectId: string } }>(r.account, "POST", `${taskPath(r)}/edit-proposals`,

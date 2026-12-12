@@ -11,13 +11,13 @@ export function UpdateReview() {
   const [lines, setLines] = useState<ReviewLine[] | undefined>();
   const confirmation = useReviewConfirmation(cur?.review.reviewId, true, () => {
     setLines(undefined);
-    finishUpdateReview(true, cur?.review.app.name);
+    finishUpdateReview(true, cur?.review.app.name, cur ? { appId: cur.appId, to: cur.review.app.version, from: cur.review.update?.from } : undefined);
   });
   const close = () => { setLines(undefined); finishUpdateReview(false); };
   if (!cur) return null;
   const { review } = cur;
   const shown = lines ?? reviewLines(review);
-  // "Keep current" (What it can touch lab): the offer came from Updates and stays there, so say what was left as it was.
+  // "Keep current" (LIB-09): the offer came from Updates and stays there, so say what was left as it was.
   const keep = () => { toast(keepCurrentText(review.update?.from, review.app.version, true)); close(); };
   const installed = appById.value.get(cur.appId);
   return (

@@ -16,12 +16,16 @@ import { hostOf, isInternal, isWebUrl } from "./core/url";
 import { pictureSize } from "./core/designPick";
 import { createLasso, cropBox, type LassoState, type PageRect } from "./lasso";
 import { KV, type Tab } from "./core/types";
+import { wakeNote, worthRestoring, type ScrollAt } from "./core/sleepWake";
 import { MiniApiError, type Bounds } from "@mini/sdk";
 import { dropThumbs, maybeCapture } from "./thumbs";
 import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
-import { allowedForTask, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
+import { notePopup } from "./askPopup";
+import { noteDownloadStart } from "./askDownload";
+import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
 import { endBeforeMarks, markAsBefore } from "./askBeforeMarks";
 import { askingLines } from "./askPulse";
@@ -30,7 +34,7 @@ import { hostRole, iframeRect, isVisible, mini, refreshRect, standalone, viewIns
 import { occlusionHolders, setLocalOcclusion } from "./shell";
 import { onEngineGrab, refreshFrame, setEngineHandsCheck } from "./overlay";
 import { onMarkPressed } from "./highlightsLive";
-import { forgetTabRead, noteLoaded, startLookAgain } from "./lookAgain";
+import { forgetTabRead, noteLoaded, readOnGoing, startLookAgain } from "./lookAgain";
 import { startKeptMarks } from "./lookAgainMarks";
 import { notePlaceLoaded } from "./placeSpot";
 import { PageLoads } from "./pageLoads";
@@ -38,9 +42,10 @@ import { canBack, canForward, step, trailAt, visit, type Trail } from "./core/tr
 import { wv, type AnchorArgs, type InspectOptions, type NavigationResult, type WebviewEvent } from "./webview";
 import { activeTab, dispatch, noteTitle, noteVisit, settings, tabs, uid } from "./state";
 import { noteCrash } from "./core/pageFailure";
-import { engineFailureText, needsAsk, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
-import { acceptedSite, acceptSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, targetFor } from "./engines/registry";
+import { engineFailureText, needsAsk, ruleHostOf, shortName, siteOf, type AskFor, type EngineKind, type Target } from "./engines/model";
+import { acceptedSite, acceptSite, alwaysOpen, alwaysSite, currentEngine, decline, declinedFor, engineById, enginesSettled, forgetTab, siteRules, targetFor } from "./engines/registry";
 import { blockedTabs, downloadVerdict, enforceTab, forgetBlocked, orgPolicy } from "./orgPolicy";
+import { noteFrameLoad, readFrameHref } from "./frameRefused";
 import { closeSurface, openSurface, setCursor, startFrames, surfaceOf } from "./engines/offscreen";
 import { identityOf, storeOf } from "./core/identity";
 import { heldTabs as profileHeld, holdIfProfileMissing, projectsSupported } from "./profileState";
@@ -114,6 +119,13 @@ export function projectArg(tab: Pick<Tab, "private" | "agent" | "profile">): { p
 }
 
 const scrollRestore = new Map<string, { x: number; y: number }>();
+/**
+ * Flow BRW-29: a tab that went to sleep in this view, with where its page was scrolled (null when at the top or unread). Kept apart
+ * from `scrollRestore` because closing the page clears that; moved there when the tab's page is made again (`ensurePage`).
+ */
+const sleptAt = new Map<string, ScrollAt | null>();
+/** Tabs whose page is being made again after sleeping: true when a scroll position is to be restored. Read once it has loaded. */
+const waking = new Map<string, boolean>();
 /** The third-party cookie setting as the host spells it (CONTRACT § 3.1.1). */
 export const cookiePolicy = (): "allow" | "block" => (settings.value.blockThirdPartyCookies ? "block" : "allow");
 const dpr = () => Math.min(2, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
@@ -947,7 +959,7 @@ export function ensurePage(tab: Tab): Promise<void> {
     // A navigation that ran while we waited for ownership has already placed (and maybe loaded) the page.
     if (held(tab.id)) return;
     const target = targetFor(tab);
-    const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+    const ask = askFor(tab, target);
     if (ask) {
       // A site rule sends this tab to another engine: wait for the person before opening anything.
       const had = pages.value[tab.id]?.askEngine;
@@ -955,6 +967,7 @@ export function ensurePage(tab: Tab): Promise<void> {
       return;
     }
     if (pages.value[tab.id]?.askEngine) setPage(tab.id, { askEngine: undefined });
+    noteWaking(tab.id);
     if (target.kind === "native" && mode.value === "iframe") {
       const failure = iframeIsolationError(tab) ?? (pendingTransferOwners.get(tab.id)?.wvId ? iframeReplacementError : undefined);
       if (failure) { setPage(tab.id, { failed: failure, loading: false }); return; }
@@ -1212,8 +1225,23 @@ async function closeOwnedPage(tabId: string, opts: { keepClaim?: boolean }) {
 }
 
 export async function sleepTab(tabId: string) {
+  // BRW-29: where the page was scrolled, read (briefly) before it goes, so waking it lands there instead of at the top.
+  const at = pages.value[tabId]?.wvId && !isOff(pages.value[tabId]) ? await readScroll(tabId, 300) : undefined;
   await dispatch({ type: "sleep", id: tabId });
-  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) await closePage(tabId);
+  if (tabs.value.tabs.find((t) => t.id === tabId)?.sleeping) {
+    await closePage(tabId);
+    for (const id of sleptAt.keys()) if (!tabs.value.tabs.some((t) => t.id === id)) sleptAt.delete(id);
+    sleptAt.set(tabId, worthRestoring(at) ? at : null);
+  }
+}
+
+/** BRW-29: the tab's page is being made again after it slept: queue its scroll position for the load and note that it is waking. */
+function noteWaking(tabId: string) {
+  if (!sleptAt.has(tabId)) return;
+  const at = sleptAt.get(tabId);
+  sleptAt.delete(tabId);
+  if (worthRestoring(at)) scrollRestore.set(tabId, at);
+  waking.set(tabId, worthRestoring(at));
 }
 
 // ---------------------------------------------------------------- visibility sync
@@ -1529,7 +1557,7 @@ export function startPageEffects() {
       const open = new Set(tabs.value.tabs.map((t) => t.id));
       // Labs, Ask from where it asked: a tab that closed, left its site or was let go by its run ends its task's answers.
       // A yes's mark on the page goes with its task, or, for Allow once, when the tab navigates (askPageMarks.ts).
-      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); });
+      untracked(() => { endFinishedTasks(tabs.value.tabs); endPageMarks(tabs.value.tabs); endBeforeMarks(tabs.value.tabs); endPopupOpenerMarks(tabs.value.tabs); });
       dropThumbs(open);
       for (const id of [...pageEpoch.keys()]) if (!open.has(id)) pageEpoch.delete(id);
     }),
@@ -1555,6 +1583,8 @@ export function startPageEffects() {
 export async function navigate(tabId: string, url: string, opts: { record?: boolean } = {}) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   if (!tab) return;
+  // Look again (Labs): the page is being left for good, so read it once more before the engine is sent on.
+  void readOnGoing(tabId).catch(() => false);
   await dispatch({ type: "update", id: tabId, patch: { url } }, { type: "wake", id: tabId });
   const t = tabs.value.tabs.find((x) => x.id === tabId)!;
   if (isInternal(url)) { forgetBlocked(tabId); return; }
@@ -1763,11 +1793,19 @@ async function replacePage(tabId: string, opts: { engine?: string | null }) {
   await ensurePage(destination);
 }
 
+/** The question before a site rule moves this tab to another engine, or null: asking is off, the person already answered for this
+ *  tab, or they answered "Always" for this site's rule (ENG-06). */
+function askFor(tab: Tab, target: Target): AskFor | null {
+  const host = siteOf(tab.url);
+  const ask = settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, host) && !alwaysSite(tab.url, target.id);
+  return needsAsk(target, host, ask, declinedFor(tab.id));
+}
+
 async function followEngineRule(tab: Tab): Promise<boolean> {
   const info = pages.value[tab.id];
   const target = targetFor(tab);
   if (!info?.wvId || !target.id || target.id === info.engine || tab.engine) return false;
-  const ask = needsAsk(target, siteOf(tab.url), settings.value.askBeforeEngineSwitch && !acceptedSite(tab.id, siteOf(tab.url)), declinedFor(tab.id));
+  const ask = askFor(tab, target);
   if (ask) setPage(tab.id, { askEngine: ask });
   else await reopenTab(tab.id);
   return true;
@@ -1808,7 +1846,40 @@ export async function acceptEngine(tabId: string) {
   if (t) { if (held(tabId)) await reopenTab(tabId); else await ensurePage(t); }
 }
 
-/** The person answered "Open here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
+/**
+ * The person answered "Always open {site} in {engine}" (ENG-06): the site rule is saved as the site menu saves it (so Settings ›
+ * Browser engine › Engine per site lists it and it can be removed there or from the site menu), that rule stops asking, and this
+ * tab opens there now. Never offered for a private tab: nothing about a private tab is kept. If the save fails, the tab still
+ * opens there this once and the person is told the question will come back.
+ */
+export async function alwaysEngine(tabId: string) {
+  const ask = pages.value[tabId]?.askEngine;
+  const t = tabs.value.tabs.find((x) => x.id === tabId);
+  if (!ask || !t) return;
+  if (t.private) { await acceptEngine(tabId); return; }
+  const host = ruleHostOf(siteRules.value, t.url) ?? ask.host;
+  const name = shortName(engineById(ask.engine));
+  let saved = false;
+  try {
+    await alwaysOpen(host, ask.engine);
+    saved = true;
+    quietToast(`${host} now always opens in ${name}, without asking. To undo, choose “Stop opening ${host} in ${name}” in the site menu.`);
+  } catch {
+    quietToast(`Mini could not save that, so it will ask again next time. This tab opens in ${name} now.`);
+  }
+  const now = pages.value[tabId]?.askEngine;
+  // Only the question that was answered: a tab that went elsewhere meanwhile keeps its own question.
+  if (now && now.engine === ask.engine && now.host === ask.host) await acceptEngine(tabId);
+  // Other tabs waiting on the same question for this rule have their answer too.
+  if (saved) {
+    for (const other of tabs.value.tabs) {
+      const q = other.id !== tabId ? pages.value[other.id]?.askEngine : undefined;
+      if (q && q.engine === ask.engine && alwaysSite(other.url, q.engine)) await acceptEngine(other.id);
+    }
+  }
+}
+
+/** The person answered "Stay here": keep the tab in the usual engine, and do not ask again for this site in this tab. */
 export async function declineEngine(tabId: string) {
   const ask = pages.value[tabId]?.askEngine;
   if (!ask) return;
@@ -1838,6 +1909,8 @@ function reconcileNavigation(tabId: string, id: string, version: number, result?
 }
 
 export async function control(tabId: string, op: "back" | "forward" | "reload" | "stop") {
+  // Look again (Labs): Back, Forward and Reload leave the page for good, so it is read once more before the engine is sent on.
+  if (op !== "stop") void readOnGoing(tabId).catch(() => false);
   const info = pages.value[tabId];
   if (info?.wvId) {
     bumpLoad(info.wvId);
@@ -2101,6 +2174,9 @@ function onEvent(e: WebviewEvent) {
       bumpLoad(e.id);
       pendingLoads.delete(e.id);
       const on = e.loading ?? true;
+      // Look again (Labs): a load started, as when a link in the page is followed; where the engine says so before the old page
+      // goes, it is read once more (lookAgain.ts keeps the reading only if it came from the page this visit kept).
+      if (on) void readOnGoing(tabId).catch(() => false);
       if (!on) fire(tabId);
       setPage(tabId, on ? { loading: true, loadStart: pages.value[tabId]?.loading ? pages.value[tabId]?.loadStart : Date.now(), progress: undefined } : { loading: false, progress: undefined });
       break;
@@ -2129,7 +2205,12 @@ function onEvent(e: WebviewEvent) {
         const front = !tab.agent && visible.value && activeTab.value?.id === tabId;
         void dispatch({ type: "open", id, url: e.url, private: tab.private, agent: tab.agent, activate: front, now: Date.now(), after: tabId, parentId: tabId, ...(tab.agent && tab.run ? { run: tab.run } : {}), ...(tab.profile ? { profile: tab.profile } : {}) });
         const host = hostOf(e.url) || "a page";
-        quietToast(front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`, front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } });
+        const plain = front ? `${host} opened in a new tab` : `${host} opened a pop-up in the background`;
+        const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };
+        // Labs, Ask from where it asked (askPopup.ts): the note also says what on the opener page was just used, or that Mini
+        // couldn't tell. The pop-up itself opened above exactly as before.
+        if (askWhereOn.peek()) void notePopup({ opener: tab, tabId: id, url: e.url, front, plain, action, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast, tabOpen: (t) => tabs.peek().tabs.some((x) => x.id === t) });
+        else quietToast(plain, action);
       }
       break;
     case "download": {
@@ -2139,6 +2220,12 @@ function onEvent(e: WebviewEvent) {
         if (e.downloadId) void wv.cancelDownload(e.id, e.downloadId).catch(() => wv.stop(e.id).catch(() => {}));
         else if (e.state === "started") void wv.stop(e.id).catch(() => {});
         if (e.state !== "failed") quietToast(`${row.name} was blocked. ${policy.note}`);
+      } else if (e.state === "started" && askWhereOn.peek()) {
+        // Labs, Ask from where it asked (askDownload.ts): the note also says what on the page was just used, or that Mini couldn't
+        // tell. The download itself went on above exactly as before; the organization's own line, when it has one, is said first.
+        const policyLine = policy.rule === "ask" && policy.note ? policy.note : "";
+        if (policyLine) quietToast(policyLine);
+        void noteDownloadStart({ tab, rowId: row.id, name: row.name, say: !policyLine, plain: `Downloading ${row.name}`, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast });
       } else if (e.state === "started" && policy.rule === "ask" && policy.note) quietToast(policy.note);
       else if (e.state === "completed") quietToast(`${row.name} downloaded`);
       else if (e.state === "failed") quietToast(`${row.name} didn't download`);
@@ -2219,6 +2306,8 @@ export function onFrameLoad(tabId: string) {
   else if (tab && !tab.title) { const h = hostOf(tab.url); if (h) void dispatch({ type: "update", id: tabId, patch: { title: h } }); }
   // A same-origin frame can also be read for its address and icon.
   try { const href = frame(tabId)?.contentWindow?.location.href; if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } }); } catch { /* cross-origin */ }
+  // SET-39 (Labs, off by default): a site that refused to be embedded leaves a readable blank frame; the page then says so.
+  noteFrameLoad(tabId, iframeSrc.value[tabId], readFrameHref(frame(tabId)));
   afterLoad(tabId);
   fire(tabId);
 }
@@ -2226,6 +2315,12 @@ export function onFrameLoad(tabId: string) {
 function restorePageScroll(tabId: string) {
   const back = scrollRestore.get(tabId);
   if (back) { scrollRestore.delete(tabId); void evalIn(tabId, `window.scrollTo(${back.x}, ${back.y})`).catch(() => {}); }
+  // BRW-29: a tab that woke from sleep says so once its page is back (only the tab in front, quietly, inside the Browser).
+  const woke = waking.get(tabId);
+  if (woke === undefined) return;
+  waking.delete(tabId);
+  const note = wakeNote({ scrolled: woke && !!back, inFront: tabs.value.activeId === tabId });
+  if (note) quietToast(note);
 }
 
 function fire(tabId: string) { loads.finish(tabId); }

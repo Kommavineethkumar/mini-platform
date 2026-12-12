@@ -11,16 +11,22 @@
 // more, one press of "Swap in every place" asks for all of them, and Undo everywhere puts the page's address back in each,
 // and on this send, for 10 seconds.
 //
+// Each press keeps the keyboard's place in the row (ItemRow): Wash on its Undo, Undo back on Wash, the panels and the menu
+// back on what opened them, a swap or a drop on Undo swap; the row's own line takes the focus when none is there. Undo's 10
+// seconds wait while it has the focus; Undo only marks the value again, so the wait lengthens no press and no grant. A card
+// or routing number is spoken by its kind, never by its bullets or digits.
+//
 // Nothing here allows, skips or changes the call: the host still asks in the shell's review, with only Allow once and Don't
 // allow (core/stain-wash.ts). This section only changes what the card says and which presses it offers; the one write it
 // can make is the person's own press of "Swap in the note too", inside Mini, which sends nothing out.
 import { Button } from "@mini/kit";
 import { Fragment } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { MAX_COPIES, MAX_COPIES_ALL, NOTE_UNDO_MS, copiesNote, copyLine } from "../core/stain-copies";
 import { VOUCH_ARM_MS, WASH_UNDO_MS, sourceWords, stainOn, tickedText, viewStain, vouchPicked, type ShelfAddress, type StainItemView, type VouchSaid } from "../core/stain-wash";
 import type { Step } from "../core/types";
 import type { Controller } from "./controller";
+import { keptKind } from "./StainKeptList";
 
 type StainCtl = Pick<Controller, "stainKnown" | "stainRecord" | "washStain" | "vouchStain" | "unwashStain" | "stainSwapChoices" | "stainSwapsOf" | "swapStain">;
 type DropCtl = Pick<Controller, "stainShelf" | "stainCanDrop" | "dropStain">;
@@ -30,6 +36,10 @@ type CopiesCtl = Pick<Controller, "stainCopiesOf" | "stainSwapThere" | "swapStai
 type NoteCtl = Pick<Controller, "stainNoteAt" | "stainNoteSwapTo" | "stainNoteSwapOf" | "swapStainInNote" | "undoStainInNote">;
 
 type SweepCtl = Pick<Controller, "stainEverywhere" | "stainSweepOf" | "swapStainEverywhere" | "undoStainEverywhere">;
+
+type ShowAllCtl = Pick<Controller, "showAllStainCopies">;
+
+const hasShowAllCtl = (c: unknown): c is ShowAllCtl => typeof (c as Partial<ShowAllCtl>)?.showAllStainCopies === "function";
 
 const hasSweepCtl = (c: unknown): c is SweepCtl => typeof (c as Partial<SweepCtl>)?.swapStainEverywhere === "function" && typeof (c as Partial<SweepCtl>)?.stainEverywhere === "function";
 
@@ -73,7 +83,7 @@ const MOVE: Record<string, (i: number, n: number) => number> = {
  * words of the value (or drags across them); only then, and after a short wait, can they say "I wrote this" or "I checked
  * this". No page text left means no vouch.
  */
-function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch: (said: VouchSaid, picked: string) => void; onCancel: () => void }) {
+function VouchPanel({ item, spoken, onVouch, onCancel }: { item: StainItemView; spoken: string; onVouch: (said: VouchSaid, picked: string) => void; onCancel: () => void }) {
   const [armed, setArmed] = useState(false);
   const [ticked, setTicked] = useState<number[]>([]);
   const [dragged, setDragged] = useState<string | undefined>(undefined);
@@ -87,7 +97,7 @@ function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch:
   if (!item.page || !words.length) {
     return (
       // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
-      <div class="stain-vouch" role="group" aria-label={`Vouch for ${item.value}`}>
+      <div class="stain-vouch" role="group" aria-label={`Vouch for ${spoken}`}>
         <span>Mini no longer has the page text this came from, so it can't be vouched for here.</span>
         <span class="muted">You can still allow this send once in the review, or deny it.</span>
         <div class="stain-acts"><Button size="sm" kind="ghost" onClick={onCancel}>Close</Button></div>
@@ -125,7 +135,7 @@ function VouchPanel({ item, onVouch, onCancel }: { item: StainItemView; onVouch:
       : "That is not the exact text on the card yet.";
   return (
     // biome-ignore lint/a11y/useSemanticElements: a panel of the card, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="stain-vouch" role="group" aria-label={`Vouch for ${item.value}`}>
+    <div class="stain-vouch" role="group" aria-label={`Vouch for ${spoken}`}>
       <span>Find <code class="stain-val">{item.value}</code> in the text from {item.origin}:</span>
       {/* biome-ignore lint/a11y/useSemanticElements: the page text as a roving-tabindex group of word buttons, not a form; a fieldset brings a form's box and disabled semantics */}
       <div class="stain-src" ref={box} role="group" aria-label={`Page text from ${item.origin}`} onKeyDown={onKey} onMouseUp={onDrag}>
@@ -242,10 +252,15 @@ function Shelf({ shelf, held, said, onHold }: { shelf: ShelfAddress[]; held?: st
  * that carries the same address offers "Swap there too": the same ask to the host, for that send, which still asks there.
  * A note the run wrote the address into offers "Swap in the note too": the person's press puts the same address in the
  * note in place of the page's, with Undo for 10 seconds (the design's "one wash cleans every copy").
+ *
+ * The row lists three places and counts the rest; "Show them" lists up to twelve, "Show fewer" three again, on the same
+ * button so the keyboard keeps its place. A press reaches only the places listed, so "Swap in every place" says so only
+ * when every place is listed; otherwise it is "Swap in the places listed", and its line counts the places left out.
  */
 function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: { c: CopiesCtl; item: StainItemView; runId: string; stepId: string; request?: string; swappedHere: boolean; canSwapHere: boolean }) {
   const [said, setSaid] = useState("");
   const [sweeping, setSweeping] = useState(false);
+  const [, redraw] = useState(0);
   const key = item.key;
   // Every place at once: offered after a swap here, with two or more places a press can reach; Undo everywhere for 10 seconds.
   const sweep = hasSweepCtl(c) && key && swappedHere ? c.stainEverywhere(runId, stepId, key) : undefined;
@@ -253,6 +268,11 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
   const sweptUntil = swept ? swept.at + NOTE_UNDO_MS : undefined;
   useUntil(sweptUntil);
   const { copies, more } = key ? c.stainCopiesOf(runId, stepId, key) : { copies: [], more: 0 };
+  // Listing more than three means the person pressed "Show them" (`showAllStainCopies`); a press reaches only these.
+  const expanded = copies.length > MAX_COPIES;
+  const canShow = hasShowAllCtl(c) && (expanded || more > 0);
+  const toShow = Math.min(more, MAX_COPIES_ALL - MAX_COPIES);
+  const unlisted = more === 1 ? "1 more in this run is not listed and stays as it is" : `${more} more in this run are not listed and stay as they are`;
   const notes = hasNoteCtl(c) && key
     ? copies.flatMap((cp) => {
         const note = cp.how === "written" ? c.stainNoteAt(cp) : undefined;
@@ -271,7 +291,7 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
     : copiesNote(copies, swappedHere);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a part of the row, not a form; a fieldset brings a form's box and disabled semantics
-    <div class="stain-copies" role="group" aria-label={`Other places with ${item.value}`}>
+    <div class="stain-copies" role="group" aria-label={`Other places with ${stainSpoken(item)}`}>
       <ul class="stain-copy-list">
         {copies.map((cp) => {
           const to = cp.how === "waiting" ? c.stainSwapThere(runId, stepId, key, cp) : undefined;
@@ -313,19 +333,36 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
           );
         })}
       </ul>
-      {more > 0 && <span class="muted">And {more} more in this run.</span>}
+      {(more > 0 || canShow) && (
+        <span class="stain-copy-more">
+          {more > 0 && <span class="muted">{expanded ? `And ${more} more in this run, not listed.` : `And ${more} more in this run.`}</span>}
+          {canShow && hasShowAllCtl(c) && (
+            <Button key="show-all" size="sm" kind="ghost" expanded={expanded}
+              label={expanded ? `Show fewer places with ${stainSpoken(item)}` : `Show them: ${toShow} more ${toShow === 1 ? "place" : "places"} with ${stainSpoken(item)}`}
+              onClick={() => {
+                if (!key) return;
+                c.showAllStainCopies(runId, stepId, key, !expanded);
+                redraw((n) => n + 1);
+              }}>
+              {expanded ? "Show fewer" : "Show them"}
+            </Button>
+          )}
+        </span>
+      )}
       {hasSweepCtl(c) && (sweep || (swept && sweptUntil && Date.now() < sweptUntil)) && (
         <span class="stain-acts">
           {sweep && (
             <Button size="sm" disabled={sweeping}
-              label={`Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
+              label={more > 0
+                ? `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places; ${unlisted}`
+                : `Swap ${item.value} for ${sweep.to} in ${sweep.sends.length + sweep.notes.length} more places`}
               onClick={() => {
                 if (!key) return;
                 setSaid("");
                 setSweeping(true);
                 void c.swapStainEverywhere(runId, stepId, key).then((r) => { setSweeping(false); setSaid(r.said); });
               }}>
-              Swap in every place
+              {more > 0 ? "Swap in the places listed" : "Swap in every place"}
             </Button>
           )}
           {swept && sweptUntil && Date.now() < sweptUntil && (
@@ -347,56 +384,185 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
   );
 }
 
-function ItemRow({ item, c, runId, stepId, request, drop }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string; drop?: DropTarget }) {
+/** A drop on a row's marked address, as the card makes it: true once the host swapped it. */
+interface RowDrop {
+  held?: string;
+  onDrop: (to: string) => Promise<boolean>;
+}
+
+/**
+ * A value as the row speaks it (its buttons' names and the status line): a card or routing number by its kind and site,
+ * never by its bullets or digits (`keptKind`, as in the memory sheet); a placeholder a tool left for a card number
+ * (`[REDACTED-PAN]`) is a card number too. Anything else is the value itself.
+ */
+export function stainSpoken(i: Pick<StainItemView, "value" | "origin">): string {
+  const kind = /^\[REDACTED[-_ ]PAN\]$/i.test(i.value.trim()) ? "card" : keptKind(i.value);
+  if (kind === "card") return `a card number from ${i.origin}`;
+  if (kind === "routing") return `a routing number from ${i.origin}`;
+  return i.value;
+}
+
+/** The places in a row the keyboard can be sent to, by class; the row's own line takes it when nothing else is there. */
+type RowSpot = "undo" | "wash" | "vouch" | "swap" | "drop" | "unswap" | "line";
+const SPOT: Record<RowSpot, string> = {
+  undo: ".stain-undo",
+  wash: ".stain-wash",
+  vouch: ".stain-vouch-open",
+  swap: ".stain-swap-open",
+  drop: ".stain-drop",
+  unswap: ".stain-unswap",
+  line: ".stain-body > .stain-line",
+};
+
+/**
+ * One value's row. A press keeps the keyboard's place (as Take back does in the memory sheet, and a swap on Mini's own
+ * card): Wash goes to its Undo, Undo to Wash (or Vouch…, Swap for…, the marked address), the Vouch panel and the Swap menu
+ * back to what opened them, a swap or a drop to Undo swap, Undo swap to Swap for…; the row's own line takes the focus when
+ * none of those is there, so it never falls to the page, and nothing moves it out of the row. The focus is moved only while
+ * it is in the row or nowhere, never from where a press or a click put it since. A polite status line on the card says
+ * what changed, and Undo's 10 seconds wait while it has the focus.
+ */
+function ItemRow({ item, c, runId, stepId, request, drop, say }: { item: StainItemView; c: StainCtl; runId: string; stepId: string; request?: string; drop?: RowDrop; say: (s: string) => void }) {
   const [vouching, setVouching] = useState(false);
   const [swapping, setSwapping] = useState(false);
+  // What opened the Swap menu: its button, or the marked address itself (a press or W); Cancel and Escape go back there.
+  const [swapFrom, setSwapFrom] = useState<"button" | "drop">("button");
   const [unswapSaid, setUnswapSaid] = useState("");
+  // Undo keeps its place while it has the focus: its 10 seconds wait until the focus leaves it.
+  const [undoHeld, setUndoHeld] = useState(false);
+  const li = useRef<HTMLLIElement>(null);
+  const [focusTo, setFocusTo] = useState<{ n: number; to: RowSpot[] }>({ n: 0, to: [] });
+  // The last request placed, and while one waits for the row to catch up, where the focus was parked meanwhile.
+  const placed = useRef<{ n: number; for: number; parked?: HTMLElement; tries: number }>({ n: 0, for: 0, tries: 0 });
+  const ask = (...to: RowSpot[]) => setFocusTo((x) => ({ n: x.n + 1, to: [...to, "line"] }));
+  // A layout effect, each render while a request waits: the first place the row shows takes the focus. Until the row
+  // shows the place asked for first (its state may arrive a render later), the focus waits where it is, or on the next
+  // place along when it fell to the page; a few renders on, the request is done either way.
+  useLayoutEffect(() => {
+    const box = li.current;
+    const p = placed.current;
+    if (!box || !focusTo.n || p.n === focusTo.n) return;
+    if (p.for !== focusTo.n) { p.for = focusTo.n; p.parked = undefined; p.tries = 0; }
+    const finish = () => { p.n = focusTo.n; p.parked = undefined; p.tries = 0; };
+    const a = document.activeElement;
+    const lost = !a || a === document.body;
+    // Never take the focus from outside the row, nor from where the person moved it since it was parked.
+    if (!lost && (!box.contains(a) || (p.parked && a !== p.parked))) { finish(); return; }
+    const at = focusTo.to.findIndex((t) => !!box.querySelector(SPOT[t]));
+    const spot = at >= 0 ? focusTo.to[at] : undefined;
+    const el = spot ? box.querySelector<HTMLElement>(SPOT[spot]) : null;
+    if (at === 0 && el) { el.focus(); finish(); return; }
+    if (el && (lost || p.parked)) { el.focus(); p.parked = el; }
+    p.tries += 1;
+    if (p.tries >= 3) finish();
+  });
   const key = item.key;
+  const spoken = stainSpoken(item);
   const swaps = request ? c.stainSwapsOf(request) : [];
   const swappedTo = request && key ? swaps.find((s) => s.from === key)?.to : undefined;
   // Undo swap: only while the step waits (`request` is the waiting request); it puts back every swap on this send.
   const unswap = swappedTo && hasUnswapCtl(c)
     ? () => {
         setUnswapSaid("");
-        void c.unswapStain(runId, stepId).then((ok) => { if (!ok) setUnswapSaid("The swap was not undone. Nothing changed."); });
+        const n = swaps.length;
+        void c.unswapStain(runId, stepId).then((ok) => {
+          if (!ok) { setUnswapSaid("The swap was not undone. Nothing changed."); ask("unswap"); return; }
+          say(n > 1 ? `Put ${n} addresses back on this send. Mini still asks you to allow it.` : `Put ${item.value} back on this send. Mini still asks you to allow it.`);
+          ask("swap", "drop", "vouch");
+        });
       }
     : undefined;
   const choices = item.state === "stained" && key && !swappedTo ? c.stainSwapChoices(runId, stepId, key) : [];
   const undoUntil = item.at ? item.at + WASH_UNDO_MS : undefined;
   useUntil(undoUntil);
   const clean = item.state === "washed" || item.state === "vouched";
-  const canUndo = clean && !!item.key && !!undoUntil && Date.now() < undoUntil;
+  const canUndo = clean && !!key && !!undoUntil && (undoHeld || Date.now() < undoUntil);
+  // Held, but Undo has gone (taken back elsewhere, or the press changed): the row's line takes the focus.
+  useLayoutEffect(() => {
+    if (!undoHeld || canUndo) return;
+    setUndoHeld(false);
+    ask();
+  });
+  const opener = (from: "button" | "drop"): RowSpot[] => (from === "drop" ? ["drop", "swap"] : ["swap", "drop"]);
+  const choose = (from: "button" | "drop") => {
+    if (!choices.length) return;
+    setVouching(false);
+    setSwapFrom(from);
+    setSwapping(from === "drop" || !swapping);
+  };
+  const wash = () => {
+    if (!key) return;
+    const ok = c.washStain(runId, stepId, key);
+    say(ok ? `Washed ${spoken} for this run. The card no longer marks it${request ? "; Mini still asks you to allow this send" : ""}.` : `${spoken} was not washed. Nothing changed.`);
+    if (ok) ask("undo");
+    else ask("wash");
+  };
+  const undo = () => {
+    if (!key) return;
+    setUndoHeld(false);
+    if (c.unwashStain(runId, stepId, key)) { say(`Marked ${spoken} again.`); ask("wash", "vouch", "swap", "drop"); }
+    else ask("undo");
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || (!swapping && !vouching)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (swapping) { setSwapping(false); ask(...opener(swapFrom)); }
+    else { setVouching(false); ask("vouch"); }
+  };
+  const onDrop = drop && ((to: string) => {
+    void drop.onDrop(to).then((ok) => { if (ok) ask("unswap"); });
+  });
+  const isUndo = (e: FocusEvent) => e.target instanceof Element && e.target.classList.contains("stain-undo");
   return (
-    <li class={`stain-item ${item.state}`}>
+    // Escape closes the row's open panel (Swap for… or Vouch…) and gives the focus back to what opened it.
+    <li ref={li} class={`stain-item ${item.state}`} onKeyDown={onKey}
+      onFocusIn={(e) => { if (isUndo(e)) setUndoHeld(true); }}
+      onFocusOut={(e) => { if (isUndo(e) && document.hasFocus()) setUndoHeld(false); }}>
       <span class={`stain-mark${clean ? " clean" : ""}`} aria-hidden="true" />
       <span class="stain-body">
-        {drop && !swappedTo
-          ? <DropValue item={item} drop={drop} onChoose={() => { if (choices.length) { setVouching(false); setSwapping(true); } }} />
+        {drop && onDrop && !swappedTo
+          ? <DropValue item={item} drop={{ held: drop.held, onDrop }} onChoose={() => choose("drop")} />
           : <code class="stain-val" title={item.value}>{item.value}</code>}
-        <span class="stain-line">{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
+        <span class="stain-line" tabIndex={-1}>{swappedTo ? `Swapped for ${swappedTo} on this send. Mini still asks you to allow it.` : item.line}</span>
         {swappedTo && unswapSaid && <span class="stain-line" role="status">{unswapSaid}</span>}
       </span>
-      {item.key && (
+      {key && (
         <span class="stain-acts">
-          {item.state === "washable" && <Button size="sm" label={`Wash ${item.value}`} onClick={() => c.washStain(runId, stepId, item.key!)}>Wash</Button>}
-          {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
-          {choices.length > 0 && <Button size="sm" kind="ghost" expanded={swapping} onClick={() => { setVouching(false); setSwapping(!swapping); }}>Swap for…</Button>}
+          {item.state === "washable" && <Button size="sm" class="stain-wash" label={`Wash ${spoken}`} onClick={wash}>Wash</Button>}
+          {item.state === "stained" && !swappedTo && <Button size="sm" kind="ghost" class="stain-vouch-open" label={`Vouch for ${spoken}`} expanded={vouching} onClick={() => { setSwapping(false); setVouching(!vouching); }}>Vouch…</Button>}
+          {choices.length > 0 && <Button size="sm" kind="ghost" class="stain-swap-open" expanded={swapping} onClick={() => choose("button")}>Swap for…</Button>}
           {unswap && (
-            <Button size="sm" kind="ghost" label={swaps.length > 1 ? `Undo all ${swaps.length} swaps on this send` : `Undo swap: put ${item.value} back on this send`} onClick={unswap}>
+            <Button size="sm" kind="ghost" class="stain-unswap" label={swaps.length > 1 ? `Undo all ${swaps.length} swaps on this send` : `Undo swap: put ${item.value} back on this send`} onClick={unswap}>
               {swaps.length > 1 ? "Undo swaps" : "Undo swap"}
             </Button>
           )}
-          {canUndo && <Button size="sm" kind="ghost" label={`Undo: mark ${item.value} again`} onClick={() => c.unwashStain(runId, stepId, item.key!)}>Undo</Button>}
+          {canUndo && <Button size="sm" kind="ghost" class="stain-undo" label={`Undo: mark ${spoken} again`} onClick={undo}>Undo</Button>}
         </span>
       )}
       {hasCopiesCtl(c) && <Copies c={c} item={item} runId={runId} stepId={stepId} request={request} swappedHere={!!swappedTo} canSwapHere={choices.length > 0 || !!drop} />}
       {swapping && key && choices.length > 0 && (
-        <SwapMenu item={item} choices={choices} onCancel={() => setSwapping(false)}
-          onPick={(to) => { setSwapping(false); void c.swapStain(runId, stepId, key, to); }} />
+        <SwapMenu item={item} choices={choices} onCancel={() => { setSwapping(false); ask(...opener(swapFrom)); }}
+          onPick={(to) => {
+            const from = swapFrom;
+            setSwapping(false);
+            // The opener holds the focus while the host answers; then Undo swap, or the opener again with what went wrong.
+            ask(...opener(from));
+            void c.swapStain(runId, stepId, key, to).then((ok) => {
+              if (ok) { say(`Swapped ${item.value} for ${to} on this send. Mini still asks you to allow it.`); ask("unswap"); }
+              else { say(`${item.value} was not swapped. Nothing changed.`); ask(...opener(from)); }
+            });
+          }} />
       )}
-      {vouching && item.state === "stained" && item.key && (
-        <VouchPanel item={item} onCancel={() => setVouching(false)}
-          onVouch={(said, picked) => { setVouching(false); if (item.key) c.vouchStain(runId, stepId, item.key, said, picked); }} />
+      {vouching && item.state === "stained" && key && (
+        <VouchPanel item={item} spoken={spoken} onCancel={() => { setVouching(false); ask("vouch"); }}
+          onVouch={(said, picked) => {
+            setVouching(false);
+            if (c.vouchStain(runId, stepId, key, said, picked)) {
+              say(`Vouched for ${spoken} on this send only. Other copies stay marked${request ? ", and Mini still asks you to allow it" : ""}.`);
+              ask("undo");
+            } else { say(`${spoken} was not vouched for. Nothing changed.`); ask("vouch"); }
+          }} />
       )}
     </li>
   );
@@ -407,9 +573,11 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   // Wash by drop: the address picked up from the shelf, and the last thing a drop said (for the live region).
   const [held, setHeld] = useState<string | undefined>(undefined);
   const [said, setSaid] = useState("");
+  // What a press on a row said (Wash, Undo, a vouch, a swap, Undo swap), for its own polite status line.
+  const [rowSaid, setRowSaid] = useState("");
   const on = stainOn((c as Partial<Controller>).mini?.settings);
   // The card stays mounted while it shows nothing, so the lab turned off puts down what was held: on again, nothing is.
-  useEffect(() => { if (!on) { setHeld(undefined); setSaid(""); } }, [on]);
+  useEffect(() => { if (!on) { setHeld(undefined); setSaid(""); setRowSaid(""); } }, [on]);
   if (!step.stain || !on || !hasStainCtl(c)) return null;
   // The run that recorded the step (a sub-agent's step shows on its lead run's card).
   const runs = (c as Partial<Controller>).state?.runs ?? {};
@@ -421,15 +589,17 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   const shelf = waiting && hasDropCtl(c) ? c.stainShelf(runId, step.id) : [];
   // What is held must still be on the shelf (the step may have moved on, or the address stopped being clean).
   const holding = held && shelf.some((a) => a.address === held) ? held : undefined;
-  const dropOn = (i: StainItemView): DropTarget | undefined => {
+  const dropOn = (i: StainItemView): RowDrop | undefined => {
     const key = i.key;
     if (!shelf.length || !key || i.state !== "stained" || !hasDropCtl(c) || !c.stainCanDrop(runId, step.id, key)) return undefined;
     return {
       held: holding,
       onDrop: (to) => {
         setHeld(undefined);
-        void c.dropStain(runId, step.id, key, to).then((ok) =>
-          setSaid(ok ? `Swapped ${i.value} for ${to} on this send. Mini still asks you to allow it.` : `${i.value} was not swapped. Nothing changed.`));
+        return c.dropStain(runId, step.id, key, to).then((ok) => {
+          setSaid(ok ? `Swapped ${i.value} for ${to} on this send. Mini still asks you to allow it.` : `${i.value} was not swapped. Nothing changed.`);
+          return ok;
+        });
       },
     };
   };
@@ -447,9 +617,10 @@ export function StainValues({ step, c, runId: given }: { step: Step; c: Controll
   return (
     // biome-ignore lint/a11y/useSemanticElements: a part of the card, not a form; a fieldset brings a form's box and disabled semantics
     <div class="stain-values" role="group" aria-label="Text from other sites" onKeyDown={onKey}>
-      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={waiting} drop={dropOn(i)} />)}</ul>
+      <ul class="stain-list">{view.items.map((i) => <ItemRow key={`${i.field}\n${i.value}`} item={i} c={c} runId={runId} stepId={step.id} request={waiting} drop={dropOn(i)} say={setRowSaid} />)}</ul>
       {shelf.length > 0 && <Shelf shelf={shelf} held={holding} said={said} onHold={hold} />}
       <span class="sr-only" role="status">{said}</span>
+      <span class="sr-only stain-row-said" role="status">{rowSaid}</span>
       <div class={`stain-note${view.clean ? " clean" : ""}`} role="status">{view.line}</div>
     </div>
   );

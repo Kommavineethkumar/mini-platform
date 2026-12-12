@@ -32,6 +32,8 @@ vi.mock("./sidebar/commands", () => ({ sidebarCommand: vi.fn() }));
 const LINE = `mini call notes.create.v2 '{"title":"Plan"}'`;
 const focused = () => true;
 const agentCtx = { itemId: "agent-1", appId: AGENT, win: {} as Window };
+const TERMINAL = "dev.mini.terminal";
+const termCtx = { itemId: "term-1", appId: TERMINAL, win: {} as Window };
 const invoke = () => api.invoke as unknown as ReturnType<typeof vi.fn>;
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 
@@ -40,6 +42,7 @@ beforeEach(() => {
   apps.value = [
     { id: NOTES, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Notes", views: [{ id: "main", title: "Notes" }], actions: [] } },
     { id: AGENT, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Agent", views: [{ id: "main", title: "Agent" }], actions: [] } },
+    { id: TERMINAL, enabled: true, version: "1", scope: { kind: "personal" }, manifest: { name: "Terminal", views: [{ id: "main", title: "Terminal" }], actions: [] } },
   ] as never;
   layout.value = emptyLayout();
   labBar.value = false;
@@ -80,6 +83,13 @@ describe("when the shell puts a line in the bar", () => {
     expect(openCallLine(agentCtx, LINE, { hasFocus: focused, now: 10_000 + OPEN_GAP_MS - 1 })).toBe("too-soon");
     expect(paletteOpen.value).toBe(false);
     expect(openCallLine(agentCtx, LINE, { hasFocus: focused, now: 10_000 + OPEN_GAP_MS })).toBeNull();
+  });
+
+  it("takes a line the person selected in the Terminal the same way, and still only with its frame focused", () => {
+    expect(openCallLine(termCtx, LINE, { hasFocus: () => false, now: 10_000 })).toBe("focus");
+    expect(openCallLine(termCtx, LINE, { hasFocus: focused, now: 10_000 })).toBeNull();
+    expect(paletteSeed.value).toBe(LINE);
+    expect(openedFrom(LINE)).toBe("Terminal");
   });
 
   it("forgets where the line came from once the bar closes", () => {
@@ -145,6 +155,17 @@ describe("in the bar", () => {
     // Once the person changes the line it is theirs: the note no longer names the Agent.
     act(() => { input().value = `mini call notes.create.v2 '{"title":"Other"}'`; input().dispatchEvent(new Event("input", { bubbles: true })); }); await flush();
     expect(must(root.querySelector(".pal-pasted"), ".pal-pasted").textContent).toContain("From a pasted line.");
+    expect(invoke()).not.toHaveBeenCalled();
+  });
+
+  it("says a line from the Terminal came from the Terminal, and a placeholder is a field to fill in", async () => {
+    openCallLine(termCtx, `mini call notes.create.v2 '{"title":"<title>"}'`, { hasFocus: focused, now: 10_000 });
+    act(() => render(h(Palette, {}), root)); await flush();
+    const note = must(root.querySelector(".pal-pasted"), ".pal-pasted").textContent ?? "";
+    expect(note).toContain("From a line in the Terminal.");
+    expect(note).toContain("Fill in: ");
+    expect(must(root.querySelector<HTMLInputElement>("#pf_title"), "#pf_title").value).toBe("");
+    act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await flush();
     expect(invoke()).not.toHaveBeenCalled();
   });
 });

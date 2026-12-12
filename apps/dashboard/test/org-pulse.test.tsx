@@ -39,7 +39,7 @@ describe("organization summary", () => {
     draw(s, data);
     expect(root.textContent).toContain("open tasks assigned to me");
     expect(root.textContent).toContain("overdue or due within 7 days");
-    for (const name of ["Open Team board", "Open Portal"]) [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)!.click();
+    for (const name of ["Open Board", "Open Portal"]) [...root.querySelectorAll("button")].find((button) => button.textContent?.trim() === name)!.click();
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.teamboard" }));
     expect(h.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.portal" }));
     s.dispose();
@@ -53,7 +53,7 @@ describe("organization summary", () => {
     expect(data).toMatchObject({ summary: { count: 2 }, tasks: null });
     draw(s, data);
     expect(root.textContent).toContain("apps installed");
-    expect(root.textContent).toContain("Open Team board");
+    expect(root.textContent).toContain("Open Board");
     const local = new Store({ host: h, kv });
     invokeRead.mockClear();
     expect(await local.loadBuiltin("summary")).toMatchObject({ org: false, tasks: null });

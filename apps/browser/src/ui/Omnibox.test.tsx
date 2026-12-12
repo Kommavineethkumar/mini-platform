@@ -197,6 +197,25 @@ it("does not open a stale address suggestion or navigate again after the field b
   expect(document.activeElement).not.toBe(input());
 });
 
+it("dismisses a draft on window blur even if the address field already lost DOM focus", async () => {
+  const onGo = vi.fn();
+  await show("https://example.com/current", onGo);
+  await act(() => input().focus());
+  await type("https://new.example.test/draft");
+  await vi.waitFor(() => expect(input().getAttribute("aria-expanded")).toBe("true"));
+  vi.useFakeTimers();
+  try {
+    await act(() => {
+      input().blur();
+      window.dispatchEvent(new Event("blur"));
+    });
+    expect(document.activeElement).not.toBe(input());
+    expect(input().getAttribute("aria-expanded")).toBe("false");
+    expect(input().value).toBe("example.com");
+    expect(onGo).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
+});
+
 it("still accepts a current suggestion when its row rather than the field has focus", async () => {
   const onGo = vi.fn();
   await show("https://example.com/current", onGo);

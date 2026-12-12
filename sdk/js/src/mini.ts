@@ -184,6 +184,8 @@ function defaultEnv(): MiniEnv {
 const MAX_ROOM_PANES = 50;
 const MAX_ROOM_ITEMS = 400;
 const ROOM_ITEM = /^[\x21-\x7e]{1,200}$/;
+/** An item's entry id: no control characters and no space at either end (an Editor row's id is a path, which may hold spaces). */
+const ROOM_ITEM_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
 
 /** A `room` message's `panes`, kept only where well formed: undefined when nothing is left. */
 function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
@@ -195,7 +197,7 @@ function roomPanesOf(raw: unknown): RoomPanes[] | undefined {
     if (typeof q.id !== "string" || !q.id || q.id.length > 64 || !Array.isArray(q.items)) continue;
     const items = q.items.slice(0, MAX_ROOM_ITEMS).flatMap((x) => {
       const it = x as { app?: unknown; id?: unknown } | null;
-      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ROOM_ITEM.test(it.app) && ROOM_ITEM.test(it.id) ? [{ app: it.app, id: it.id }] : [];
+      return it && typeof it === "object" && typeof it.app === "string" && typeof it.id === "string" && ROOM_ITEM.test(it.app) && ROOM_ITEM_ID.test(it.id) ? [{ app: it.app, id: it.id }] : [];
     });
     if (items.length) out.push({ id: q.id, name: typeof q.name === "string" ? q.name.slice(0, 200) : "", items });
   }
@@ -1189,7 +1191,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     collab,
     /** Team chat, @mentions and mail between people and bots, queued while offline: `mini.messages.open(id).send({body})`. Needs `collab.messages`. docs/design/collaboration-framework.md. */
     get messages() { return messages(); },
-    /** The owner's connected chat channels (Telegram): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
+    /** The owner's connected chat channels (Telegram, Discord, Slack, WhatsApp and iMessage): `mini.channels.send("Your export is ready")`, `mini.channels.list()`. Needs `channels.send` / `channels.read`. */
     channels: makeChannels({ request: (m, p, b) => http().request(m, p, b) }),
     /** Installed apps' widgets and their data. CONTRACT § 3.7. */
     widgets: makeWidgets(callerBase, (action, input) => call(action, input), async (type, payload, timeoutMs) => {

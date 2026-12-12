@@ -439,6 +439,8 @@ Shortcuts are proposals; **check against the existing table in `ui/kit/src/keys.
 | Merge into another runtime | `⌃⌥M` → listbox of runtimes | Menu |
 | Focus grip | Tab (grips are already in the tab order) | |
 
+The Ctrl+Alt arrange chords are deliberately fixed, not remappable commands. They are dispatched by `arrangeKey` in `ui/shell/src/frame/Frame.tsx` from the physical key (`e.code`) so that AltGraph layouts, key repeat and IME composition never trigger them, and the chords are kept clear of the OS and browser chords in `ui/shell/src/state/shortcutsModel.ts`. The Mod+/ shortcuts sheet lists all of them, read-only, from the same `ARRANGE_CHORDS` list that reserves them, so the sheet and the reserved set cannot drift. `Mod+Shift+H` and `Mod+Shift+D` are ordinary catalogued commands (`commons.toggle`, `zoomout.toggle`) and appear in the sheet with their remappable keys.
+
 On a focused grip (`role="separator"`):
 
 | Key | Effect |

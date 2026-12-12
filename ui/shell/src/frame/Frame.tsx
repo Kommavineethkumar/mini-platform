@@ -1,4 +1,5 @@
 // The frame: sidebar + top band + panes + overlays, global shortcuts and focus tracking.
+import { browserShortcutCommand } from "./browserKeys";
 import { wireCables } from "../state/cablesStore";
 import { wireCircleIt } from "../state/circleitStore";
 import { CircleIt } from "./CircleIt";
@@ -24,8 +25,10 @@ import { wireDeskTab } from "../state/deskTabStore";
 import { wireCueSheet } from "../state/cueSheetStore";
 import { wireCallAgent } from "./callAgent";
 import { wirePremendedPortal } from "./premendedPortal";
+import { wireClosedTabsBrowser } from "./closedTabsBrowser";
 import { wireTouchPortal } from "./touchPortal";
 import { wireKinNotes } from "./kinNotes";
+import { wireKinBrowser } from "./kinBrowser";
 import { wireGravityBrowser } from "./gravityBrowser";
 import { wireNextThing } from "../state/nextThingStore";
 import { wireDeskHour } from "../state/deskHourStore";
@@ -57,7 +60,7 @@ import { installOcclusion, occlude, postDesktop } from "../state/occlusion";
 import { installGlassBridge } from "../state/glassBridge";
 import { installWindowBackdrop } from "../state/windowBackdrop";
 import { effectiveLook } from "../state/glass";
-import { closeThisWindow } from "../state/popWindows";
+import { closeMainWindow } from "./closeMain";
 import { installMenus } from "../state/menus";
 import { notifyView } from "./appCommand";
 import { lassoPrefs } from "../state/lasso";
@@ -81,6 +84,7 @@ import { trafficLights, trafficRoom } from "./frames/actions";
 import { packFrame } from "../state/themePack";
 import { SIDEBAR_DRAG } from "./sidebar/dnd";
 import { TopBand, toggleSidebar } from "./TopBand";
+import { wireNarrowSheet } from "./narrowSheet";
 import { frontPane, giveFocus, installFocusKeeper } from "./focusKeeper";
 import { holdFocus } from "./focusReturn";
 import { FrameInbox } from "./Inbox";
@@ -89,6 +93,7 @@ import { bandDockResizing } from "../state/bandDock";
 import { WindowCaption } from "./WindowCaption";
 import { windowDrag } from "./windowDrag";
 import { ResumeStrip, resumeShown } from "./ResumeStrip";
+import { WhatsNewMount } from "./WhatsNew";
 import { FirstRunChoice } from "./FirstRunChoice";
 import { layoutMode, wireLayoutMode } from "../state/layoutMode";
 import { exitSkin, shellSkin, shellStageMode, stageHostResize, stagedSidebarMode, toggleSkin, wireStageMode } from "../state/stageMode";
@@ -207,32 +212,6 @@ function arrangeKey(e: KeyboardEvent): boolean {
   return true;
 }
 
-function browserShortcutCommand(e: KeyboardEvent, mod: boolean): string | null {
-  if (e.key === "F12") return "browser.inspect";
-  if (!mod) return null;
-  const code = e.code || `Key${e.key.toUpperCase()}`;
-  if (code === "KeyI" && ((e.metaKey && (e.altKey || e.shiftKey)) || (e.ctrlKey && e.shiftKey))) return "browser.inspect";
-  if (code === "KeyC" && e.shiftKey) return "browser.inspectPick";
-  const k = e.key.toLowerCase();
-  if (k === "r" && e.altKey) return "browser.reader";
-  if (e.altKey) return null;
-  if (e.shiftKey && (e.code === "BracketLeft" || e.code === "BracketRight")) {
-    return e.code === "BracketLeft" ? "browser.prevTab" : "browser.nextTab";
-  }
-  if (k === "t" && e.shiftKey) return "browser.reopenClosedTab";
-  if (k === "t") return "browser.newTab";
-  if (k === "n" && e.shiftKey) return "browser.newPrivateTab";
-  if (k === "l") return "browser.focusAddress";
-  if (k === "f" && !e.shiftKey) return "browser.find";
-  if (k === "r") return "browser.reload";
-  if (k === "d") return "browser.bookmark";
-  if (e.key === "[") return "browser.back";
-  if (e.key === "]") return "browser.forward";
-  if (e.key === "=" || e.key === "+") return "browser.zoomIn";
-  if (e.key === "-") return "browser.zoomOut";
-  if (e.key === "0") return "browser.zoomReset";
-  return null;
-}
 
 function useGlobalKeys() {
   useEffect(() => {
@@ -303,7 +282,7 @@ function useGlobalKeys() {
       // Not Backquote: ⌘` and ⌘~ cycle the app's windows on macOS and must stay the system's.
       else if ((k === "m" || k === "M") && e.shiftKey) { stop(); toggleRuntimeSwitcher(); }
       else if (k === "1" || k === "2" || k === "3") { stop(); setMode(Number(k) as 1 | 2 | 3); if (k !== "1") fastUse("split"); }
-      else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeThisWindow(); }
+      else if ((k === "w" || k === "W") && e.shiftKey) { stop(); closeMainWindow(); }
       else if (k === "w" || k === "W") { stop(); runCommandSoon("closeView"); }
     };
     window.addEventListener("keydown", onKey);
@@ -330,7 +309,9 @@ const COVER_KEEPS = ".main, .frame-layer, .toasts, .sr-only, .vi-host, .vi-sessi
 export function Frame() {
   useGlobalKeys();
   useEffect(() => installFocusKeeper(), []);
-  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireTouchPortal(); wireKinNotes(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
+  // Narrow window (flow SHL-30): a sheet opened under 800 px is put away when the sidebar comes back to the side.
+  useEffect(() => wireNarrowSheet(), []);
+  useEffect(() => { wireLayoutMode(); wireStageMode(); wireLabs(); wireLayoutEdit(); wireFrameLink(); wireShellKeys(); wireLayoutRecall(); wireShortcuts(); wireCairn(); wireReceiptNote(); wireMise(); wireDeskTape(); wireThemeWipe(); wireSeasons(); wireQuiet(); wireKindFixes(); wireCables(); wireNextThing(); wireDashWrite(); wireGrow(); wireMaterials(); wireFocusDim(); wireSayItRun(); wireRecdo(); wireCallAgent(); wireSurface(); wireTabletRooms(); wirePhoneShell(); wireChromeOnDemand(); wireCircleIt(); wireBaton(); wireDeskTab(); wirePointerTail(); wireCueSheet(); wireLabKeys(); wirePremendedPortal(); wireClosedTabsBrowser(); wireTouchPortal(); wireKinNotes(); wireKinBrowser(); wireGravityBrowser(); wireIslandControls(); wireDeskHour(); wireFrameSwipes(); wireFirstHints(); wireClipKeep(); }, []);
   // The team's layout is read from the host and lands after the first screen either way: its wiring waits for a quiet
   // moment, so the app on screen has the main thread and the connections first.
   useEffect(() => whenIdle(wireSharedLayouts), []);
@@ -474,6 +455,8 @@ export function Frame() {
       <PointerTail />
       {/* First-run hints (flow ONB-22): the faster key, once, beside the control just used the slow way. */}
       <FirstHintMount />
+      {/* After an update (UPD-06): the "What's new" note the restored-session strip offers. */}
+      <WhatsNewMount />
       <Overlays />
     </div>
   );

@@ -62,6 +62,82 @@ it.each(["preview pending", "preview ready"] as const)("requires a new fixture r
   }
 });
 
+it("can retry a failed receipt check without previewing or running an action", async () => {
+  let finish = (_receipt: undefined) => {};
+  const held = new Promise<undefined>(resolve => { finish = resolve; });
+  const pending = vi.fn<FixtureRehearsal["pending"]>()
+    .mockRejectedValueOnce(new Error("Fixture storage is unavailable"))
+    .mockReturnValueOnce(held);
+  const preview = vi.fn<FixtureRehearsal["preview"]>();
+  const run = vi.fn<FixtureRehearsal["run"]>();
+  const actions = { fixtureRehearsal: (): FixtureRehearsal => ({
+    contract: policy.contract, pending, preview, run, check: async () => undefined, dismiss: async () => undefined,
+  }) };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  try {
+    await act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={revision} />, root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture storage is unavailable"));
+    expect(button("Review fixture read")).toBeUndefined();
+    const retry = button("Retry rehearsal status");
+    expect(retry).toBeDefined();
+    await act(async () => { retry?.click(); retry?.click(); });
+    expect(pending).toHaveBeenCalledTimes(2);
+    expect(button("Review fixture read")).toBeUndefined();
+    await act(async () => { finish(undefined); await held; });
+    await vi.waitFor(() => expect(button("Review fixture read")).toBeDefined());
+    expect(preview).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  } finally {
+    finish(undefined);
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("drops a late rehearsal preview when the pinned revision changes", async () => {
+  const review = (input: string) => ({ binding: input, plan: { methodHash: "hash", input: { [policy.contract.input]: input } } });
+  let release!: (value: ReturnType<typeof review>) => void;
+  const held = new Promise<ReturnType<typeof review>>(resolve => { release = resolve; });
+  const api = (preview: FixtureRehearsal["preview"]): FixtureRehearsal => ({
+    preview, run: vi.fn<FixtureRehearsal["run"]>().mockResolvedValue({ runId: "new-run", value: "checked", revision: 2 }),
+    contract: policy.contract, pending: async () => undefined, check: async () => undefined, dismiss: async () => undefined,
+  });
+  const first = api(vi.fn().mockReturnValue(held));
+  const second = api(vi.fn(async id => review(id)));
+  const actions = { fixtureRehearsal: (_shared: SharedPlaybookSelection, selected: PlaybookRevision) => selected.revision === 1 ? first : second };
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  const fill = (value: string) => {
+    const field = root.querySelector<HTMLInputElement>('input[placeholder="example-service"]');
+    if (!field) throw new Error("Missing synthetic record input");
+    field.value = value; field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const draw = (selected: PlaybookRevision) => act(() => render(<SharedActionRehearsal actions={actions} shared={shared} revision={selected} />, root));
+  try {
+    await draw(revision);
+    await vi.waitFor(() => expect(button("Review fixture read")).toBeDefined());
+    await act(() => fill("old-record"));
+    await act(() => button("Review fixture read")?.click());
+    expect(first.preview).toHaveBeenCalledExactlyOnceWith("old-record");
+    await draw({ ...revision, revision: 2, sharedAction: { ...pin, revision: 2 } });
+    await act(async () => { release(review("old-record")); await held; });
+    expect(button("Approve and rehearse")).toBeUndefined();
+    expect(first.run).not.toHaveBeenCalled();
+    expect(second.run).not.toHaveBeenCalled();
+
+    await act(() => fill("fresh-record"));
+    await act(() => button("Review fixture read")?.click());
+    await vi.waitFor(() => expect(button("Approve and rehearse")).toBeDefined());
+    await act(async () => button("Approve and rehearse")?.click());
+    expect(second.run).toHaveBeenCalledExactlyOnceWith(review("fresh-record"));
+  } finally {
+    release(review("old-record"));
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps the exact rehearsal check when Keep comes before a stale confirmation", async () => {
   const check = vi.fn<FixtureRehearsal["check"]>().mockResolvedValue(undefined);
   const dismiss = vi.fn<FixtureRehearsal["dismiss"]>().mockResolvedValue(undefined);

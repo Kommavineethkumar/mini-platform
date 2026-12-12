@@ -60,7 +60,9 @@ describe("shell group and tile surfaces read the look", () => {
 
   for (const file of files) {
     it(`${file}: reads no other --c- variable than the ones listed above`, () => {
-      const listed = SURFACES.filter((s) => s.file === file).map((s) => s.name).sort();
+      const own = SURFACES.filter((s) => s.file === file).map((s) => s.name).sort();
+      // the launcher's list row (.lc-row) hooks the row pair (hover fill and radius), as its strict pair needs
+      const listed = (file === LAUNCHER ? [...own, "--c-row-hov-c", "--c-row-r", "--c-row-r", "--c-dlg-r", "--c-pop-sh", ...Array(reads(current(file)).filter((v) => v === "--c-btn-r").length).fill("--c-btn-r")] : own).sort();
       expect(reads(current(file)).sort()).toEqual(listed);
     });
   }

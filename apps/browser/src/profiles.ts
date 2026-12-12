@@ -4,6 +4,7 @@ import { clearPlan, labelOf, newProfile, planLink, profileField, readProfiles, s
 import { KV } from "./core/types";
 import type { OpenedBy } from "./core/kinOpened";
 import { mini } from "./mini";
+import { snapshots } from "./lookAgain";
 import { closePage, ensurePage } from "./pages";
 import { clearHistory, dispatch, hostHistory, tabs, uid } from "./state";
 import { wv } from "./webview";
@@ -84,7 +85,7 @@ export const planFor = (req: LinkRequest): LinkPlan => planLink(req, profiles.va
 
 /**
  * Clear one project profile: its tabs close, the engines delete its cookies, site storage, cache and remembered permissions,
- * and its history goes (here and on the host). With `remove`, the profile itself is forgotten too. Personal is never touched.
+ * and its history goes (here and on the host), with the page text Look again kept in it. With `remove`, the profile itself is forgotten too. Personal is never touched.
  */
 export async function clearProfile(key: string, opts: { remove?: boolean } = {}): Promise<{ closed: number; engines: string[] }> {
   const plan = clearPlan(key, tabs.value.tabs);
@@ -97,6 +98,8 @@ export async function clearProfile(key: string, opts: { remove?: boolean } = {})
   }
   const r = await wv.clearStore(plan.store);
   await clearHistory((h) => h.profile === plan.store);
+  // Look again: the text kept of this profile's pages goes with its history.
+  await snapshots().forgetProfile(plan.store).catch(() => 0);
   try { await mini.request("DELETE", `/api/v1/history?profile=${encodeURIComponent(plan.store)}`); } catch { /* an older host */ }
   hostHistory.value = hostHistory.value.filter((h) => h.profile !== plan.store);
   if (opts.remove) {

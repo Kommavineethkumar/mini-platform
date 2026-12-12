@@ -4,10 +4,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit";
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
-import { agentNoesOf, askWhereOn, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, taskAnswersOf } from "../askWhere";
+import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
+import { popupFromLine, popupOpenedLine, popupsOpenedFrom } from "../core/askPopup";
+import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
-import { keepPageMark, keptPageMark, noteYes } from "../askPageMarks";
+import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
 import { earlyAnchorOf, pageOriginOf } from "../askEarly";
 import { ASK_WHERE_UNKNOWN, FILE_UNDO_CELL, askCostCell, askUndoCell, askWhatCell, fileCostCell, fileKinds, fileWhatCell } from "../core/askCells";
 import { authHost } from "../core/url";
@@ -26,7 +28,7 @@ const failed = (what: string) => (e: unknown) => mini.ui.toastError(`${what} ${(
  * Labs switch `labsAskWhere` on it is the AskWhere card instead: three answers, under the address the request came from.
  */
 export function PermissionBar(props: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean; tab?: TaskTab; evalPage?: PageEval; anchorPage?: PageAnchor }) {
-  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
+  return askWhereOn.value ? <AskWhere prompt={props.prompt} extra={props.extra} tab={props.tab} privateTab={props.privateTab} profile={props.profile} evalPage={props.evalPage} anchorPage={props.anchorPage} /> : <PermissionBarClassic {...props} />;
 }
 
 function PermissionBarClassic({ prompt, extra, privateTab, profile, canRemember = !privateTab }: { prompt: PermissionPrompt; extra: number; privateTab: boolean; profile?: string; canRemember?: boolean }) {
@@ -208,7 +210,7 @@ function usePageAnchor(ref: { current: HTMLElement | null }, prompt: AnchoredAsk
  * Round twenty-nine: on the person's own tab the veil also holds the page's pointer input while the request waits, with what asked
  * left clear and the wheel let through (core/askAnchor.ts ASK_HOLD_KEY), and the Where cell says so. Never on a tab a run drives.
  */
-export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; evalPage?: PageEval; anchorPage?: PageAnchor }) {
+export function AskWhere({ prompt, extra, tab, privateTab = false, profile, evalPage, anchorPage }: { prompt: PermissionPrompt; extra: number; tab?: TaskTab; privateTab?: boolean; profile?: string; evalPage?: PageEval; anchorPage?: PageAnchor }) {
   const ref = useRef<HTMLDivElement>(null);
   const done = useRef(false);
   const x = useAddressAnchor(ref);
@@ -237,6 +239,8 @@ export function AskWhere({ prompt, extra, tab, privateTab = false, evalPage, anc
     // A yes leaves a small mark on the button that asked, for as long as the yes lasts (askPageMarks.ts); never on a private tab.
     // The task's answer is noted before the request settles, so the mark's task is already there when the outline turns into it.
     if (allow) noteYes(prompt.requestId, { scope: a === "task" ? "task" : "once", tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab });
+    // Round fifty: a no leaves the same mark, grey and struck through, for as long as that no is the answer on this page.
+    else noteNo(prompt.requestId, { tabId: taskTab.id, url: taskTab.url, origin: prompt.origin, permission: permissionKey(prompt), private: privateTab, ...(profile ? { profile } : {}) });
     // Where it asked from goes with the answer, so site information can say it later (round eighteen). Only what the card showed.
     const from = fromRef.current;
     if (a !== "once") noteTaskAnswer(taskTab, prompt.origin, permissionKey(prompt), a === "task" ? "allow" : "deny", Date.now(), from);
@@ -313,7 +317,13 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
   const rows = taskAnswersOf(tab.id);
   const once = onceAnswersOf(tab.id);
   const noes = agentNoesOf(tab.id);
-  if (rows.length === 0 && once.length === 0 && noes.length === 0) return null;
+  // Round fifty-two (core/askPopup.ts): where this tab came from, when a page opened it as a pop-up. Shown only.
+  const popup = tab.private ? undefined : popupFromOf(tab.id);
+  // Round fifty-seven: the pop-ups this page opened, which is what the small mark on the control that opened one means. Shown only.
+  const opened = popupsOpenedFrom(popupFroms.value, tab);
+  // Round fifty-eight (core/askDownload.ts): the downloads started from this page, and what was used for each. Shown only.
+  const downs = downloadsStartedFrom(downloadFroms.value, tab);
+  if (rows.length === 0 && once.length === 0 && noes.length === 0 && !popup && opened.length === 0 && downs.length === 0) return null;
   const canBlock = !tab.private && !tab.agent;
   const pageOrigin = (() => { try { return new URL(tab.url).origin; } catch { return ""; } })();
   // A lasting answer is kept for every permission the task's answer covers (camera and microphone), so each is listed under
@@ -374,6 +384,25 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
             </div>
           ))}
           <div class="ask-sub muted">{agentNoNote(noes.map((r) => r.by))}</div>
+        </div>
+      )}
+      {popup && (
+        <div data-popup-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Opened as a pop-up</div>
+          <div class="ask-sub muted" title={popupFromLine(popup)}>{popupFromLine(popup)}</div>
+        </div>
+      )}
+      {opened.length > 0 && (
+        <div data-popups-opened="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Pop-ups opened from this page</div>
+          {opened.map((p) => <div key={`opened|${p.tabId}`} class="ask-sub muted" title={popupOpenedLine(p)}>{popupOpenedLine(p)}</div>)}
+          {opened.some((p) => p.from?.kind === "control") && <div class="ask-sub muted">Where Mini found the part of the page that opened one, it keeps a small mark there while the pop-up is open.</div>}
+        </div>
+      )}
+      {downs.length > 0 && (
+        <div data-downloads-from="">
+          <div class="sec-title" style={{ padding: rows.length + once.length + noes.length + opened.length > 0 || popup ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Downloads started from this page</div>
+          {downs.map((d) => <div key={`down|${d.rowId}`} class="ask-sub muted" title={downloadFromLine(d)}>{downloadFromLine(d)}</div>)}
         </div>
       )}
     </div>

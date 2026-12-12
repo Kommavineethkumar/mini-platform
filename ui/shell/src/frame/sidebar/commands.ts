@@ -8,7 +8,9 @@ import { columns } from "../../state/layout";
 import { isNoHandler, orderFrames } from "../../state/uiFrames";
 import { hideOptimistically, isSynthetic, snoozeOptimistically } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
-import { opensPlace as goesToPlace } from "../../state/places";
+import { opensPlace as goesToPlace, placeOf } from "../../state/places";
+import { labGravity } from "../../state/labSignals";
+import { paneForPlace } from "../../state/gravityPlacePane";
 import { putPeekAway } from "../../state/sidebarPeek";
 
 export type SidebarCmd = "activate" | "close" | "snooze" | "move" | "action";
@@ -31,6 +33,15 @@ async function frameFor(itemId: string, ms = 6000): Promise<FrameCtx | null> {
   return null;
 }
 
+/** The pane a place with no owning pane opens in (state/gravityPlacePane.ts), or undefined to keep the old choice. */
+function placePaneOf(e: SbEntry, mainView: string | undefined) {
+  const l = layout.value;
+  const shown = new Set(columns(l).slice(0, l.mode).map((c) => c.id));
+  const panes = l.items.map((i) => ({ id: i.id, appId: i.appId, viewId: i.viewId, onScreen: (i.slot === "dock" || shown.has(i.id)) && !!frameById(i.id) }));
+  const id = paneForPlace(e, panes, focused.value?.id, mainView);
+  return id ? l.items.find((i) => i.id === id) : undefined;
+}
+
 let hn = 0;
 /** Send a sidebar command for `e`. Resolves with the app's answer, or null when nobody answered. */
 export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<string, unknown> = {}): Promise<unknown> {
@@ -50,7 +61,10 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
   if (cmd === "activate" || opensPlace) {
     // Picking a row in a sidebar the pointer revealed (flow TAB-27) puts it away, as opening something does.
     putPeekAway();
-    const main = owner ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
+    // Gravity, with Pins as places: a place with no owning pane opens in the pane that already shows it, else the focused pane
+    // when it is the app's (state/gravityPlacePane.ts), not always the app's first pane.
+    const placed = !owner && labGravity.value && placeOf(e) ? placePaneOf(e, mainView) : undefined;
+    const main = owner ?? placed ?? layout.value.items.find((i) => i.appId === e.appId && i.viewId === mainView && i.slot !== "sidebar-panel")
       ?? layout.value.items.find((i) => i.appId === e.appId && i.slot !== "sidebar-panel");
     if (main) focusView(main.id);
     else {
@@ -87,5 +101,27 @@ export async function sidebarCommand(e: SbEntry, cmd: SidebarCmd, extra: Record<
     return res.output ?? null;
   } finally {
     setTimeout(() => { hiddenFrames.value = hiddenFrames.value.filter((h) => h.id !== id); }, 3000);
+  }
+}
+
+/**
+ * Ask an app's sidebar a question that changes nothing (Kin's `kin:kept`, kinReopen.ts): only frames of `appId` that are open
+ * and ready already are tried, best-first, each for at most `ms`. It never waits for a frame to get ready, never opens, focuses
+ * or mounts a view (not even a hidden one) and never toasts: when nobody can answer, the question was not worth showing the
+ * app for. Resolves with the first real answer, or null on any error, a timeout, `not_found` from every frame, or no frame.
+ */
+export async function sidebarQuery(appId: string, cmd: SidebarCmd, args: Record<string, unknown>, ms = 1500): Promise<unknown> {
+  const app = appById.value.get(appId);
+  if (!app?.enabled) return null;
+  const mainView = app.manifest.views[0]?.id;
+  const tried = new Set<string>();
+  for (;;) {
+    const next = orderFrames(locate(appId), { mainView, preferredInstance: focused.value?.appId === appId ? focused.value.id : undefined })
+      .find((f) => f.ctx.ready && !tried.has(f.ctx.itemId));
+    if (!next) return null;
+    tried.add(next.ctx.itemId);
+    const res = await callFrame(next.ctx, `sidebar.${cmd}`, args, ms).catch(() => null);
+    if (!res || isNoHandler(res.error) || res.error?.code === "timeout") continue;
+    return res.error ? null : res.output ?? null;
   }
 }

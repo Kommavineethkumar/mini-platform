@@ -165,7 +165,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
   return (
     <div class={`tb-wrap tb-${layout}`}>
       <div class="tb" role="toolbar" aria-label="Remote Touch Bar">
-        <div class="tb-left">
+        <div class="tb-left" data-mini-region="bar/app" data-mini-region-label="Focused app">
           <button type="button" class="tb-pill app-pill" data-panel-toggle aria-haspopup="dialog" aria-expanded={open === "apps"} aria-label={`Focused app: ${app?.name ?? "none"}. Change`} onClick={() => toggle("apps")}>
             <AppGlyph app={app} size={16} via={ctl.via} />
             <span class="app-name">{app?.name ?? "No app"}</span>
@@ -191,7 +191,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
 
         <div class="tb-right">
           {(alerts > 0 || ctl.snapshot.shell.dnd.enabled || ctl.snapshot.shell.presenting) || layout !== "deck" ? (
-            <button type="button" class={`tb-pill alerts${ctl.snapshot.shell.dnd.enabled ? " dnd" : ""}`} data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
+            <button type="button" class={`tb-pill alerts${ctl.snapshot.shell.dnd.enabled ? " dnd" : ""}`} data-mini-region="bar/alerts" data-mini-region-label="Top-bar alerts" data-panel-toggle aria-expanded={open === "topbar"} aria-label={`Top bar: ${alerts} live`} onClick={() => toggle("topbar")}>
               <Icon name={ctl.snapshot.shell.dnd.enabled ? "eyeoff" : ctl.snapshot.shell.presenting ? "eye" : "bell"} size={14} />
               {alerts > 0 && <span class="num">{alerts}</span>}
             </button>
@@ -199,7 +199,7 @@ export function TouchBar({ ctl, layout, onPair, onExpand, expandLabel, onDetach 
           {onExpand && <button type="button" class="tb-btn icon" aria-label={expandLabel ?? "Expand"} title={expandLabel ?? "Expand"} onClick={onExpand}><Icon name={strip ? "popout" : "minus"} size={14} /></button>}
           {onDetach && <button type="button" class="tb-btn icon" aria-label="Detach window" title="Detach window" onClick={onDetach}><Icon name="window" size={14} /></button>}
           {onPair && (
-            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
+            <button type="button" class={`tb-btn icon pair${paired ? " live" : ""}`} data-mini-region="bar/pair" data-mini-region-label="Phone pairing" aria-label={paired ? "Paired phones" : "Pair a phone"} title={paired ? "Paired phones" : "Pair a phone"} onClick={onPair}>
               <Icon name="qr" size={14} />{paired && <span class="live-dot" aria-hidden="true" />}
             </button>
           )}

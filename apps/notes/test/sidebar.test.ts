@@ -210,6 +210,56 @@ describe("Kin: a note saved from a Browser tab cites that tab (CONTRACT § 3.4 `
     const i = m.intents.find((x) => x.intent === "create.note");
     expect(i?.action).toBe("notes.create.v1");
     expect(i?.map?.kinFrom).toBe("$.kinFrom");
+    expect(i?.map?.kinPage).toBe("$.kinPage");
+  });
+});
+
+describe("Kin: a note saved from a Browser tab keeps the page it cited (`create.note` `kinPage`)", () => {
+  const browser = { kind: "app" as const, appId: "dev.mini.browser" };
+  it("keeps the page only beside a source from the Browser, as origin and path, and drops a bad one", async () => {
+    const { captureSource } = await import("../src/worker");
+    expect(captureSource("t7", browser, "https://example.com/a/b")).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/a/b" });
+    expect(captureSource("t7", browser, "https://example.com/a?q=secret#top")).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/a" });
+    // No source, no page: another app, an agent run, a person, or no tab id.
+    expect(captureSource("t7", { kind: "app", appId: "dev.mini.reader" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource("t7", { kind: "agent", runId: "r", appId: "dev.mini.browser" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource("t7", { kind: "user" }, "https://example.com/a")).toBeUndefined();
+    expect(captureSource(undefined, browser, "https://example.com/a")).toBeUndefined();
+    // A bad page is dropped; the source stays.
+    for (const bad of ["javascript:alert(1)", "file:///etc/passwd", "https://user:pw@example.com/a", "https://example.com/a b", `https://example.com/${"a".repeat(3000)}`, 7, null, {}]) {
+      expect(captureSource("t7", browser, bad)).toEqual({ appId: "dev.mini.browser", id: "t7" });
+    }
+  });
+
+  it("publishes the page on the tab's cites link, and the host keeps it unchanged", async () => {
+    const { checkEntryKin } = await import("@mini/types");
+    const e = sidebarEntries([n("cap", "Ring buffers", { pinned: true, source: { appId: "dev.mini.browser", id: "t7", page: "https://example.com/rb" } })]);
+    expect(e[0]?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser", page: "https://example.com/rb" }]);
+    expect(checkEntryKin(e[0])).toEqual({ ok: true, from: e[0]?.from });
+    // A source kept with no page (an older capture) publishes the tab alone.
+    expect(sidebarEntries([n("old", "Old", { pinned: true, source: { appId: "dev.mini.browser", id: "t7" } })])[0]?.from).toEqual([{ rel: "cites", id: "t7", appId: "dev.mini.browser" }]);
+  });
+
+  it("stores the page through create.note and keeps it through an edit", async () => {
+    const f = fakeCtx();
+    const published: SidebarEntry[][] = [];
+    const base = f.ctx.cap.bind(f.ctx);
+    f.ctx.cap = (async (capability: string, op: string, args?: unknown) => {
+      if (capability === "shell.sidebar") { const { entries } = args as { entries: SidebarEntry[] }; published.push(entries); return { count: entries.length }; }
+      return base(capability, op, args);
+    }) as WorkerCtx["cap"];
+    const w = worker;
+    f.ctx.actor = browser;
+    const { id, note } = await w["notes.create.v1"]({ text: "Ring buffers\n\nquote", kinFrom: "t7", kinPage: "https://example.com/rb?utm=x", pinned: true }, f.ctx);
+    expect(note.source).toEqual({ appId: "dev.mini.browser", id: "t7", page: "https://example.com/rb" });
+    const link = [{ rel: "cites", id: "t7", appId: "dev.mini.browser", page: "https://example.com/rb" }];
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual(link);
+    f.ctx.actor = { kind: "user" };
+    await w["notes.update.v1"]({ id, text: "Ring buffers, rewritten" }, f.ctx);
+    expect(published.at(-1)?.find((x) => x.id === id)?.from).toEqual(link);
+    // A person's note keeps no page even when one is sent.
+    const own = await w["notes.create.v1"]({ text: "Mine", kinFrom: "t7", kinPage: "https://example.com/rb", pinned: true }, f.ctx);
+    expect(own.note).not.toHaveProperty("source");
   });
 });
 

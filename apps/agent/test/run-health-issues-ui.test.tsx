@@ -237,5 +237,5 @@ it("has no Issues tab on a controller without run health, and falls back to Run"
 it("sits before Bot on a bot chat", async () => {
   await inspect(fake(), "run", [], {}, conv(true));
   const labels = tabLabels();
-  expect(labels.indexOf("Issues")).toBe(labels.indexOf("Bot") - 1);
+  expect(labels.slice(-4)).toEqual(["Issues", "Rules", "Health", "Bot"]);
 });

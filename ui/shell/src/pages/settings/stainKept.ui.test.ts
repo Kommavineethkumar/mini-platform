@@ -7,7 +7,7 @@ import { api } from "../../api/client";
 import { AGENT_APP, resetLabsForTest } from "../../state/labs";
 import { apps, boot } from "../../state/store";
 import { Labs } from "./Labs";
-import { StainKeptOpener, StainKeptSheet, keptBySite, keptSub, keptTitle } from "./StainKept";
+import { StainKeptOpener, StainKeptSheet, keptBySite, keptSpoken, keptSub, keptTitle } from "./StainKept";
 
 const now = Date.now();
 const entry = (over: Partial<StainKept>): StainKept => ({ id: "id", kind: "address", display: "tips@news.example", site: "news.example", seenAt: now - 60_000, overflowed: false, ...over });
@@ -54,11 +54,62 @@ it("lists what Stain kept by site, and Forget takes one row away", async () => {
   expect(titles()).toEqual(["••••", "EUR 22.00", "refunds@harbourferries-claims.example", "More email addresses and links than Stain keeps"]);
   const row = must(document.querySelector('[data-stain-site="harbour-ferries.example"]'), "the ferry site");
   const forgetRefunds = must(buttons(row).find((b) => b.getAttribute("aria-label") === "Forget refunds@harbourferries-claims.example from harbour-ferries.example"), "its Forget");
+  act(() => forgetRefunds.focus());
   act(() => forgetRefunds.click());
   await flush();
   expect(forget).toHaveBeenCalledWith({ id: "b2" });
   expect(titles()).toEqual(["••••", "EUR 22.00", "More email addresses and links than Stain keeps"]);
-  expect(document.querySelector("[data-stain-kept-said]")?.textContent).toBe("Forgot refunds@harbourferries-claims.example.");
+  expect(document.querySelector("[data-stain-kept-said]")?.textContent).toBe("Forgot refunds@harbourferries-claims.example from harbour-ferries.example. Stain still keeps 3.");
+  // The keyboard keeps its place: the next row's Forget, the overflow's, has it.
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Forget more email addresses and links from harbour-ferries.example");
+});
+
+it("speaks each row by what it is, a card or routing number by its kind and an overflow by what it stands for", () => {
+  expect(keptSpoken(entry({ kind: "address", display: "tips@news.example" }))).toBe("tips@news.example from news.example");
+  expect(keptSpoken(entry({ kind: "link", display: "news.example/claim" }))).toBe("news.example/claim from news.example");
+  expect(keptSpoken(entry({ kind: "amount", display: "EUR 22.00" }))).toBe("EUR 22.00 from news.example");
+  expect(keptSpoken(entry({ kind: "iban", display: "GB29 NWBK 6016 1331 9268 19" }))).toBe("GB29 NWBK 6016 1331 9268 19 from news.example");
+  expect(keptSpoken(entry({ kind: "phone", display: "+44 20 7946 0000" }))).toBe("+44 20 7946 0000 from news.example");
+  expect(keptSpoken(entry({ kind: "card", display: "•••• 4242", site: "cards.example" }))).toBe("a card number from cards.example");
+  expect(keptSpoken(entry({ kind: "routing", display: "•••••••••", site: "bank.example" }))).toBe("a routing number from bank.example");
+  expect(keptSpoken(entry({ kind: "address", display: null, site: "harbour-ferries.example" }))).toBe("more email addresses and links from harbour-ferries.example");
+  expect(keptSpoken(entry({ kind: "card", display: null, site: "cards.example" }))).toBe("more card numbers from cards.example");
+  expect(keptSpoken(entry({ kind: "amount", display: null }))).toBe("more amounts from news.example");
+});
+
+it("keeps the keyboard's place: the next row's Forget, then the one before, then Close", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
+  await flush();
+  const forgets = () => [...document.querySelectorAll<HTMLButtonElement>("button.stain-forget")];
+  const press = async (b: HTMLButtonElement | undefined) => { const x = must(b, "a Forget"); act(() => x.focus()); act(() => x.click()); await flush(); };
+  // A middle row: the row after it.
+  await press(forgets()[1]);
+  expect(titles()).toEqual(["••••", "refunds@harbourferries-claims.example", "More email addresses and links than Stain keeps"]);
+  expect(document.activeElement).toBe(forgets()[1]);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Forget refunds@harbourferries-claims.example from harbour-ferries.example");
+  // The last row: the one before it.
+  await press(forgets()[2]);
+  expect(document.activeElement).toBe(forgets()[1]);
+  expect(document.querySelector("[data-stain-kept-said]")?.textContent).toBe("Forgot more email addresses and links from harbour-ferries.example. Stain still keeps 2.");
+});
+
+it("names a card by its kind, and moves to Close once nothing is left", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [entry({ id: "c1", kind: "card", display: "••••", site: "cards.example" })], more: 0 });
+  vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+  act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
+  await flush();
+  const only = must(document.querySelector<HTMLButtonElement>("button.stain-forget"), "the card's Forget");
+  expect(only.getAttribute("aria-label")).toBe("Forget a card number from cards.example");
+  act(() => only.focus());
+  act(() => only.click());
+  await flush();
+  const said = document.querySelector("[data-stain-kept-said]")?.textContent ?? "";
+  expect(said).toBe("Forgot a card number from cards.example. Stain keeps nothing now.");
+  expect(said).not.toMatch(/[•\d]/);
+  expect(document.activeElement).toBe(button("Close"));
+  expect(document.activeElement?.classList.contains("stain-kept-close")).toBe(true);
 });
 
 it("asks before Forget all, does nothing on Cancel, and empties the list once confirmed", async () => {
@@ -66,17 +117,23 @@ it("asks before Forget all, does nothing on Cancel, and empties the list once co
   const forget = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 4 });
   act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
   await flush();
+  act(() => must(button("Forget all"), "Forget all").focus());
   act(() => must(button("Forget all"), "Forget all").click());
   await flush();
   const dialog = () => document.querySelector('[role="dialog"].mini-dialog');
   expect(dialog()?.textContent).toContain("Forget everything Stain kept?");
+  // It says what the forget reaches, and no more: Mini's own record, not the Agent's marks.
+  expect(dialog()?.textContent).toContain("Mini's own record forgets them. The Agent still marks values its chats read on a page.");
+  expect(dialog()?.textContent).not.toContain("no longer marked");
   expect(forget).not.toHaveBeenCalled();
   act(() => must(button("Cancel", must(dialog(), "the dialog")), "Cancel").click());
   await flush();
   expect(dialog()).toBeNull();
   expect(forget).not.toHaveBeenCalled();
   expect(titles()).toHaveLength(4);
+  expect(document.activeElement).toBe(button("Forget all"));
 
+  act(() => must(button("Forget all"), "Forget all").focus());
   act(() => must(button("Forget all"), "Forget all").click());
   await flush();
   act(() => must(button("Forget all", must(dialog(), "the dialog")), "the dialog's Forget all").click());
@@ -87,6 +144,9 @@ it("asks before Forget all, does nothing on Cancel, and empties the list once co
   expect(titles()).toEqual([]);
   expect(document.querySelector(".mini-empty")?.textContent).toContain("Stain has kept nothing");
   expect(button("Forget all")?.disabled).toBe(true);
+  // The confirm gives focus back to Forget all, now disabled; the sheet moves it on to Close.
+  expect(document.activeElement).toBe(button("Close"));
+  expect(document.querySelector("[data-stain-kept-said]")?.textContent).toBe("Forgot everything Stain kept.");
 });
 
 it("shows an empty state, and keeps the list when a forget fails", async () => {
@@ -101,9 +161,14 @@ it("shows an empty state, and keeps the list when a forget fails", async () => {
   vi.spyOn(api, "forgetStainKept").mockRejectedValue(new Error("down"));
   act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
   await flush();
-  act(() => must(buttons(must(document.querySelector('[data-stain-site="cards.example"]'), "the card site")).find((b) => b.textContent === "Forget"), "its Forget").click());
+  const failing = must(buttons(must(document.querySelector('[data-stain-site="cards.example"]'), "the card site")).find((b) => b.textContent === "Forget"), "its Forget");
+  act(() => failing.focus());
+  act(() => failing.click());
   await flush();
   expect(titles()).toHaveLength(4);
+  // The row stays, and so does the keyboard: back on its Forget.
+  expect(document.activeElement).toBe(failing);
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Forget a card number from cards.example");
   expect(document.querySelector('[role="alert"]')?.textContent).toContain("It was not forgotten.");
 });
 

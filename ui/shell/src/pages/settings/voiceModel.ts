@@ -15,6 +15,10 @@ export interface VoicePrefs {
   voice: string;
   rate: number;
   narrate: boolean;
+  /** One line, or a line per run step too (VOI-04); "steps" counts only while `labsNarrateSteps` is on. */
+  narration: "line" | "steps";
+  /** Labs, "Narrate each step" (off): the switch lives in Voice's own settings. */
+  labsNarrateSteps: boolean;
   noiseGate: boolean;
 }
 export const VOICE_RATES = [0.8, 1, 1.2, 1.5];
@@ -36,6 +40,8 @@ export function readVoicePrefs(raw: Record<string, unknown> | null | undefined):
     voice: str(r.voice, ""),
     rate: typeof r.rate === "number" && Number.isFinite(r.rate) ? Math.min(2, Math.max(0.5, r.rate)) : 1,
     narrate: bool(r.narrate, true),
+    narration: r.narration === "steps" ? "steps" : "line",
+    labsNarrateSteps: bool(r.labsNarrateSteps, false),
     noiseGate: bool(r.noiseGate, true),
   };
 }

@@ -80,6 +80,16 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   .mark { forced-color-adjust: none; background: transparent; box-shadow: inset 0 0 0 1px Canvas; outline: 1px solid CanvasText; outline-offset: 0; }
   .mark.current { background: transparent; box-shadow: inset 0 0 0 2px Canvas; outline: 3px solid Highlight; outline-offset: 0; }
 }
+/* Gravity, Pins as places (labs; placeLight.ts): going back to a pinned PDF's place lights the words pointed at as it was kept,
+   a box over the page that the pointer passes through, for a moment, then fades it. It only shows. */
+.placeLit { position: absolute; z-index: 2; pointer-events: none; box-sizing: border-box; border-radius: var(--r-xs); background: var(--warn-wash); box-shadow: inset 0 0 0 1px var(--warn); /* style-ok: above the page picture and find's marks, as the link layer sits */ }
+.placeLit[data-place-lit="out"] { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .placeLit { transition: opacity var(--dur-slow) var(--ease); }
+}
+@media (forced-colors: active) {
+  .placeLit { forced-color-adjust: none; background: transparent; box-shadow: inset 0 0 0 2px Canvas; outline: 2px solid Highlight; outline-offset: 0; /* style-ok: system-colour ring in forced colours, as find's marks draw */ }
+}
 @media (forced-colors: active) {
   .linkLayer a { outline: 1px solid LinkText; outline-offset: -1px; }
   .linkLayer a:focus-visible { outline: 2px solid Highlight; outline-offset: -2px; }
@@ -178,7 +188,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .side-head [role="tablist"] { display: flex; gap: var(--sp-05); }
 .side-head [role="tab"] { height: 26px; padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
-.side-head [role="tab"].on { background: var(--fill2); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+.side-head [role="tab"].on { background: var(--c-tab-sel-c, var(--fill2)); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
+/* The look's tab shape (mark tab-pill), as the kit's .mini-tabs: never under forced colours or more contrast. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) { :root[data-look~="tab-pill"]:not([data-contrast="more"]) .side-head [role="tab"] { border-radius: var(--r-pill); } }
 .side .tool { color: var(--ink); }
 .side .tool:hover:not(:disabled) { background: var(--hover); }
 .side-body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-15); }
@@ -388,7 +400,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   text-align: left;
   cursor: pointer;
 }
-.recent button:hover { background: var(--hover); }
+.recent button:hover { background: var(--c-row-hov-c, var(--hover)); }
 .recent button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .doc-badge {
   width: 28px;
@@ -399,7 +411,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
   border-radius: var(--c-tile-r, var(--r-sm));
   color: var(--ink2);
   background: var(--fill2);
-  box-shadow: inset 0 0 0 1px var(--hair);
+  box-shadow: var(--c-tile-sh, inset 0 0 0 1px var(--hair));
 }
 .rbody { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
 .recent .rt { font-size: var(--fs-body); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -425,6 +437,26 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+/* The bar knows the pane: a dry run of what the selected command would do, along the bottom of the pane (the bar covers the
+   top). Only drawn: nothing in it can be pressed, so it lets every press through to the page under it. */
+.reader > .bar-dry {
+  position: absolute; z-index: 35; /* style-ok: above the notices stack (30), below the drop target (40) */
+  left: var(--sp-3); right: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 560px; /* style-ok: one readable column, as wide as the find bar */
+  display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-2) var(--sp-25);
+  border: 2px dashed var(--accent); border-radius: var(--r-lg); background: var(--raised); color: var(--ink); box-shadow: var(--pop-shadow); pointer-events: none;
+}
+.reader > .bar-dry[data-refused] { border-color: var(--muted); }
+.bar-dry-cap { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.bar-dry-tag { flex: none; padding: var(--sp-05) var(--sp-15); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.bar-dry-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-dry-sub { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.bar-dry-hits { display: flex; flex-direction: column; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; font-size: var(--fs-meta); }
+.bar-dry-hit { display: flex; gap: var(--sp-2); min-width: 0; }
+.bar-dry-page { flex: none; color: var(--ink2); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.bar-dry-snip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+@media (forced-colors: active) {
+  .reader > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
+}
 .drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
 
 /* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */

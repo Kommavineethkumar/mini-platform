@@ -90,18 +90,18 @@ body { background: transparent; }
   display: flex;
   align-items: center;
   height: 30px;
-  border-radius: 15px;
-  background: var(--raised);
+  border-radius: var(--c-card-r, 15px);
+  background: var(--c-card-c, var(--raised));
   border: 1px solid var(--hair2);
-  box-shadow: var(--pill-shadow);
+  box-shadow: var(--c-card-sh, var(--pill-shadow));
   min-width: 0;
   /* The shell may give the pill less room than it asked for (a narrow window): it then fits that box and its title ends
      in an ellipsis. The percentage keeps this out of .dock-in's own width, which stays the width the pill wants. */
   max-width: min(100%, 100vw);
   box-sizing: border-box;
 }
-.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
-button.pill:hover { background: var(--hover); }
+.pill { position: relative; height: 28px; padding: 0 12px; border: 0; border-radius: var(--c-row-r, 14px); background: transparent; color: inherit; font: inherit; font-size: 12.5px; display: flex; align-items: center; gap: 8px; white-space: nowrap; min-width: 0; flex: 1; cursor: default; }
+button.pill:hover { background: var(--c-row-hov-c, var(--hover)); }
 .pill:focus-visible, .vbtn:focus-visible, .act:focus-visible, .x:focus-visible, .row-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .pill .d-title { overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
 .pill.idle .d-title { font-weight: 500; }
@@ -124,7 +124,7 @@ button.pill:hover { background: var(--hover); }
 .d-n { font-family: var(--mono, inherit); font-size: 11px; font-variant-numeric: tabular-nums; }
 .vbtn { position: relative; height: 28px; border: 0; background: transparent; display: flex; align-items: center; gap: 5px; padding: 0 12px 0 10px; color: var(--ink2); font: inherit; font-size: 12px; font-weight: 500; border-radius: 0 14px 14px 0; flex: none; cursor: pointer; }
 .vbtn::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 1px; background: var(--hair); }
-.vbtn:hover { background: var(--hover); color: var(--ink); }
+.vbtn:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 /* Under Liquid Glass the pill is one of the band's glass capsules (data-glass, Dock.tsx): as tall as they are, with
    their hairline edge in the theme's ink (solid under Increase Contrast), no surface or shadow of its own (the glass
    draws both), and its resting words in the full ink at the title's weight, as the shell writes its own pill. */
@@ -148,10 +148,10 @@ button.pill:hover { background: var(--hover); }
   box-sizing: border-box;
   max-height: 392px;
   overflow: auto;
-  border-radius: var(--c-card-r, var(--r-xl));
+  border-radius: var(--c-pop-r, var(--c-card-r, var(--r-xl)));
   background: var(--pop, var(--raised));
   border: 1px solid var(--hair2);
-  box-shadow: var(--pop-shadow);
+  box-shadow: var(--c-pop-sh, var(--pop-shadow));
   padding: 6px;
   display: flex;
   flex-direction: column;
@@ -174,7 +174,7 @@ button.pill:hover { background: var(--hover); }
 .row[data-ended] .row-end { color: var(--muted); }
 .row-bar { flex-basis: 100%; height: 2px; margin: 0 8px 4px 34px; border-radius: 1px; background: var(--hair2); overflow: hidden; }
 .row-bar i { display: block; height: 100%; background: var(--ink2); transition: width 240ms cubic-bezier(.2, .8, .2, 1); }
-.act { height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
+.act { height: 24px; padding: 0 10px; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: var(--fill2); box-shadow: var(--c-btn-sh, inset 0 0 0 1px var(--hair)); color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; cursor: pointer; }
 .act:hover { background: var(--hover); }
 .act:disabled { opacity: .45; pointer-events: none; }
 .x { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--c-btn-r, var(--r-sm)); display: grid; place-items: center; background: transparent; color: var(--muted); cursor: pointer; }
@@ -201,4 +201,9 @@ button.pill:hover { background: var(--hover); }
 @media (forced-colors: active) {
   .pill-wrap, .card, .act, .ih .note { border: 1px solid CanvasText; box-shadow: none; }
   .d-rec { box-shadow: none; }
+}
+
+/* Under a look these buttons rest on --fill2, a stronger tint than --hover, so their hover read as a fade; hover takes the stronger --sel-strong tint instead. */
+@media not ((forced-colors: active) or (prefers-contrast: more)) {
+  :where(:root[data-look]:not([data-contrast="more"])) .act:hover { background: var(--sel-strong); }
 }

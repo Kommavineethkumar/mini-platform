@@ -204,7 +204,7 @@ describe("Store: presets and the Today briefing", () => {
   it("does not call apps that are not installed, and one failure stays its own", async () => {
     const h = host(ALL.filter((w) => w.appId !== "dev.mini.recipes" && w.appId !== "dev.mini.focus"), {
       async requests() { throw new Error("boom"); },
-      async invokeRead(action) { h.calls.push(action); if (action === "teamboard.widget.due.v1") throw new Error("Team board is offline"); if (action === "agent.runs.list.v1") throw new Error("Runs are offline"); return { kind: "list", items: [{ title: "x" }] }; },
+      async invokeRead(action) { h.calls.push(action); if (action === "teamboard.widget.due.v1") throw new Error("Board is offline"); if (action === "agent.runs.list.v1") throw new Error("Runs are offline"); return { kind: "list", items: [{ title: "x" }] }; },
     });
     let now = 1_000_000;
     const s = new Store({ host: h, kv: memory(), now: () => now }); await s.load();
@@ -217,7 +217,7 @@ describe("Store: presets and the Today briefing", () => {
     expect(d.recipes).toEqual({ installed: false });
     expect(d.focus).toEqual({ installed: false });
     expect(d.due.installed).toBe(true);
-    expect(d.due.error).toContain("Team board is offline");
+    expect(d.due.error).toContain("Board is offline");
     expect(d.runs).toEqual([]);
     expect(d.runsError).toContain("Runs are offline");
     expect(d.bots.data.items).toHaveLength(1);

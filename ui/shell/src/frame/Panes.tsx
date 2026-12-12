@@ -44,7 +44,7 @@ import { commonsOpen } from "../state/commonsStore";
 import { Commons } from "./Commons";
 import { deskHourOn } from "../state/deskHourStore";
 import { recordSeam, seamPairsNow, tabDropSeam } from "../state/seamsSession";
-import { dividerSeams, dockNames, dockSeam, seamReach } from "../state/seamDivider";
+import { dividerSeams, dockNames, dockSeam, paneNames, seamReach } from "../state/seamDivider";
 import { publishSeamLayout } from "../state/seamQuote";
 import { seamDragFrom } from "../state/seamsCrossed";
 // Living seams (labs): what the Agent changes in or reads from the app of another pane is a crossing too (listens only with the lab on).
@@ -73,6 +73,7 @@ import { frameDef } from "./frames/registry";
 import { packFrame } from "../state/themePack";
 import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
+import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
 import "./tabDrop.css";
 
@@ -188,10 +189,25 @@ export function PaneHeader({ item, onPointerDown, compact, band }: { item: ViewI
       <span class="app" title={longTip(t.app)}>{t.app}</span>
       {t.title && t.title !== t.app && <><span class="sep" aria-hidden="true">/</span><span class="ttl" title={longTip(t.title)}>{t.title}</span></>}
       {sub && <span class="sub" title={longTip(sub)}>{sub}</span>}
+      <PaneEnvTag compact={compact} />
       {word && <span style={{ fontSize: textPx(11.5), color: state?.kind === "needs" ? "var(--agent-ink)" : "var(--muted)", whiteSpace: "nowrap" }}>{word}</span>}
       {ask && <span class="ph-ask" role="img" aria-label={ask} title={ask}><span class="ph-ask-dot"><Icon name="shield" size={11} /></span>{!compact && <span class="ph-ask-t">{ask}</span>}</span>}
       {!band && <><PaneLeash item={item} /><ForkPaneNote item={item} /><span style={{ flex: 1 }} /><CablePorts app={item.appId} item={item.id} appName={t.app} /><ViewActions item={item} /></>}
     </div>
+  );
+}
+
+/** SYN-09: "· on studio-mac" and a link glyph, on every pane of a window bound to a remote environment; nothing otherwise. */
+export function PaneEnvTag({ compact }: { compact?: boolean }) {
+  const tag = paneEnvironment.value;
+  if (!tag) return null;
+  return (
+    <span class="ph-env" data-state={tag.state} data-testid="pane-environment" title={tag.title}>
+      <span class="sep" aria-hidden="true">·</span>
+      {!compact && <span class="ph-env-t">{tag.text}</span>}
+      {compact && <span class="sr-only">{tag.text}</span>}
+      <Icon name="link" size={11} />
+    </span>
   );
 }
 
@@ -737,7 +753,11 @@ export function Panes() {
   const colPos = (i: number) => (vis < 2 ? undefined : i === 0 ? "first" as const : i >= vis - 1 ? "last" as const : "mid" as const);
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
-  const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots, rendered).filter((sm) => sm.index < vis - 1) : [];
+  // A crossing between panes further apart is on every divider it went over; a dock under the first column counts as that column.
+  const seams = seamsOn ? dividerSeams(seamPairsNow.value, slots.slice(0, vis), rendered, dock && !spanAll ? dock : null).filter((sm) => sm.index < vis - 1) : [];
+  const seamNames = seams.some((sm) => sm.far)
+    ? paneNames(slots.slice(0, vis).map((p) => (p ? { id: p.id, name: itemTitle(p).app } : null)), dock && !spanAll ? { id: dock.id, name: itemTitle(dock).app } : null)
+    : {};
   // The dock's top edge counts as a seam: it borders every column side by side, or the first one only.
   const dockAbove = dock ? (spanAll ? slots.slice(0, vis) : slots.slice(0, 1)) : [];
   const dockEdge = seamsOn && dock ? dockSeam(seamPairsNow.value, dock, dockAbove, rendered) : null;
@@ -773,7 +793,7 @@ export function Panes() {
         );
       })}
       {seams.map((sm) => (
-        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} shown={rendered}
+        <SeamMark key={`seam:${sm.left}|${sm.right}`} seam={sm} leftName={nameOf(sm.index)} rightName={nameOf(sm.index + 1)} names={seamNames} shown={rendered}
           style={{ gridColumn: 2 * sm.index + 2, gridRow: spanAll ? "1" : "1 / -1" }} />
       ))}
       {reach?.dividers.map((i) => <SeamReach key={`reach:${i}`} style={{ gridColumn: 2 * i + 2, gridRow: spanAll ? "1" : "1 / -1" }} />)}

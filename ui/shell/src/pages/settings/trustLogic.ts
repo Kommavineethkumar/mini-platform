@@ -175,8 +175,8 @@ export function restoreRefusal(e: unknown): string | undefined {
 /** What a strike announces (spec 6.11): the sentence and what happens next. A harness line says when the agent ends. */
 export const struckMessage = (l: TrustLine, when?: TrustRevokeBody["when"]): string => {
   if (isConnectionLine(l)) return `Disconnected ${l.who.name}. It will ask to connect again.`;
-  // A vouch record (Stain): the send it was for has happened; striking it forgets the record.
-  if (l.source === "vouch") return `Forgot: ${l.sentence}. It was for one send, and the next one asks again.`;
+  // A vouch record (Stain): the send it was for has happened; striking it forgets the record and changes no send.
+  if (l.source === "vouch") return `Forgot: ${l.sentence}. Its one send has already gone; this changes no other send.`;
   // An ask line the earned leash widened (TRUST-HOST.md Part 6): the strike ends the widening, and the line asks every time.
   if (l.decision === "ask") return `Struck: ${l.sentence}. The widening ended, so it asks every time again.`;
   if (!isHarnessLine(l)) return `Struck: ${l.sentence}. It will ask next time.`;
@@ -476,6 +476,22 @@ export const ledgerRowId = (lineId: string): string => `tl-line-${lineId.replace
 
 /** What the ledger says when a link names a line it no longer lists. */
 export const GONE_LINE = "That yes is no longer in the ledger. It may have ended or been struck.";
+
+/**
+ * Where a link to one line shows it and what the ledger says. The view is the one the line is listed in (`viewLines`), so
+ * a yes a rewind took back to asking every time (Replay's note opens it) is found under Yeses, not Blocks. A block line
+ * opened from a refusal (Pre-mended) says it stopped it; a line a rewind shortened or struck says so with its because.
+ */
+export function linkedLine(l: TrustLine, now: number): { view: LedgerView; said: string } {
+  const view: LedgerView = isYesLine(l, now) ? "yes" : "blocks";
+  if (l.decision === "deny") return { view, said: `This is the line that stopped it: ${l.sentence}.` };
+  const because = leashOf(l)?.because;
+  if (because && /^Because you rewound/.test(because) && (wasShortened(l, now) || l.status === "revoked")) {
+    return { view, said: `Your rewind took this yes back: ${l.sentence}. ${because}` };
+  }
+  if (because && wasShortened(l, now)) return { view, said: `This yes asks every time again now: ${l.sentence}. ${because}` };
+  return { view, said: `This is the yes that allowed it: ${l.sentence}.` };
+}
 
 // ---------------------------------------------------------------- Legacy yeses (spec 6.11 "Never", step 13)
 

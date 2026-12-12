@@ -14,6 +14,8 @@ import {
   versionChanges,
   versionChangesLine,
   versionNumberAt,
+  versionDiff,
+  versionFacts,
 } from "../src/core/bot-history";
 import { K, MemoryKv, convKeys } from "../src/core/store";
 import type { Conversation } from "../src/core/types";
@@ -275,5 +277,48 @@ describe("a version's number", () => {
     await recordBotVersion(kv, "b1", bot({ updatedAt: 40 }), bot({ botRole: "Writer" }), 100);
     const list = await recordBotVersion(kv, "b1", bot({ botRole: "Writer", updatedAt: 100 }), bot({ botRole: "Researcher" }), 200, 40);
     expect(list[0]).toMatchObject({ n: 3, restoredFrom: 40 });
+  });
+});
+
+describe("what a version removed and added, in plain words (AGT-43)", () => {
+  it("gives the old text as Removed and the new as Added", () => {
+    const older = version(1, { botInstructions: "Never send mail without asking." });
+    const newer = version(2, { botInstructions: "Ask before sending." });
+    expect(versionDiff(older, newer)).toEqual([{ label: "instructions", removed: ["Never send mail without asking."], added: ["Ask before sending."] }]);
+  });
+
+  it("names only the items of a list that came and went", () => {
+    const older = version(1, { botSkills: ["notes", "mail"], botAllowedActions: ["notes.create.v1"] });
+    const newer = version(2, { botSkills: ["notes", "files"], botAllowedActions: [] });
+    expect(versionDiff(older, newer)).toEqual([
+      { label: "skills", removed: ["mail"], added: ["files"] },
+      { label: "apps it may use", removed: ["notes.create.v1"], added: [] },
+    ]);
+  });
+
+  it("says limits, access and first words in words, and a setting first set has nothing removed", () => {
+    const older = version(1, { botMode: "ask" });
+    const newer = version(2, { botMode: "read", botMaxSteps: 7, botIdentity: { greeting: "Hello", starters: ["What changed?"] } });
+    expect(versionDiff(older, newer)).toEqual([
+      { label: "first words", removed: [], added: ["Greets with “Hello”", "Suggests “What changed?”"] },
+      { label: "access", removed: ["Asks before acting"], added: ["Read only"] },
+      { label: "limits", removed: [], added: ["At most 7 steps a run"] },
+    ]);
+  });
+
+  it("a reordered list has neither, and the oldest version has no changes", () => {
+    expect(versionDiff(version(1, { botSkills: ["a", "b"] }), version(2, { botSkills: ["b", "a"] }))).toEqual([{ label: "skills", removed: [], added: [] }]);
+    expect(versionDiff(undefined, version(1))).toEqual([]);
+  });
+
+  it("lists everything a version holds, leaving out what it had nothing for", () => {
+    const facts = versionFacts(version(1, { botIdentity: { tagline: "Finds things out" } }));
+    expect(facts).toEqual([
+      ["name", ["Scout"]],
+      ["tagline", ["Finds things out"]],
+      ["role", ["Researcher"]],
+      ["instructions", ["Be brief."]],
+      ["access", ["Asks before acting"]],
+    ]);
   });
 });

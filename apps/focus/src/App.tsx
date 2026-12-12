@@ -9,7 +9,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
-type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number }; lastDigest?: Digest };
+type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. */
 export function focusTitle(state: Status | undefined): string {
@@ -17,6 +17,14 @@ export function focusTitle(state: Status | undefined): string {
   if (state?.status === "paused") return `${state.session?.title || "Focus block"} · Paused`;
   if (state?.session?.status === "completed") return "Block complete";
   return "Start a block";
+}
+
+/** The block the timer last read as cancelled, as the bar's dry run of bringing it back needs it, or null. */
+export function cancelledOf(s: Status["session"]): { title: string; endsAt: number; remainingMs?: number; cancelledAt: number } | null {
+  if (s?.status !== "cancelled" || !s.endsAt || !s.completedAt) return null;
+  const endsAt = Date.parse(s.endsAt), cancelledAt = Date.parse(s.completedAt);
+  if (!Number.isFinite(endsAt) || !Number.isFinite(cancelledAt)) return null;
+  return { title: s.title, endsAt, cancelledAt, ...(typeof s.remainingMs === "number" ? { remainingMs: s.remainingMs } : {}) };
 }
 
 /** `m:ss` with tabular minutes; hours fold into minutes so a 90-minute block reads 90:00. */
@@ -112,6 +120,9 @@ export function App() {
   const invalidate = useRef<() => void>(() => {});
   const alive = useRef(true);
   const generation = useRef(0);
+  const statusRevision = useRef(0);
+  const confirmedStatus = useRef<Status>();
+  const [checkingStatus, setCheckingStatus] = useState(true);
   const startInFlight = useRef<number>();
   const [startingAt, setStartingAt] = useState<number>();
   const starting = startingAt === generation.current;
@@ -128,11 +139,16 @@ export function App() {
   }
   async function refresh() {
     const version = generation.current;
+    const review = statusRevision.current;
     try {
       if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
       const at = workspace.current;
       const s = await mini.call<Status>("focus.session.status.v1", {});
       if (!alive.current || version !== generation.current || at !== workspace.current || at !== mini.context?.workspace) return;
+      if (review === statusRevision.current) {
+        confirmedStatus.current = s;
+        setCheckingStatus(false);
+      }
       const received = Date.now();
       setDeadline(s.status === "active" && s.remainingSeconds > 0 ? received + s.remainingSeconds * 1000 : undefined);
       setSyncedAt(received);
@@ -199,13 +215,14 @@ export function App() {
   }
   async function act(name: string, input: object = {}) {
     const version = generation.current;
+    const at = workspace.current;
     try {
-      if (workspace.current !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
-      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: workspace.current });
+      if (at !== mini.context?.workspace) throw new Error(WORKSPACE_CHANGED);
+      await mini.call(`focus.session.${name}.v1`, { ...input, expectedWorkspace: at });
+      if (!alive.current || version !== generation.current || at !== mini.context?.workspace) return;
       // Recipes by doing (labs): the person started a block from this screen, so a recipe being recorded may keep it as a step,
       // with the same input the action takes (never the workspace guard). The shell keeps it only while recording; it runs nothing.
       if (name === "start") mini.actions?.did?.("focus.session.start.v1", { ...input });
-      if (!alive.current || version !== generation.current) return;
       setError("");
       if (name === "start") setCelebration("");
       setAnnouncement(name === "start" ? "Focus block started." : `Focus block ${name === "complete" ? "complete" : name === "pause" ? "paused" : name === "resume" ? "resumed" : "cancelled"}.`);
@@ -226,7 +243,12 @@ export function App() {
     alive.current = true;
     let running = false, needStatus = false, needPresets = false, needDigests = false;
     const request = (opts: { status?: boolean; presets?: boolean; digests?: boolean } = { status: true, presets: true, digests: true }) => {
-      if (opts.status) needStatus = true;
+      if (opts.status) {
+        needStatus = true;
+        ++statusRevision.current;
+        confirmedStatus.current = undefined;
+        setCheckingStatus(true);
+      }
       if (opts.presets) needPresets = true;
       if (opts.digests) needDigests = true;
       if (running) return;
@@ -323,6 +345,7 @@ export function App() {
   const completedGeneration = generation.current;
   const closeOutHour = () => {
     if (!linkedHourId || !alive.current || generation.current !== completedGeneration ||
+        state !== confirmedStatus.current || startInFlight.current === completedGeneration ||
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     mini.ui.openView({ app: "dev.mini.capital", view: "main", params: { closeHourId: linkedHourId } });
   };
@@ -339,6 +362,7 @@ export function App() {
       todayCount: today,
       presets,
       workspace: workspace.current,
+      cancelled: cancelledOf(state?.session),
       now,
       timeOf: timeOfDay,
     };
@@ -398,7 +422,7 @@ export function App() {
         </div>}
       </details>
       {completed && <p class="done" role="status">{celebration || state?.lastDigest?.summary || "Block complete."} Take a breath.</p>}
-      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour}><Icon name="chart" size={13} />Close out hour in Capital</button>}
+      {linkedHourId && <button type="button" class="sec-btn" onClick={closeOutHour} disabled={checkingStatus || starting}><Icon name="chart" size={13} />Close out hour in Capital</button>}
     </section>}
     <p class="stats" data-mini-region="stats" data-mini-region-label="Stats">
       <span class="stat"><b>{today}</b> {today === 1 ? "block" : "blocks"} completed today</span>

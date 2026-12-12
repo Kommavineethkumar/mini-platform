@@ -11,6 +11,7 @@ import { App } from "./ui/App";
 import { watchSuggestions, wireSuggestions } from "./ui/Suggested";
 import { watchCopyCall } from "./ui/copyCall";
 import { wirePastedTile } from "./ui/pastedTile";
+import { watchPointParts } from "./pointParts";
 import "./styles.css";
 
 // The bridge listener must exist before `mini.ready()` sends `hello`, so it also sees `init` (the token).
@@ -25,6 +26,8 @@ mini.ready().then(async () => {
   store.writer = writer;
   bridge.onDashWrite((v) => writer.fromShell(v));
   render(<App store={store} writer={writer} />, root);
+  // Change it by pointing: the Needs you widget is the part its one setting shapes (pointParts.ts). Only shows and opens.
+  watchPointParts();
   wireAudience();
   wireSuggestions(bridge); // AK10: the Suggested shelf
   // Copy as call (labs.copycall): the shell says whether the lab is on and calls are shown; the tiles tell their line, never run it.

@@ -3,7 +3,7 @@
 // address it came from), a PDF can be opened in Reader with the existing `open.file` intent, and the location can be copied:
 // every drag has buttons beside it. Nothing is opened or run on its own. The strip sits in the pane's flow under the page, so
 // it never covers a native page. With the Labs switch off it draws nothing.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, IconButton } from "@mini/kit";
 import { canOpenInReader, type Download } from "../core/downloads";
 import { SETTLE_MS, cardLine, dragPayload, kindOf } from "../core/landing";
@@ -51,6 +51,13 @@ export function DownloadLanding() {
 
 function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
   const payload = dragPayload(d);
+  const live = useRef(false);
+  useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  const currentCard = () => {
+    if (!live.current || !downloadsLandOn.peek()) return false;
+    const isLanded = landed.peek().some(row => row.id === d.id);
+    return fresh ? isLanded : !isLanded && shelfOpen.peek() && shelf.peek().some(row => row.id === d.id);
+  };
   const readable = canOpenInReader(d);
   const opening = openingDownloads.value.includes(d.id);
   return (
@@ -58,28 +65,32 @@ function LandCard({ d, fresh }: { d: Download; fresh?: boolean }) {
       title={payload ? `Drag ${d.name} into another pane or app` : d.name}
       onDragStart={(e) => {
         const dt = e.dataTransfer;
-        const current = reviewedDownload(d);
+        const current = currentCard() ? reviewedDownload(d) : undefined;
         const transfer = current && dragPayload(current);
         if (!transfer || !dt) { e.preventDefault(); return; }
         dt.effectAllowed = "copy";
         for (const [type, value] of Object.entries(transfer)) dt.setData(type, value);
       }}
-      onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && effect && effect !== "none") settle(d.id); }}>
+      onDragEnd={(e) => { const effect = e.dataTransfer?.dropEffect; if (fresh && currentCard() && effect && effect !== "none") settle(d.id); }}>
       <span class="dll-kind" aria-hidden="true">{kindOf(d.name)}</span>
       <div class="dll-main">
         <div class="dll-name">{d.name}</div>
         <div class="dll-sub">{fresh ? <><Icon name="check" size={11} /> Landed · </> : null}{cardLine(d)}</div>
       </div>
       <div class="dll-acts">
-        {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => void openDownloadInReader(d)}>{opening ? "Opening…" : "Open"}</Button>}
+        {readable && <Button size="sm" kind="ghost" label={opening ? `Opening ${d.name} in Reader` : `Open ${d.name} in Reader`} disabled={opening} onClick={() => { if (currentCard()) void openDownloadInReader(d); }}>{opening ? "Opening…" : "Open"}</Button>}
         {d.path && <IconButton icon="copy" size={13} label={`Copy the location of ${d.name}`} onClick={async () => {
-          const path = reviewedDownload(d)?.path;
+          const path = currentCard() ? reviewedDownload(d)?.path : undefined;
           if (!path) return;
-          if (await copyText(path)) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location");
+          const current = () => currentCard() && reviewedDownload(d)?.path === path;
+          const copied = await copyText(path, current);
+          if (current()) {
+            if (copied) mini.ui.toast("Location copied"); else mini.ui.toastError("Couldn't copy the location");
+          }
         }} />}
         {fresh
-          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => settle(d.id)} />
-          : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => takeOffShelf(d.id)} />}
+          ? <IconButton icon="down" size={13} label={`Put ${d.name} on the shelf`} onClick={() => { if (currentCard()) settle(d.id); }} />
+          : <IconButton icon="x" size={13} label={`Take ${d.name} off the shelf`} onClick={() => { if (currentCard()) takeOffShelf(d.id); }} />}
       </div>
     </div>
   );

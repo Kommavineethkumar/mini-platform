@@ -165,3 +165,9 @@ export const labLibBlocked = signal(false);
 export const labAddonPerf = signal(false);
 /** Engine per site, in Settings (labs.enginesites): Settings › Browser engine lists the Browser's per-site engine rules with Remove, reading the Browser's own storage with a Browser token (pages/settings/engineSites.ts). */
 export const labEngineSites = signal(false);
+/** Closed tabs in the sidebar (labs.closedtabs, flows TAB-33 and TAB-11): the shell lists today's closed tabs and tells Browser frames to publish them (frame/closedTabsBrowser.ts). Off: neither. */
+export const labClosedTabs = signal(false);
+/** Roll back a new version (labs.librollback, flow LIB-10): an app on probation shows Roll back in the Library (pages/library/ProbationNotes.tsx). Off: the note only. */
+export const labLibRollBack = signal(false);
+/** Typed fields in app settings (labs.typedfields, flow SET-34): an app setting of type json is edited as JSON with its parse error, and a number with min and max shows its range ("2 to 60") and is checked against it (pages/library/AppSettings.tsx). Off: those fields are plain text. */
+export const labTypedFields = signal(false);

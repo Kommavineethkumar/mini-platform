@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "6e504b8bdb42fdfafddbac25125d4404e8a7e166f4d3418706d0ed16bcd8da56",
-    "size": 1169605,
+    "sha256": "ace3408ae28a84c5c97db54591c5ec588b287b01257eb916f958770e4e964128",
+    "size": 1239654,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -735,6 +735,37 @@
                 "minimum": 0,
                 "maximum": 8,
                 "description": "How many bot-to-bot handoffs led to this run."
+              },
+              "attachments": {
+                "type": "array",
+                "maxItems": 6,
+                "description": "Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "A label for the model (its last path segment, 60 characters). Never read as a path."
+                    },
+                    "mimeType": {
+                      "type": "string"
+                    },
+                    "data": {
+                      "type": "string",
+                      "description": "The file's bytes as plain base64 (no data: prefix)."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "mimeType",
+                    "data"
+                  ]
+                }
+              },
+              "runId": {
+                "type": "string",
+                "pattern": "^run_[a-z0-9]{12,60}$",
+                "description": "The id this run gets, so the caller can follow it with agent.run.get.v1 before it ends. Only the owner's own caller may pass one. Refused with conflict when a run has it already."
               }
             },
             "required": [
@@ -763,6 +794,37 @@
               },
               "steps": {
                 "type": "integer"
+              },
+              "files": {
+                "type": "array",
+                "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "description": "Guessed from the name."
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes the writing action reported, when it did."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "The run made it; false when it replaced a file that was there."
+                    }
+                  }
+                }
+              },
+              "filesOmitted": {
+                "type": "integer",
+                "description": "How many more files it wrote than files lists."
               }
             }
           },
@@ -885,6 +947,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+          },
           "handler": "worker"
         },
         {
@@ -931,6 +997,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+          },
           "handler": "worker"
         },
         {
@@ -1119,7 +1189,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 64,
-                "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to."
+                "description": "personal, personal_stop: the claim (Board's driver) the run belongs to."
               },
               "taskId": {
                 "type": "string",
@@ -2510,6 +2580,10 @@
             ]
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+          },
           "handler": "worker"
         },
         {
@@ -2577,12 +2651,16 @@
             ]
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+          },
           "handler": "worker"
         },
         {
           "id": "agent.run.get.v1",
           "title": "Get one agent run",
-          "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+          "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
           "input": {
             "type": "object",
             "properties": {
@@ -2660,6 +2738,37 @@
                     "type": "boolean"
                   }
                 }
+              },
+              "files": {
+                "type": "array",
+                "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Only once the run has finished; absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "mimeType": {
+                      "type": "string",
+                      "description": "Guessed from the name."
+                    },
+                    "size": {
+                      "type": "integer",
+                      "description": "Bytes the writing action reported, when it did."
+                    },
+                    "created": {
+                      "type": "boolean",
+                      "description": "The run made it; false when it replaced a file that was there."
+                    }
+                  }
+                }
+              },
+              "filesOmitted": {
+                "type": "integer",
+                "description": "How many more files it wrote than files lists."
               }
             }
           },
@@ -3460,6 +3569,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+          },
           "handler": "ui"
         }
       ],
@@ -3789,6 +3902,10 @@
         {
           "id": "storage.kv",
           "reason": "Keep conversations, runs and recipes."
+        },
+        {
+          "id": "skills.write",
+          "reason": "Save a task you repeat as a skill, after you review it."
         },
         {
           "id": "storage.docs",
@@ -4135,6 +4252,13 @@
           "default": true
         },
         {
+          "key": "suggestSkills",
+          "type": "boolean",
+          "title": "Suggest skills for repeated tasks",
+          "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
+          "default": true
+        },
+        {
           "key": "memoryPersonWide",
           "type": "boolean",
           "title": "Preferences follow me",
@@ -4344,8 +4468,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "685ff081e65c4abe85149a76a7c1d54b4617d9c593e9897dd15e189ce39ed8c8",
-    "size": 467305,
+    "sha256": "5eb348e9b518692fc690f8ce5f9114e204e42d738b69dee5fd8259f359ae5372",
+    "size": 499234,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -6736,6 +6860,18 @@
           "default": true
         },
         {
+          "key": "pdfLinks",
+          "type": "enum",
+          "title": "PDF links",
+          "description": "When a link downloads a PDF: open it in Reader, offer to, or only keep the download. Private and agent tabs only keep it.",
+          "options": [
+            "reader",
+            "ask",
+            "keep"
+          ],
+          "default": "reader"
+        },
+        {
           "key": "labsHands",
           "type": "boolean",
           "title": "Labs: Visible hands",
@@ -6818,6 +6954,13 @@
           "title": "Labs: Point it out to the Agent",
           "description": "Pick a part of a page and write what you want changed. The Agent gets your note with that part's HTML, styles, nearby text and a picture of it, as a draft you can read before sending. You can add up to five parts. Private tabs are never read, and what you typed into the page is left out. Off by default; also in Settings › Labs.",
           "default": false
+        },
+        {
+          "key": "labsFrameRefused",
+          "type": "boolean",
+          "title": "Labs: This site does not allow embedding",
+          "description": "When the Browser shows pages in a frame (Mini opened in a web browser, or preview mode), a site that refuses to be embedded shows a note with Open in a new tab instead of a blank page. Some browsers hide a refusal, so the note can't always appear. Off by default; also in Settings › Labs.",
+          "default": false
         }
       ],
       "roles": [
@@ -6829,8 +6972,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "51c752dfdf4bdc0072709479a5813b2486c9cb4bdd50ec3f0114531d61f96107",
-    "size": 305115,
+    "sha256": "638d28c301f9333f69f1d8c628577db985c59d03383d6748f2410c6132d0a234",
+    "size": 309012,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7132,8 +7275,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "0dd6078da41b26b4cac2e0a4453c74e78673790ddecdb4d1b40eff89b1ed2f68",
-    "size": 283430,
+    "sha256": "e0a24fc3d834c146b7f8551b9be00167a69a84dc674ec236f50882f5ff198bc4",
+    "size": 287634,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -7328,8 +7471,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "136e5a67b7f89c3cfe59008eef321b2a30c774168c5ae660ec2dcd868dfdc6f6",
-    "size": 129091,
+    "sha256": "8b6ec0706ec0250a9c6e5985efd3b5e86e4687b0a64143e2d0d43283cde66b62",
+    "size": 129621,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -7944,8 +8087,8 @@
         },
         {
           "id": "capital.promote.teamboard.v1",
-          "title": "Share to Team board",
-          "description": "Create a Team board task using only the explicitly supplied title, notes and assignee.",
+          "title": "Share to Board",
+          "description": "Create a Board task using only the explicitly supplied title, notes and assignee.",
           "input": {
             "type": "object",
             "properties": {
@@ -8052,8 +8195,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "51f4827aea0ac7f34ccba9cf5b447f15b60d4cc6eada7ddc7f689c9900a4c0bf",
-    "size": 142169,
+    "sha256": "7cf922205c700b0bcac5a5510f54bdcf0910af8588f56e96e011515edd172844",
+    "size": 142747,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -8428,8 +8571,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "b5803a2b87c615348b53e4fd162a2b8c4d8046eff8e45d4bd4d0f18f467fdebb",
-    "size": 143854,
+    "sha256": "f910ef5191abdb97ce0ed28da9f592f132977eedde6c15310e878923c087c05e",
+    "size": 144430,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -8482,8 +8625,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "267a9a75b78fdc25b5e2716a0edf65888af729a4308309200d1c3151a203facc",
-    "size": 225157,
+    "sha256": "7ca8597236f64c52ff57af0a30f1bfd4c0f34280059733b7cf674ec6c96dc011",
+    "size": 228050,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -8864,8 +9007,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "6e46dfcd0c769b636ab7ce79183a02b989f52dc0a6edc603e7b4a69802967bb8",
-    "size": 425739,
+    "sha256": "34478efcc05896e2db77b98925383648b8e29cd60657d334695e43c30956bf82",
+    "size": 434121,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -8915,7 +9058,7 @@
               },
               "review": {
                 "type": "object",
-                "description": "A proposed change to show read-only (nothing is applied). Refused for another workspace or project; the same id twice shows once.",
+                "description": "A proposed change to show read-only (nothing is applied), or with kind rewind what an Agent Replay rewind would do to the file. Refused for another workspace or project; the same id twice shows once.",
                 "properties": {
                   "id": {
                     "type": "string"
@@ -8945,6 +9088,17 @@
                   },
                   "workspace": {
                     "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "rewind"
+                    ],
+                    "description": "rewind: what a Replay rewind in Agent would do to the file, not a change waiting for approval"
+                  },
+                  "where": {
+                    "type": "string",
+                    "description": "For a rewind, the point it goes back to (after turn 2)"
                   }
                 },
                 "required": [
@@ -8979,6 +9133,10 @@
             "required": [
               "opened"
             ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Shows {path} in the Editor, in its own tab"
           },
           "sideEffect": "none",
           "handler": "ui"
@@ -9067,6 +9225,10 @@
               "path",
               "bytes"
             ]
+          },
+          "preview": {
+            "kind": "text",
+            "template": "Writes {path} straight to disk; no checkpoint is kept first"
           },
           "sideEffect": "local",
           "handler": "worker"
@@ -9300,8 +9462,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "a5ca3ffa6c9f3430ba6cd33ae645cc273eee834b35c21428bcef28dbef7a9376",
-    "size": 116691,
+    "sha256": "0858eee11d74b795e1b0d4a637deb625d0f35bcf41f66a001182bcafc5180687",
+    "size": 117164,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -9393,8 +9555,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "d2e99691df5b3d339e1db973ba0ccc66c714e8a9b79b35db2336c52a7f5a17ea",
-    "size": 151025,
+    "sha256": "7c5d19c8f6c7066e7d2f39978cfa7bf6a8e7485fc5358d65803174d298662555",
+    "size": 155837,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -9962,8 +10124,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "93409d4cf46e70c0b811bcb155fdf7f0ba2f0941a2c6e20c3653574d1e875a45",
-    "size": 120241,
+    "sha256": "93dd75d3bba1317ce049e5718d3e1051dcc93ad7441f04aa87790148c7977571",
+    "size": 123359,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -10055,6 +10217,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Starts a private focus block, 25 minutes unless you give the minutes; refused while one is running"
+          },
           "handler": "worker"
         },
         {
@@ -10093,6 +10259,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Pauses the running focus block; its time left waits until you resume"
+          },
           "handler": "worker"
         },
         {
@@ -10112,6 +10282,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Lets the paused focus block go on from where it stopped"
+          },
           "handler": "worker"
         },
         {
@@ -10131,6 +10305,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Ends the focus block now and keeps the minutes focused in your recent focus"
+          },
           "handler": "worker"
         },
         {
@@ -10150,6 +10328,10 @@
             "properties": {}
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Ends the focus block now and records none of it"
+          },
           "handler": "worker"
         },
         {
@@ -10357,8 +10539,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "979057d79724ba8422dd677a307c7d13ac358c44f8f61af4cc7373192ccfd7d3",
-    "size": 135736,
+    "sha256": "1ec695dff530675969fc03089ea1a3cbb5c9e9e01ad37e9956fcb30d3564c63d",
+    "size": 136680,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -10442,8 +10624,8 @@
   {
     "packageId": "dev.mini.moldable",
     "version": "0.2.0",
-    "sha256": "3f92571f0c543ae2cf95f7b143eedbd9774da7ce42897264d3c67c120e57978a",
-    "size": 221330,
+    "sha256": "3359380ee67863127f926cee6e156ab2a249b7044b396051d8f30b9f417c8874",
+    "size": 221887,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
@@ -10907,8 +11089,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.4.0",
-    "sha256": "97c0882533443cb0d76a8cb659a3938f14fba0e081c062d2c1584994bf70801b",
-    "size": 223575,
+    "sha256": "7524a3a24adc662b26cf7adfa32970a8854016c88b9efbf45a8ccabeeec3fe72",
+    "size": 229422,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -10970,7 +11152,11 @@
               },
               "kinFrom": {
                 "type": "string",
-                "description": "Kin: the sending app's own sidebar entry the capture came from, such as a Browser tab, kept as a cites link only when another app sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+                "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+              },
+              "kinPage": {
+                "type": "string",
+                "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
               }
             },
             "required": [
@@ -11108,6 +11294,11 @@
               "expectedWorkspace": {
                 "type": "string",
                 "description": "Reject the write if the active workspace has changed"
+              },
+              "expectedUpdatedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Leave the note alone if it changed after this time (a guarded write)"
               }
             },
             "required": [
@@ -11610,14 +11801,15 @@
             "url": "$.url",
             "sourceTitle": "$.sourceTitle",
             "app": "$.app",
-            "kinFrom": "$.kinFrom"
+            "kinFrom": "$.kinFrom",
+            "kinPage": "$.kinPage"
           }
         }
       ],
       "capabilities": [
         {
           "id": "shell.views",
-          "reason": "Hand action items to the Agent and open Team board"
+          "reason": "Hand action items to the Agent and open Board"
         },
         {
           "id": "storage.kv",
@@ -11670,8 +11862,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "953148ae3ba01e1c8ac423cfbcde8c88304d070072ca381a96d902add757a441",
-    "size": 535802,
+    "sha256": "4b689534e21465f10719a1f649e290fb129d022f7f1cd92f694e8d76a1340e29",
+    "size": 542880,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -12031,8 +12223,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "74661e79eca6d77ba3aa77727e4c88ab55dc54f4c19bf6874c2ef9611395b54c",
-    "size": 715904,
+    "sha256": "94854f5a425d7fbbc55c2d916d170511252e400267381ac457201b083e0db79b",
+    "size": 720773,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
@@ -12139,6 +12331,10 @@
             "type": "object"
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Removes {path} and its place from your recent PDFs; the file itself is never touched"
+          },
           "handler": "worker"
         },
         {
@@ -12226,6 +12422,10 @@
             "type": "object"
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Saves reading preferences for every PDF; a Reader already open keeps its look until it opens again"
+          },
           "handler": "worker"
         },
         {
@@ -12266,6 +12466,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Opens {path} in the Reader at page {page}, or where you left off; the PDF open now is put away with its place kept"
+          },
           "handler": "ui"
         },
         {
@@ -12361,6 +12565,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Searches the open PDF for {query}, ignoring case and accents, and lists the matches without moving"
+          },
           "handler": "ui"
         },
         {
@@ -12433,6 +12641,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Scrolls the open PDF to page {page}, or to the passage {blockId}; a page past the end stops at the last one"
+          },
           "handler": "ui"
         },
         {
@@ -12472,6 +12684,10 @@
             "type": "object"
           },
           "sideEffect": "none",
+          "preview": {
+            "kind": "text",
+            "template": "Switches between the pages and the text-only reading view, and keeps that view for every PDF"
+          },
           "handler": "ui"
         }
       ],
@@ -12596,8 +12812,8 @@
   {
     "packageId": "dev.mini.recipes",
     "version": "1.3.2",
-    "sha256": "f360540d43403a8dfd42a5e8f98b1bae419ce662fb794b5896c522dce0d13ea6",
-    "size": 170752,
+    "sha256": "e83a6e59a05adc2a980d814b5019cd269154811ba45dbd0e4891219602686012",
+    "size": 178064,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
@@ -12607,7 +12823,7 @@
         "id": "mini",
         "name": "Mini"
       },
-      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Team board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
+      "description": "Reusable tasks for Notes, Browser, Terminal, Editor and the Board. Run one with a few inputs, or make it a routine that runs on a schedule while Mini is open.",
       "icon": "icon.svg",
       "category": "agent",
       "entry": {
@@ -12732,6 +12948,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the recipe {id} now: its steps in order, skipping any that ask first, then returns its prompt for the agent"
+          },
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -13089,6 +13309,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Pauses the routine {id}: it stops running on its schedule until resumed"
+          },
           "handler": "worker"
         },
         {
@@ -13115,6 +13339,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Turns the routine {id} back on and clears its count of failed runs"
+          },
           "handler": "worker"
         },
         {
@@ -13175,6 +13403,10 @@
             }
           },
           "sideEffect": "local",
+          "preview": {
+            "kind": "text",
+            "template": "Runs the routine {id} once now with its saved inputs, even if paused; skipped if it is already running"
+          },
           "handler": "worker",
           "timeoutMs": 600000
         },
@@ -13371,8 +13603,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "6b0176cf6ce47c332515b37c731ef142335c0d6aeaccc24070e63cb4cf43e1ea",
-    "size": 181356,
+    "sha256": "7bde0b9f1d77831dd2535897914a1cd33a0dbfdfe6f17fef26b77b7b86051305",
+    "size": 182314,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -13702,8 +13934,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "45a69776f4e1a3ccbdf3ef18cdc7f6d65baf99f28419ee77b927d5f844a11115",
-    "size": 155262,
+    "sha256": "730a03b36100f435d5c12ebfc60f2c9f1b56bb1081f87bb9fb06d21133dfe253",
+    "size": 156902,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -13739,7 +13971,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Read due dates from the Team board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
+          "reason": "Read due dates from the Board, sessions from Focus and hour plans from Capital to show them on the calendar, and check that Creative is installed before opening a live session"
         },
         {
           "id": "shell.views",
@@ -13852,8 +14084,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "a1dd5766a7852fe3a2ce5f854df057be57341555a0ed46ac0e54402a2f48bc5b",
-    "size": 181135,
+    "sha256": "9c16d75b726ce4a98d56d84a7a4a0a937f35800ff125c7ff1a0b3b28243c823e",
+    "size": 181614,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -14223,12 +14455,12 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "3a3e29c4d86d445e136e93c716e86261f838be442daf645068265124e431b020",
-    "size": 254693,
+    "sha256": "3487688b31faff892e86e22d60247f8c088003772bbcdcb3b864f9fb5171f0a3",
+    "size": 268385,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
-      "name": "Team board",
+      "name": "Board",
       "version": "1.1.1",
       "publisher": {
         "id": "mini",
@@ -14244,7 +14476,7 @@
       "views": [
         {
           "id": "main",
-          "title": "Team board",
+          "title": "Board",
           "slots": [
             "full-page",
             "pane"
@@ -14262,6 +14494,15 @@
         {
           "id": "portfolio",
           "title": "Portfolio",
+          "slots": [
+            "full-page",
+            "pane"
+          ],
+          "default": "full-page"
+        },
+        {
+          "id": "inbox",
+          "title": "Inbox",
           "slots": [
             "full-page",
             "pane"
@@ -14635,7 +14876,7 @@
         {
           "id": "teamboard.task.delete.v1",
           "title": "Delete a personal board task",
-          "description": "Deletes a task from your personal board (the board Team board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Team board view instead.",
+          "description": "Deletes a task from your personal board (the one Board keeps on this device in a local workspace), with its comments. Tasks on an organisation's shared board are deleted from the Board view instead.",
           "input": {
             "type": "object",
             "properties": {
@@ -14957,6 +15198,10 @@
         {
           "id": "shell.views",
           "reason": "Hand a task card to the Agent to work on"
+        },
+        {
+          "id": "collab.messages",
+          "reason": "Read and send your channels, direct messages and mail in the Inbox"
         }
       ],
       "roles": [
@@ -14969,8 +15214,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "43c9e68cff932737fa73789841ebc3683a2d00f9fce55d0b570be7558b5d6488",
-    "size": 341924,
+    "sha256": "22cd55a82c72fae9c98741c936f228212d402b2c0391eba4c269c92babd5ceec",
+    "size": 344066,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -15789,8 +16034,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "141d9b817cf2bbe92c84704d9105cd8a40a1063000a1930b33bda89f929b1287",
-    "size": 125211,
+    "sha256": "d10f8ea319b7ceb2a230401d1255c616f10f225cbb5fe00cd99e6a2aa7591f26",
+    "size": 125738,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -15902,8 +16147,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "e114cbde129a0ae607b804aaed9eb4805211acf6192bb0eeb40ad8c9a757b7c8",
-    "size": 163440,
+    "sha256": "3a299862d77270f39428074ccd1619c7411939f5dd5513c4903f02f9666713e0",
+    "size": 167799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
@@ -16198,6 +16443,24 @@
           "title": "Say what it is doing",
           "description": "A short line such as \"On it.\" while the agent works. Needs spoken replies.",
           "default": true
+        },
+        {
+          "key": "narration",
+          "type": "enum",
+          "title": "How much to say",
+          "description": "line: one short line when your words go to the Agent. steps: that, and a short line for each step the Agent takes (needs the Labs switch Narrate each step).",
+          "options": [
+            "line",
+            "steps"
+          ],
+          "default": "line"
+        },
+        {
+          "key": "labsNarrateSteps",
+          "type": "boolean",
+          "title": "Labs: Narrate each step",
+          "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+          "default": false
         },
         {
           "key": "noiseGate",

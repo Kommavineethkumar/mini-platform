@@ -58,19 +58,31 @@ function caption(run: EditorDryRun): string {
 
 const noCheckpoint = " The Editor writes it straight to disk and keeps no checkpoint first.";
 
+/** Whether Undo in the bar could take the write back (CONTRACT "Undo from the bar"; undo.ts). */
+function undoWords(undo: Extract<EditorDryRun, { kind: "write" }>["undo"]): string {
+  switch (undo) {
+    case "yes": return " For 10 minutes, Undo in the bar can put it back as it is now, if nothing else changes it first.";
+    case "large": return " It is too large for Undo in the bar to put back.";
+    case "maybe": return " If the file is there as plain text under 256 KB, Undo in the bar can put it back for 10 minutes.";
+    case "new": return " Undo in the bar can't take a new file away.";
+    default: return "";
+  }
+}
+
 function detail(run: EditorDryRun): string {
   switch (run.kind) {
     case "write": {
       const unsaved = run.dirty ? " Your unsaved edits in its tab stay there, and the Editor will say the file changed on disk so you can compare." : run.open ? " Its open tab would show the new text." : "";
+      const undo = undoWords(run.undo);
       switch (run.state) {
         case "same": return `Nothing in it would change.${unsaved}`;
-        case "change": return `${run.change ? `${changeWords(run.change)}, compared with the file as last saved here.` : ""}${noCheckpoint}${unsaved}`;
-        case "large": return `It is too long to compare here.${noCheckpoint}${unsaved}`;
-        case "new": return `It would hold ${count(run.lines, "line", "lines")}.`;
-        case "newdirs": return `It would hold ${count(run.lines, "line", "lines")}, and the folders it needs would be made.`;
+        case "change": return `${run.change ? `${changeWords(run.change)}, compared with the file as last saved here.` : ""}${noCheckpoint}${undo}${unsaved}`;
+        case "large": return `It is too long to compare here.${noCheckpoint}${undo}${unsaved}`;
+        case "new": return `It would hold ${count(run.lines, "line", "lines")}.${undo}`;
+        case "newdirs": return `It would hold ${count(run.lines, "line", "lines")}, and the folders it needs would be made.${undo}`;
         case "nofolder": return "Its folder isn't in the file tree. Nothing would be written unless the write may make folders.";
-        case "unseen": return `That folder isn't open in the file tree, so the Editor can't tell whether the file is there. It would hold ${count(run.lines, "line", "lines")}.${noCheckpoint}`;
-        default: return `It isn't open here, so the Editor can't show what changes. It would hold ${count(run.lines, "line", "lines")}.${noCheckpoint}`;
+        case "unseen": return `That folder isn't open in the file tree, so the Editor can't tell whether the file is there. It would hold ${count(run.lines, "line", "lines")}.${noCheckpoint}${undo}`;
+        default: return `It isn't open here, so the Editor can't show what changes. It would hold ${count(run.lines, "line", "lines")}.${noCheckpoint}${undo}`;
       }
     }
     case "open": {

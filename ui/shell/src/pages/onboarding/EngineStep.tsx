@@ -1,6 +1,7 @@
 // First-run step "How should Mini browse?": Built-in (recommended), WebKit where offered, Chromium for developers.
 import type { ComponentChildren } from "preact";
 import { Icon, Pill, Tile, textPx } from "@mini/kit";
+import { LeadTile } from "../../frame/LeadTile";
 import type { EngineCard } from "../settings/engineLogic";
 
 /** One selectable engine. An unavailable one stays visible but greyed out, with the reason under it. */
@@ -10,7 +11,7 @@ export function EngineChoice({ card, selected, onPick }: { card: EngineCard; sel
   return (
     <button type="button" role="radio" class="onb-engine" aria-checked={selected} aria-disabled={card.disabled} data-engine={e.id} data-disabled={card.disabled ? "1" : undefined}
       onClick={() => { if (!card.disabled) onPick(); }}>
-      <Tile icon={icon} size={34} radius={10} />
+      <LeadTile><Tile icon={icon} size={34} radius={10} /></LeadTile>
       <span class="onb-engine-tx">
         <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
           <span style={{ fontSize: textPx(13.5), fontWeight: "var(--fw-semibold)" }}>{card.title}</span>

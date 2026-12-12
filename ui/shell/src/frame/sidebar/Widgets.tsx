@@ -13,7 +13,7 @@ import {
 } from "../../state/widgets";
 import { SIDEBAR_WIDGETS_MAX, type GalleryWidget } from "../../state/widgetsModel";
 import { recordWidgetUse } from "../../state/usage";
-import { buttonAllowed, instanceKey, statusLine, type SidebarWidget } from "../../state/widgetsModel";
+import { buttonAllowed, instanceKey, pausedByAppOff, statusLine, type SidebarWidget } from "../../state/widgetsModel";
 import { RedactedView, WidgetView } from "../WidgetView";
 
 const HOLDER = "sidebar";
@@ -57,7 +57,8 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
   const line = statusLine(st, widgetNow.value, app?.manifest.name);
   const drawn = f?.level === "glance" ? f.glance : null;
   const data = f?.level === "full" && st?.status !== "off" ? f.data as unknown as WidgetData | undefined : undefined;
-  const subtitle = data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
+  const paused = pausedByAppOff(st);
+  const subtitle = paused ? "Paused" : data?.subtitle ?? (data?.kind === "metric" && data.value != null ? `${data.value}${data.unit ? ` ${data.unit}` : ""}${data.caption ? ` · ${data.caption}` : ""}` : undefined) ?? drawn?.text ?? (f?.level === "hidden" || f?.level === "redacted" ? "Hidden for privacy" : undefined);
   const size = w.size ?? "s";
   const click = () => {
     if (def?.detail) openWidgetTarget({ app: w.app, view: def.detail.view, params: def.detail.params });
@@ -84,7 +85,9 @@ function Card({ w, index, count }: { w: SidebarWidget; index: number; count: num
         <button type="button" class="sw-more" aria-haspopup="menu" aria-expanded={!!menu} aria-label={`${title} options`} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - 200), y: r.bottom + 4 }); }}><Icon name="more" size={14} /></button>
       </header>
       {expanded && <div class="sw-body" aria-live="off">
-        {st?.status === "off" || !st ? (
+        {paused ? (
+          <div class="wv wv-empty" data-widget-paused>{title} is paused while {app?.manifest.name ?? "its app"} is off.</div>
+        ) : st?.status === "off" || !st ? (
           <div class="wv wv-empty">{st ? "" : "Loading"}</div>
         ) : f?.level === "hidden" ? (
           <div class="wv wv-empty">Hidden while Mini is locked or presenting.</div>

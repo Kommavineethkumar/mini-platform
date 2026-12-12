@@ -16,7 +16,7 @@ import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
 import { boxOf } from "./shellRegions";
-import { changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
+import { appPartFrom, changePartSetting, closePart, leavePointing, openAppSettings, openPart, openSetting, openedFrom, partName, partOf, pointPhase, pointTarget, pointTargets, pointUndo, stopPointing, targetAt, undoPointChange } from "./point";
 import { appControlKind, appPartValues, changeAppPartSetting, controlValue, forgetAppPartValues, heldReason, heldWords, loadAppPartValues, type AppControlKind } from "./pointAppControls";
 import { labPointLive } from "../../state/labSignals";
 import { APP_SECTION_LABELS, appNameOf, appSettingsOf, askFrameLists, clearFramePart, frameListsSeen, settingsOfPart, showFramePart, type AppSettingInfo, framePart, framePartFor, heldFramePart, pointStops, probeFrame, stepStop, type FramePart } from "./pointFrame";
@@ -154,7 +154,7 @@ function PointLayer() {
         {ph === "pointing" && <div class="pt-hint" aria-hidden="true">{HINT}</div>}
       </div>
       {ph === "open" && fp ? <AppPartPanel key={fpKey} fp={fp} ready={ready} />
-        : shown && <PartPanel key={keyOf(shown.el)} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
+        : shown && <PartPanel key={keyOf(shown.el)} el={shown.el} name={shown.name} part={shown.part} anchor={shown.box} ready={ready} />}
     </>
   );
 }
@@ -185,7 +185,7 @@ function anchorOf(r: { x: number; y: number; w: number; h: number }): { x: numbe
  * The part's settings, in place: a non-modal dialog by the part. Tab moves through its controls (and stays inside), a segmented
  * control's arrows choose, Escape and a press outside go back to pointing (the layer handles both), ⌘Z undoes.
  */
-function PartPanel({ name, part, anchor, ready }: { name: string; part: Part; anchor: { x: number; y: number; w: number; h: number }; ready: boolean }) {
+function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: string; part: Part; anchor: { x: number; y: number; w: number; h: number }; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const ids = useFieldId("pt");
   const at = anchorOf(anchor);
@@ -223,13 +223,13 @@ function PartPanel({ name, part, anchor, ready }: { name: string; part: Part; an
       <div class="pt-rows">
         {part.settings.map((s) => {
           const c = controlFor(s);
-          return c ? <ControlRow key={`${s.section}/${s.row}`} s={s} c={c} /> : <LinkRow key={`${s.section}/${s.row}`} s={s} />;
+          return c ? <ControlRow key={`${s.section}/${s.row}`} s={s} c={c} /> : <LinkRow key={`${s.section}/${s.row}`} s={s} el={el} />;
         })}
       </div>
       <div class="pt-foot">
         {undo && <Button size="sm" label={`Undo ${undo.title}`} title={`Undo ${undo.title} (${formatShortcut("Mod+Z")})`} onClick={() => undoAndRefocus(undo.key)}>Undo</Button>}
         <span class="pt-grow" />
-        {first && <Button size="sm" title={`Open in Settings (${formatShortcut("Mod+,")})`} onClick={() => openSetting(first)}>Open in Settings</Button>}
+        {first && <Button size="sm" title={`Open in Settings (${formatShortcut("Mod+,")})`} onClick={() => openSetting(first, openedFrom(el))}>Open in Settings</Button>}
       </div>
     </div>
   );
@@ -253,9 +253,9 @@ function ControlRow({ s, c }: { s: PartSetting; c: PartControl }) {
 }
 
 /** A row that is more than a choice: it opens Settings on its row. */
-function LinkRow({ s }: { s: PartSetting }) {
+function LinkRow({ s, el }: { s: PartSetting; el: HTMLElement }) {
   return (
-    <button type="button" class="pt-link" data-point-setting={s.row} onClick={() => openSetting(s)}>
+    <button type="button" class="pt-link" data-point-setting={s.row} onClick={() => openSetting(s, openedFrom(el))}>
       <span class="pt-row-t"><span class="pt-title">{s.title}</span><span class="pt-sub">{s.sub}</span></span>
       <span class="sr-only">. Opens in {SECTION_LABELS[s.section] ?? "Settings"} settings</span>
       <span class="pt-go" aria-hidden="true"><Icon name="right" size={13} /></span>
@@ -291,7 +291,7 @@ function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const at = anchorOf(fp.box);
   const [pos, setPos] = useState(at);
   // The page lights the part's first row if the app has it, else the section; a row's own link lights that row.
-  const open = (row = fp.part.row) => openAppSettings(fp.appId, fp.part.section, row);
+  const open = (row = fp.part.row) => openAppSettings(fp.appId, fp.part.section, row, appPartFrom(fp.part));
   // Undo from its button: when the button goes (nothing left to undo), focus moves to a control of the panel. That control is off
   // while the app saves, so focus waits on the panel itself until then. Left on the page, the shell's focus keeper would hand it to
   // the app's frame, the window would lose focus and pointing would end with the panel.

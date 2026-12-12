@@ -71,14 +71,69 @@ describe("deleting a memory key", () => {
     expect(document.body.textContent).toContain("x");
   });
 
+  it("leaves a changed working memory value intact until reviewed again", async () => {
+    const root = mount(<MemoryInspector c={C} conv={conv([])} running={false} />);
+    await tick();
+    await click(byLabel("Delete memory key: x"));
+    const current = { ...memDoc, updatedAt: 2, keys: { x: { value: "New memory value", updatedAt: 2 } } };
+    mocked.readBotMemory.mockResolvedValue(current);
+    await act(() => render(<MemoryInspector c={C} conv={conv([])} running={false} rev={1} />, root));
+    await vi.waitFor(() => expect(root.querySelector('[data-key="x"]')?.textContent).toContain("New memory value"));
+    await click(byText("Delete key"));
+    expect(mocked.deleteBotMemory).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("changed");
+    expect(root.querySelector('[data-key="x"]')?.textContent).toContain("New memory value");
+
+    mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 3 });
+    await click(byLabel("Delete memory key: x"));
+    await click(byText("Delete key"));
+    expect(mocked.deleteBotMemory).toHaveBeenCalledExactlyOnceWith(C, "b1", "x", JSON.stringify(current.keys.x));
+  });
+
   it("deletes only after the dangerous button is pressed", async () => {
     mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 2 });
     await open();
     await click(byText("Delete key"));
     await tick();
-    expect(mocked.deleteBotMemory).toHaveBeenCalledWith(C, "b1", "x");
+    expect(mocked.deleteBotMemory).toHaveBeenCalledWith(C, "b1", "x", JSON.stringify(memDoc.keys.x));
     expect(dialog()).toBeNull();
   });
+});
+
+it("keeps newer stored memory when a deletion review was opened on the old entry", async () => {
+  const { deleteBotMemory } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const current = { ...memDoc, keys: { x: { value: "Replacement", updatedAt: 2 } }, updatedAt: 2 };
+  let stored = memDoc;
+  let locked = false;
+  const set = vi.fn(async (key: string, value: typeof memDoc) => {
+    expect(locked).toBe(true);
+    if (key === "bot-mem:b1") stored = value;
+  });
+  const c = { state: { sessions: {} }, store: { kv: {
+    get: async (key: string) => key === "bot-mem:b1" ? stored : undefined, set,
+  }, withBotLock: async (id: string, fn: () => Promise<unknown>) => {
+    expect(id).toBe("b1");
+    stored = current;
+    locked = true;
+    try { return await fn(); } finally { locked = false; }
+  } } } as unknown as Controller;
+  await expect(deleteBotMemory(c, "b1", "x", JSON.stringify(memDoc.keys.x))).rejects.toThrow("changed");
+  expect(set).not.toHaveBeenCalled();
+  expect(stored).toEqual(current);
+  await deleteBotMemory(c, "b1", "x", JSON.stringify(current.keys.x));
+  expect(stored.keys).toEqual({});
+});
+
+it("can still delete an unchanged legacy memory value that has no saved timestamp", async () => {
+  const { deleteBotMemory, readBotMemory } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const values = new Map<string, unknown>([["bot-state:b1", '{"x":"Legacy fixture"}']]);
+  const c = { state: { sessions: {} }, store: { kv: {
+    get: async (key: string) => values.get(key),
+    set: async (key: string, value: unknown) => { values.set(key, value); },
+  }, withBotLock: async (_id: string, fn: () => Promise<unknown>) => fn() } } as unknown as Controller;
+  const review = await readBotMemory(c, "b1");
+  expect(review.keys.x?.value).toBe("Legacy fixture");
+  expect((await deleteBotMemory(c, "b1", "x", JSON.stringify(review.keys.x))).keys).toEqual({});
 });
 
 describe("deleting a test case", () => {
@@ -94,9 +149,30 @@ describe("deleting a test case", () => {
     expect(dialog()?.textContent).toContain('Delete the test "Quick check"?');
     expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
     expect(document.activeElement?.textContent?.trim()).toBe("Cancel");
-    await click(byText("Cancel"));
+    const cancel = byText("Cancel");
+    const oldConfirm = byText("Delete test");
+    if (!cancel || !oldConfirm) throw new Error("Missing test case deletion controls");
+    await act(async () => { cancel.click(); oldConfirm.click(); });
     expect(dialog()).toBeNull();
     expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-case="case1"]')?.textContent).toContain("Quick check");
+  });
+
+  it("requires a new deletion review when the test case changes", async () => {
+    mocked.saveBotTestCases.mockResolvedValue([]);
+    const root = mount(<TestBench c={C} s={S} conv={conv([kase])} />);
+    await click(byLabel("Delete test case: Quick check"));
+    const edited = { ...kase, event: "revised.topic" };
+    await act(() => render(<TestBench c={C} s={S} conv={conv([edited])} />, root));
+    await click(byText("Delete test"));
+    expect(mocked.saveBotTestCases).not.toHaveBeenCalled();
+    expect(root.querySelector('[role="alert"]')?.textContent).toContain("changed");
+    expect(root.querySelector('[data-case="case1"]')?.textContent).toContain("revised.topic");
+
+    await vi.waitFor(() => expect((byLabel("Delete test case: Quick check") as HTMLButtonElement | null)?.disabled).toBe(false));
+    await click(byLabel("Delete test case: Quick check"));
+    await click(byText("Delete test"));
+    expect(mocked.saveBotTestCases).toHaveBeenCalledExactlyOnceWith(C, "b1", []);
   });
 
   it("removes the case only after the dangerous button is pressed", async () => {
@@ -135,6 +211,30 @@ describe("saving a test case", () => {
     await tick();
     expect(document.querySelector('[data-case="case1"]')?.textContent).not.toContain("Passed");
   });
+});
+
+it("checks and sends the latest sandbox inputs before repaint", async () => {
+  mocked.runSandbox.mockRejectedValue(new Error("Synthetic sandbox refusal"));
+  mount(<TestBench c={C} s={S} conv={conv([])} />);
+  const sample = byLabel("Test sample data");
+  const prompt = byLabel("Test prompt override");
+  if (!sample || !prompt) throw new Error("No sandbox inputs");
+  const enter = (field: HTMLElement, value: string) => {
+    (field as HTMLTextAreaElement).value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await type(prompt, "Old fixture prompt");
+  await act(() => { enter(sample, "["); buttonText("Run sandbox test").click(); });
+  expect(mocked.runSandbox).not.toHaveBeenCalled();
+  expect(document.body.textContent).toContain("The sample is not valid JSON.");
+  await type(sample, '{"batch":1}');
+  await act(() => {
+    enter(sample, '{"batch":2}');
+    enter(prompt, "New fixture prompt");
+    buttonText("Run sandbox test").click();
+  });
+  expect(mocked.runSandbox).toHaveBeenCalledExactlyOnceWith(C, expect.objectContaining({ id: "b1" }),
+    { prompt: "New fixture prompt", payload: '{"batch":2}' }, expect.any(AbortSignal));
 });
 
 it("claims Run all once and stops the entire batch after the Stop button", async () => {

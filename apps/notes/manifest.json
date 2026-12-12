@@ -60,6 +60,10 @@
           "kinFrom": {
             "type": "string",
             "description": "Kin: the Browser tab the capture came from, by its sidebar id, kept as a cites link only when Mini's Browser sent it. From an agent run, Mini fills in the chat the run belongs to, kept as a made link; leave it out. Ids only"
+          },
+          "kinPage": {
+            "type": "string",
+            "description": "Kin: the page the Browser tab showed when it was saved (origin and path), kept on the cites link only with kinFrom from Mini's Browser. Leave it out"
           }
         },
         "required": [
@@ -704,14 +708,15 @@
         "url": "$.url",
         "sourceTitle": "$.sourceTitle",
         "app": "$.app",
-        "kinFrom": "$.kinFrom"
+        "kinFrom": "$.kinFrom",
+        "kinPage": "$.kinPage"
       }
     }
   ],
   "capabilities": [
     {
       "id": "shell.views",
-      "reason": "Hand action items to the Agent and open Team board"
+      "reason": "Hand action items to the Agent and open Board"
     },
     {
       "id": "storage.kv",

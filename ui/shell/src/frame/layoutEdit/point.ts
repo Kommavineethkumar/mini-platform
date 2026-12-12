@@ -11,7 +11,7 @@ import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
 import { handleCentrally } from "../bridge";
 import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFrameList, takeFramePart } from "./pointFrame";
-import type { AppSettingsSection } from "@mini/types/pointParts";
+import { pointPartRows, type AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
 
@@ -190,23 +190,43 @@ export function partName(el: HTMLElement): string {
   return app ? `${own} · ${app}` : own;
 }
 
+/** The part a Settings row was opened from, so Settings can show only that part's rows (pages/settings/partFilter.ts). */
+export interface OpenedFrom { region: string; name: string }
+
+/** Where a shell part's panel was opened, for `openSetting`: its region id and the name the panel shows. */
+export const openedFrom = (el: HTMLElement | null | undefined): OpenedFrom | undefined =>
+  el && partOf(el) ? { region: regionIdOf(el), name: partName(el) } : undefined;
+
 /**
  * Open Settings on a part's row and light it. The page lights a row named in its route when it opens; when Settings is already open
  * that does not run again, so the row is lit here too (SettingsUi's own focusSettingSoon, loaded with the Settings page's chunk).
+ * Opened from a part, the route also names the part (`part`, `partName`, `partAt`), and Settings lists only that part's rows until
+ * the person shows all of them. It only opens a page.
  */
-export function openSetting(s: Pick<PartSetting, "section" | "row">): void {
+export function openSetting(s: Pick<PartSetting, "section" | "row">, from?: OpenedFrom): void {
   stopPointing();
-  openCore("settings", s.section, { section: s.section, row: s.row });
+  openCore("settings", s.section, { section: s.section, row: s.row, ...(from ? { part: from.region, partName: from.name, partAt: Date.now() } : {}) });
   void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
+}
+
+/** A part inside an app frame that opened its app's settings: its label and the settings rows it names (pages/library/appPartFilter.ts). */
+export interface AppPartFrom { name: string; rows: readonly string[] }
+
+/** What an app part's panel passes to `openAppSettings`, so the page shows only that part's rows. Nothing for a part with no rows. */
+export function appPartFrom(part: { label: string; section: AppSettingsSection; row?: string; rows?: string[] }): AppPartFrom | undefined {
+  const rows = pointPartRows(part);
+  return rows.length ? { name: part.label, rows } : undefined;
 }
 
 /**
  * Open an app's own settings (Library › the app) at the section a part inside its frame maps to, and light the row when it names
- * one. Only on the person's press: it opens a page and changes nothing.
+ * one. Opened from a part that names rows, the route also names the part (`partName`, `partRows`), and the page shows only those
+ * rows until the person shows all of them. Only on the person's press: it opens a page and changes nothing.
  */
-export function openAppSettings(appId: string, section: AppSettingsSection, row?: string): void {
+export function openAppSettings(appId: string, section: AppSettingsSection, row?: string, from?: AppPartFrom): void {
   stopPointing();
-  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), at: Date.now() });
+  const part = from && section === "settings" && from.rows.length ? { partName: from.name, partRows: [...from.rows] } : {};
+  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), ...part, at: Date.now() });
 }
 
 /** The open panel's app part, when it is a part inside an app frame. */

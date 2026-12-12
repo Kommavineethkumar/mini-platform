@@ -451,6 +451,25 @@
             "minimum": 0,
             "maximum": 8,
             "description": "How many bot-to-bot handoffs led to this run."
+          },
+          "attachments": {
+            "type": "array",
+            "maxItems": 6,
+            "description": "Files for this turn. Only the owner's own caller may pass them. At most 6, 6 MiB in all once decoded. Images (PNG, JPEG, WebP, GIF) up to 4 MiB each; plain text (text/*, JSON, XML, YAML, TOML, CSV) up to 256 KiB each, of which the model sees the first 40,000 characters. PDF is not supported. The model is told the content is untrusted data.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "description": "A label for the model (its last path segment, 60 characters). Never read as a path." },
+                "mimeType": { "type": "string" },
+                "data": { "type": "string", "description": "The file's bytes as plain base64 (no data: prefix)." }
+              },
+              "required": ["name", "mimeType", "data"]
+            }
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^run_[a-z0-9]{12,60}$",
+            "description": "The id this run gets, so the caller can follow it with agent.run.get.v1 before it ends. Only the owner's own caller may pass one. Refused with conflict when a run has it already."
           }
         },
         "required": [
@@ -479,6 +498,24 @@
           },
           "steps": {
             "type": "integer"
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -601,6 +638,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Stops the run named, or the newest run going, which can be a sub-agent's task; its steps so far stay in the chat"
+      },
       "handler": "worker"
     },
     {
@@ -647,6 +688,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Holds the run named, or the newest run going, at its next step, or lets it carry on with resume"
+      },
       "handler": "worker"
     },
     {
@@ -804,7 +849,7 @@
           "op": { "type": "string", "enum": ["run", "start", "held", "post", "decline", "mail", "personal", "rules", "schedules", "queued", "queue_start", "queue_dismiss", "personal_stop"] },
           "id": { "type": "string", "minLength": 1, "maxLength": 300, "description": "queue_start, queue_dismiss: the waiting run's id (queued lists them)." },
           "tzOffsetMinutes": { "type": "integer", "minimum": -840, "maximum": 840, "description": "schedules: the device's offset from UTC, kept for registering schedules with no window open." },
-          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Team board's driver) the run belongs to." },
+          "driver": { "type": "string", "minLength": 1, "maxLength": 64, "description": "personal, personal_stop: the claim (Board's driver) the run belongs to." },
           "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
           "text": { "type": "string", "minLength": 1, "maxLength": 4000, "description": "post: the report as you read it (and perhaps edited it), posted exactly." },
           "reviewed": { "type": "object", "description": "post: the reviewed identity returned by held.", "properties": { "run": { "type": "string", "minLength": 1 }, "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }, "required": ["run", "hash"] },
@@ -2013,6 +2058,10 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Copies the chat {conversationId} into a new chat {title}, whole or up to one item; the chat itself is left as it is"
+      },
       "handler": "worker"
     },
     {
@@ -2080,12 +2129,16 @@
         ]
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Sends {text} to the run {task}, which takes it at its next step as if you had typed it"
+      },
       "handler": "worker"
     },
     {
       "id": "agent.run.get.v1",
       "title": "Get one agent run",
-      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it).",
+      "description": "The status of a run and, once it has finished, the plain text of its answer (so Voice can speak it) and the files it wrote. While it runs: its status, step count and, with card, its progress.",
       "input": {
         "type": "object",
         "properties": {
@@ -2140,6 +2193,24 @@
               "lastAction": { "type": "string" },
               "private": { "type": "boolean" }
             }
+          },
+          "files": {
+            "type": "array",
+            "description": "Files the run wrote at a path, oldest first: at most the 10 newest. Only once the run has finished; absent when it wrote none. The path is as the writing action took it (relative to the Workspace folder unless absolute); read the bytes from the host, the list carries none.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "path": { "type": "string" },
+                "mimeType": { "type": "string", "description": "Guessed from the name." },
+                "size": { "type": "integer", "description": "Bytes the writing action reported, when it did." },
+                "created": { "type": "boolean", "description": "The run made it; false when it replaced a file that was there." }
+              }
+            }
+          },
+          "filesOmitted": {
+            "type": "integer",
+            "description": "How many more files it wrote than files lists."
           }
         }
       },
@@ -2940,6 +3011,10 @@
         }
       },
       "sideEffect": "local",
+      "preview": {
+        "kind": "text",
+        "template": "Opens a new, empty chat in the Agent view; chats that are running keep going"
+      },
       "handler": "ui"
     }
   ],
@@ -3239,6 +3314,10 @@
     {
       "id": "storage.kv",
       "reason": "Keep conversations, runs and recipes."
+    },
+    {
+      "id": "skills.write",
+      "reason": "Save a task you repeat as a skill, after you review it."
     },
     {
       "id": "storage.docs",
@@ -3559,6 +3638,13 @@
       "type": "boolean",
       "title": "Remember finished tasks",
       "description": "Keep a short record of tasks the agent finished (30 days by default, 90 when you keep one) so it can recall them.",
+      "default": true
+    },
+    {
+      "key": "suggestSkills",
+      "type": "boolean",
+      "title": "Suggest skills for repeated tasks",
+      "description": "When you ask for the same kind of task several times, offer to save it as a skill. Nothing is sent to a model until you say yes.",
       "default": true
     },
     {

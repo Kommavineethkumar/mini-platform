@@ -3,7 +3,8 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
-import { boot, tabs } from "../state";
+import { isApplePlatform } from "@mini/kit";
+import { activeTab, bm, bookmarks, boot, dispatch, mutateBookmarks, tabs } from "../state";
 
 it("closes the currently selected tab after tabs change", async () => {
   await init();
@@ -47,5 +48,43 @@ it("shows the new tab's profile before anything is typed, and Mod+Alt+P opens th
     expect(chip.textContent).toContain("Personal");
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
     expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+  } finally { render(null, root); root.remove(); }
+});
+
+it("⌘Y on a Mac, Ctrl+H elsewhere, opens History (BRW-18)", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
+    const apple = isApplePlatform();
+    const press = apple ? { key: "y", code: "KeyY", metaKey: true } : { key: "h", code: "KeyH", ctrlKey: true };
+    const ev = new KeyboardEvent("keydown", { ...press, cancelable: true });
+    await act(async () => { window.dispatchEvent(ev); await new Promise((r) => setTimeout(r, 100)); });
+    expect(ev.defaultPrevented).toBe(true);
+    expect(activeTab.value?.url).toBe("mini://history");
+    const count = tabs.value.tabs.filter((t) => t.url === "mini://history").length;
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { ...press, cancelable: true })); await new Promise((r) => setTimeout(r, 50)); });
+    expect(tabs.value.tabs.filter((t) => t.url === "mini://history").length).toBe(count);
+  } finally { render(null, root); root.remove(); }
+});
+
+it("⌘D on a bookmarked page opens the sheet to edit it, with Remove (BRW-16)", async () => {
+  await init(); await boot({ wipePrivate: false });
+  const root = document.createElement("div"); document.body.appendChild(root);
+  try {
+    await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
+    const id = activeTab.value?.id ?? "";
+    await act(async () => { await dispatch({ type: "update", id, patch: { url: "https://saved-fixture.example/", title: "Saved page" } }); });
+    await act(async () => { await mutateBookmarks((s) => bm.add(s, { id: "bk1", url: "https://saved-fixture.example/", title: "My saved page", at: 1 })); });
+    expect(root.querySelector('button[aria-label="Edit bookmark"]')).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); await new Promise((r) => setTimeout(r, 50)); });
+    const dialog = document.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector("input")?.value).toBe("My saved page");
+    const remove = [...(dialog?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Remove");
+    expect(remove).toBeDefined();
+    await act(async () => { remove?.click(); await new Promise((r) => setTimeout(r, 50)); });
+    expect(bookmarks.value.items.some((b) => b.id === "bk1")).toBe(false);
+    expect(document.querySelector('[role="dialog"][aria-label="Edit bookmark"]')).toBeNull();
   } finally { render(null, root); root.remove(); }
 });

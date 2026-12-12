@@ -108,3 +108,13 @@ describe("a hand-off from Circle it", () => {
     expect(parseLaunch({ prefill: q, send: true }).send).toBe(true);
   });
 });
+
+// Tide (labs): the line the person would have told a run that had already ended, handed to that run's chat after their
+// press of "Write in its chat". It waits in the message box; nothing sends it but the person.
+describe("a hand-off from Tide", () => {
+  it("is a draft only, even when it asks to be sent", () => {
+    const line = "I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.";
+    expect(parseLaunch({ conversationId: "c_1", prefill: line, source: "tide", send: true })).toMatchObject({ prefill: line, send: false, source: "tide" });
+    expect(DRAFT_ONLY.has("tide")).toBe(true);
+  });
+});

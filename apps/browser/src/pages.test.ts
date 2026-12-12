@@ -134,9 +134,49 @@ describe("native webview placement", () => {
     await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
     await P.sleepTab("a");
     expect(wv.close).toHaveBeenCalledWith("wv1");
-    expect(S.tabs.value.tabs.find((t) => t.id === "a")!.sleeping).toBe(true);
+    expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
     await S.dispatch({ type: "activate", id: "a", now: Date.now() });
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+  });
+
+  it("BRW-29: a tab that slept wakes where it was scrolled and says so once its page has loaded", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    wv.eval.mockImplementation(async (_id: string, script: string) => (script.includes("scrollY") ? [0, 640] : {}));
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+      await open("b", "https://b.example/");
+      await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+      await P.sleepTab("a");
+      expect(S.tabs.value.tabs.find((t) => t.id === "a")?.sleeping).toBe(true);
+      await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+      await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+      expect(wv.eval).not.toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)");
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await vi.waitFor(() => expect(wv.eval).toHaveBeenCalledWith("wv3", "window.scrollTo(0, 640)"));
+      expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · back where you left it");
+      // Said once: a later load of the same page is an ordinary load.
+      L.toasts.value = [];
+      emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+      await flush();
+      expect(L.toasts.value).toEqual([]);
+    } finally { wv.eval.mockImplementation(async () => ({})); }
+  });
+
+  it("BRW-29: a tab woken from the top of its page restores nothing and says only that it woke", async () => {
+    const L = await import("./live");
+    L.toasts.value = [];
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    await open("b", "https://b.example/");
+    await vi.waitFor(() => expect(P.pages.value.b?.wvId).toBe("wv2"));
+    await P.sleepTab("a");
+    await S.dispatch({ type: "activate", id: "a", now: Date.now() });
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv3"));
+    emit({ type: "webview.event", id: "wv3", event: "loaded", url: "https://a.example/" });
+    await vi.waitFor(() => expect(L.toasts.value.map((t) => t.text)).toContain("Woke up · the page loaded again"));
+    expect(wv.eval.mock.calls.some(([, script]) => String(script).startsWith("window.scrollTo"))).toBe(false);
   });
 });
 
@@ -649,6 +689,56 @@ describe("pop-ups, downloads, prompts", () => {
     await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://bg.example/")).toBe(true));
     expect(S.tabs.value.activeId).toBe("b");
     expect(live.toasts.value.at(-1)!.text).toMatch(/in the background/);
+  });
+
+  it("Ask from where it asked on: the pop-up opens as before, and its note names what was just used on the opener", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Directions", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "newWindow", url: "https://maps.example/route" });
+      await vi.waitFor(() => expect(S.tabs.value.tabs.some((t) => t.url === "https://maps.example/route")).toBe(true));
+      const pop = S.tabs.value.tabs.find((t) => t.url === "https://maps.example/route");
+      if (!pop) throw new Error("missing pop-up tab");
+      expect(S.tabs.value.activeId).toBe(pop.id);
+      await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Opened maps.example in a new tab, from “Directions” on a.example."));
+      expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
+      expect(live.toasts.value.at(-1)?.action?.label).toBe("Back");
+      expect(W.popupFromOf(pop.id)).toMatchObject({ opener: "a.example", from: { kind: "control", name: "Directions" } });
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
+  });
+
+  it("Ask from where it asked on: a download goes on as before, and its note names what was just used on the page", async () => {
+    const live = await L();
+    const W = await import("./askWhere");
+    live.toasts.value = []; live.downloads.value = []; W.downloadFroms.value = [];
+    S.settings.value = { ...S.settings.value, labsAskWhere: true };
+    const anchor = vi.fn(async (..._a: unknown[]) => ({ kind: "element", box: { x: 4, y: 4, w: 90, h: 24 }, name: "Download report", vw: 800, vh: 600 }));
+    const withAnchor = wv as typeof wv & { anchor?: typeof anchor };
+    withAnchor.anchor = anchor;
+    try {
+      await open("a", "https://a.example/");
+      await vi.waitFor(() => expect(handler).toBeTruthy());
+      emit({ type: "webview.event", id: "wv1", event: "download", state: "started", url: "https://a.example/r.pdf", filename: "r.pdf", path: "/dl/r.pdf" });
+      // The row is there at once, exactly as before; only the note waits for the look.
+      expect(live.downloads.value[0]).toMatchObject({ name: "r.pdf", state: "started" });
+      await vi.waitFor(() => expect(live.toasts.value.map((t) => t.text)).toContain("Downloading r.pdf, from “Download report” on a.example."));
+      expect(anchor).toHaveBeenCalledWith("wv1", expect.objectContaining({ origin: "https://a.example", draw: false }));
+      expect(live.toasts.value.map((t) => t.text)).not.toContain("Downloading r.pdf");
+      expect(W.downloadFroms.value).toEqual([expect.objectContaining({ name: "r.pdf", pageUrl: "https://a.example/", from: { kind: "control", name: "Download report" } })]);
+    } finally {
+      delete withAnchor.anchor;
+      S.settings.value = { ...S.settings.value, labsAskWhere: false };
+    }
   });
 
   it("download events fill the downloads list; private downloads are not stored", async () => {

@@ -1063,6 +1063,28 @@ describe("P83 recipient Portal library", () => {
     expect(r.textContent).not.toContain("This Portal did not confirm search.");
   });
 
+  it("searches for the latest shared playbook title before repaint", async () => {
+    const base = `projects/${PROJECT}/playbooks`;
+    const request = vi.fn(async (_account: string, _method: string, path: string) => ({
+      playbooks: [], hasMore: false, query: new URLSearchParams(path.split("?")[1]).get("q") ?? "",
+    }));
+    const { c, started } = host({ role: "member", kv: new MemoryKv(),
+      portal: { projectId: PROJECT, author: "member_teammate", request } });
+    const r = await mount(<PlaybooksPage c={c} />);
+    const form = need(r.querySelector<HTMLFormElement>('form[aria-label="Search shared playbooks"]'), "search form");
+    const input = need(form.querySelector("input"), "search input");
+    const type = (value: string) => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); };
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => type("obsolete"));
+    await act(() => { type("  Team QA  "); submit(); });
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("a", "GET", `${base}?q=Team+QA`));
+    expect(request.mock.calls.some(call => String(call[2]).includes("obsolete"))).toBe(false);
+    const clear = need(button(r, "Clear search"), "clear search");
+    await act(() => { clear.click(); submit(); });
+    await vi.waitFor(() => expect(request).toHaveBeenLastCalledWith("a", "GET", base));
+    expect(started).toEqual([]);
+  });
+
   it.skipIf(!process.env.MINI_P83_PORTAL_BASE)("P86 real search opens an older revision from a different teammate's Portal account", async () => {
     const projectId = process.env.MINI_P83_PROJECT ?? "";
     const old = await createMethod(projectId, "Old migration playbook");
@@ -1320,6 +1342,29 @@ describe("Prompt 42 screens: a teammate runs the playbook", () => {
     await flush();
     expect(list).toHaveBeenCalledTimes(2);
     expect(r.textContent).toContain("Compare two project briefs");
+  });
+
+  it("keeps a failed local Playbooks read distinct from a confirmed empty library", async () => {
+    const { kv } = await seeded();
+    const { c, started } = host({ role: "member", kv });
+    const entries = await c.playbooks.list();
+    let release!: () => void;
+    const held = new Promise<typeof entries>(resolve => { release = () => resolve(entries); });
+    const list = vi.spyOn(c.playbooks, "list").mockRejectedValueOnce(new Error("Fixture storage unavailable")).mockReturnValueOnce(held);
+    const r = await mount(<PlaybooksPage c={c} />);
+    expect(r.textContent).toContain("Fixture storage unavailable");
+    expect(r.textContent).not.toContain("No playbooks yet");
+    const retry = button(r, "Retry playbooks");
+    if (!retry) throw new Error("Missing local Playbooks retry");
+    await act(() => { retry.click(); retry.click(); });
+    await flush();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(r.textContent).not.toContain("No playbooks yet");
+    expect(r.textContent).not.toContain("Fixture storage unavailable");
+    await act(async () => { release(); });
+    await flush();
+    expect(r.textContent).toContain(entries[0]?.title);
+    expect(started).toHaveLength(0);
   });
 
   it("offers a retry when the playbook actions fail to load", async () => {

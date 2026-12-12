@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, landingProblem, parseFollowerSignal, shareableUrl, stepFrom,
+  WALKTHROUGH_LIMITS, followPhase, followReducer as r, followTarget, followerSignal, initialFollow, landingProblem, parseFollowerSignal, shareableUrl, stepFrom, stepTab,
   walkthroughProblem, type FollowState, type WalkthroughStep,
 } from "./walkthrough";
 
@@ -187,5 +187,20 @@ describe("whether the teammate really opened a page", () => {
 
   it("gives up quietly on addresses it cannot read", () => {
     expect(landingProblem("https://site.test/a", "")).toBeNull();
+  });
+});
+
+describe("stepTab (BRW-26): each shared page in its own tab", () => {
+  const open = [{ id: "w", url: "https://docs.example/a#top" }, { id: "w2", url: "https://docs.example/b" }];
+  it("stays on the walkthrough tab when it already shows the step's page", () => {
+    expect(stepTab("https://docs.example/a#install", { tab: "w", pages: new Map() }, open)).toBe("w");
+  });
+  it("goes back to the tab opened for a page, even when another is in front", () => {
+    expect(stepTab("https://docs.example/a", { tab: "w2", pages: new Map([["https://docs.example/a", "w"]]) }, open)).toBe("w");
+  });
+  it("opens a new tab for a new page, or when the page's tab was closed", () => {
+    expect(stepTab("https://docs.example/c", { tab: "w", pages: new Map() }, open)).toBeNull();
+    expect(stepTab("https://docs.example/d", { tab: "w", pages: new Map([["https://docs.example/d", "gone"]]) }, open)).toBeNull();
+    expect(stepTab("https://docs.example/a", { tab: null, pages: new Map() }, [])).toBeNull();
   });
 });

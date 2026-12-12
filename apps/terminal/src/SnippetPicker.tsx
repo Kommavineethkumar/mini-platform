@@ -1,5 +1,5 @@
 // Saved commands: search, insert or run, add and delete. Placeholders (`{{name}}`) are asked for before the text is typed.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Chip, Kbd, LinkButton } from "@mini/kit";
 import { expandSnippet, placeholders, searchSnippets, type Snippet } from "./profiles";
 
@@ -37,10 +37,9 @@ export function SnippetPicker(props: {
   const input = useRef<HTMLInputElement>(null);
   const results = useMemo(() => searchSnippets(props.snippets, q), [props.snippets, q]);
   useLayoutEffect(() => { if (!adding && !filling) input.current?.focus(); }, [adding, filling]);
-  useEffect(() => setI(0), [q]);
 
   const choose = (s: Snippet | undefined) => {
-    if (!s || !list.current.current.includes(s) || props.ended || settled.current || input.current?.value !== q || draft.current || currentFill.current) return;
+    if (!s || !list.current.current.includes(s) || props.ended || settled.current || draft.current || currentFill.current) return;
     const names = placeholders(s.text);
     if (names.length) { setFilling({ s, values: Object.fromEntries(names.map((n) => [n, ""])) }); return; }
     settled.current = true;
@@ -56,11 +55,13 @@ export function SnippetPicker(props: {
       return;
     }
     if (draft.current || currentFill.current || e.target !== input.current) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, selection.current + 1))); }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+    const currentResults = searchSnippets(list.current.current, input.current?.value ?? q);
+    if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(currentResults.length - 1, selection.current + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, selection.current - 1)); }
     else if (e.key === "Enter") {
       e.preventDefault();
-      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(results[selection.current]);
+      if (!e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) choose(currentResults[selection.current]);
     }
   };
   const save = () => {
@@ -108,13 +109,13 @@ export function SnippetPicker(props: {
           <div class="snipbar">
             <input ref={input} class="inp histq" type="text" role="combobox" aria-expanded="true" aria-controls="snip-list" aria-label="Search snippets"
               aria-activedescendant={results.length ? `snip-o-${i}` : undefined} placeholder="Search snippets" spellcheck={false} autocomplete="off"
-              value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} />
+              value={q} onInput={(e) => { setI(0); setQ(e.currentTarget.value); }} />
             <Button size="sm" onClick={() => setAdding({ id: "", name: "", text: "", run: false })}>New</Button>
           </div>
           <div class="histn" aria-live="polite">{props.ended ? "This session has ended." : results.length ? `${results.length} snippet${results.length === 1 ? "" : "s"}` : props.snippets.length ? "No snippets match." : "No snippets yet. Save commands you run often."}</div>
           <div class="histlist" id="snip-list" role="listbox" aria-label="Snippets">
             {results.map((s, n) => (
-              <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => setI(n)} onClick={() => choose(s)}>
+              <div key={s.id} id={`snip-o-${n}`} class="hrow sniprow" role="option" aria-selected={n === i} onMouseMove={() => { if (input.current?.value === q) setI(n); }} onClick={() => { if (input.current?.value === q) choose(s); }}>
                 <span class="snipname">{s.name}{s.run && <Chip size="sm">runs</Chip>}</span>
                 <code class="cmd">{s.text.split("\n")[0]}</code>
                 <span class="snipedit">

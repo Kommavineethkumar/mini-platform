@@ -16,6 +16,8 @@ import { dur, kTokens, openInEditor, openModelSettings, openRun, openView } from
 import type { Controller } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChatAnswerShare } from "./ChatAnswerShare";
+import { ResearchReport } from "./ResearchReport";
+import { isResearchReport } from "./researchCite";
 import { crewOn } from "../core/crew";
 import { CrewCard } from "./CrewCard";
 import { DiffView } from "./DiffView";
@@ -422,9 +424,14 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   const files = stop.kind === "files";
   // Round forty-two: a tab or note the person put in another Room is theirs, in that Room; it is not brought across either.
   const panes = stop.kind === "panes";
-  const notes = stop.kind === "notes" || files || panes;
+  // Round forty-seven: a terminal session a run used in another Room stays there too.
+  const terminal = stop.kind === "terminal";
+  // Round fifty-three: an item in another app (a Board task, a recipe) a run wrote in another Room stays there too.
+  const stores = stop.kind === "stores";
+  const notes = stop.kind === "notes" || files || panes || terminal || stores;
   return (
-    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
+    // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
+    <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
       style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "var(--sp-15)", margin: "var(--sp-05) 0 var(--sp-15) 26px" /* style-ok: lines up with the step row's indent above */, fontSize: "var(--fs-meta)" }}>
       <Pill kind="warn" icon="lock">Customs</Pill>
       <span class="muted">{customsChipText(stop)}</span>
@@ -795,7 +802,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {!compact && !live && <Noticed run={run} c={c} />}
       {!compact && !live && <AgentSaid run={run} c={c} />}
       {!compact && !live && <RunFooter run={run} c={c} menu={menu?.(run, reply)} />}
-      {!compact && <Sources sources={run.sources} />}
+      {!compact && (isResearchReport(run, reply) ? <ResearchReport run={run} reply={reply} c={c} /> : <Sources sources={run.sources} />)}
     </>
   );
 }

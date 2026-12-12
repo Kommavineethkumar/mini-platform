@@ -70,6 +70,8 @@ export interface CreateConversationInput {
   open?: boolean;
 }
 export interface MembersInput { add?: Address[]; remove?: Address[] }
+/** `personal` is true on the portal this Mini keeps for itself (a personal workspace), false on a team's. */
+export interface MessagesIdentity { account: string; org: string; personal: boolean; self: { id: string; name: string } }
 
 export interface ConversationHandle {
   readonly id: string;
@@ -102,6 +104,8 @@ export interface MiniMessages {
   get(id: string): Promise<Conversation>;
   create(o: CreateConversationInput): Promise<Conversation>;
   open(id: string): ConversationHandle;
+  /** Where calls from here go and who you are there. A personal workspace has an answer too: the portal this Mini keeps for itself. */
+  me(): Promise<MessagesIdentity>;
   mail: {
     /** Mail where you or one of your bots (only `as`, when given) is a member, unread first. */
     inbox(o?: { as?: Address }): Promise<MailItem[]>;
@@ -630,6 +634,14 @@ export function makeMessages(host: MessagesHost): MiniMessages {
       }));
     },
     open: (id) => open(id, target),
+    async me() {
+      const r = await host.request<Record<string, unknown>>("GET", `${base}/me${qs(target())}`);
+      const self = isRecord(r?.self) ? r.self : {};
+      const { account, org } = r ?? {};
+      const { id, name } = self;
+      if (!str(account) || !account || !str(org) || !org || !str(id) || !id) throw new MiniApiError("upstream_error", "Mini sent an identity this app cannot read.", 502);
+      return { account, org, personal: r?.personal === true, self: { id, name: str(name) ? name : "" } };
+    },
     mail: {
       async inbox(o = {}) {
         const as = o.as === undefined ? undefined : checkAddress(o.as, "as");

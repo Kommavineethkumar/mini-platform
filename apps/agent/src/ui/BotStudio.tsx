@@ -189,6 +189,7 @@ const STUDIO_TABS: { value: BotStudioTab; label: string }[] = [
   { value: "triggers", label: "Automation" },
   { value: "playground", label: "Test" },
   { value: "runs", label: "Activity" },
+  { value: "memory", label: "Memory" },
 ];
 
 const CUSTOM_PERSONA_SNIPPET = "Tone: (describe how this bot should sound).";
@@ -354,7 +355,6 @@ function BuilderTab({ c, s, conv, onSaved, onDirty }: { c: Controller; s: UiStat
             </section>
           </div>
         </Advanced>
-        <div class="bs-card"><MemoryInspector c={c} conv={conv} running={running} /></div>
       </div>
       <div class="muted bs-note">Bots share Agent permissions and workspace memory. Responsibilities run only while Mini is open.</div>
       <SaveBar title={conv.title} label="Save bot settings" waiting={dirty} busy={busy} running={running} saved={saved ? "Saved. The next run uses these settings." : undefined} error={error} onSave={() => void save()} onDiscard={discard} />
@@ -1071,6 +1071,11 @@ function RunsTab({ c, s, conv, onLoad }: { c: Controller; s: UiState; conv: Conv
   );
 }
 
+/** AGT-47: the bot's working memory, key by key, on a tab of its own (it was a card on Behaviour). */
+function MemoryTab({ c, s, conv }: { c: Controller; s: UiState; conv: Conversation }) {
+  return <div class="bs-card"><MemoryInspector c={c} conv={conv} running={!!s.sessions[conv.id]?.running} /></div>;
+}
+
 function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: UiState; conv: Conversation; tab: BotStudioTab; onTab: (t: BotStudioTab) => void; reload: () => void }) {
   // Profile and Behaviour are always there; the heavier tabs mount when first opened and keep what was typed in them.
   const [seen, setSeen] = useState<BotStudioTab[]>([tab]);
@@ -1094,6 +1099,7 @@ function StudioPanels({ c, s, conv, tab, onTab, reload }: { c: Controller; s: Ui
       <div {...panel("triggers")}>{has("triggers") && <TriggersTab c={c} s={s} conv={conv} onChanged={reload} onDirty={mark("triggers")} />}</div>
       <div {...panel("playground")}>{has("playground") && <PlaygroundTab c={c} s={s} conv={conv} seed={seed} onChanged={reload} />}</div>
       <div {...panel("runs")}>{has("runs") && <RunsTab c={c} s={s} conv={conv} onLoad={loadSeed} />}</div>
+      <div {...panel("memory")}>{has("memory") && <MemoryTab s={s} c={c} conv={conv} />}</div>
     </>
   );
 }

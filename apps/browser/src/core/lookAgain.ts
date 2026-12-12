@@ -77,7 +77,17 @@ export interface Snapshot {
    */
   marksKept?: true;
 }
-export interface IndexRow { k: string; seen: number; size: number }
+export interface IndexRow {
+  k: string;
+  seen: number;
+  size: number;
+  /**
+   * When the person's visit the kept reading came from was (the newest visit to the page in its profile that History held when the
+   * page was read). History deleting that visit, even with an older one left, takes the page's text with it (core/lookAgainHistoryTie.ts).
+   * Absent: no visit was found (an older index, a list that could not be read).
+   */
+  v?: number;
+}
 export interface Index { v: 1; rows: IndexRow[] }
 export interface Limits { keepMs: number; maxPages: number; maxTotalChars: number; maxTextChars: number }
 export const DEFAULT_LIMITS: Limits = { keepMs: KEEP_MS, maxPages: MAX_PAGES, maxTotalChars: MAX_TOTAL_CHARS, maxTextChars: MAX_TEXT_CHARS };
@@ -248,6 +258,30 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
   return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(streak ? { streak } : {}), ...(marksKept ? { marksKept: true as const } : {}) };
 }
 
+/**
+ * The hub's "the engine reports the page's readable text when you leave": a reading of the same visit taken as the person leaves
+ * the page (another tab comes to the front, the Browser goes behind). It says what the page showed when they last saw it, so it
+ * takes the place of the reading taken when the page loaded, rather than starting a new version: text that came in while they
+ * were on the page (a live blog, a late script, more loaded below) is not shown as added on the next visit.
+ *
+ * Folded in only while the page's kept reading is still the one this visit took (`latest.at === expectAt`; another view or a later
+ * load reading in between leaves it alone) and nothing is pending: while changes since an older baseline are unseen, that baseline
+ * stays and the next visit compares against it whatever the page showed meanwhile, so nothing is skipped. Never makes a snapshot
+ * (a forgotten page stays forgotten), never touches the baseline, the churn streak or what was seen. Answers the snapshot to write,
+ * or null when there is nothing to change.
+ */
+export function applyLeave(existing: Snapshot | undefined, cap: { url: string; profile?: string; text: string; format?: 2 }, expectAt: number, now: number, limits: Limits = DEFAULT_LIMITS): Snapshot | null {
+  const s = existing && existing.url === cap.url && (existing.profile ?? "") === (cap.profile ?? "") ? expire(existing, now, limits.keepMs) : undefined;
+  if (!s || s.pending || s.latest.at !== expectAt) return null;
+  // A light-DOM reading and a composed one may not say the same thing: only a reading of the same kind takes its place.
+  if ((s.format ?? 1) !== (cap.format ?? 1)) return null;
+  const text = cap.text.length > limits.maxTextChars ? cap.text.slice(0, limits.maxTextChars) : cap.text;
+  if (text === s.latest.text) return { ...s, latest: { ...s.latest, seen: now } };
+  // Back to the text before it: that one is the latest again, and there is no version before it to keep.
+  if (s.prev && s.prev.text === text) { const { prev: _p, ...rest } = s; return { ...rest, latest: { text, at: now, seen: now } }; }
+  return { ...s, latest: { text, at: now, seen: now } };
+}
+
 /** Rows to keep and keys to delete: expired rows go, then the least recently seen until the page and size caps hold. */
 export function pruneIndex(rows: IndexRow[], now: number, limits: Limits = DEFAULT_LIMITS): { keep: IndexRow[]; drop: string[] } {
   const dropKeys = new Set<string>();
@@ -276,7 +310,9 @@ function readIndex(raw: unknown): Index {
   const rows: IndexRow[] = [];
   const list = raw && typeof raw === "object" && Array.isArray((raw as Index).rows) ? (raw as Index).rows : [];
   for (const r of list) {
-    if (r && typeof r.k === "string" && typeof r.seen === "number" && typeof r.size === "number") rows.push({ k: r.k, seen: r.seen, size: r.size });
+    if (r && typeof r.k === "string" && typeof r.seen === "number" && typeof r.size === "number") {
+      rows.push({ k: r.k, seen: r.seen, size: r.size, ...(typeof r.v === "number" && Number.isFinite(r.v) ? { v: r.v } : {}) });
+    }
   }
   return { v: 1, rows };
 }
@@ -631,11 +667,19 @@ export interface Capture {
   format?: 2;
   /** The composed reading took text from inside a shadow root or a same-origin frame. */
   shadow?: boolean;
+  /** When the person's visit that this reading came from was (IndexRow.v); absent keeps the one the page had. */
+  visit?: number;
 }
 
 export interface SnapshotStore {
   /** Keep a reading of a page. Does nothing (and answers false) while `enabled()` is false or the address may not be kept. */
   record(cap: Capture): Promise<boolean>;
+  /**
+   * A reading of the same visit taken as the person leaves the page (`applyLeave`): it takes the place of the one this visit kept
+   * (first seen at `expectAt`). Does nothing while `enabled()` is false, the address may not be kept, the page has no kept reading
+   * or its changes are pending. Answers the kept reading's `latest.at` now, or null when nothing was written.
+   */
+  refresh(cap: Capture, expectAt: number): Promise<number | null>;
   /** The page's snapshot, without versions older than 30 days. */
   read(url: string, profile?: string): Promise<Snapshot | undefined>;
   /**
@@ -667,6 +711,13 @@ export interface SnapshotStore {
   forgetPage(url: string, profile?: string): Promise<void>;
   /** Delete every page kept from a site (`siteOf`: the host and its subdomains), in every profile. Answers how many went. */
   forgetSite(host: string): Promise<number>;
+  /**
+   * Delete the kept pages whose index rows `drop` picks (core/lookAgainHistoryTie.ts: pages whose visit is gone from History).
+   * Only the index is read. Answers the snapshot keys that went.
+   */
+  forgetRows(drop: (row: IndexRow) => boolean): Promise<string[]>;
+  /** Delete every page kept in one profile (`project-<key>`; "" for the personal one), the index lost included. Answers how many went. */
+  forgetProfile(profile: string): Promise<number>;
   /** "Forget what Mini saw": delete every snapshot. Can't be undone. */
   forgetAll(): Promise<void>;
   /**
@@ -717,9 +768,40 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       if (!enabled()) return false;
       await kv.set(LOOK_KV.page(k), snap);
       let drop: string[] = [];
-      await mutateIndex((rows) => { const r = pruneIndex(upsertRow(rows, { k, seen: t, size: sizeOf(snap) }), t, limits); drop = r.drop; return r.keep; });
+      const visit = typeof cap.visit === "number" && Number.isFinite(cap.visit) ? cap.visit : undefined;
+      await mutateIndex((rows) => {
+        // The visit this reading came from; a reading with none found (a reload History did not record) keeps the page's earlier one.
+        const had = rows.find((r) => r.k === k)?.v;
+        const v = visit === undefined ? had : had === undefined ? visit : Math.max(had, visit);
+        const r = pruneIndex(upsertRow(rows, { k, seen: t, size: sizeOf(snap), ...(v !== undefined ? { v } : {}) }), t, limits);
+        drop = r.drop;
+        return r.keep;
+      });
       await removeKeys(drop.map(LOOK_KV.page));
       return !drop.includes(k);
+    }),
+    refresh: (cap, expectAt) => serial(async () => {
+      if (!enabled()) return null;
+      const url = normalisePageUrl(cap.url);
+      if (!url || looksSignedIn(url) || onNeverList(url, never())) return null;
+      const k = snapshotKey(url, cap.profile);
+      // Only a page the index still lists: one that History, Forget or the never-store list took is not brought back.
+      if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some((r) => r.k === k)) return null;
+      const t = now();
+      const snap = applyLeave(readSnapshot(await kv.get<unknown>(LOOK_KV.page(k))), { url, profile: cap.profile, text: cap.text, ...(cap.format ? { format: cap.format } : {}) }, expectAt, t, limits);
+      if (!snap || !enabled()) return null;
+      await kv.set(LOOK_KV.page(k), snap);
+      let drop: string[] = [];
+      await mutateIndex((rows) => {
+        const had = rows.find((r) => r.k === k);
+        // Forgotten from another view while this was written: what was written goes too.
+        if (!had) { drop = [k]; return rows; }
+        const r = pruneIndex(upsertRow(rows, { ...had, seen: t, size: sizeOf(snap) }), t, limits);
+        drop = r.drop;
+        return r.keep;
+      });
+      await removeKeys(drop.map(LOOK_KV.page));
+      return drop.includes(k) ? null : snap.latest.at;
     }),
     async read(url, profile) {
       const u = normalisePageUrl(url);
@@ -801,6 +883,26 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
         const s = readSnapshot(await kv.get<unknown>(key));
         const h = s ? siteOf(s.url) : null;
         if (!s || (h && hostMatches(h, site))) gone.push(key);
+      }
+      await removeKeys(gone);
+      const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));
+      if (ks.size) await mutateIndex((rows) => rows.filter((r) => !ks.has(r.k)));
+      return gone.length;
+    }),
+    forgetRows: (drop) => serial(async () => {
+      // The rows are judged again inside the index write, so a page read again meanwhile in another Browser view is judged as it is now.
+      let gone: string[] = [];
+      if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some(drop)) return [];
+      await mutateIndex((rows) => { const ks = new Set(rows.filter(drop).map((r) => r.k)); gone = [...ks]; return rows.filter((r) => !ks.has(r.k)); });
+      await removeKeys(gone.map(LOOK_KV.page));
+      return gone;
+    }),
+    forgetProfile: (profile) => serial(async () => {
+      const pagePrefix = LOOK_KV.page("");
+      const gone: string[] = [];
+      for (const key of await kv.list(pagePrefix)) {
+        const s = readSnapshot(await kv.get<unknown>(key));
+        if (s && (s.profile ?? "") === profile) gone.push(key);
       }
       await removeKeys(gone);
       const ks = new Set(gone.map((key) => key.slice(pagePrefix.length)));

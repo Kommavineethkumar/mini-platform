@@ -144,5 +144,6 @@ describe("the preview page", () => {
     expect(removeItem).not.toHaveBeenCalled();
     expect(fetched).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
-  });
+    // A fresh import of the whole shell's chrome, after resetModules, can take longer than the default 5 s on a loaded machine.
+  }, 30_000);
 });

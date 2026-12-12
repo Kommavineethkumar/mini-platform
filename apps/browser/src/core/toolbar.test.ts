@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { EXT_HOLE_ITEM, LENS_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -87,12 +87,29 @@ describe("toolbarState", () => {
   });
 });
 
+describe("toolbarMenu, Lasso a region (BRW-22)", () => {
+  it("offers Lasso a region only for a page the person may picture", () => {
+    expect(toolbarMenu({ ...base, lassoRegion: true }).some((m) => m.id === "menu:lassoRegion")).toBe(true);
+    expect(toolbarMenu(base).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+    expect(toolbarMenu({ ...base, lassoRegion: true, web: false }).some((m) => m.id === "menu:lassoRegion")).toBe(false);
+  });
+});
+
 describe("toolbarItems", () => {
   const byId = (i: ToolbarInput) => Object.fromEntries(toolbarItems(i).map((x) => [x.id, x]));
-  it("puts Bookmark in the band and Reader, Downloads and Engine in the menu by default", () => {
+  it("BRW-31: offers a saved login in the band only while a sign-in field has focus, and survives the shell's check", () => {
+    expect(byId(base)[LOGIN_OFFER_ITEM]).toBeUndefined();
+    const withOffer = { ...base, loginOffer: { host: "northwind.example" } };
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]).toMatchObject({ icon: "key", default: "band", text: "Use saved login" });
+    expect(byId(withOffer)[LOGIN_OFFER_ITEM]?.title).toContain("northwind.example");
+    const s = toolbarState(withOffer);
+    expect(parseToolbarState(JSON.parse(JSON.stringify(s)))).toEqual(s);
+  });
+  it("puts Bookmark and Reader (BRW-07) in the band and Downloads and Engine in the menu by default; Reader's key is ⇧⌘R", () => {
     const it = byId(base);
-    expect(it.bookmark?.default).toBe("band");
-    expect([it.reader?.default, it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu", "menu"]);
+    expect([it.bookmark?.default, it.reader?.default]).toEqual(["band", "band"]);
+    expect([it.downloads?.default, it.engine?.default]).toEqual(["menu", "menu"]);
+    expect(it.reader?.shortcut).toBe("Mod+Shift+R");
   });
   it("chips only have something to say when they do: zoom off 100 %, reader once it is ready", () => {
     expect(byId(base).zoom?.live).toBe(false);
@@ -102,7 +119,7 @@ describe("toolbarItems", () => {
     expect(byId({ ...base, reader: "loading" }).reader?.active).toBe(true);
   });
   it("a bookmark toggles its words and state; page-less tabs disable page items", () => {
-    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Remove bookmark", active: true });
+    expect(byId({ ...base, bookmarked: true }).bookmark).toMatchObject({ title: "Edit bookmark", active: true });
     expect(byId({ ...base, web: false }).bookmark?.disabled).toBe(true);
   });
   it("downloads: a dot while one runs, a different dot for unseen ones, none otherwise", () => {

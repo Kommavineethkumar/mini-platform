@@ -31,6 +31,9 @@ export interface HostSchedule { id: string; nextAt: number | null; lastAt?: numb
 
 export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule };
 
+/** A routine deleted from its row, held for the toast's Undo. */
+export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
+
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
   /**
@@ -109,6 +112,24 @@ export const api = {
   /** The pictures of the listed bots that have one, by bot id. Never rejects: a bot whose picture cannot be read keeps its seed face. */
   botPictures: (bots: BotInfo[], have?: Record<string, string>): Promise<Record<string, string>> =>
     readBotPictures(bots, (id) => mini.call(BOT_PICTURE_ACTION, { botId: id }), have ? { have } : {}),
+
+  /**
+   * Delete a routine from its row (flow AGT-64) and keep what Undo needs: the routine as stored and its whole history (the
+   * list shows only the latest runs). Nothing is kept if the delete fails.
+   */
+  deleteRoutine: async (row: RoutineRow): Promise<DeletedRoutine> => {
+    const { history: _h, host: _s, ...shown } = row;
+    const stored = await mini.kv.get<Routine>(KEY.routine + row.id).catch(() => null);
+    const history = (await mini.kv.get<RunRecord[]>(KEY.history + row.id).catch(() => null)) ?? row.history;
+    await api.removeRoutine(row.id);
+    return { routine: stored ?? shown, history };
+  },
+
+  /** Undo a delete: schedule the routine again as it was (paused stays paused) and put its history back. */
+  restoreRoutine: async (d: DeletedRoutine) => {
+    await api.saveRoutine({ ...d.routine, updatedAt: Date.now() });
+    if (d.history.length) await mini.kv.set(KEY.history + d.routine.id, d.history);
+  },
 
   removeRoutine: async (id: string) => {
     await mini.cap("schedule", "remove", { id });

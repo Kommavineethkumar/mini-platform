@@ -8,6 +8,7 @@ import { applyFix, validateDraft } from "../core/validate";
 import type { Fix, FileKey, Draft } from "../core/types";
 import { History, type Store } from "../core/persist";
 import { VisualStudio } from "./VisualStudio";
+import { WidgetDesigner } from "./WidgetDesign";
 import { useEdgeCue } from "./edgeCue";
 import type { InstalledAction } from "../core/visual";
 import { CopyButton } from "./CopyButton";
@@ -130,6 +131,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   // ⌘S: keep the draft now (not after the pause in typing) and rebuild the preview now. `saved` is the draft that was kept.
   const [saves, setSaves] = useState(0);
   const [saved, setSaved] = useState<Draft | null>(null);
+  // How long the preview took to rebuild for a save, once it has: the Saved pill then reads "Saved · Reloaded in N ms".
+  const [saveReload, setSaveReload] = useState<{ saves: number; ms: number } | null>(null);
   // Labs: Set up by talking. Off unless the Builder setting `labsSetupTalk` is on.
   const [talkLab, setTalkLab] = useState(() => { try { return setupTalkOn(host.settings?.()); } catch { return false; } });
   const [talking, setTalking] = useState(false);
@@ -142,6 +145,8 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
   const [rapidLab, setRapidLab] = useState(() => { try { return rapidOn(host.settings?.()); } catch { return false; } });
   const [rapiding, setRapiding] = useState(() => rapidLab && Boolean(host.prefill));
   const [picked, setPicked] = useState("");
+  // BLD-01: the "What are you making?" sheet, opened from Compose's New… button.
+  const [starting, setStarting] = useState(false);
   // One listener for Builder's Labs switches (Set up by talking, First look, From sentence to app, Rapid): a host may keep only the last one it was given.
   useEffect(() => { host.onSettings?.((s) => {
     const on = setupTalkOn(s); setTalkLab(on); if (!on) setTalking(false); setFirstLook(s?.labsFirstLook === true);
@@ -266,6 +271,13 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
     if (ok) { setTalking(false); setTalked(true); setPane("compose"); }
     return ok;
   };
+  // BLD-01: a new project from the start sheet. What was open is saved first, as it is, then the new one opens beside it.
+  const createNew = async (next: Draft, base: Draft): Promise<boolean> => {
+    if (currentDraft.current !== base) return false;
+    cancelPendingSave();
+    await host.store.save(base);
+    return applyDrafted(next, base);
+  };
   const pick = async (id: string) => {
     if (id === draft.blueprint) return;
     const seq = ++switchSeq.current;
@@ -323,7 +335,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
           <div class="bd-act">
             {pane === "code" && lens === "build" && (
               <>
-                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved <Kbd>⌘S</Kbd></Chip></span>}
+                {saved === draft && <span role="status"><Chip tone="ok" size="sm">Saved{saveReload?.saves === saves ? ` · Reloaded in ${saveReload.ms} ms` : ""} <Kbd>⌘S</Kbd></Chip></span>}
                 <button type="button" class="btn" onClick={save}>Save</button>
               </>
             )}
@@ -397,7 +409,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                 <>
                   <div class="bd-col">
                     <div class="panel">
-                      <h2 class="cap-t">Blueprint</h2>
+                      <div class="ph"><h2 class="cap-t">Blueprint</h2><span class="grow" /><button type="button" class="btn sm" onClick={() => setStarting(true)}>New…</button></div>
                       <composeMod.BlueprintPicker current={draft.blueprint} onPick={pick} />
                       <ul class="hl" aria-label="What this blueprint does">{b.highlights.map((h) => <li key={h}><Icon name="check" size={12} />{h}</li>)}</ul>
                     </div>
@@ -408,7 +420,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                     <div class="panel">
                       <div class="ph"><h2 class="cap-t">Preview</h2><span class="grow" /><span class="muted small bd-ver">{draft.version} · draft</span></div>
                       {previewMod
-                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                        ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                         : <p class="muted pad" role="status">Loading preview…</p>}
                     </div>
                   </div>
@@ -422,6 +434,7 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
                   </div>
                 </>
               ) : <div class="panel"><p class="muted pad" role="status">Loading composer…</p></div>}
+              {starting && composeMod && <composeMod.StartNew draft={draft} onCreate={createNew} onClose={() => setStarting(false)} />}
             </section>
           )}
 
@@ -446,14 +459,14 @@ export function App({ initial, host }: { initial: Draft; host: Host }) {
               </section>
               <div class="panel">
                 {previewMod
-                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} />
+                  ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active saves={saves} onSaveReload={setSaveReload} />
                   : <p class="muted pad" role="status">Loading preview…</p>}
               </div>
             </div>
           )}
 
           {showWidget && (offered.includes("widget")
-            ? <div class="panel">{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
+            ? <div class="panel"><WidgetDesigner draft={draft} set={update} />{previewMod ? <previewMod.PreviewPane draft={draft} theme={theme} onTheme={setTheme} active only="widget" /> : <p class="muted pad" role="status">Loading preview…</p>}</div>
             : <EmptyPanel title="This app has no widget yet" body={b.offers.includes("widget") ? "A widget is the small tile the Dashboard draws from your app's data." : `${b.title} does not offer a widget. Pick a blueprint that does in Compose.`} action={b.offers.includes("widget") ? { label: "Add a widget", onClick: () => update(toggleSurface(draft, "widget", true)) } : undefined} />)}
 
           {showBot && (offered.includes("simulator")

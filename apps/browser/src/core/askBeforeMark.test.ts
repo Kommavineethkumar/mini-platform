@@ -100,6 +100,22 @@ describe("beforeMarkScript, in the page", () => {
     expect(yes.querySelectorAll("path")).toHaveLength(1);
   });
 
+  it("round fifty-seven: given glyphs and quiet, the chip is grey with those glyphs and no strike", () => {
+    const roots: ShadowRoot[] = [];
+    const own = Element.prototype.attachShadow;
+    vi.spyOn(Element.prototype, "attachShadow").mockImplementation(function (this: Element, init: ShadowRootInit) { const r = own.call(this, { ...init, mode: "open" }); roots.push(r); return r; });
+    const b = join();
+    const G = "M9.2 2.4h4.4v4.4M13.6 2.4L8 8";
+    document.elementFromPoint = vi.fn(() => b);
+    expect(beforeMarkDrawn(run(beforeMarkScript({ requestId: "popup:t2", origin: ME, perms: [], decision: "allow", glyphs: [G], quiet: true, at: { x: 100, y: 200, w: 120, h: 32 } })))).toBe(true);
+    expect(marks()[0]?.getAttribute(ASK_MARK_ATTR)).toBe("before:popup:t2");
+    const chip = roots[roots.length - 1]?.firstElementChild as HTMLElement;
+    expect(chip.hasAttribute("data-no")).toBe(false);
+    expect(chip.style.cssText).toContain("92, 96, 108");
+    expect([...chip.querySelectorAll("path")].map((x) => x.getAttribute("d"))).toEqual([G]);
+    delete (document as Partial<Document>).elementFromPoint;
+  });
+
   it("a malformed engine box is ignored, and at most three glyphs are drawn", () => {
     const s = beforeMarkScript({ requestId: "r1", origin: ME, perms: ["camera", "microphone", "geolocation", "notifications"], decision: "allow", at: { x: Number.NaN, y: 0, w: 1, h: 1 } });
     expect(s).toContain("AT=null");

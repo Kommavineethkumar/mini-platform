@@ -1,5 +1,6 @@
 import { Empty, Spinner } from "@mini/kit";
 import { CABLE_IN, CABLE_UNDO } from "./core/cable";
+import { PALETTE_SKILL, PALETTE_SKILLS, skillNameOf, skillsForPalette } from "./core/paletteSkills";
 import { mini } from "@mini/sdk";
 import "./ui/agent.css";
 import "./ui/look.css";
@@ -133,8 +134,11 @@ async function boot() {
   // ⌘K palette, ⌘/ shortcuts, ⌘I inspector, ⌘⇧B Bot Studio, ⌘⇧M memory, ⌘. stop. All need ⌘ or Ctrl, so typing is never taken.
   installShortcuts(c);
   // Opened by another view with a prompt or context (Browser "Ask the agent", Terminal hand-off, the palette): start a fresh chat for it.
-  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(launch) || !!params.conversationId });
-  c.applyLaunch(launch);
+  // Customs (labs), round fifty-nine: a crossing from another Room is used once, so a Room reopened later does not put the
+  // question back; a fresh start from there opens an empty new chat.
+  const handed = await c.claimArrival(launch);
+  await c.load({ conversationId: params.conversationId, openLast: !hasLaunch(handed) || !!params.conversationId });
+  c.applyLaunch(handed);
   // Replay (labs): opened from a step of the run inspector's trace, at that step of this chat. It only looks.
   c.applyReplayParams(init.view?.params);
   // Opened to manage a bot (Stream's companions): its Bot Studio, over its chat.
@@ -143,6 +147,10 @@ async function boot() {
   publishSidebar(mini, c);
   // Top-bar action "New chat" (AK17).
   mini.handle("agent.chat.new.v1", async () => { c.newChat(); return { started: true }; });
+  // Skills as palette rows (SRC-21, core/paletteSkills.ts): only the shell sends these. The list is what "/" lists here;
+  // starting one puts `/name ` at the start of the message box, as "/" does. Nothing is sent.
+  mini.handle(PALETTE_SKILLS, async () => skillsForPalette(await c.paletteSkills()));
+  mini.handle(PALETTE_SKILL, async (input: unknown) => c.startSkill(skillNameOf(input)));
   // Patch cables (labs, core/cable.ts): only the shell sends these; a cable's text is a draft in the message box, never sent.
   mini.handle(CABLE_IN, async (input: unknown) => c.cableIn(input));
   mini.handle(CABLE_UNDO, async (input: unknown) => c.cableUndo(input));

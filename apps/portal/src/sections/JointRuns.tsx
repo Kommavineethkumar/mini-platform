@@ -3,9 +3,9 @@ import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
+import { bare, fmtTime } from "../util";
 import { formatUsd } from "../gateway";
-import { actionsFor, blankPropose, gapText, proposeBody, sponsorLine, stateLabel, validatePropose, type JointRun, type ProposeDraft } from "../jointRun";
+import { actionsFor, agreementRows, blankPropose, gapText, proposeBody, sponsorLine, stateLabel, validatePropose, type JointRun, type ProposeDraft } from "../jointRun";
 import type { Workspace } from "../types";
 import { useJointProposal } from "../useJointProposal";
 import { useJointApproval, useJointSettlement } from "../useJointApproval";
@@ -133,6 +133,7 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         {r.requestingWorkspace.name ?? "A team"} requests · {r.producingWorkspace.name ?? "A team"} produces
         {r.sponsorWorkspace ? ` · ${r.sponsorWorkspace.name ?? "Sponsor"} pays` : r.funded ? " · funded" : " · not funded"}
       </div>
+      <Agreement r={r} />
       {r.ceilingMicros != null && r.estimate && (
         <div style={{ fontSize: "var(--fs-sm)" }}>
           Ceiling {money(r.ceilingMicros)} · estimate {money(r.estimate.micros)}
@@ -187,5 +188,23 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         {can.cancel && <Button disabled={busy} onClick={cancel}>Cancel</Button>}
       </div>
     </Card>
+  );
+}
+
+/** "Both approve" (PTL-43): each team's side of the run, with who agreed and when where the viewer may see it. */
+export function Agreement({ r }: { r: JointRun }) {
+  const s = useSession();
+  return (
+    <ul class="portal-list" aria-label="Who agreed">
+      {agreementRows(r, s.nameOf).map((a) => (
+        <li key={a.part} class="portal-row">
+          <span style={{ flex: 1, minWidth: 0 }}>
+            <span class="ell">{a.team} · {a.part === "requests" ? "asks for the work" : "pays"}</span>
+            {a.by && <span class="muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{a.by}{a.at ? ` · ${fmtTime(a.at)}` : ""}</span>}
+          </span>
+          <Pill kind={a.tone}>{a.status}</Pill>
+        </li>
+      ))}
+    </ul>
   );
 }

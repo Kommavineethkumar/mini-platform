@@ -4,6 +4,41 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ProfileDialog } from "../src/ProfileDialog";
 
+it("waits for the input method before keeping profile arguments", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const profile = { id: "fixture", name: "Fixture profile", shell: "", args: [], cwd: "", env: {}, scheme: "" as const };
+  const button = (label: string) => {
+    const el = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!el) throw new Error(`Missing profile control: ${label}`);
+    return el;
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
+    await act(() => button("Edit").click());
+    const args = document.querySelector<HTMLInputElement>('input[placeholder="-l"]');
+    if (!args) throw new Error("Missing arguments");
+    const type = (value: string) => { args.value = value; args.dispatchEvent(new Event("input", { bubbles: true })); };
+    await act(() => {
+      args.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      type("と");
+      button("Keep").click();
+    });
+    expect(document.body.contains(args)).toBe(true);
+    expect(onSave).not.toHaveBeenCalled();
+    await act(() => {
+      type('"東京 駅"');
+      args.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      button("Keep").click();
+    });
+    await act(() => button("Save").click());
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([{ ...profile, args: ["東京 駅"] }]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
 it("keeps the latest profile fields even when Keep is pressed before repaint", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const onSave = vi.fn();
@@ -124,6 +159,65 @@ it("saves an SSH host as a profile that shares one connection", async () => {
     expect(saved.args.at(-1)).toBe("deploy@build.example.com");
   } finally {
     render(null, root);
+    root.remove();
+  }
+});
+
+it("keeps empty, quoted and backslash arguments when renaming a Terminal profile", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const profile = {
+    id: "argv-fixture", name: "Fixture", shell: "fixture-program",
+    args: ["", "plain", '"quoted"', "'literal'", "C:\\Fixture Folder\\", 'two "words"'],
+    cwd: "", env: {}, scheme: "" as const,
+  };
+  const click = (label: string) => {
+    const control = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!control) throw new Error(`Missing profile control: ${label}`);
+    return control.click();
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
+    await act(() => click("Edit"));
+    const name = root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]');
+    if (!name) throw new Error("Missing profile name");
+    await act(() => {
+      name.value = "Renamed fixture";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      click("Keep");
+    });
+    await act(() => click("Save"));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([{ ...profile, name: "Renamed fixture" }]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("keeps literal spaces and equals signs in Terminal profile environment values", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const onSave = vi.fn();
+  const profile = { id: "env-fixture", name: "Fixture", shell: "fixture-program", args: [], cwd: "",
+    env: { SAMPLE: "  value=with spaces  ", BLANK: "", PADDING: "  " }, scheme: "" as const };
+  const click = (label: string) => {
+    const control = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!control) throw new Error(`Missing profile control: ${label}`);
+    control.click();
+  };
+  try {
+    await act(() => render(<ProfileDialog profiles={[profile]} onSave={onSave} onClose={() => {}} />, root));
+    await act(() => click("Edit"));
+    const name = root.querySelector<HTMLInputElement>('input[placeholder="Node REPL"]');
+    if (!name) throw new Error("Missing profile name");
+    await act(() => {
+      name.value = "Renamed fixture";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+      click("Keep");
+    });
+    await act(() => click("Save"));
+    expect(onSave).toHaveBeenCalledExactlyOnceWith([{ ...profile, name: "Renamed fixture" }]);
+  } finally {
+    await act(() => render(null, root));
     root.remove();
   }
 });

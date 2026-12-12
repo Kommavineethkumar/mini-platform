@@ -38,6 +38,13 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   const sharing = useRef(false);
   const adding = useRef(false);
   const savingEdit = useRef(false);
+  const closed = useRef(false);
+  useLayoutEffect(() => () => { closed.current = true; }, []);
+  const close = () => {
+    if (closed.current) return;
+    closed.current = true;
+    onClose?.();
+  };
   const recovering = useRef(false);
   const [sharePending, setSharePending] = useState(false);
   const [deletion, setDeletion] = useState<DeleteReview | null>(null);
@@ -55,6 +62,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   useLayoutEffect(() => () => { activeComparison.current = null; }, [open, kv]);
   const [said, setSaid] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
+  const moving = useRef(false);
   const lastEditIndex = useRef(0);
   const state = useCollabRoom<Section, BriefArrangement, BriefRoom>(room);
 
@@ -128,7 +136,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
 
   async function save() {
     const edit = currentEdit.current;
-    if (!session || !edit || busy || savingEdit.current) return;
+    if (closed.current || !session || !edit || busy || savingEdit.current) return;
     savingEdit.current = true;
     setBusy(true);
     try {
@@ -147,7 +155,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function add() {
-    if (!session || readOnly || edit || busy || adding.current) return;
+    if (closed.current || !session || readOnly || edit || busy || adding.current) return;
     adding.current = true;
     setBusy(true);
     try { const id = await session.add("New section", sel ?? undefined); setSel(id); const s = room?.get(id)?.value; if (s) startEdit(s); }
@@ -168,7 +176,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function deleteReviewed() {
-    if (!session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
+    if (closed.current || !session || !review || activeDelete.current !== review || !canDelete || busy || deleting.current) return;
     activeDelete.current = null;
     deleting.current = true;
     setBusy(true);
@@ -186,7 +194,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   async function recover(draft: Draft, choice: "mine" | "both" | "theirs") {
-    if (!session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
+    if (closed.current || !session || busy || recovering.current || !comparing || activeComparison.current !== comparing || comparing.sectionId !== draft.sectionId) return;
     recovering.current = true;
     setBusy(true);
     try {
@@ -207,7 +215,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
     onShareDone?.("cancelled");
   };
   async function confirmShare() {
-    if (!room || !share || activeShare.current !== share || busy || sharing.current) return;
+    if (closed.current || !room || !share || activeShare.current !== share || busy || sharing.current) return;
     sharing.current = true;
     setBusy(true);
     setError(null);
@@ -226,21 +234,26 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
   }
 
   function onListKey(e: KeyboardEvent) {
-    if (edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
+    if (closed.current || edit || e.isComposing || e.keyCode === 229 || !(e.target instanceof HTMLElement)) return;
     const sectionId = e.target.dataset.section;
     const i = sections.findIndex((s) => s.id === sectionId);
     if (i < 0) return;
     let next = i;
     if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && session && room?.capabilities.canArrange) {
       e.preventDefault();
-      if (e.repeat) return;
+      if (e.repeat || moving.current) return;
       const by = e.key === "ArrowUp" ? -1 : 1;
       const section = sections[i];
+      moving.current = true;
+      announce("Moving section…");
       void session.move(section.id, by).then((result) => {
+        if (closed.current) return;
         if (result === "moved") announce(`Moved ${section.heading || "section"} ${by < 0 ? "up" : "down"}.`);
         else if (result === "boundary") announce(`Section is already ${by < 0 ? "first" : "last"}.`);
         else announce("Section is no longer in the brief.");
-      }, (err) => setError(msg(err)));
+      }, (err) => {
+        if (!closed.current) { announce(""); setError(msg(err)); }
+      }).finally(() => { moving.current = false; });
       return;
     }
     if (e.key === "ArrowDown") next = Math.min(sections.length - 1, i + 1);
@@ -256,8 +269,8 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
 
   function onEditorKey(e: KeyboardEvent) {
     if (e.isComposing || e.keyCode === 229) return;
-    if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); announce("Edit cancelled; nothing was saved."); stopEdit(); }
-    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); }
+    if (e.key === "Escape" && !busy && !savingEdit.current) { e.preventDefault(); if (e.repeat) return; announce("Edit cancelled; nothing was saved."); stopEdit(); }
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (!e.repeat) void save(); }
   }
 
   const draft = comparing ? drafts.find((d) => d.sectionId === comparing.sectionId) : undefined;
@@ -269,7 +282,7 @@ export function BriefPanel({ open, kv, share, onShareDone, onClose, initialEdit,
         <h2 class="brief-title">Project brief{scopeLabel ? <span class="muted"> · {scopeLabel}</span> : null}</h2>
         <PresenceStack peers={others} />
         {room?.status === "offline" ? <span class="muted" role="status">Offline: edits wait and are sent when you reconnect.</span> : null}
-        {onClose ? <Button size="sm" kind="ghost" onClick={onClose}>Back to notes</Button> : null}
+        {onClose ? <Button size="sm" kind="ghost" onClick={close}>Back to notes</Button> : null}
       </header>
       <div class="sr-only" role="status" aria-live="polite">{said}</div>
       <ErrorNote error={error} />

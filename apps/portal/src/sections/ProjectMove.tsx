@@ -3,7 +3,7 @@
 // dialog makes the owner decide, per person, who they become here, then shows
 // the receipt: what moved, what stayed, and who has access now. All rules live
 // in the server; ../projectmove holds the pure helpers and the wire types.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, FilePicker, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { Async, Note, downloadText, run, useBusy, useResource } from "../kitx";
@@ -31,25 +31,46 @@ function Excluded({ items, title = "Stays behind" }: { items: MoveExcluded[]; ti
 /** Preview, choose shared artifacts, then download the bundle. */
 export function ExportProjectDialog({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const res = useResource<ExportPreview>(() => api.previewProjectExport(projectId), [projectId]);
-  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [picked, setPicked] = useState<{ project: string; ids: Set<string> } | null>(null);
+  const exactPick = useRef<typeof picked>(null);
   const [busy, wrap] = useBusy();
-  const chosen = (p: ExportPreview) => picked ?? new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
-  const save = (p: ExportPreview) => wrap(() => run(
-    { done: (b: MoveBundle) => `Saved ${bundleFileName(b.manifest)}` },
-    async () => {
-      const b = await api.exportProject(projectId, [...chosen(p)]);
-      if (!downloadText(bundleFileName(b.manifest), JSON.stringify(b, null, 2), "application/json")) throw new Error("The browser blocked the download.");
-      return b;
-    },
-    onClose,
-  ));
+  const lifetime = useMemo(() => new AbortController(), [projectId]);
+  useLayoutEffect(() => () => lifetime.abort(), [lifetime]);
+  const exporting = useRef(false);
+  const close = () => { if (!lifetime.signal.aborted) { lifetime.abort(); onClose(); } };
+  const chosen = (p: ExportPreview, choice = picked) => choice?.project === p.project.id
+    ? choice.ids : new Set(p.artifacts.filter((a) => a.selected).map((a) => a.id));
+  const save = async (p: ExportPreview) => {
+    if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+    exporting.current = true;
+    try {
+      await wrap(() => run(
+        { done: (b: MoveBundle) => `Saved ${bundleFileName(b.manifest)}`, signal: lifetime.signal },
+        async () => {
+          const b = await api.exportProject(projectId, [...chosen(p, exactPick.current)]);
+          if (!lifetime.signal.aborted && !downloadText(bundleFileName(b.manifest), JSON.stringify(b, null, 2), "application/json")) {
+            throw new Error("The browser blocked the download.");
+          }
+          return b;
+        },
+        close,
+      ));
+    } finally { exporting.current = false; }
+  };
   return (
-    <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
+    <Dialog title="Export project" sub="Preview what travels before a file is made." width={600} onClose={close}
+      footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || !res.data} onClick={() => res.data && save(res.data)}>{busy ? "Exporting…" : "Export"}</Button></>}>
       <Async res={res}>
         {(p) => {
           const sel = chosen(p);
-          const toggle = (id: string, on: boolean) => { const n = new Set(sel); on ? n.add(id) : n.delete(id); setPicked(n); };
+          const toggle = (id: string, on: boolean) => {
+            if (lifetime.signal.aborted || exporting.current || p.project.id !== projectId) return;
+            const ids = new Set(chosen(p, exactPick.current));
+            if (on) ids.add(id); else ids.delete(id);
+            const next = { project: p.project.id, ids };
+            exactPick.current = next;
+            setPicked(next);
+          };
           const eligible = eligibleArtifacts(p);
           const blocked = p.artifacts.filter((a) => !a.eligible);
           return (

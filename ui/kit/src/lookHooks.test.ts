@@ -111,11 +111,11 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [19, ".mini-badge:not([data-kind])", "background", "badge-c", "var(--fill2)"],
   [20, ".mini-badge", "border-radius", "badge-r", "var(--r-sm)"],
   [21, ".chip", "background", "chip-c", "var(--fill2)"],
-  [21, ".chip.mini-chip", "background", "chip-c", "var(--fill2)"],
+  [21, ".chip", "--chip-fill", "chip-c", "var(--fill2)"],
   [22, ".chip", "border-radius", "chip-r", "var(--r-sm)"],
   [22, ".chip.mini-chip", "border-radius", "chip-r", "var(--r-sm)"],
   [25, ".btn", "background", "btn-c", "var(--pill)"],
-  [26, ".btn", "border-radius", "btn-r", "7px"],
+  [26, ".btn", "border-radius", "btn-r", "var(--r-md)"],
   [26, ".btn.sm", "border-radius", "btn-r", "var(--r-sm)"],
   [26, ".btn.lg", "border-radius", "btn-r", "var(--r-md)"],
   [27, ".btn", "box-shadow", "btn-sh", "var(--pill-shadow)"],
@@ -133,6 +133,17 @@ const HOOKS: ReadonlyArray<readonly [number, string, string, string, string]> = 
   [41, ".cap", "font-weight", "label-wt", "600"],
   [41, ".sec", "font-weight", "label-wt", "600"],
   [41, ".tbl th", "font-weight", "label-wt", "600"],
+  [43, ".mini-menu", "background", "pop-c", "var(--menu-bg)"],
+  [43, ".collab-pop", "background", "pop-c", "var(--menu-bg)"],
+  [43, ".mk-metric-pop", "background", "pop-c", "var(--pop)"],
+  [44, ".mini-menu", "border-radius", "pop-r", "var(--r-md)"],
+  [44, ".collab-pop", "border-radius", "pop-r", "var(--r-md)"],
+  [44, ".mk-metric-pop", "border-radius", "pop-r", "var(--r-xl)"],
+  [45, ".mk-metric-pop", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [45, ".mini-dialog", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [45, ".mini-sheet", "box-shadow", "pop-sh", "var(--pop-shadow)"],
+  [46, ".mini-dialog", "border-radius", "dlg-r", "var(--r-2xl)"],
+  [46, ".mini-sheet", "border-radius", "dlg-r", "var(--r-xl)"],
 ];
 
 describe("the hooked rows of spec 2.1", () => {
@@ -144,6 +155,20 @@ describe("the hooked rows of spec 2.1", () => {
       for (const r of rules) expect(tight(r.decls.get(prop) ?? ""), `${selector} in ${r.file}`).toBe(want);
     });
   }
+
+  it("row 45: a menu and a collab popover keep the material rim and hook only the elevation after it", () => {
+    for (const selector of [".mini-menu", ".collab-pop"]) {
+      const rules = RULES.filter((r) => r.media === null && r.selector === selector && r.decls.has("box-shadow"));
+      expect(rules.length, `no top-level rule ${selector} declares box-shadow`).toBeGreaterThan(0);
+      for (const r of rules) expect(tight(r.decls.get("box-shadow") ?? ""), `${selector} in ${r.file}`).toBe("var(--mat-rim),var(--c-pop-sh,var(--menu-shadow))");
+    }
+  });
+
+  it("hooks the toolbar surface, the toast and the tooltip on none of the popover variables (their material or size is their own)", () => {
+    for (const r of RULES) {
+      if (/^\.mini-toolbar\[data-surface\]|^\.mini-toast\b|^\.mini-tip|tooltip/.test(r.selector)) expect([...r.decls.values()].join(";"), r.selector).not.toMatch(/--c-(pop|dlg)-/);
+    }
+  });
 
   it("hooks the .inp rule only, not textarea.inp (the gated clamp of K4 is the one exception)", () => {
     for (const r of RULES) {

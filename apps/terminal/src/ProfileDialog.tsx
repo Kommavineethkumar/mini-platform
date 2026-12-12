@@ -5,10 +5,14 @@ import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, t
 import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
 
 const envText = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n");
-const parseEnv = (t: string) => Object.fromEntries(t.split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("#") && l.includes("=")).map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1)]));
+const parseEnv = (t: string) => Object.fromEntries(t.split(/\r?\n/).flatMap((line) => {
+  const equals = line.indexOf("=");
+  if (equals < 0 || line.trimStart().startsWith("#")) return [];
+  return [[line.slice(0, equals).trim(), line.slice(equals + 1)]];
+}));
 
 interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
-const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (/\s/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
+const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (!a || /[\s"'\\]/.test(a) ? `"${a.replace(/["\\]/g, "\\$&")}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
 export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
@@ -22,7 +26,9 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   };
   const [edit, showEdit] = useState<Draft | null>(null);
   const draft = useRef<Draft | null>(null);
+  const composing = useRef(false);
   const setEdit = (next: Draft | null) => {
+    if (next === null) composing.current = false;
     draft.current = next;
     showEdit(next);
   };
@@ -46,7 +52,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
   };
   const commit = () => {
     const reviewed = draft.current;
-    if (!reviewed) return;
+    if (!reviewed || composing.current) return;
     const { host } = reviewed;
     const target = host === null ? { shell: reviewed.shell, args: splitArgs(reviewed.args), cwd: reviewed.cwd } : { shell: "ssh", args: sshArgs(host.trim(), props.os), cwd: "" };
     const p = readProfile({ ...reviewed, ...target, id: reviewed.id || `p${Date.now().toString(36)}`, env: parseEnv(reviewed.env) });
@@ -70,7 +76,8 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
         : <><Button onClick={() => beginEdit()}>New profile</Button><Button onClick={() => beginEdit(undefined, true)}>New SSH host</Button><span style={{ flex: 1 }} /><Button onClick={() => finish(false)}>Cancel</Button><Button kind="primary" onClick={() => finish(true)}>Save</Button></>}
     >
       {edit ? (
-        <div class="pform">
+        <div class="pform" onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={() => { composing.current = false; }}>
           {field("name", "Name", edit.host === null ? "Node REPL" : "Build server")}
           {edit.host === null ? (
             <>

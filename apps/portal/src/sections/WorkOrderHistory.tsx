@@ -42,14 +42,16 @@ const STATES = new Map([
 function useScopedRead<T>(account: string, record: string, read: () => Promise<T>, missing: string) {
   const hostWorkspace = useRef(mini.context?.workspace).current;
   const [attempt, setAttempt] = useState(0);
+  const activeAttempt = useRef(0);
   const [result, setResult] = useState<{ data?: T; error?: string; missingRoute?: boolean }>();
   const current = () => getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const isCurrent = () => attempt === activeAttempt.current && current();
   useEffect(() => {
-    if (!current()) return;
+    if (!isCurrent()) return;
     let live = true;
     setResult(undefined);
-    void read().then(data => { if (live && current()) setResult({ data }); }, e => {
-      if (!live || !current()) return;
+    void read().then(data => { if (live && isCurrent()) setResult({ data }); }, e => {
+      if (!live || !isCurrent()) return;
       const failure = toPortalError(e);
       setResult({ error: failure.status === 404 || failure.code === "not_found" ? missing : failure.message,
         // Older Portal also returns 405 for the GET: its generic work-order step route only accepted POST.
@@ -58,8 +60,13 @@ function useScopedRead<T>(account: string, record: string, read: () => Promise<T
     });
     return () => { live = false; };
   }, [account, record, attempt]);
-  return { result: current() ? result : { error: "The Portal workspace changed. Reopen Work orders." },
-    reload: () => setAttempt(n => n + 1) };
+  return { result: current() ? (isCurrent() ? result : undefined) : { error: "The Portal workspace changed. Reopen Work orders." }, isCurrent,
+    reload: () => {
+      if (!isCurrent()) return;
+      activeAttempt.current++;
+      setResult(undefined);
+      setAttempt(activeAttempt.current);
+    } };
 }
 
 export function WorkOrderHistory({ account, workspace, workspaceName, person, onClose }: {
@@ -82,9 +89,9 @@ export function WorkOrderHistory({ account, workspace, workspaceName, person, on
       {list.result?.error && <><p role="alert">{list.result.error}</p><Button onClick={list.reload}>Retry work orders</Button></>}
       {list.result?.data && <>
         {new Set(list.result.data.sent.map(order => order.to.id)).size > 1 &&
-          <Button size="sm" onClick={() => setComparing(true)}>Compare recommendations</Button>}
-        <Orders direction="Sent" rows={list.result.data.sent} onSelect={select} />
-        <Orders direction="Received" rows={list.result.data.received} onSelect={select} />
+          <Button size="sm" onClick={() => { if (list.isCurrent()) setComparing(true); }}>Compare recommendations</Button>}
+        <Orders direction="Sent" rows={list.result.data.sent} onSelect={order => { if (list.isCurrent()) select(order); }} />
+        <Orders direction="Received" rows={list.result.data.received} onSelect={order => { if (list.isCurrent()) select(order); }} />
         <Button size="sm" onClick={list.reload}>Refresh work orders</Button>
       </>}
     </>}
@@ -97,6 +104,9 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
   const [lrev, setLrev] = useState<number>();
   const [rrev, setRrev] = useState<number>();
   const [submitted, submit] = useState<{ left: RecommendationRef; right: RecommendationRef }>();
+  const changeCount = useRef(0);
+  const reviewedChange = changeCount.current;
+  const invalidate = () => { changeCount.current++; submit(undefined); };
   const a = orders.find(order => order.id === left);
   const b = orders.find(order => order.id === right);
   const choice = (side: "First" | "Second", other: WorkOrderSummary | undefined, value: string, change: (id: string) => void) =>
@@ -110,14 +120,14 @@ function CompareOrders({ account, orders }: { account: string; orders: WorkOrder
   return <section aria-label="Compare recommendations">
     <h3>Compare recommendations</h3>
     <p>Choose reports from two different teams. Portal checks that you are the named reviewer for both.</p>
-    {choice("First", b, left, id => { setLeft(id); setLrev(undefined); submit(undefined); })}
+    {choice("First", b, left, id => { setLeft(id); setLrev(undefined); invalidate(); })}
     {a && <RevisionPicker key={`l-${a.id}`} account={account} order={a} label="First revision" value={lrev}
-      change={value => { setLrev(value); submit(undefined); }} />}
-    {choice("Second", a, right, id => { setRight(id); setRrev(undefined); submit(undefined); })}
+      change={value => { setLrev(value); invalidate(); }} />}
+    {choice("Second", a, right, id => { setRight(id); setRrev(undefined); invalidate(); })}
     {b && <RevisionPicker key={`r-${b.id}`} account={account} order={b} label="Second revision" value={rrev}
-      change={value => { setRrev(value); submit(undefined); }} />}
+      change={value => { setRrev(value); invalidate(); }} />}
     <Button size="sm" disabled={!a || !b || !lrev || !rrev} onClick={() => {
-      if (a && b && lrev && rrev) submit({ left: { order: a, revision: lrev }, right: { order: b, revision: rrev } });
+      if (reviewedChange === changeCount.current && a && b && lrev && rrev) submit({ left: { order: a, revision: lrev }, right: { order: b, revision: rrev } });
     }}>Compare selected revisions</Button>
     {submitted && <ComparisonView account={account} {...submitted} />}
   </section>;
@@ -233,6 +243,9 @@ function ComparisonDecision({ initial, account, left, right }: {
   const [report, setReport] = useState(initial);
   const [choice, setChoice] = useState<RecommendationChoice | "">("");
   const [reason, setReason] = useState("");
+  const draft = useRef<{ choice: RecommendationChoice | ""; reason: string }>({ choice: "", reason: "" });
+  const composingReason = useRef(false);
+  const editReason = (text: string) => { draft.current.reason = text; setReason(text); };
   const [pending, setPending] = useState(false);
   const [needsCheck, setNeedsCheck] = useState(false);
   const [message, setMessage] = useState("");
@@ -244,7 +257,8 @@ function ComparisonDecision({ initial, account, left, right }: {
   const current = report.left.isCurrent && report.right.isCurrent;
   const { binding, comparisonDecision: saved } = report;
   const save = async () => {
-    if (!active() || busy.current || needsCheck || !binding || !current || saved || !choice || !reason.trim()) return;
+    const { choice, reason } = draft.current;
+    if (!active() || busy.current || composingReason.current || needsCheck || !binding || !current || saved || !choice || !reason.trim()) return;
     busy.current = true;
     setPending(true); setMessage("");
     try {
@@ -300,7 +314,7 @@ function ComparisonDecision({ initial, account, left, right }: {
     {(current || reason) && <>
       <label>Decision{" "}
         <select aria-label="Recommendation decision" value={choice} disabled={!current || pending || needsCheck}
-          onChange={event => setChoice(event.currentTarget.value as RecommendationChoice | "")}>
+          onChange={event => { draft.current.choice = event.currentTarget.value as RecommendationChoice | ""; setChoice(draft.current.choice); }}>
           <option value="">Select a decision</option>
           <option value="left">Prefer {report.left.provider.name}</option>
           <option value="right">Prefer {report.right.provider.name}</option>
@@ -311,7 +325,9 @@ function ComparisonDecision({ initial, account, left, right }: {
       <label style={{ display: "block", marginBlock: "var(--sp-2)" }}>Decision rationale
         <textarea aria-label="Decision rationale" rows={3} maxLength={500} value={reason}
           readOnly={!current || pending || needsCheck} style={{ display: "block", width: "100%" }}
-          onInput={event => setReason(event.currentTarget.value)} />
+          onCompositionStart={() => { composingReason.current = true; }}
+          onCompositionEnd={event => { editReason(event.currentTarget.value); composingReason.current = false; }}
+          onInput={event => editReason(event.currentTarget.value)} />
       </label>
     </>}
     {message && <p role="status">{message}</p>}
@@ -356,6 +372,12 @@ function ProviderSummary({ account, target, other, decision }: {
     "Preview unavailable. This Portal may not support summaries, or you may no longer review both reports.");
   const [checked, setChecked] = useState<ProviderSummaryPreview>();
   const [stage, setStage] = useState<"view" | "confirm" | "saving" | "needs_check" | "checking">("view");
+  const [review, showReview] = useState<symbol>();
+  const exactReview = useRef<symbol>();
+  const setReview = (next: symbol | undefined) => {
+    exactReview.current = next;
+    showReview(next);
+  };
   const [message, setMessage] = useState("");
   const alive = useRef(true);
   const busy = useRef(false);
@@ -364,9 +386,9 @@ function ProviderSummary({ account, target, other, decision }: {
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const preview = active() ? checked ?? result?.data : undefined;
   const publish = async () => {
-    if (!active() || busy.current || stage !== "confirm" || preview?.kind !== "ready") return;
+    if (!active() || busy.current || !review || exactReview.current !== review || preview?.kind !== "ready") return;
     busy.current = true;
-    setStage("saving"); setMessage("");
+    setReview(undefined); setStage("saving"); setMessage("");
     try {
       const publishedAt = await publishRecommendationSummary(account, target, other, preview);
       if (active()) { setChecked({ kind: "published", outcome: preview.outcome, publishedAt }); setStage("view"); }
@@ -397,11 +419,11 @@ function ProviderSummary({ account, target, other, decision }: {
       : preview && stage !== "needs_check" && stage !== "checking" && stage !== "saving" && <p class="muted">Not shared</p>}
     {preview && preview.kind !== "different_review" && <p>{SUMMARY_OUTCOME_TEXT[preview.outcome]}</p>}
     {preview?.kind === "ready" && stage === "view" &&
-      <Button size="sm" onClick={() => setStage("confirm")}>Review publication</Button>}
+      <Button size="sm" onClick={() => { if (!busy.current) { setReview(Symbol()); setStage("confirm"); } }}>Review publication</Button>}
     {preview?.kind === "ready" && stage === "confirm" && <>
       <p>Publish this outcome to {target.order.to.name}? Only this provider’s work order will show it. Your rationale and evidence check stay private.</p>
       <ComparisonEvidence account={account} left={target} right={other} binding={decision.binding} beforePublication />
-      <Button size="sm" onClick={() => setStage("view")}>Cancel publication</Button>{" "}
+      <Button size="sm" onClick={() => { if (review && exactReview.current === review) { setReview(undefined); setStage("view"); } }}>Cancel publication</Button>{" "}
       <Button size="sm" kind="primary" onClick={() => void publish()}>Publish summary</Button>
     </>}
     {stage === "saving" && <p role="status">Publishing the reviewed summary…</p>}
@@ -680,20 +702,39 @@ function ExactDeliveryRevision({ account, orderId, number }: { account: string; 
 function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
   account: string; opened: WorkOrderDeliveryRevision; onBlocked: (message:string) => void; onSaved: () => void;
 }) {
-  const [decision, setDecision] = useState<DeliveryDecision>();
-  const [reason, setReason] = useState("");
+  const [review, showReview] = useState<{ decision: DeliveryDecision }>();
+  const exactReview = useRef<typeof review>();
+  const decision = review?.decision;
+  const [reason, showReason] = useState("");
+  const currentReason = useRef("");
+  const setReason = (next: string) => { currentReason.current = next; showReason(next); };
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
   const live = useRef(false);
   const workspace = useRef(mini.context?.workspace).current;
   const current = () => live.current && account === getAccount() && workspace === mini.context?.workspace;
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const choose = (next:DeliveryDecision) => { if (!lock.current) { setDecision(next); setReason(""); } };
-  const clean = reason.trim();
-  const ready = decision !== undefined && (decision === "accepted"
-    ? opened.revision.checks.passed : clean.length > 0 && Array.from(clean).length <= 500);
+  const choose = (next: DeliveryDecision) => {
+    if (!lock.current && !exactReview.current) {
+      const review = { decision: next };
+      exactReview.current = review;
+      showReview(review);
+      setReason("");
+    }
+  };
+  const cancel = () => {
+    if (lock.current || !review || exactReview.current !== review) return;
+    exactReview.current = undefined;
+    showReview(undefined);
+  };
+  const validReason = (text: string) => text.length > 0 && Array.from(text).length <= 500;
+  const ready = decision === "accepted" ? opened.revision.checks.passed : validReason(reason.trim());
   const confirm = async () => {
-    if (!ready || !decision || lock.current || !current() || !opened.canReview) return;
+    if (!review || exactReview.current !== review || lock.current || !current() || !opened.canReview) return;
+    const { decision } = review;
+    const clean = currentReason.current.trim();
+    if (decision === "accepted" ? !opened.revision.checks.passed : !validReason(clean)) return;
+    exactReview.current = undefined;
     lock.current = true;
     setBusy(true);
     try {
@@ -717,9 +758,9 @@ function ExactDeliveryDecision({ account, opened, onBlocked, onSaved }: {
       <p>{decision === "accepted" ? "Accept and close the work order for" : decision === "rejected"
         ? "Reject" : "Request changes to"} {opened.revision.artifact.title} · revision {opened.revision.number}?</p>
       {decision !== "accepted" && <label>Reason <textarea maxLength={500} disabled={busy} value={reason}
-        onInput={e => setReason(e.currentTarget.value)} /></label>}
+        onInput={e => { if (!lock.current && review === exactReview.current) setReason(e.currentTarget.value); }} /></label>}
       <Button size="sm" kind="primary" disabled={busy || !ready} onClick={confirm}>Confirm delivery decision</Button>{" "}
-      <Button size="sm" disabled={busy} onClick={() => setDecision(undefined)}>Cancel delivery decision</Button>
+      <Button size="sm" disabled={busy} onClick={cancel}>Cancel delivery decision</Button>
     </fieldset>}
   </section>;
 }

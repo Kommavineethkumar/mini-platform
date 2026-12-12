@@ -17,19 +17,30 @@
 // second press sends nothing (the steer carries one id per request), and nothing is sent once Tide is off. What became
 // of it is said in a toast: told, the run has ended (with Show in Requests), needs approval, or not allowed. It sends a
 // message that cannot be taken back, so it also needs "Requests wait for an answer" (labs.tidesnooze, off): with that
-// switch off, the notice keeps Show in Requests. A request that went for another reason (answered here or elsewhere, its
+// switch off, the notice keeps Show in Requests.
+//
+// A run that has already ended (round fifty-four, the "telling a run that has ended" left open): the steer reaches no one,
+// so the toast that says so looks up which chat that run belonged to (`agent.run.get.v1`, a read) and offers Write in its
+// chat. Only that press opens the Agent at that chat with the same fixed line in its message box as a draft
+// (`source: "tide"`, which the Agent never sends, apps/agent/src/core/launch.ts). The person reads it and sends it, or
+// not; sending starts a new run in that chat like any message they type. Nothing is sent, approved or retried here, and
+// nothing opens once Tide is off. With no chat to find (the read failed, the Agent is off) the toast keeps Show in
+// Requests. A request that went for another reason (answered here or elsewhere, its
 // asker stopped waiting, its task ended) also arrives as "expired" before its time, and is not called a lapse: only one
 // decided at or after its `expiresAt` is.
 import type { ApprovalRequest, InvokeResponse, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { labTide, labTideSnooze } from "./labSignals";
 import { getPages } from "./pages";
-import { appById, eventTaps, layout, navigate, pendingRequests, toast } from "./store";
+import { appById, eventTaps, layout, navigate, openView, pendingRequests, toast } from "./store";
 import { tellFromOneWindow, watchTideWindows } from "./tideOneWindow";
+import { clearSettled, noteSettled, settledShort } from "./tideSettled";
 
 /** Mini's own Agent app and its steer action (apps/agent/manifest.json). */
 export const AGENT_APP = "dev.mini.agent";
 export const STEER_ACTION = "agent.run.steer.v1";
+/** The Agent's read of one run, which names the chat it belongs to. */
+export const RUN_GET_ACTION = "agent.run.get.v1";
 
 /** A request "expired" this long before its own expiry still counts as having lapsed (the host's clock and ours). */
 export const LAPSE_SLACK_MS = 2_000;
@@ -105,8 +116,22 @@ export function tellAgentOutcome(res: InvokeResponse): { state: "told" | "ended"
   return { state: "told", say: "Told the agent. It reads this at its next step." };
 }
 
-export interface LapsedDeps { steer: (runId: string, text: string, id: string) => Promise<InvokeResponse> }
-const lapsedDeps: LapsedDeps = { steer: (runId, text, id) => api.invoke({ action: STEER_ACTION, input: { task: runId, text, id } }) };
+/** The chat a run belongs to, from the Agent's read of it: a plain id, or null when the read did not say. */
+export function runChatOf(res: InvokeResponse): string | null {
+  if (res.status !== "ok") return null;
+  const id = (res.output as { conversationId?: unknown } | null)?.conversationId;
+  return typeof id === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(id) ? id : null;
+}
+
+export interface LapsedDeps {
+  steer: (runId: string, text: string, id: string) => Promise<InvokeResponse>;
+  /** Read one run (no side effect), to find its chat. */
+  runGet: (runId: string) => Promise<InvokeResponse>;
+}
+const lapsedDeps: LapsedDeps = {
+  steer: (runId, text, id) => api.invoke({ action: STEER_ACTION, input: { task: runId, text, id } }),
+  runGet: (runId) => api.invoke({ action: RUN_GET_ACTION, input: { task: runId } }),
+};
 let deps: LapsedDeps = lapsedDeps;
 /** Test hook: swap what Tell the agent calls. */
 export function setLapsedDepsForTest(d: Partial<LapsedDeps> | null): void { deps = d ? { ...lapsedDeps, ...d } : lapsedDeps; }
@@ -129,8 +154,28 @@ export async function tellAgent(r: ApprovalRequest, runId: string, page: boolean
   }
   const o = tellAgentOutcome(res);
   if (o.state === "denied") toldAgent.delete(r.id);
+  if (o.state === "ended") {
+    const chat = await endedRunChat(runId);
+    if (chat) {
+      toast(`${o.say} You can put the line in its chat and send it yourself.`, { icon: "warn", action: "Write in its chat", onAction: () => { writeInChat(r, chat); } });
+      return;
+    }
+  }
   const show = o.state === "ended" && page ? { action: "Show in Requests", onAction: () => navigate(`requests/${r.id}`) } : {};
   toast(o.say, { icon: o.state === "told" ? "check" : o.state === "approval" ? "clock" : "warn", ...show });
+}
+
+/** The chat of a run that has ended, while Tide is on and the Agent is installed and on; null when it can't be found. */
+async function endedRunChat(runId: string): Promise<string | null> {
+  if (!labTide.peek() || !appById.peek().get(AGENT_APP)?.enabled) return null;
+  try { return runChatOf(await deps.runGet(runId)); } catch { return null; }
+}
+
+/** Write in its chat's press: open the Agent at that chat with the line Tell the agent would have sent, as a draft in
+ *  its message box (`source: "tide"`, never sent by the Agent). Nothing once Tide is off or the Agent is off. */
+export function writeInChat(r: Pick<ApprovalRequest, "summary" | "kind">, conversationId: string): boolean {
+  if (!labTide.peek() || !appById.peek().get(AGENT_APP)?.enabled) return false;
+  return openView({ appId: AGENT_APP, viewId: "main", params: { conversationId, prefill: tellAgentText(r), source: "tide" } }) !== null;
 }
 
 const told = new Set<string>();
@@ -154,16 +199,25 @@ export function tellLapsed(r: ApprovalRequest): boolean {
   return true;
 }
 
+/** Keep the island's settled line for a lapsed request in this window (state/tideSettled.ts), in every window that was
+ *  showing it as waiting. It only shows: the line never offers Tell the agent. */
+export function noteLapsedLine(r: ApprovalRequest, now = Date.now()): void {
+  const apps = appById.peek();
+  noteSettled({ id: r.id, how: "lapsed", at: now, icon: "clock", text: lapsedText(r, (id) => apps.get(id)?.manifest.name), short: settledShort("lapsed", r.kind) });
+}
+
 /** Watch host events for lapsed requests while Tide is on. With several Mini windows, one window tells
  *  (state/tideOneWindow.ts). Returns the way to stop. */
 export function watchLapsedRequests(): () => void {
   const windows = watchTideWindows();
   const tap = (ev: MiniEvent) => {
     const r = lapsedOf(ev, pendingRequests.peek(), Date.now());
-    if (r) tellFromOneWindow(r.id, () => { tellLapsed(r); });
+    if (!r) return;
+    noteLapsedLine(r);
+    tellFromOneWindow(r.id, () => { tellLapsed(r); });
   };
   eventTaps.add(tap);
-  return () => { eventTaps.delete(tap); windows(); };
+  return () => { eventTaps.delete(tap); windows(); clearSettled(); };
 }
 
 /** Forget which requests were told (tests). */

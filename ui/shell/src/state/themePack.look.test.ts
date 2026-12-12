@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { KIT_WASHES, addUserPack, extendPack, packFile, packLook, parseThemePack, reloadThemePacksForTests, type ThemePack } from "./themePack";
+import { KIT_WASHES, PACK_EDGE_MIN, addUserPack, extendPack, packFile, packLook, parseThemePack, reloadThemePacksForTests, type ThemePack } from "./themePack";
 
 type Comps = Record<string, Record<string, Record<string, unknown>>>;
 const SOURCE = {"scales": {"radii": {"pill": "round", "btn": 12, "tile": 10, "row": 14, "card": 16, "group": 26, "field": 34}, "shadows": {"lift": [{"y": 1, "blur": 3, "color": "$x-shade@12"}], "chip": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 2, "color": "$x-shade@8"}], "cardsh": [{"spread": 1, "color": "$hair"}, {"y": 1, "blur": 1, "color": "$x-shade@6"}], "glow": [{"spread": 1, "color": "$faint"}, {"y": 8, "blur": 40, "color": "$accent@16"}], "glow-hov": [{"spread": 1, "color": "$muted"}, {"y": 8, "blur": 40, "color": "$accent@22"}], "foot": [{"y": -2, "inset": true, "color": "$accent@28"}]}}, "components": {"tab": {"rest": {"shape": "pill"}, "selected": {"fill": "$x-pick"}}, "seg": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "seg-thumb": {"rest": {"fill": "$x-lift", "radius": "$pill", "elevation": "$lift"}}, "row": {"rest": {"radius": "$row"}, "hover": {"fill": "$x-soft"}, "selected": {"fill": "$x-pick", "ink": "$ink", "tile-fill": "$x-lift", "badge-fill": "$x-lift"}}, "tile": {"rest": {"fill": "$x-fill", "radius": "$tile", "elevation": "none"}}, "tile-accent": {"rest": {"fill": "$accent@8", "elevation": "$foot"}}, "badge": {"rest": {"fill": "$x-fill", "radius": "$pill"}}, "chip": {"rest": {"fill": "$x-chip", "radius": "$pill", "elevation": "$chip", "glyph": "$x-glyph"}}, "button": {"rest": {"fill": "$x-fill", "radius": "$btn", "elevation": "none"}, "hover": {"elevation": "$lift"}}, "check": {"rest": {"shape": "circle", "edge": "dashed"}}, "field": {"rest": {"radius": "$field", "elevation": "$glow", "placeholder": "accent"}, "hover": {"elevation": "$glow-hov"}}, "card": {"rest": {"radius": "$card", "elevation": "$cardsh"}}, "group": {"rest": {"fill": "$x-fill", "radius": "$group", "elevation": "none"}}, "label": {"rest": {"weight": 500, "case": "plain"}}}} as { scales: Record<string, Record<string, unknown>>; components: Comps };
@@ -165,14 +165,21 @@ describe("theme format 2: contrast rules (spec 1.6)", () => {
     expect(errors(file((t) => { t.tokens.light["x-pick"] = "#dcdcdc"; })).some((e) => e.startsWith("light: muted #606060 on tab.selected.fill while hovered"))).toBe(true);
     expect(errors(file((t) => { t.tokens.light["x-pick"] = "#eeeeee"; }))).toEqual([]);
   });
-  it("C3: the field edge must exist, be solid and read at 3:1", () => {
+  it("C3: the field edge must exist, be unblurred and stand apart from every surface by a hairline's weight", () => {
     const sh = (t: Theme, layers: unknown[]) => { (scales(t).shadows as Record<string, unknown>).edge = layers; set(t, "field", "rest", "elevation", "$edge"); };
+    const edgeErrors = (layers: unknown[]) => errors(file((t) => sh(t, layers))).filter((e) => e.includes("the edge of components.field.rest.elevation"));
+    expect(PACK_EDGE_MIN).toBe(1.1);
     expect(errors(file((t) => sh(t, [{ spread: 1, color: "$muted" }])))).toEqual([]);
-    expect(errors(file((t) => sh(t, [{ spread: 1, color: "$x-fill" }]))).some((e) => e.includes("the edge of components.field.rest.elevation"))).toBe(true);
+    // A see-through hairline is an edge: the theme's own `hair`, and a token made see-through on the layer.
+    expect(errors(file((t) => sh(t, [{ spread: 1, color: "$hair" }])))).toEqual([]);
+    expect(errors(file((t) => sh(t, [{ spread: 1, color: "$ink@14" }])))).toEqual([]);
+    // One that cannot be told from the surface it sits on is not: the same colour, or too faint a wash of ink.
+    expect(edgeErrors([{ spread: 1, color: "$x-fill" }]).some((e) => e.includes("and it needs 1.1:1"))).toBe(true);
+    expect(edgeErrors([{ spread: 1, color: "$ink@2" }]).length).toBeGreaterThan(0);
     expect(errors(file((t) => sh(t, [{ y: 1, blur: 3, color: "$muted" }]))).some((e) => e.includes("needs an edge layer"))).toBe(true);
     expect(errors(file((t) => sh(t, [{ spread: 1, color: "$muted", inset: true }]))).some((e) => e.includes("needs an edge layer"))).toBe(true);
-    expect(errors(file((t) => sh(t, [{ spread: 1, color: "$hair" }]))).some((e) => e.includes("needs an edge layer"))).toBe(true);
     expect(errors(file((t) => sh(t, [{ spread: 1, color: "$accent" }])))).toContain("components.field.rest.elevation the edge layer cannot use $accent or $on-accent");
+    expect(errors(file((t) => sh(t, [{ spread: 1, color: "$accent@40" }])))).toContain("components.field.rest.elevation the edge layer cannot use $accent or $on-accent");
     expect(errors(file((t) => { sh(t, [{ spread: 1, color: "$muted" }]); set(t, "field", "hover", "elevation", "$lift"); }))).not.toEqual([]);
   });
 });

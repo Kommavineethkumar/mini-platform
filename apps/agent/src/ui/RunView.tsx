@@ -1,5 +1,6 @@
 import { costLabel } from "../core/pricing";
-// A4 · Run inspector: big step count, step list, trace on a shared time axis, what it can touch, receipt.
+// A4 · Run inspector (AGT-08): big step count with where the steps reached, step list, trace on a shared time axis, what
+// it can touch, and the receipt (Reversible or not, a short table, then the Activity rows).
 import type { ActivityEvent } from "@mini/types";
 import { Banner, Button, Chip, Empty, EmptyPanel, ErrorNote, IconSwapButton, LinkButton, Pill, Skeleton, StepsBar, Tile } from "@mini/kit";
 import { Fragment } from "preact";
@@ -17,10 +18,12 @@ import type { Controller, SavedRecipe } from "./controller";
 import { copyText, replyText } from "./copy";
 import { ChangeSetCard } from "./ChangeSetCard";
 import { AgentSaid, Noticed } from "./Noticed";
+import { saveRunMessage } from "./composerAdd";
 import { PlanCard, ReviewCard } from "./PlanReviewCards";
 import { PlaybookRunPanel } from "./Playbooks";
 import { ERROR_CLASS_WORDS } from "./runHealth";
 import { marksFor } from "./trustMark";
+import { reachLine, receiptRows, runReach, runReversibility } from "./runReach";
 import { RunClock, StatusPill, StepList, TodoList, dur, kTokens, openView, toast, useCtl } from "./parts";
 import { ReplayTraceActions, useTraceReplay } from "./ReplayStepEntry";
 import { CustomsCarrying } from "./CustomsCarrying";
@@ -126,7 +129,7 @@ function SaveRecipe({ c, run, live }: { c: Controller; run: Run; live: boolean }
       const r = await c.saveRecipe(run);
       if (!active.current) return;
       setSaved(r);
-      toast(c, r.where === "recipes" ? `Saved “${r.title}” to Recipes` : r.where === "pending" ? "Saving the recipe waits for your OK in Requests" : `Saved “${r.title}” as a recipe`);
+      toast(c, saveRunMessage(r));
     } catch (e) {
       if (active.current) setError(`Could not save the recipe: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
@@ -294,6 +297,10 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
   const infos: Pick<ActionInfo, "id" | "sideEffect" | "appName" | "title">[] = used.map((id) => s.actions.find((a) => a.id === id) ?? { id, sideEffect: "local", appName: "", title: id });
   const apps = [...new Set(infos.map((a) => a.appName).filter(Boolean))];
   const reply = live ? "" : replyText(run);
+  // Where the steps reached (ui/runReach.ts), and whether that can be undone.
+  const reach = runReach(run.steps, s.actions);
+  const reversible = runReversibility(run, reach);
+  const receipt = receiptRows({ started: fmtTime(run.startedAt), finished: run.endedAt ? fmtTime(run.endedAt) : undefined, cost: costLabel(run.cost, run.costBudgetUsd), tokens: `${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens`, t: reach, checkpoint: !!run.checkpointId, grants: run.grantsUsed.length });
 
   return (
     <div class="run"><div class="run-body">
@@ -321,10 +328,15 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         </div>
 
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-4)" }}>
-          <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
-            {done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {live ? Math.max(tools.length, done + 1) : tools.length}</span>
+          <div class="run-count" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
+            <div class="num" style={{ fontSize: 34, fontWeight: "var(--fw-semibold)", lineHeight: 1 }}>
+              {live
+                ? <>{done}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> of {Math.max(tools.length, done + 1)}</span></>
+                : <>{tools.length}<span style={{ fontSize: "var(--fs-lead)", color: "var(--muted)", fontWeight: "var(--fw-medium)" }}> step{tools.length === 1 ? "" : "s"}</span></>}
+            </div>
+            <div class="run-reach muted num" style={{ fontSize: "var(--fs-sm)" }}>{reachLine(reach)}</div>
           </div>
-          <div style={{ flex: 1 }}>{tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
+          <div style={{ flex: 1 }}>{live && tools.length > 0 && <StepsBar done={done} total={Math.max(tools.length, 1)} current={current >= 0 ? current : undefined} />}</div>
           {live && <span class="muted"><RunClock run={run} /></span>}
           {run.dryRun && <Pill kind="warn">Dry run</Pill>}
           {run.escalatedAt && <Pill kind="agent" icon="zap">Escalated</Pill>}
@@ -396,12 +408,20 @@ export function RunView({ c, runId }: { c: Controller; runId?: string }) {
         )}
         {c.state.customsLab && <CustomsCarrying run={run} />}
         {(run.skills?.length ?? 0) > 0 && <RunSkills key={run.id} c={c} run={run} />}
-        <div class="cap">Receipt</div>
+        <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)" }}>
+          <span class="cap" style={{ flex: 1 }}>Receipt</span>
+          {!live && <Pill kind={reversible.kind}>{reversible.label}</Pill>}
+        </div>
         <div class="muted" style={{ fontSize: 12.5, lineHeight: 1.5 }}>
           {live
             ? "When it finishes, this page is the run's receipt: steps, what it was allowed, and cost. Mini's Activity has the same record."
-            : `${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}, ${kTokens(run.tokens.inputTokens + run.tokens.outputTokens)} tokens${run.grantsUsed.length ? `, ${run.grantsUsed.length} allowed for this task` : ""}.`}
+            : `${reversible.why} ${tools.length} action${tools.length === 1 ? "" : "s"} in ${dur(elapsed)}.`}
         </div>
+        {!live && (
+          <dl class="run-receipt" aria-label="Receipt" style={{ margin: 0, display: "grid", gridTemplateColumns: "max-content 1fr", columnGap: "var(--sp-3)", rowGap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+            {receipt.map(([k, v]) => <Fragment key={k}><dt class="muted">{k}</dt><dd style={{ margin: 0, overflowWrap: "anywhere" }}>{v}</dd></Fragment>)}
+          </dl>
+        )}
         {events.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
             {events.slice(0, 8).map((e) => (

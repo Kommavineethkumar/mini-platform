@@ -314,8 +314,8 @@ button, input, textarea, select {
 }
 
 /* ---------------------------------------------------------------- motion tokens
-   fast 120 ms (hover, colour), base 150 ms (small state changes), layout 280 ms (panes, sheets, grids),
-   entrance 400 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
+   fast 70 ms (hover, colour), base 100 ms (small state changes), layout 140 ms (panes, sheets, grids),
+   enter 170 ms, slow 240 ms, press 90 ms. One easing family: a fast-out, soft-landing curve; a small overshoot only for pops. */
 :root {
   --dur-fast: 70ms; --dur-base: 100ms; --dur-layout: 140ms; --dur-enter: 170ms; --dur-exit: 100ms;
   /* Duration scale: the five steps above plus --dur-slow (240 ms, a slow settle), and three looping durations for spinners,
@@ -326,6 +326,8 @@ button, input, textarea, select {
   --t-swap: 0ms; --t-quick: var(--dur-fast); --t-move: var(--dur-layout); --t-exit: var(--dur-exit); --t-glide: 950ms; --t-settle: var(--dur-base); --t-stagger: 14ms;
   --e-quick: var(--ease); --e-move: var(--ease); --e-exit: var(--ease-exit); --e-glide: cubic-bezier(.45,0,.15,1); --e-settle: var(--ease);
   --t-press: 90ms; --t-release: var(--dur-base); --e-press: var(--ease);
+  /* One press scale (spec D3): every control that shrinks while pressed reads this, so they all shrink by the same amount. */
+  --press-scale: .97;
   /* Flow components (flow.css): a symmetric curve for the code input error shake. */
   --ease-in-out: cubic-bezier(.45,0,.2,1);
   /* Spacing, 4px base. Not themeable. */
@@ -338,9 +340,9 @@ button, input, textarea, select {
 }
 /* Reduced motion: the in-app setting (html[data-motion="reduced"]) or the system setting, unless the person picked
    Full in Settings. Movement collapses to short fades; loops stop. */
-:root[data-motion="reduced"] { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; }
+:root[data-motion="reduced"] { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; --press-scale: 1; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; }
+  :root:not([data-motion="full"]) { --dur-layout: 1ms; --dur-enter: 90ms; --dur-base: 90ms; --t-glide: 1ms; --t-stagger: 0ms; --press-scale: 1; }
 }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
@@ -361,20 +363,20 @@ button, input, textarea, select {
    Text controls take min-height from the density tokens, so the text scale and a finger both grow them. The two that apps
    size down with their own `height` (.chip, .inp) keep a height and take a min-height from their text: an app's smaller
    field still works, and no size of text is clipped. */
-.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--r-sm);display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
+.ib{width:var(--icon-hit);height:var(--icon-hit);flex:none;border:0;background:transparent;border-radius:var(--c-btn-r, var(--r-sm));display:inline-flex;align-items:center;justify-content:center;color:var(--ink2);padding:0}
 .row{min-height:var(--row);display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--c-row-r, var(--r-sm));color:var(--ink);font-size:var(--fs-body)}
 .row .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sec{font-size:var(--fs-meta);font-weight:var(--c-label-wt, 600);color:var(--muted);padding:12px 8px 4px;display:flex;align-items:center;gap:6px;letter-spacing:.01em}
 .pane{position:relative;background:var(--ground);border-radius:11px;box-shadow:var(--canvas-shadow);display:flex;flex-direction:column;overflow:hidden;min-width:0;min-height:0}
 .phead{min-height:max(36px, var(--hit));flex:none;display:flex;align-items:center;gap:8px;padding:0 6px 0 12px;border-bottom:1px solid var(--hair);font-size:calc(12.5px * var(--text-scale))}
-.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, 7px);border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
+.btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--accent-fill);color:var(--on-accent);box-shadow:inset 0 1px 0 rgba(255,255,255,.18),0 0 0 .5px rgba(0,0,0,.12),0 1px 2px rgba(0,0,0,.12)}
 .btn.ghost{background:transparent;box-shadow:none}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:calc(13.5px * var(--text-scale));border-radius:var(--c-btn-r, var(--r-md))}
-.btn:disabled{opacity:.45}
-.chip{height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none}
+.btn:disabled{opacity: var(--op-disabled)}
+.chip{--chip-fill:var(--c-chip-c, var(--fill2));--chip-wash:var(--ink);height:22px;min-height:calc(var(--lh) * 1em);padding:0 8px;border-radius:var(--c-chip-r, var(--r-sm));background:var(--c-chip-c, var(--fill2));font-size:calc(11.5px * var(--text-scale));display:inline-flex;align-items:center;gap:5px;color:var(--ink);white-space:nowrap;flex:none;transition:background-color var(--dur-fast) var(--ease)}
 .kbd{font-family:var(--font);font-size:var(--fs-meta);color:var(--muted);box-shadow:inset 0 0 0 1px var(--hair2);border-radius:var(--r-xs);padding:0 4px;line-height:calc(16px * var(--text-scale));min-width:16px;box-sizing:border-box;text-align:center;display:inline-block}
 .btn.primary .kbd, .btn.danger .kbd{color:inherit;box-shadow:inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent)}
 .inp{height:var(--field-h);min-height:calc(var(--lh) * 1em + 6px);box-sizing:border-box;border:0;border-radius:var(--c-field-r, var(--r-md));background:var(--field);box-shadow:var(--c-field-sh, 0 0 0 .5px var(--hair3),inset 0 1px 1px rgba(0,0,0,.03));padding:0 10px;font-size:var(--field-fs);width:100%;color:var(--ink);letter-spacing:var(--track-body);transition:box-shadow var(--dur-fast) var(--ease)}
@@ -393,6 +395,7 @@ button, input, textarea, select {
 .tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:calc(12.5px * var(--text-scale))}
 .tbl th{font-size:var(--fs-meta);letter-spacing:.05em;text-transform:uppercase;font-weight:var(--c-label-wt, 600);color:var(--muted);text-align:left;padding:0 10px;height:30px;border-bottom:1px solid var(--hair);white-space:nowrap;position:sticky;top:0;background:var(--cover);z-index:1}
 .tbl td{padding:0 10px;height:40px;border-bottom:1px solid var(--hair-0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:260px}
+.tbl tbody tr td { transition: background-color var(--dur-fast) var(--ease); }
 .tbl tr:last-child td{border-bottom-color:transparent}
 .tbl tr.sel td{background:var(--sel)}
 .tbl td>*{vertical-align:middle}
@@ -410,18 +413,21 @@ button { cursor: default; font: inherit; color: inherit; letter-spacing: inherit
 .btn.primary:hover:not(:disabled) { filter: brightness(1.07); box-shadow: inset 0 1px 0 rgba(255,255,255,.2),0 0 0 .5px rgba(0,0,0,.14),0 2px 6px rgba(0,0,0,.14); }
 .btn.ghost:hover:not(:disabled) { background: var(--hover); box-shadow: none; }
 .btn.danger:hover:not(:disabled) { box-shadow: none; background: color-mix(in srgb, var(--danger) 16%, transparent); }
-.btn:active:not(:disabled), .ib:active:not(:disabled) { transform: scale(.97); }
-.ib:hover { background: var(--hover); color: var(--ink); }
+.btn:active:not(:disabled), .ib:active:not(:disabled):where(:not([aria-disabled="true"])) { transform: scale(var(--press-scale)); }
+.ib:hover:where(:not(:disabled, [aria-disabled="true"])) { background-color: var(--hover); color: var(--ink); }
 /* IconButton (components.tsx). Its resting ink, its on state and its disabled state are rules, not inline styles, so the hover above
    can darken the icon and a theme frame can recolour the button. On is the selected fill with a hairline, which the hover fill
    (almost the same tint) does not have, so a hovered neighbour is not mistaken for the one that is on. */
 .ib.mini-ib { color: var(--muted); }
-.ib.mini-ib:hover:not(:disabled) { color: var(--ink); }
-.ib.mini-ib[data-active], .ib.mini-ib[data-active]:hover:not(:disabled) { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
-.ib.mini-ib[data-active]:hover:not(:disabled) { background-image: linear-gradient(var(--hover), var(--hover)); }
-.ib.mini-ib:disabled { opacity: .4; }
+.ib.mini-ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { color: var(--ink); }
+.ib.mini-ib[data-active] { background: var(--sel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair); }
+.ib.mini-ib[data-active]:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--sel), var(--ink) 8%); color: var(--ink); }
+.ib.mini-ib[data-active]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--sel), var(--ink) 14%); }
+.ib.mini-ib:disabled { opacity: var(--op-disabled); }
 .row:hover { background: var(--c-row-hov-c, var(--hover)); }
-.tbl tbody tr:hover td { background: var(--hover); }
+.row:active { background-color: var(--press); }
+.tbl tbody tr:not(.sel):hover td { background: var(--hover); }
+.tbl tbody tr[data-clickable]:not(.sel):active td { background-color: var(--press); }
 .card { transition: box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 select.inp { cursor: default; }
 .inp:focus { outline: none; box-shadow: 0 0 0 2px var(--focus-ring); }
@@ -536,20 +542,52 @@ button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], .btn,
 .btn.primary { background: var(--accent-fill); color: var(--on-accent); }
 .btn.primary:active:not(:disabled) { filter: brightness(.92); }
 .btn.danger:active:not(:disabled) { filter: brightness(.96); }
-.ib:hover:not(:disabled) { background: var(--fill2); }
-/* A raw .chip button and a switch take the same hover and press as the kit Chip (parts/chip.css): the selected wash on hover, the
-   press wash added on press, over whatever fill they have. !important for the switch: Toggle draws its fill inline. */
-button.chip:not(.mini-chip):not(:disabled):hover, a.chip:not(.mini-chip):hover { background-image: linear-gradient(var(--sel), var(--sel)); }
-button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)); }
-/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mini-switch:not(:disabled):hover { background-image: linear-gradient(var(--sel), var(--sel)) !important; }
-/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mini-switch:not(:disabled):active { background-image: linear-gradient(var(--press), var(--press)), linear-gradient(var(--sel), var(--sel)) !important; }
-/* A switch that is on has a strong fill: a white wash barely moves it in the dark scheme, so it dims a step instead. */
-/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mini-switch[aria-checked="true"]:not(:disabled):hover { background-image: none !important; filter: brightness(.9); }
-/* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
-.mini-switch[aria-checked="true"]:not(:disabled):active { background-image: none !important; filter: brightness(.8); }
+/* A plain or ghost button answers a press with a colour at every motion level (the scale above is 1 under reduced and off, so nothing
+   else would): the ghost takes the press fill, after its hover rule; the plain one a step past its own fill, and keeps its shadow so the
+   ring does not jump. Not the link button (it has no fill), not a button that only looks disabled. */
+.btn.ghost:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--press); }
+.btn:not(.primary, .danger, .ghost, .mini-linkbtn):active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--pill), var(--ink) 8%); }
+.ib:hover:not(:disabled):where(:not([aria-disabled="true"])) { background-color: var(--fill2); }
+/* Press: a step past the hover fill. Not on a toolbar button that is only aria-disabled, which looks and acts disabled. */
+.ib:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+/* A raw .chip button takes the same hover and press as the kit Chip (parts/chip.css): the ink at 8% on hover and 14% on press. Apps give
+   a raw chip any fill (an accent when on), so the wash is laid over whatever fill it has: a ::before behind the label and above the
+   fill (the chip is its own stacking context and is positioned here, for that, since a build may ship tokens.css alone), whose colour eases. */
+button.chip:not(.mini-chip), a.chip:not(.mini-chip) { position: relative; isolation: isolate; }
+button.chip:not(.mini-chip)::before, a.chip:not(.mini-chip)::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background-color: transparent; pointer-events: none; transition: background-color var(--dur-fast) var(--ease); }
+button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):hover::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):hover::before { background-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):active::before, a.chip:not(.mini-chip):where(:not([aria-disabled="true"])):active::before { background-color: color-mix(in srgb, var(--ink) 14%, transparent); }
+/* The switch: a track and a thumb, every state a class rule whose colour eases. After the shared [role="switch"] transition above, so
+   this one wins; the track moves nothing, the thumb moves by transform (reduced forms below). */
+.mini-switch { position: relative; box-sizing: content-box; flex: none; width: 30px; height: 18px; padding: 0; border: 0; border-radius: var(--r-pill); background-color: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); outline-offset: 2px; transition: background-color var(--dur-base) var(--ease); }
+.mini-switch[aria-checked="true"] { background-color: var(--ok); }
+.mini-switch:not(:disabled):hover { background-color: color-mix(in srgb, var(--fill2), var(--ink) 8%); }
+.mini-switch:not(:disabled):active { background-color: color-mix(in srgb, var(--fill2), var(--ink) 14%); }
+/* Order matters: on-press has the same specificity as on-hover, so it must stay after it. */
+.mini-switch[aria-checked="true"]:not(:disabled):hover { background-color: color-mix(in srgb, var(--ok), #000 10%); }
+.mini-switch[aria-checked="true"]:not(:disabled):active { background-color: color-mix(in srgb, var(--ok), #000 20%); }
+.mini-switch:disabled { opacity: var(--op-disabled); }
+.mini-switch .thumb { position: absolute; left: 2px; top: 2px; width: 14px; height: 14px; border-radius: var(--r-round); background: #fff; box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.25); transition: transform var(--dur-base) var(--ease); }
+.mini-switch[aria-checked="true"] .thumb { transform: translateX(12px); }
+/* The checkbox and radio box: the ring and fill are class rules whose colour eases (the box is aria-hidden; its state is the label's
+   hover and press, and data-checked). The checked fill is --accent-fill, the fill white ink sits on (see accentFillUse.test.ts); it equals --accent unless that is too light. Press must stay after hover, and the checked rules after the unchecked ones. A disabled label
+   fades and takes no hover or press. */
+.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: none; }
+.mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
+.mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
+.mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
+.mini-check:not(.disabled):hover .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 8%); box-shadow: none; }
+.mini-check:not(.disabled):active .box[data-checked] { background-color: color-mix(in srgb, var(--accent-fill), #000 16%); box-shadow: none; }
+.mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
+.mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
+.mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
+/* The range thumb (controls.css) grows on hover; its press darkens the accent a step, as a checked box does. An invalid slider keeps its danger colour, and forced colours keep the system highlight. */
+@media (forced-colors: none) {
+  .mini-range:active:not(:disabled):not([aria-invalid="true"])::-webkit-slider-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
+  .mini-range:active:not(:disabled):not([aria-invalid="true"])::-moz-range-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
+}
 .row { transition: background-color var(--dur-fast) var(--ease); }
 
 /* ---------------------------------------------------------------- floating layers: menus (NSMenu)
@@ -560,10 +598,13 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    page's own: frames 1 to 7, sheet frames 46, lifted panes 51, dialogs 40/41, palette 60/61, toasts 80, lock screen 1000.
    A menu is above everything except toasts and the lock screen. */
 .mini-menu-backdrop { position: fixed; inset: 0; z-index: 69; -webkit-app-region: no-drag; }
-.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: 5px; border-radius: var(--r-md);
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+.mini-menu { position: fixed; z-index: 70; -webkit-app-region: no-drag; max-width: calc(100vw - 16px); max-height: calc(var(--vvh) - 16px); overflow: hidden; box-sizing: border-box; padding: 5px; border-radius: var(--c-pop-r, var(--r-md));
+  background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   display: flex; flex-direction: column; gap: 0; font-size: var(--fs-body); transform-origin: top left; animation: mini-menu-in var(--dur-fast) var(--ease); }
 .mini-menu.up { transform-origin: bottom left; }
+/* The tooltip (tooltip.css) is above every pop-up an icon button can sit in: menus and collab pop-overs 70, toasts 80, Circle it's prompt 85, Glide 86.
+   Below the lock screen (1000), which has no icon buttons. The rest of its rules are in tooltip.css. */
+.mini-tooltip { z-index: 100; }
 /* A tall menu scrolls its rows in this inner box: the outer .mini-menu keeps its shadow, rim and radius, while the inner one
    fades the row cut at its edge (.mini-scroll-fade, set by useScrollEdges) so a person can tell more follows. A menu that fits
    has no scrollbar and no fade, and draws exactly as before. */
@@ -590,11 +631,11 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 .mi:hover:not(:disabled):not([data-keys] *) :not(.mini-opt-lead, .mini-opt-lead *), .mi:focus-visible :not(.mini-opt-lead, .mini-opt-lead *) { color: var(--on-accent, #fff) !important; }
-.mi:disabled { opacity: .4; }
+.mi:disabled { opacity: var(--op-disabled); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: left; cursor: default; }
-.mini-listbox:disabled { opacity: .55; }
+.mini-listbox:disabled { opacity: var(--op-disabled); }
 .mini-listbox .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-listbox-caret { display: flex; flex: none; color: var(--muted); }
 .mini-opt-lead { display: flex; flex: none; }
@@ -608,8 +649,8 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 /* --dlg-top: the dialog's top edge; its height keeps 12 px clear above whatever covers the bottom (the home indicator, the
    keyboard), so the footer's buttons stay reachable while a field inside has the keyboard up. */
 .mini-dialog { --dlg-top: max(calc(12 * var(--dvh)), var(--traffic-clear)); position: fixed; left: 50%; top: var(--dlg-top); transform: translateX(-50%); max-width: calc(100vw - 32px);
-  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--r-2xl);
-  background: var(--sheet); box-shadow: var(--pop-shadow); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
+  max-height: min(calc(76 * var(--dvh)), calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))); border-radius: var(--c-dlg-r, var(--r-2xl));
+  background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); display: flex; flex-direction: column; overflow: hidden; z-index: 41; outline: none;
   animation: mini-pop var(--dur-layout) var(--ease); }
 .mini-dialog .dh { display: flex; align-items: flex-start; gap: 10px; padding: 18px 16px 0 20px; }
 .mini-dialog .dh .tt, .mini-sheet .dh .tt { font-family: var(--font-display); font-size: var(--fs-lead); font-weight: 650; letter-spacing: var(--track-title); line-height: 1.3; }
@@ -618,7 +659,7 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-dialog :is(.dh .tt, .dh .st, .db), .mini-sheet :is(.dh .tt, .dh .st, .db) { overflow-wrap: break-word; }
 .mini-dialog .db { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px 18px; display: flex; flex-direction: column; gap: 14px; }
 .mini-dialog .df, .mini-sheet .df { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px 12px 20px; border-top: 1px solid var(--hair); background: color-mix(in srgb, var(--wash) 55%, transparent); }
-.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--r-xl); background: var(--sheet); box-shadow: var(--pop-shadow);
+.mini-sheet { position: absolute; right: 10px; top: 10px; bottom: max(10px, var(--kb)); max-width: calc(100% - 20px); border-radius: var(--c-dlg-r, var(--r-xl)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow));
   display: flex; flex-direction: column; overflow: hidden; z-index: 30; outline: none; animation: mini-sheet var(--dur-layout) var(--ease); }
 .mini-sheet .dh { display: flex; align-items: flex-start; gap: 10px; padding: 16px 14px 12px 18px; border-bottom: 1px solid var(--hair); }
 .mini-sheet .db[data-more-bottom] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); } /* style-ok: #000 is mask alpha, not a colour */
@@ -629,10 +670,14 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 /* ---------------------------------------------------------------- segmented control and tabs (sliding indicators) */
 .mini-seg { position: relative; display: inline-flex; padding: 2px; gap: 2px; border-radius: var(--c-seg-r, var(--r-md)); background: var(--c-seg-c, var(--fill2)); flex: none; isolation: isolate; }
 .mini-seg > button { position: relative; z-index: 1; min-height: var(--seg-h); padding: 0 10px; border-radius: var(--c-thumb-r, var(--r-sm)); border: 0; display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); white-space: nowrap;
-  background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+  background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-seg > button:hover { color: var(--ink); }
-.mini-seg > button[aria-selected="true"] { color: var(--ink); }
+/* Press is a colour on the segment under the pointer, never on the selected one: the thumb slides under it and the segment it lands on
+   drops the pressed colour at once (colour only in its transition), so no fade is left over the arriving thumb. */
+.mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
+.mini-seg > button[aria-selected="true"] { color: var(--ink); transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
+/* biome-ignore lint/style/noDescendingSpecificity: the switch thumb above shares the .thumb name; the two parts never nest, so the order cannot change which rule applies */
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
   transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
 .dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
@@ -646,8 +691,10 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="both"] { -webkit-mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, transparent, black 28px, black calc(100% - 28px), transparent); }
-.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; transition: color var(--dur-fast) var(--ease); }
+.mini-tabs > button { flex: none; max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 8px 1px; font-size: var(--fs-body); border: 0; background: transparent; color: var(--muted); font-weight: 500; border-radius: var(--r-xs); transition: color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease); }
 .mini-tabs > button:hover, .mini-tabs > button[aria-selected="true"] { color: var(--ink); }
+/* The bar is positioned, so it paints over this fill; a selected tab takes no press (the bar already marks it). */
+.mini-tabs > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
@@ -797,9 +844,7 @@ button.chip:not(.mini-chip):not(:disabled):active, a.chip:not(.mini-chip):active
    checkbox, radio and switch draw their own box, so the ring goes on the box their hidden input stands for. */
 .btn:focus-visible, .ib:focus-visible, .chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-/* The checkbox box: ring and ticked state as classes (theme format 2, K1), the values it used to carry inline. */
-.mini-check > .box { border-radius: var(--r-xs); box-shadow: inset 0 0 0 1.5px var(--hair3); transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-.mini-check > .box[data-checked] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
+/* biome-ignore lint/style/noDescendingSpecificity: the hover and press rules above set the ring and fill, this sets the outline; they share no property, so the order cannot change which rule applies */
 .mini-check > input:focus-visible + .box, .mini-radio > input:focus-visible + .box { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mini-sheet:focus-visible, .mini-dialog:focus-visible { outline: none; }
 .mini-sheet .dh .tt:focus, .mini-dialog .dh .tt:focus { outline: none; }
@@ -854,17 +899,17 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
    Shadows and washes vanish there, so every control gets a real border, selection uses Highlight and the switch,
    checkbox and segmented thumb keep their state visible. */
 @media (forced-colors: active) {
-  .btn, .ib, .inp, .chip, .mini-seg, .mini-switch, .mini-menu, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
+  .btn, .ib, .inp, .chip, .mini-seg, .mini-menu, .mini-tooltip, .mini-dialog, .mini-sheet, .mini-toast, .card, .pane { border: 1px solid ButtonText; }
   .btn.primary { background: Highlight; color: HighlightText; forced-color-adjust: none; }
   .mini-seg > button[aria-selected="true"], .mini-tabs > button[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .mini-seg .thumb, .mini-tabs .bar { background: Highlight; forced-color-adjust: none; }
-  .mini-switch { forced-color-adjust: none; background: Canvas !important; border-color: ButtonText; }
+  .mini-switch { forced-color-adjust: none; background: Canvas !important; box-shadow: inset 0 0 0 1px ButtonText; }
   .mini-switch[aria-checked="true"] { background: Highlight !important; }
-  .mini-switch > span { background: ButtonText !important; box-shadow: none !important; }
-  .mini-switch[aria-checked="true"] > span { background: HighlightText !important; }
+  .mini-switch .thumb { background: ButtonText !important; box-shadow: none !important; }
+  .mini-switch[aria-checked="true"] .thumb { background: HighlightText !important; }
   .mini-check > .box, .mini-radio > .box { border: 1px solid ButtonText; forced-color-adjust: none; }
-  .mini-check > input:checked + .box { background: Highlight !important; color: HighlightText !important; }
-  .mini-radio > input:checked + .box { box-shadow: inset 0 0 0 5px Highlight !important; }
+  .mini-check .box[data-checked] { background: Highlight !important; color: HighlightText !important; }
+  .mini-radio .box[data-checked] { box-shadow: inset 0 0 0 5px Highlight !important; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   .mi:hover:not(:disabled):not([data-keys] *), .mi:focus-visible { background: Highlight; color: HighlightText !important; forced-color-adjust: none; }
   .mini-scrim { background: transparent; }
@@ -893,10 +938,10 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-contrast="more"] :focus-visible { outline-width: 3px; }
 
 /* ---------------------------------------------------------------- reduced motion: the kit's own switches and indicators */
-:root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch > span, :root[data-motion="reduced"] .mini-seg .thumb, :root[data-motion="reduced"] .mini-tabs .bar { transition: none !important; }
+:root[data-motion="reduced"] .mini-switch, :root[data-motion="reduced"] .mini-switch .thumb, :root[data-motion="reduced"] .mini-seg .thumb, :root[data-motion="reduced"] .mini-tabs .bar { transition: none !important; }
 :root[data-motion="reduced"] .mini-sheet, :root[data-motion="reduced"] .mini-dialog { animation-name: mini-fade !important; }
 @media (prefers-reduced-motion: reduce) {
-  :root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch > span, :root:not([data-motion="full"]) .mini-seg .thumb, :root:not([data-motion="full"]) .mini-tabs .bar { transition: none !important; }
+  :root:not([data-motion="full"]) .mini-switch, :root:not([data-motion="full"]) .mini-switch .thumb, :root:not([data-motion="full"]) .mini-seg .thumb, :root:not([data-motion="full"]) .mini-tabs .bar { transition: none !important; }
   :root:not([data-motion="full"]) .mini-sheet, :root:not([data-motion="full"]) .mini-dialog { animation-name: mini-fade !important; }
 }
 /* Reduced motion keeps what the motion doc allows (docs/design/design-system/motion.md §2: fades and colour changes) and drops
@@ -907,7 +952,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 :root[data-motion="reduced"] :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
 /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
 :root[data-motion="reduced"] .mini-toast.leaving { transition-property: opacity !important; }
-:root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+:root[data-motion="reduced"] .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
 :root[data-motion="reduced"] .mk-rewind-tick { transition-property: background-color; }
 :root[data-motion="reduced"] :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
 @media (prefers-reduced-motion: reduce) {
@@ -915,7 +960,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root:not([data-motion="full"]) :is(.mini-toasts > .mini-toast, .mini-bot-art) { transition-property: opacity; }
   /* biome-ignore lint/complexity/noImportantStyles: !important here overrides inline or higher-specificity styles; this release keeps the shipped cascade and removing it was not shown visually neutral */
   :root:not([data-motion="full"]) .mini-toast.leaving { transition-property: opacity !important; }
-  :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow; }
+  :root:not([data-motion="full"]) .mini-range::-webkit-slider-thumb { transition-property: box-shadow, background-color; }
   :root:not([data-motion="full"]) .mk-rewind-tick { transition-property: background-color; }
   :root:not([data-motion="full"]) :is(.mini-pline > i, .mk-metric-bar > span) { transition: none; }
 }
@@ -944,8 +989,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
 .collab-pill-badge { position: absolute; right: -5px; bottom: -4px; display: inline-flex; padding: 1px; border-radius: 999px; background: var(--pill); }
-.collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--r-md); -webkit-app-region: no-drag;
-  background: var(--menu-bg); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--menu-shadow);
+.collab-pop { position: fixed; z-index: 70; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); max-height: calc(var(--vvh) - 16px); overflow-y: auto; padding: 12px; border-radius: var(--c-pop-r, var(--r-md)); -webkit-app-region: no-drag;
+  background: var(--c-pop-c, var(--menu-bg)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--c-pop-sh, var(--menu-shadow));
   color: var(--ink); font-size: var(--fs-body); animation: mini-menu-in var(--dur-fast) var(--ease); }
 .collab-pop:focus { outline: none; }
 .collab-pop p { margin: 4px 0 0; color: var(--muted); }
@@ -986,6 +1031,8 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .live-timer[data-done="true"] { background: var(--warn-wash); color: var(--warn-ink); }
 .live-hands { display: inline-flex; align-items: center; gap: 4px; color: var(--warn-ink); font-size: var(--fs-meta); font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-hand[aria-pressed="true"] { background: var(--warn-wash); color: var(--warn-ink); border-color: currentColor; }
+/* A raised hand is a plain .btn with its own fill: held down, it steps from that fill, not from the plain button's --pill. */
+.btn.live-hand[aria-pressed="true"]:active:not(:disabled):where(:not([aria-disabled="true"])) { background-color: color-mix(in srgb, var(--warn-wash), var(--ink) 8%); }
 .live-react { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit-sm); min-height: var(--hit-sm); padding: 0 4px; border: 1px solid transparent; border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-size: var(--fs-lead); line-height: 1; cursor: default; }
 .live-react:hover { background: var(--hover); }
 .live-react:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -1107,6 +1154,70 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
 .mini-seg [data-fallback] { background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow)); }
 .mini-group { background: var(--c-group-c, var(--fill)); border-radius: var(--c-group-r, var(--r-xl)); box-shadow: var(--c-group-sh, none); }
 @media (forced-colors: active) { .mini-group { border: 1px solid ButtonText; } }
+/* Under forced colours a look's fills, shadows and weight are put back to the kit's own: !important beats the inline value the SDK or shell sets on
+   the root, and `initial` makes a hook's var() take its fallback. Radius variables are left alone (spec 9: hooked radii still apply). */
+@media (forced-colors: active) {
+  :root {
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tab-sel-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-seg-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-thumb-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-thumb-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-hov-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-ink-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-tile-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-row-sel-badge-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tile-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tile-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tilea-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-tilea-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-badge-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-chip-glyph-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-btn-hov-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-field-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-field-hov-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-card-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-card-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-group-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-group-sh: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-label-wt: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-pop-c: initial !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the inline value a look writes on the root must lose under forced colours */
+    --c-pop-sh: initial !important;
+  }
+}
 
 /* The look's additive rules (spec 2.1 rows 1, 2, 29 to 31, 42; 2.2): gated by a mark, never under forced colours or more contrast.
    They come last in the file, so nothing here outranks the forced-colours blocks above. */
@@ -1116,7 +1227,7 @@ button, [role="button"], [role="tab"], [role="switch"], [role="menuitem"], .btn,
   :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs { box-shadow: none; }
   :root[data-look~="tab-pill"]:not([data-contrast="more"]) .mini-tabs > button[aria-selected="true"] { background: var(--c-tab-sel-c); font-weight: 600; }
   :root[data-look~="check-circle"]:not([data-contrast="more"]) .mini-check > .box { border-radius: 50%; }
-  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--hair3); box-sizing: border-box; }
+  :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box:not([data-checked]) { box-shadow: none; border: 1.5px dashed var(--x-check-ring, var(--hair3)); box-sizing: border-box; }
   :root[data-look~="check-dashed"]:not([data-contrast="more"]) .mini-check > .box[data-checked] { border: 1.5px dashed transparent; box-sizing: border-box; }
   :root[data-look]:not([data-contrast="more"]) textarea.inp, :root[data-look]:not([data-contrast="more"]) div.inp { border-radius: min(var(--c-field-r, var(--r-md)), 16px); /* style-ok: clamp for a tall box */ }
   :root[data-look~="label-plain"]:not([data-contrast="more"]) .cap, :root[data-look~="label-plain"]:not([data-contrast="more"]) .tbl th { text-transform: none; letter-spacing: 0; }

@@ -12,6 +12,7 @@ import { useCoreSettings } from "./core";
 import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
+import { LinkApps } from "./LinkApps";
 import { labBar, labMoving, labSeasons } from "../../state/labSignals";
 import { PalettePins } from "./PalettePins";
 import { seasonWhyNow } from "../../state/seasonsStore";
@@ -76,6 +77,8 @@ export function General(props: PageProps) {
             <Setting id="seasons" title="Seasons" sub={`${seasonWhyNow.value.title}. Name a few seasons of your week, each with its room, start page, quiet and schedule.`}
               control={<Button onClick={() => props.navigate("seasons")}>Edit seasons</Button>} />
           )}
+          {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. */}
+          <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />
           <Setting id="tips" title="Don't show tips" sub="The first time you use the sidebar, a split or search, a one-line tip shows its key, once on this device."
             control={<Toggle label="Don't show tips" on={tipsOff.value} onChange={setTipsOff} />} />
           {/* Flow ONB-15: the tour over the shell as it is, not first-time setup again (that stays in the palette as "Welcome to Mini"). */}

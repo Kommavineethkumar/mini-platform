@@ -51,8 +51,9 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    * its own card naming the Room and the question; only the person's press there switches the window's Room and puts the
    * question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}`
    * (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes.
+   * `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat.
    */
-  askInRoom(room: string, text: string): Promise<{ ok: true } | { ok: false; reason: RoomAskRefusal }>;
+  askInRoom(room: string, text: string, opts?: { fresh?: boolean }): Promise<{ ok: true } | { ok: false; reason: RoomAskRefusal }>;
 }
 
 const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
@@ -112,9 +113,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
       const r = (await bridge.request("developerMode.ask", {}, 10 * 60_000)) as any;
       return r.enabled === true ? { enabled: true } : { enabled: false, reason: r.reason === "locked" || r.reason === "error" ? r.reason : "declined" };
     },
-    async askInRoom(room, text) {
+    async askInRoom(room, text, opts) {
       try {
-        const r = (await bridge.request("room.ask", { room, text }, ROOM_ASK_TIMEOUT_MS)) as any;
+        const r = (await bridge.request("room.ask", { room, text, ...(opts?.fresh ? { fresh: true } : {}) }, ROOM_ASK_TIMEOUT_MS)) as any;
         if (r.ok === true) return { ok: true };
         return { ok: false, reason: ROOM_ASK_REASONS.includes(r.reason) ? r.reason : "refused" };
       } catch { return { ok: false, reason: "refused" }; }

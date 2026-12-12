@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Card, Field, Pill, Section, Select, Table, TextArea, ago } from "@mini/kit";
+import { Button, Card, Field, Pill, Section, Select, Stat, Table, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { Async, CopyButton, EmptyState, Note, Page, PageHead, confirmDialog, run, useBusy, useResource } from "../kitx";
 import { can } from "../perms";
@@ -11,8 +11,8 @@ import {
 } from "../computeReceipt";
 import { bare, plural } from "../util";
 import {
-  SUMMARIZE_OPS, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
-  type ComputeJob, type ComputePools, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
+  SUMMARIZE_OPS, computeSummary, grantBody, jobBody, jobIsOpen, jobStateLine, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated,
+  type ComputeJob, type ComputePools, type ComputeSummary, type GrantedPool, type JobDraft, type OwnedPool, type SummarizeOp,
 } from "../compute";
 
 export function Compute() {
@@ -20,10 +20,10 @@ export function Compute() {
   const org = bare(s.org.id);
   const person = s.me.user.id, workspace = mini.context?.workspace;
   return <ScopedCompute key={JSON.stringify([s.account, person, org, s.role, workspace])}
-    account={s.account} person={person} workspace={workspace} org={org} owner={can(s.role, "compute.manage")} />;
+    account={s.account} person={person} workspace={workspace} org={org} owner={can(s.role, "compute.manage")} teamName={s.org.name} />;
 }
 
-function ScopedCompute({ account, person, workspace, org, owner }: { account: string; person: string; workspace?: string; org: string; owner: boolean }) {
+function ScopedCompute({ account, person, workspace, org, owner, teamName }: { account: string; person: string; workspace?: string; org: string; owner: boolean; teamName: string }) {
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const isCurrent = () => active.current && mini.context?.workspace === workspace;
@@ -64,6 +64,7 @@ function ScopedCompute({ account, person, workspace, org, owner }: { account: st
       <Async res={pools} isEmpty={empty} empty={<EmptyState icon="cpu" title="No shared compute yet" sub="When another organisation gives yours a share of a pool, it appears here." />}>
         {(p) => (
           <div style={{ display: "flex", flexDirection: "column", gap: 22, marginTop: "var(--sp-35)" }}>
+            {p.owned.length + p.granted.length > 0 && <ComputeStrip summary={computeSummary(p, jobs.data ?? [])} jobsKnown={jobs.data !== undefined} team={teamName} />}
             {p.granted.map((g) => <GrantedCard key={g.id} account={account} person={person} workspace={workspace} isCurrent={isCurrent} pool={g} org={org} jobs={(jobs.data ?? []).filter((j) => j.poolId === g.id)} jobStatus={jobStatus} onChange={refresh} />)}
             {p.owned.map((o) => <OwnedCard key={o.id} account={account} isCurrent={isCurrent} pool={o} onChange={refresh} />)}
             {owner && <NewPool account={account} org={org} onChange={refresh} />}
@@ -71,6 +72,19 @@ function ScopedCompute({ account, person, workspace, org, owner }: { account: st
         )}
       </Async>
     </Page>
+  );
+}
+
+/** PTL-17: runners online, this team's jobs running and waiting, and whose they are, above the pools. */
+export function ComputeStrip({ summary, jobsKnown, team }: { summary: ComputeSummary; jobsKnown: boolean; team: string }) {
+  const jobsN = (n: number) => (jobsKnown ? n : "…");
+  return (
+    <section class="portal-stats" data-testid="compute-strip" aria-label="Shared compute summary">
+      <Card><Stat size={20} n={`${summary.runnersOnline} / ${summary.runners}`} label="runners online" /></Card>
+      <Card><Stat size={20} n={jobsN(summary.running)} label="jobs running" /></Card>
+      <Card><Stat size={20} n={jobsN(summary.queued)} label="jobs queued" /></Card>
+      <Card><Stat size={20} n={<span class="ell">{team}</span>} label="your team" /></Card>
+    </section>
   );
 }
 

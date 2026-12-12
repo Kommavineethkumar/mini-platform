@@ -2,6 +2,7 @@ import { runCard } from "./core/run-card";
 import { ChildControl } from "./core/child-control";
 // Headless actions: external agents and the CLI delegate to Mini's agent through these.
 import { indexedSearchKeys, type WorkerCtx } from "@mini/sdk/worker";
+import { askFiles, parseAskAttachments, parseAskRunId, type AskFile } from "./core/ask-files";
 import { forkConversation } from "./core/branch";
 import {
   admitDeadLetterRetry,
@@ -46,7 +47,8 @@ import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, ty
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { companionEntryRoom } from "./core/customs-companions";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
@@ -58,6 +60,7 @@ import {
   type BotDeadLetterInput,
   type BotDeadLetterOutput,
   type BotMemoryDoc,
+  type ContextAttachment,
   type BotMemoryEntry,
   type BotPersonaPreset,
   type BotRunEntry,
@@ -82,7 +85,7 @@ import {
   type Thinking,
 } from "./core/types";
 import { SKILL_NAME, asSkillBody, sourceLabel } from "./core/skills";
-import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
+import { AgentStore, DEFAULT_SEARCH_LIMIT, K, MAX_SEARCH_LIMIT, searchWords, swapOrSet, updateKv, type BotClaim, type ClaimReconcile, type ClaimSealReason, type ClaimTriggerAccount, type FollowUpRepair } from "./core/store";
 import { asModels, parseModelKey, windowFor } from "./platform/common";
 import { isolatedChildPlatform } from "./core/child-worktree";
 import { buildPrintout } from "./core/run-health-printout";
@@ -132,6 +135,13 @@ interface AskInput {
    * Recipes or Bot Studio, or `agent`). Read only when Recipes itself (as the host verified it) is the caller.
    */
   heartbeat?: { routineId?: string; scheduledFor?: number; by?: string };
+  /**
+   * Files for this turn, from a headless caller that speaks for the owner (the channels bridge, D63): `{name, mimeType,
+   * data}` with the bytes as base64, and nothing else (`core/ask-files.ts` has the caps). Only the owner may pass them.
+   */
+  attachments?: unknown;
+  /** The id this run gets, so its caller can follow it with `agent.run.get.v1` before it ends. Only the owner may pass one. */
+  runId?: unknown;
 }
 
 const RECIPES_APP_ID = "dev.mini.recipes";
@@ -157,6 +167,10 @@ interface AskOutput {
   queuedId?: string;
   /** This heartbeat's window was started (or queued) already: nothing ran. */
   duplicate?: true;
+  /** The files the run wrote at a path, newest last, at most ten (`core/ask-files.ts`). Absent when it wrote none. */
+  files?: AskFile[];
+  /** How many more it wrote than `files` lists. */
+  filesOmitted?: number;
 }
 
 /** What `agent.ask.v1` does with a run into a bot's chat once the gate decided: run it (perhaps with the caller's words quoted), or this answer. */
@@ -232,6 +246,44 @@ function notOwner(ctx: WorkerCtx): string | undefined {
   return a?.kind === "app" && a.appId ? `app:${a.appId}` : a?.kind ?? "unknown";
 }
 
+/**
+ * What only the owner's own caller may add to `agent.ask.v1` (D63): files for the turn and the run's id. Checked before the
+ * gate and before anything is read or run, so a refusal costs nothing. Anyone else (another app, Voice, an agent's run, an
+ * external agent) is refused outright rather than gated: the work gate quotes a caller's words, and bytes cannot be quoted
+ * that way, and a run id is a name in the owner's storage. Absent, an ask is exactly what it was.
+ *
+ * A run id is taken with one compare-and-swap on `K.askRun` before the run's record is looked for, so of two asks made at
+ * once with the same id one is refused. It has to be in storage: every call of this worker runs in a context of its own
+ * (crates/mini-runtime), so nothing in memory is shared between them. The ask gives the claim back when it is over
+ * (`releaseAskRun`); by then the run's own record refuses the id.
+ */
+async function ownerExtras(input: AskInput, ctx: WorkerCtx): Promise<Pick<AskInternal, "attachments" | "runId">> {
+  const files = input?.attachments !== undefined, named = input?.runId !== undefined;
+  if (!files && !named) return {};
+  const caller = notOwner(ctx);
+  if (caller) throw Object.assign(new Error(`Only the owner's own ask may carry ${files ? "attachments" : "a run id"} (asked by ${caller}).`), { code: "forbidden" });
+  const attachments = files ? parseAskAttachments(input.attachments) : undefined;
+  if (!named) return { attachments };
+  const runId = parseAskRunId(input.runId);
+  const kv = createWorkerPlatform(ctx).store;
+  const taken = () => Object.assign(new Error(`There is already a run ${runId}.`), { code: "conflict", detail: { reason: "run_exists", runId } });
+  if (!await swapOrSet(kv, K.askRun(runId), undefined, { at: Date.now() })) throw taken();
+  const exists = await new AgentStore(kv).getRun(runId).catch(async (e) => {
+    await releaseAskRun(ctx, runId);
+    throw e;
+  });
+  if (exists) {
+    await releaseAskRun(ctx, runId);
+    throw taken();
+  }
+  return { attachments, runId };
+}
+
+/** Give back the claim `ownerExtras` took on a run id. Best effort: a claim left behind only keeps that id refused. */
+async function releaseAskRun(ctx: WorkerCtx, runId: string | undefined): Promise<void> {
+  if (runId) await createWorkerPlatform(ctx).store.delete?.(K.askRun(runId))?.catch(() => undefined);
+}
+
 /** Someone else's words into a bot's chat: the bot's own instruction first, theirs quoted after it as data. */
 const quotedAsk = (prompt: unknown, caller: string) => `Do what this bot is for.\n\n${callerTextBlock(typeof prompt === "string" ? prompt : "", caller)}`;
 
@@ -264,6 +316,10 @@ interface AskOutcome {
 /** What a caller inside the worker adds to a headless turn: never taken from an action's input. */
 interface AskInternal {
   cause?: RunOptions["cause"];
+  /** The owner's files for this turn, already checked (`agent.ask.v1`'s `attachments`). */
+  attachments?: ContextAttachment[];
+  /** The run id the owner's caller chose, already checked (`agent.ask.v1`'s `runId`). */
+  runId?: string;
   /** An operator's retry: an open circuit does not stop it. */
   manual?: boolean;
   /** Bots already visited in this handoff chain (no `A -> B -> A`). */
@@ -294,6 +350,12 @@ interface AskInternal {
   scheduled?: ReturnType<typeof scheduledAdmission>;
   /** The run is someone else's work (`HandoffTrust`): its handoffs run held to Ask, their words quoted as that caller's. */
   trust?: HandoffTrust;
+  /**
+   * Customs (labs): the Room the run is kept in, when it carries on from a run kept in one (a handoff from it). Never from a
+   * caller's input. Without it, a companion answers its note from the note's Room (core/customs-companions.ts) and any
+   * other run here keeps to the hallway while the lab is on.
+   */
+  room?: RoomTag;
 }
 
 /** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
@@ -564,6 +626,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   }
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
+  // Customs (labs): where this run is kept. Only from the run that handed it on or the Agent's own record, never an input.
+  const keptIn = o.room ?? (await companionEntryRoom(platform.store, bot, o.payload, !o.trust));
   // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
   const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
   // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
@@ -596,6 +660,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
     text: prompt,
     conversationId,
     mustExist: input.mustExist === true,
+    ...(o.runId ? { runId: o.runId } : {}),
+    ...(o.attachments?.length ? { attachments: o.attachments } : {}),
     admission: scheduled && {
       runId: scheduled.runId,
       checkAdmission: async (current) => {
@@ -613,7 +679,9 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
+      // Round fifty-five: a handoff stays in the Room of the run that handed it on, and a companion answers a note written
+      // in a Room from that Room, so neither carries a Room's words out into the hallway (core/customs-companions.ts).
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(keptIn ? roomFields(keptIn) : await backgroundRoomFields(platform.store)) },
       mode: effectiveMode(cfg.mode, input.mode, bot),
       provider,
       model: modelId,
@@ -766,6 +834,9 @@ async function runHandoffs(
   const unsaved: DeadLetterEntry[] = [];
   const errors: string[] = [];
   const payloadText = payload ? JSON.stringify(payload) : undefined;
+  // Customs (labs): a run kept in a Room hands on only into that Room (the hallway is where the others go anyway).
+  const sourceRoom = roomOfContext(r.run.context);
+  const keptIn = sourceRoom && !isHallway(sourceRoom.id) ? sourceRoom : undefined;
   for (const handoff of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
     const { rule } = handoff;
     // a handoff from someone else's work is theirs too: its words (the first bot's answer to them) quoted as theirs, held to Ask
@@ -801,6 +872,8 @@ async function runHandoffs(
       await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1, ...(trust ? { mode: "ask" } : {}) }, {
         handoffChain: chain,
         ...(trust ? { trust } : {}),
+        // Customs (labs): the source's words go with the handoff, so it is kept in the source run's Room.
+        ...(keptIn ? { room: keptIn } : {}),
         followUp: async (outcome, failure) => {
           recorded = true;
           await record(outcome, failure);
@@ -1369,6 +1442,9 @@ interface BotWorkInput {
   host?: string;
   /** `post`: the report as the owner read it, posted exactly. */
   text?: string;
+  /** `mail` in a personal workspace: the account and organization of Mini's own portal, where its bots' mail is. */
+  account?: string;
+  org?: string;
   /** `personal`: the bot and the task of a personal board (which only this device holds), with who wrote it. */
   botId?: string;
   task?: { id?: string; title?: string; notes?: string; writers?: unknown[]; assignedVia?: unknown };
@@ -1688,9 +1764,12 @@ async function botWork(input: BotWorkInput, ctx: WorkerCtx): Promise<Record<stri
     });
     return { dismissed, id };
   }
-  const org = ctx.context?.org;
+  // A personal workspace has no team: its bots' mail is on the portal Mini keeps for itself, which the host names. Only
+  // the host and the Agent get this far (above), and a team workspace's own account is never replaced.
+  const own = op === "mail" && !ctx.context?.account && !ctx.context?.org ? { account: trimmed(input?.account, 200), org: trimmed(input?.org, 200) } : undefined;
+  const org = ctx.context?.org ?? (own?.account ? own.org : undefined);
   if (!org) throw invalid("A bot's team work runs in a team workspace.");
-  const call = workerPortal(ctx);
+  const call = workerPortal(ctx, own?.account);
   const me = (await call("GET", "me"))?.user?.id;
   if (typeof me !== "string" || !me) throw Object.assign(new Error("Not signed in to this team's portal."), { code: "unauthorized" });
   if (op === "mail") return headlessMail(ctx, store, call, org, me);
@@ -2494,13 +2573,20 @@ export default {
   },
 
   async "agent.ask.v1"(input: AskInput, ctx: WorkerCtx): Promise<AskOutput> {
-    const gate = await askGate(input, ctx);
-    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
-    if ("answer" in gate) return { ...gate.answer, runId: "", steps: 0 };
-    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled }).catch((e) => {
-      if (errCode(e) === "window_duplicate") return undefined;
+    const own = await ownerExtras(input, ctx);
+    const gate = await askGate(input, ctx).catch(async (e) => {
+      await releaseAskRun(ctx, own.runId);
       throw e;
     });
+    // waits for the owner's Start: nothing ran (no run id), and it is on the Work page
+    if ("answer" in gate) {
+      await releaseAskRun(ctx, own.runId);
+      return { ...gate.answer, runId: "", steps: 0 };
+    }
+    const outcome = await executeAsk(ctx, gate.run, { trust: gate.trust, scheduled: gate.scheduled, ...own }).catch((e) => {
+      if (errCode(e) === "window_duplicate") return undefined;
+      throw e;
+    }).finally(() => releaseAskRun(ctx, own.runId));
     if (!outcome) return { ...duplicateAsk(gate.run.conversationId ?? ""), runId: "", steps: 0 };
     const { turn: r, timedOut, handoffs, healthWarning } = outcome;
     if (r.run.status === "error") {
@@ -2512,6 +2598,8 @@ export default {
       conversationId: r.conversation.id,
       status: r.run.status,
       steps: workSteps(r.run),
+      // what it wrote goes where its text goes: held results name no files
+      ...(gate.withhold ? {} : askFiles(r.run.files)),
       ...(input.dryRun === true ? { dryRun: true as const } : {}),
       ...(handoffs.length ? { handoffs } : {}),
       ...(healthWarning ? { healthWarning } : {}),
@@ -2640,14 +2728,20 @@ export default {
     const run = id ? await store.getRun(id) : undefined;
     if (!run) throw notFound(`There is no run ${id || "(none given)"}.`);
     const text = run.segments.filter((s): s is { type: "text"; text: string } => s.type === "text").map((s) => s.text).join("\n\n").trim();
+    // Held results stay with the owner here as they did in the ask's own answer: the run's id is no way round the rule.
+    const held = run.resultsHeld === true && notOwner(ctx) !== undefined;
+    const over = run.status !== "running" && run.status !== "waiting";
     return {
       runId: run.id,
       conversationId: run.conversationId,
       status: run.status,
       ...(run.paused ? { paused: true } : {}),
-      ...(run.status !== "running" && run.status !== "waiting" && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
+      ...(held ? { resultsHeld: true as const } : {}),
+      ...(over && !held && text ? { text: text.length > 8000 ? `${text.slice(0, 8000)}…` : text } : {}),
       ...(run.error ? { error: run.error } : {}),
       steps: workSteps(run),
+      // What it wrote, once it has finished: with its text, not before (D63).
+      ...(over && !held ? askFiles(run.files) : {}),
       // The run on the phone (labs.runcard): its title, plan step titles and progress only (core/run-card.ts).
       ...(input?.card === true ? { card: runCard(run) } : {}),
     };

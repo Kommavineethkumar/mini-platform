@@ -11,7 +11,7 @@ import { LOOK_SLOTS, compileLook } from "@mini/sdk/theme-look";
 import { withBoot } from "../../frame/AppFrame";
 import { contrastPref, setAppearanceDepsForTests } from "../../state/appearance";
 import { themePref } from "../../state/store";
-import { packLook, parseThemePack, setThemePack, userPacks, type PackMode, type PackPalette, type ThemePack } from "../../state/themePack";
+import { PACK_EDGE_MIN, packLook, parseThemePack, themePackCss, setThemePack, userPacks, type PackMode, type PackPalette, type ThemePack } from "../../state/themePack";
 
 const raw: unknown = JSON.parse(readFileSync(join(__dirname, "theme.json"), "utf8"));
 const parsed = parseThemePack(raw);
@@ -89,13 +89,20 @@ function accentFillWorst(mode: PackMode): number[] {
   const fills = ["#000000", "#ffffff"].map((accent) => compileLook(mist.look, tokens(p), { target: "app", accent }).c["tilea-c"] as string);
   return INKS.map((k) => Math.min(...fills.map((f) => contrastRatio(ink(p, k), f))));
 }
-/** The edge layer of a field shadow: not inset, blur 0, spread 1 or more. Its colour is the ring. */
-function ringOf(shadow: string): string {
-  const edge = shadow.split(", ").map((l) => /^0px 0px 0px ([1-9]\d*)px (#[0-9a-f]{6})$/.exec(l)).find((m) => m !== null);
+/** The edge layer of a field shadow: not inset, blur 0, spread 1 or more. Its colour is the edge, see-through or not. */
+function edgeOf(shadow: string): string {
+  const edge = shadow.split(", ").map((l) => /^0px 0px 0px ([1-9]\d*)px (#[0-9a-f]{6}(?:[0-9a-f]{2})?)$/.exec(l)).find((m) => m !== null);
   if (!edge?.[2]) throw new Error(`no edge layer in ${shadow}`);
   return edge[2];
 }
-const ringWorst = (mode: PackMode, shadow: string): number => Math.min(...SURFACES.map((s) => contrastRatio(ringOf(shadow), mist[mode][s])));
+/** A colour that may be see-through, as it is drawn on an opaque one. */
+function drawnOn(colour: string, under: string): string {
+  const c = parseColor(colour);
+  if (!c) throw new Error(`${colour} is not a colour`);
+  return `#${blendOver(c.rgb, c.alpha, rgbOf(under)).map((n) => Math.round(n * 255).toString(16).padStart(2, "0")).join("")}`;
+}
+/** How far a field's edge stands from the surface it is drawn on, at its faintest. */
+const edgeWorst = (mode: PackMode, shadow: string): number => Math.min(...SURFACES.map((s) => contrastRatio(drawnOn(edgeOf(shadow), mist[mode][s]), mist[mode][s])));
 
 const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
   light: {
@@ -116,7 +123,7 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "tile-r": "10px",
       "tile-sh": "none",
       "tilea-c": "#eff3fb",
-      "tilea-sh": "inset 0px -2px 0px 0px #2f6bd047",
+      "tilea-sh": "inset 0px 0px 0px 1px #2f6bd024, inset 0px -2px 0px 0px #2f6bd038",
       "badge-c": "#f4f4f4",
       "badge-r": "999px",
       "chip-c": "#ffffff",
@@ -127,14 +134,18 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "btn-sh": "none",
       "btn-hov-sh": "0px 1px 3px 0px #1111111f",
       "field-r": "34px",
-      "field-sh": "0px 0px 0px 1px #6c6c6c, 0px 8px 40px 0px #2f6bd029",
-      "field-hov-sh": "0px 0px 0px 1px #606060, 0px 8px 40px 0px #2f6bd038",
+      "field-sh": "0px 0px 0px 1px #0000000f, 0px 8px 40px 0px #2f6bd029",
+      "field-hov-sh": "0px 0px 0px 1px #11111124, 0px 8px 40px 0px #2f6bd038",
       "card-r": "16px",
       "card-sh": "0px 0px 0px 1px #0000000f, 0px 1px 1px 0px #1111110f",
       "group-c": "#f4f4f4",
       "group-r": "26px",
       "group-sh": "none",
       "label-wt": "500",
+      "pop-c": "#ffffff",
+      "pop-r": "16px",
+      "pop-sh": "0px 0px 0px 1px #0000000f, 0px 12px 32px 0px #11111129",
+      "dlg-r": "26px",
     },
     m: MARKS,
   },
@@ -156,7 +167,7 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "tile-r": "10px",
       "tile-sh": "none",
       "tilea-c": "#1c1f25",
-      "tilea-sh": "inset 0px -2px 0px 0px #7ba5ee47",
+      "tilea-sh": "inset 0px 0px 0px 1px #7ba5ee24, inset 0px -2px 0px 0px #7ba5ee38",
       "badge-c": "#1f1f1f",
       "badge-r": "999px",
       "chip-c": "#1a1a1a",
@@ -167,14 +178,18 @@ const EXPECTED: Record<PackMode, { c: Record<string, string>; m: string[] }> = {
       "btn-sh": "none",
       "btn-hov-sh": "0px 1px 3px 0px #0000001f",
       "field-r": "34px",
-      "field-sh": "0px 0px 0px 1px #999999, 0px 8px 40px 0px #7ba5ee29",
-      "field-hov-sh": "0px 0px 0px 1px #a8a8a8, 0px 8px 40px 0px #7ba5ee38",
+      "field-sh": "0px 0px 0px 1px #ffffff1a, 0px 8px 40px 0px #7ba5ee29",
+      "field-hov-sh": "0px 0px 0px 1px #f2f2f224, 0px 8px 40px 0px #7ba5ee38",
       "card-r": "16px",
       "card-sh": "0px 0px 0px 1px #ffffff1a, 0px 1px 1px 0px #0000000f",
       "group-c": "#1f1f1f",
       "group-r": "26px",
       "group-sh": "none",
       "label-wt": "500",
+      "pop-c": "#141414",
+      "pop-r": "16px",
+      "pop-sh": "0px 0px 0px 1px #ffffff1a, 0px 12px 32px 0px #00000029",
+      "dlg-r": "26px",
     },
     m: MARKS,
   },
@@ -192,8 +207,8 @@ describe("Mist: the file", () => {
     expect(mist.look).toBeDefined();
   });
 
-  it("has six own tokens in each mode (the limit is 24)", () => {
-    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-chip", "x-fill", "x-lift", "x-pick", "x-shade", "x-soft"]);
+  it("has seven own tokens in each mode (the limit is 24)", () => {
+    for (const mode of MODES) expect(Object.keys(mist[mode].x).sort()).toEqual(["x-check-ring", "x-chip", "x-fill", "x-lift", "x-pick", "x-shade", "x-soft"]);
   });
 
   it("draws the selected tab and row from x-pick, and hover from x-soft", () => {
@@ -227,11 +242,31 @@ describe("Mist: contrast (spec 8.1 as thresholds)", () => {
     for (const mode of MODES) for (const s of SURFACES) for (const [i, r] of worst(mist[mode], mist[mode][s]).entries()) expect(r, `${mode} ${s} ${INKS[i]}`).toBeGreaterThanOrEqual(TEXT_MIN);
   });
 
-  it("the field ring is 3 or more against every surface, at rest and on hover", () => {
+  it("the field edge is a hairline: PACK_EDGE_MIN or more against every surface, and stronger on hover", () => {
     for (const mode of MODES) {
       const c = packLook(mist, mode).c;
-      expect(ringWorst(mode, c["field-sh"] as string), `${mode} rest`).toBeGreaterThanOrEqual(MARK_MIN);
-      expect(ringWorst(mode, c["field-hov-sh"] as string), `${mode} hover`).toBeGreaterThanOrEqual(MARK_MIN);
+      const rest = edgeWorst(mode, c["field-sh"] as string);
+      expect(rest, `${mode} rest`).toBeGreaterThanOrEqual(PACK_EDGE_MIN);
+      expect(edgeWorst(mode, c["field-hov-sh"] as string), `${mode} hover`).toBeGreaterThan(rest);
+    }
+  });
+
+  it("the popover edge is a hairline against every surface, the card's own line, and the popover is deeper than a card", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(edgeWorst(mode, c["pop-sh"] as string), mode).toBeGreaterThanOrEqual(PACK_EDGE_MIN);
+      expect(edgeOf(c["pop-sh"] as string), mode).toBe(edgeOf(c["card-sh"] as string));
+      const blur = (shadow: string) => Math.max(...shadow.split(", ").map((l) => Number(/^\S+ \S+ (\d+)px /.exec(l)?.[1] ?? 0)));
+      expect(blur(c["pop-sh"] as string), mode).toBeGreaterThan(blur(c["card-sh"] as string));
+    }
+  });
+
+  it("a popover is drawn on the raised surface, at the card's radius, and a dialog at the group's", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      expect(c["pop-c"], mode).toBe(mist[mode].raised);
+      expect(c["pop-r"], mode).toBe(c["card-r"]);
+      expect(c["dlg-r"], mode).toBe(c["group-r"]);
     }
   });
 
@@ -298,8 +333,10 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "chip.rest.fill while pressed": [14.30, 11.76, 4.76, 3.98],
     "button.rest.fill": [17.17, 14.11, 5.72, 4.77],
     "group.rest.fill": [17.17, 14.11, 5.72, 4.77],
+    "popover.rest.fill": [18.88, 15.52, 6.29, 5.25],
     "tile-accent.rest.fill (worst accent)": [15.84, 13.02, 5.27, 4.40],
-    "field ring (rest, hover) against the worst surface": [4.77, 5.72],
+    "field edge (rest, hover) against the worst surface": [1.13, 1.35],
+    "popover edge against the worst surface": [1.13],
     "row.selected.ink on row.selected.fill": [16.28],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.10, 1.16],
   },
@@ -325,8 +362,10 @@ const TABLE: Record<PackMode, Record<string, number[]>> = {
     "chip.rest.fill while pressed": [9.70, 8.23, 4.57, 3.81],
     "button.rest.fill": [14.72, 12.49, 6.93, 5.79],
     "group.rest.fill": [14.72, 12.49, 6.93, 5.79],
+    "popover.rest.fill": [16.46, 13.96, 7.75, 6.47],
     "tile-accent.rest.fill (worst accent)": [13.52, 11.46, 6.36, 5.31],
-    "field ring (rest, hover) against the worst surface": [5.31, 6.36],
+    "field edge (rest, hover) against the worst surface": [1.32, 1.46],
+    "popover edge against the worst surface": [1.32],
     "row.selected.ink on row.selected.fill": [13.17],
     "row.hover.fill, row.selected.fill against side; selected against ground": [1.06, 1.14, 1.25],
   },
@@ -339,7 +378,8 @@ function measured(mode: PackMode): Record<string, number[]> {
   for (const s of SURFACES) rows[s] = worst(p, p[s]);
   for (const [name, fill] of plainFills(mode)) rows[name] = worst(p, fill);
   rows["tile-accent.rest.fill (worst accent)"] = accentFillWorst(mode);
-  rows["field ring (rest, hover) against the worst surface"] = [ringWorst(mode, c["field-sh"] as string), ringWorst(mode, c["field-hov-sh"] as string)];
+  rows["field edge (rest, hover) against the worst surface"] = [edgeWorst(mode, c["field-sh"] as string), edgeWorst(mode, c["field-hov-sh"] as string)];
+  rows["popover edge against the worst surface"] = [edgeWorst(mode, c["pop-sh"] as string)];
   rows["row.selected.ink on row.selected.fill"] = [contrastRatio(c["row-sel-ink-c"] as string, c["row-sel-c"] as string)];
   for (const [state, fill] of chipStates(mode)) rows[`chip.rest.fill while ${state}`] = worst(p, fill);
   rows["row.hover.fill, row.selected.fill against side; selected against ground"] = [contrastRatio(c["row-hov-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.side), contrastRatio(c["row-sel-c"] as string, p.ground)];
@@ -353,10 +393,10 @@ describe("Mist: the 8.1 table", () => {
 });
 
 describe("Mist: compiled output (spec 3.3)", () => {
-  it("is the 3.3 block for an app in both modes: 35 variables and 9 marks", () => {
+  it("is the 3.3 block for an app in both modes: 39 variables and 9 marks", () => {
     for (const mode of MODES) {
       const look = packLook(mist, mode);
-      expect(Object.keys(look.c), mode).toHaveLength(35);
+      expect(Object.keys(look.c), mode).toHaveLength(39);
       expect(look.m, mode).toHaveLength(9);
       expect(look, mode).toEqual(EXPECTED[mode]);
     }
@@ -407,5 +447,36 @@ describe("Mist: what an app is sent", () => {
       expect(mb.c).toEqual(EXPECTED[mode].c);
       expect(mb.m).toEqual(MARKS);
     }
+  });
+});
+
+describe("Mist unchecked check ring and field edge", () => {
+  const KIT = readFileSync(join(__dirname, "../../../../kit/src/tokens.css"), "utf8");
+  const ringRule = /check-dashed"\]:not\(\[data-contrast="more"\]\) \.mini-check > \.box:not\(\[data-checked\]\) \{([^}]*)\}/.exec(KIT)?.[1] ?? "";
+  it("the kit draws the unchecked ring from --x-check-ring, falling back to the hairline it had", () => {
+    expect(ringRule).toContain("border: 1.5px dashed var(--x-check-ring, var(--hair3))");
+    expect(KIT).not.toMatch(/check-dashed[^{]*\.dark[^{]*\{[^}]*border-color/);
+  });
+  it("the ring reaches 3:1 on every surface and fill of its mode", () => {
+    for (const mode of MODES) {
+      const ring = mist[mode].x["x-check-ring"] as string;
+      for (const s of SURFACES) expect(contrastRatio(ring, mist[mode][s]), `${mode} ${s}`).toBeGreaterThanOrEqual(MARK_MIN);
+      for (const [name, fill] of plainFills(mode)) expect(contrastRatio(ring, fill), `${mode} ${name}`).toBeGreaterThanOrEqual(MARK_MIN);
+    }
+  });
+  it("the field edge at rest is the theme's hairline, the line a card and a chip carry, and no heavier in either mode", () => {
+    for (const mode of MODES) {
+      const c = packLook(mist, mode).c;
+      const edge = edgeOf(c["field-sh"] as string);
+      expect(edge, `${mode} rest`).toBe(mist[mode].hair);
+      expect(edgeOf(c["card-sh"] as string), `${mode} card`).toBe(edge);
+      expect(edgeOf(c["chip-sh"] as string), `${mode} chip`).toBe(edge);
+      expect(JSON.stringify(mist[mode].x), mode).not.toContain("x-ring");
+    }
+  });
+  it("Increase contrast takes the look's field edge away, so the kit's own ring draws", () => {
+    const rules = themePackCss(mist);
+    expect(rules).toMatch(/\[data-contrast="more"\]\{[^}]*--c-field-sh:initial[^}]*--c-field-hov-sh:initial/);
+    expect(rules).toMatch(/@media \(prefers-contrast: more\)\{[^}]*\{[^}]*--c-field-sh:initial/);
   });
 });

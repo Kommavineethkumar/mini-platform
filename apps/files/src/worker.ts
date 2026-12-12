@@ -2,22 +2,23 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL, MAX_FILE_BYTES, MAX_PREVIEW_BYTES, RECENT_KEY, SNAPSHOT_PREFIX, type Checkpoint, type FileEntry, type RestoreReview, formatBytes, isImage, isPdf, previewOf, contentHash, unifiedDiff } from "./core";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
+import { type FilesUndo, undoBookmark, undoRename, undoRestore, undoWrite } from "./undo";
 
 export type FilesActions = {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean }; output: { results: { path: string; kind: string; size: number; snippet?: string; match: "name" | "text" }[]; bytesScanned: number; truncated: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
-  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string } };
+  "files.write.v1": { input: { path: string; content: string; checkpoint?: boolean; createDirs?: boolean; expectedRevision?: string }; output: { path: string; bytes: number; checkpointId?: string; revision?: string; undo?: FilesUndo } };
   "files.create.v1": { input: { path: string; content?: string }; output: { path: string; bytes: number } };
-  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string } };
+  "files.rename.v1": { input: { path: string; name: string }; output: { path: string; from: string; undo?: FilesUndo } };
   "files.checkpoint.create.v1": { input: { path: string; label?: string }; output: { checkpoint: Checkpoint; deduplicated: boolean } };
   "files.checkpoint.list.v1": { input: { path?: string; limit?: number } | undefined; output: { checkpoints: Checkpoint[] } };
   "files.checkpoint.diff.v1": { input: { id: string }; output: { checkpoint: Checkpoint; diff: string; currentExists: boolean; review: RestoreReview } };
-  "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string } };
+  "files.checkpoint.restore.v1": { input: { id: string; review?: RestoreReview }; output: { restored: boolean; path: string; checkpointId: string; safetyCheckpointId?: string; undo?: FilesUndo } };
   "files.widget.recent.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
   "files.widget.checkpoints.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; updatedAt: number; items?: unknown[]; empty?: { text: string } } };
-  "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[] } };
-  "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[] } };
+  "files.bookmark.add.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
+  "files.bookmark.remove.v1": { input: { path: string }; output: { bookmarks: string[]; undo?: FilesUndo } };
   "files.bookmark.list.v1": { input: undefined; output: { bookmarks: string[] } };
 };
 
@@ -272,13 +273,15 @@ export default defineWorker<FilesActions>({
       checked = (await readWire(ctx, path)).content;
       if (contentHash(checked) !== expected) throw stale();
     }
-    let checkpointId: string | undefined;
-    if (input.checkpoint !== false && before.exists && before.kind === "file") checkpointId = (await makeCheckpoint(ctx, path, "Before write")).checkpoint.id;
+    let checkpointId: string | undefined, beforeHash: string | undefined;
+    if (input.checkpoint !== false && before.exists && before.kind === "file") ({ id: checkpointId, hash: beforeHash } = (await makeCheckpoint(ctx, path, "Before write")).checkpoint);
     // Preflight only: host.fs.write is not an atomic compare-and-write against external processes.
     if (checked !== undefined && (await readWire(ctx, path)).content !== checked) throw stale();
     await ctx.cap("host.fs", "write", { path: hostPath(path), content: input.content, ...(input.createDirs ? { createDirs: true } : {}) });
     await noteRecent(ctx, path, bytes);
-    return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }) };
+    // One undo for the bar: the checkpoint just kept, put back only while the file still holds this text.
+    const undo = undoWrite(path, checkpointId, beforeHash, input.content);
+    return { path, bytes, ...(checkpointId ? { checkpointId } : {}), ...(expected === undefined ? {} : { revision: contentHash(input.content) }), ...(undo ? { undo } : {}) };
   },
 
   async "files.create.v1"(input, ctx) {
@@ -339,7 +342,8 @@ export default defineWorker<FilesActions>({
       }
     }
     if (writes.length) await Promise.all(writes);
-    return { path: to, from };
+    const undo = undoRename(from, to);
+    return { path: to, from, ...(undo ? { undo } : {}) };
   },
 
   async "files.checkpoint.create.v1"(input, ctx) {
@@ -380,8 +384,8 @@ export default defineWorker<FilesActions>({
       if (current.exists) checkedText = (await readWire(ctx, path)).content;
       if ((checkedText === undefined ? null : contentHash(checkedText)) !== review.currentHash) throw stale();
     }
-    let safetyCheckpointId: string | undefined;
-    if (current.exists && current.kind === "file") safetyCheckpointId = (await makeCheckpoint(ctx, path, "Before restore")).checkpoint.id;
+    let safetyCheckpointId: string | undefined, beforeHash: string | undefined;
+    if (current.exists && current.kind === "file") ({ id: safetyCheckpointId, hash: beforeHash } = (await makeCheckpoint(ctx, path, "Before restore")).checkpoint);
     if (review && review.currentHash === null) {
       // A file created since review must not be overwritten.
       await ctx.cap("host.fs", "create", { path: hostPath(path), content, createDirs: true });
@@ -391,7 +395,8 @@ export default defineWorker<FilesActions>({
       await ctx.cap("host.fs", "write", { path: hostPath(path), content, createDirs: true });
     }
     await noteRecent(ctx, path, checkpoint.size);
-    return { restored: true, path, checkpointId: checkpoint.id, ...(safetyCheckpointId ? { safetyCheckpointId } : {}) };
+    const undo = undoRestore(path, safetyCheckpointId, beforeHash, content);
+    return { restored: true, path, checkpointId: checkpoint.id, ...(safetyCheckpointId ? { safetyCheckpointId } : {}), ...(undo ? { undo } : {}) };
   },
 
   async "files.widget.recent.v1"(input, ctx) {
@@ -411,13 +416,16 @@ export default defineWorker<FilesActions>({
     const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
     const next = [...new Set([...bookmarks, path])].slice(0, 30);
     await kv.set(ctx, BOOKMARK_KEY, next);
-    return { bookmarks: next };
+    const undo = undoBookmark(path, true, bookmarks, next);
+    return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
   async "files.bookmark.remove.v1"(input, ctx) {
     const path = requireSafePath(input.path);
-    const next = (await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? []).filter((p) => p !== path);
+    const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
+    const next = bookmarks.filter((p) => p !== path);
     await kv.set(ctx, BOOKMARK_KEY, next);
-    return { bookmarks: next };
+    const undo = undoBookmark(path, false, bookmarks, next);
+    return { bookmarks: next, ...(undo ? { undo } : {}) };
   },
   async "files.bookmark.list.v1"(_input, ctx) { return { bookmarks: await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [] }; },
 });
