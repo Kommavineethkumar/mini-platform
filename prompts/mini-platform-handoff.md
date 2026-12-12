@@ -17142,3 +17142,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Offer a read-only retry in the same Add a project profile dialog. Coalesce repeat clicks and do not create or close a profile during retry.
 
 **Verification:** 359b2e9cc; reproduced the missing retry; 21 focused tests and full Browser TypeScript passed. No live Portal or native test.
+
+## Prompt 1995: Portal can retry loading older shared snapshots
+
+**Status:** Verified on main (31ca8e4a2). Not deployed.
+
+**Prompt:** Keep displayed snapshots visible on an older-page error. Offer a clear retry that reads the same page once instead of clearing or mutating snapshots.
+
+**Verification:** 31ca8e4a2; reproduced missing inline error, 21 focused synthetic tests and scoped Portal TypeScript passed, six opt-in live tests skipped.
