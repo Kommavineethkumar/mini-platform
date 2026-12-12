@@ -87,7 +87,8 @@ describe("with the switch on", () => {
     await kv.set("browser.lookAgainNever", { v: 1, hosts: ["fern.example"] });
     await kv.set("browser.lookAgainSignedIn", { v: 1, sites: [{ host: "paper.example", at: Date.now() }] });
     await show();
-    expect(root.textContent).toContain("sites you signed in to through Mini");
+    expect(root.textContent).toContain("sites you signed in to, or sites you chose not to keep");
+    expect(root.textContent).toContain("Signed in, not kept:");
     const groups = [...root.querySelectorAll("[role=group], fieldset")];
     expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["Sites Mini never keeps", "Sites you signed in to, not kept"]);
     expect(groups[0]?.textContent).not.toContain("paper.example");
@@ -102,6 +103,16 @@ describe("with the switch on", () => {
     expect(kv.m.get("browser.lookAgainSignedIn")).toEqual({ v: 1, sites: [] });
     expect(root.querySelectorAll("[role=group], fieldset")).toHaveLength(1);
     expect(kv.m.get("browser.lookAgainNever")).toEqual({ v: 1, hosts: ["fern.example"] });
+  });
+
+  it("says which sites were signed in to on their own page and which through Mini", async () => {
+    await kv.set("browser.lookAgainSignedIn", { v: 1, sites: [{ host: "paper.example", at: Date.now(), by: "page" }, { host: "fern.example", at: Date.now() - 1 }] });
+    await show();
+    const chips = [...root.querySelectorAll<HTMLElement>("fieldset [title]")].filter((c) => c.tagName !== "BUTTON");
+    expect(chips.map((c) => c.getAttribute("title"))).toEqual([
+      "You signed in on paper.example's own sign-in form. Mini keeps only the site's name, never the login.",
+      "You signed in to fern.example with a saved login or the sign-in dialog. Mini keeps only the site's name, never the login.",
+    ]);
   });
 
   it("keeps both site choices when two chips are removed before repaint", async () => {
