@@ -14850,3 +14850,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Key the Projects view to the exact account, viewer, organization and linked project/workspace/view so a second link replaces old details.
 
 **Verification:** Direct wrong-project reproduction and 12 related passing synthetic tests, one opt-in skipped, and focused Portal TypeScript.
+
+## Prompt 1710: Team Board saves settings only to the newly selected scope
+
+**Status:** Verified on main (f7bf8d7c2). Not deployed.
+
+**Prompt:** Retire Save from the previous org/workspace/project choice immediately, keeping the draft open until it can be saved to the reviewed scope.
+
+**Verification:** 21 focused tests and Team Board TypeScript against exact merged SDK.
+
+## Prompt 1711: Agent keeps live owner-reported work from appearing Lost
+
+**Status:** Verified on main (555813f45). Not deployed.
+
+**Prompt:** Use the existing owner heartbeat for recovered helpers, parallel children and subtasks when there is no local running session. Preserve Lost on expiry.
+
+**Verification:** 39 focused tests, Agent TypeScript and no lint increase; no live provider.
+
+## Prompt 1712: Portal preserves unsent drafts when another recipient link arrives
+
+**Status:** Verified on main (b0e677217). Not deployed.
+
+**Prompt:** Retarget an untouched composer. Keep typed recipients and unsent Mail or Channel drafts on their original audience until Keep editing or explicit Discard and switch. Do not send while the choice is unresolved.
+
+**Verification:** 40 focused tests, one opt-in skipped, exact focused Portal TypeScript and no new scoped lint diagnostics. No messages sent.
+
+## Prompt 1713: Agent child checkpoints wait for the active control read
+
+**Status:** Verified on main (38ed6ae08). Not deployed.
+
+**Prompt:** Share the timer’s in-flight Stop/Pause read with a checkpoint instead of letting the checkpoint proceed before the result.
+
+**Verification:** 44 focused tests and Agent TypeScript, no lint diagnostics. No live job, provider or native run.
+
+## Prompt 1714: Portal handoff remains read-only after an uncertain decision
+
+**Status:** Verified on main (b608edb47). Not deployed.
+
+**Prompt:** If an exact recovery GET still shows the offer open, leave the decision pending because the original may arrive. Allow another exact read, not a resend or conflicting decision.
+
+**Verification:** 1 focused synthetic regression and exact focused Portal TypeScript; one simulated POST and two read-only GETs.
