@@ -572,3 +572,19 @@ describe("where a bot is made", () => {
     expect(made?.botTriggers ?? []).toHaveLength(a.triggers?.length ?? 0);
   });
 });
+
+describe("the templates to start from", () => {
+  it("draws each as the bot it makes: one flat disc in its hue with its initial, drawn by CSS and adding no text", async () => {
+    await flow();
+    const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
+    expect(radios).toHaveLength(BOT_TEMPLATES.length);
+    radios.forEach((r, i) => {
+      const t = BOT_TEMPLATES[i];
+      const face = r.querySelector<HTMLElement>(".mini-bot");
+      expect(face?.classList.contains("ag-bot-letter")).toBe(true);
+      expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe(`"${t?.title.charAt(0).toUpperCase()}"`);
+      expect(face?.textContent ?? "").toBe("");
+      expect(r.querySelector("b")?.textContent).toBe(t?.title);
+    });
+  });
+});

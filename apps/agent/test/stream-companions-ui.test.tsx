@@ -196,6 +196,27 @@ describe("stream companions", () => {
     expect(root.querySelector("section.st-companions")).not.toBeNull();
   });
 
+  it("draws a companion as the Agent draws a bot: a lettered disc, its chosen glyph kept, and a gone one's disc from its reply", async () => {
+    const glyphed: Conversation = { ...scout, id: "bot_glyph", title: "Owl", botIdentity: { look: { glyph: "🦉" } } };
+    const { mini } = stub({ bots: [scout, glyphed], replies: [reply(), reply({ botId: "bot_gone", botName: "Ghost", runId: "run_2" })] });
+    await act(() => { render(<StreamWithCompanions mini={mini} now={now} />, root); });
+    await settle();
+    const faces = [...companionsSection().querySelectorAll<HTMLElement>(".mini-bot")];
+    expect(faces).toHaveLength(2);
+    const [plain, owl] = faces;
+    expect(plain?.classList.contains("ag-bot-letter")).toBe(true);
+    expect(plain?.style.getPropertyValue("--ag-bot-letter")).toBe('"S"');
+    expect(plain?.textContent ?? "").toBe("");
+    expect(owl?.classList.contains("ag-bot-letter")).toBe(false);
+    expect(owl?.textContent).toContain("🦉");
+    const replies = [...root.querySelectorAll<HTMLElement>(".st-reply")];
+    const gone = need(replies.find((r) => r.querySelector(".st-reply-who")?.textContent === "Ghost"));
+    const face = need(gone.querySelector<HTMLElement>(".mini-bot"));
+    expect(face.classList.contains("ag-bot-letter")).toBe(true);
+    expect(face.style.getPropertyValue("--ag-bot-letter")).toBe('"G"');
+    expect(face.textContent ?? "").toBe("");
+  });
+
   it("drops the companions and stops reading and waking when the lab is turned off while it is open", async () => {
     const { mini, calls, emit } = stub();
     await act(() => { render(<StreamWithCompanions mini={mini} now={now} fastMs={15} slowMs={15} />, root); });

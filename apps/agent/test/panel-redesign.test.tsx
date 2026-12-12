@@ -106,6 +106,14 @@ describe("the panel's transcript, as words", () => {
   it("sums a finished run up and names the step in hand of a live one", () => {
     expect(activitySummary(run("r"), seven)).toBe("Worked for 2m 05s · 7 steps");
     expect(activitySummary(run("r", { status: "error", endedAt: T0 + 9000 }), [must(seven[0])])).toBe("Failed after 9s · 1 step");
+    // An interrupted run counts to its recorded end, else to when it was last seen; with neither, it says no time.
+    const two = [step("a", "Read the notes", { startedAt: T0 + 1000, endedAt: T0 + 2000 }), step("b", "Create a note", { status: "waiting", startedAt: T0 + 3000, endedAt: undefined, request: "req_1" })];
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: T0 + 48_000 }), two)).toBe("Interrupted after 48s · 2 steps");
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined, resume: { heartbeatAt: T0 + 65_000 } as Run["resume"] }), two)).toBe("Interrupted after 1m 05s · 2 steps");
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), two)).toBe("Interrupted after 3s · 2 steps");
+    const still = [step("a", "Read", { startedAt: T0, endedAt: undefined, status: "waiting" })];
+    expect(activitySummary(run("r", { status: "interrupted", endedAt: undefined }), still)).toBe("Interrupted · 1 step");
+    expect(activitySummary(run("r", { status: "done", endedAt: T0 + 300 }), [must(seven[0])])).toBe("Worked for under 1s · 1 step");
     expect(liveLine({ status: "running" }, [step("a", "Read the page"), step("b", "Search the notes", { status: "running" })])).toBe("Search the notes");
     expect(liveLine({ status: "running" }, [])).toBe("Thinking");
     expect(liveLine({ status: "waiting" }, [])).toBe("Waiting for you");
@@ -319,6 +327,8 @@ describe("the panel's transcript, drawn", () => {
     expect(handoffStep(idle, undefined, now)).toBeUndefined();
     // What an ended run left open: its request, unless a handoff already shows it or it has expired.
     expect(leftOpenRequest(waiting({ status: "interrupted" }), undefined, now)).toBe("req_9");
+    // An interruption now records when the run ended; the request it left open still shows.
+    expect(leftOpenRequest(waiting({ status: "interrupted", endedAt: now - 60_000 }), undefined, now)).toBe("req_9");
     expect(leftOpenRequest(waiting(), req, now)).toBeUndefined();
     expect(leftOpenRequest(waiting({ status: "interrupted", steps: [{ ...req, requestExpiresAt: now - 1 }] }), undefined, now)).toBeUndefined();
     expect(leftOpenRequest(run("r1"), undefined, now)).toBeUndefined();

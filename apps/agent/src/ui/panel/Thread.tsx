@@ -13,10 +13,12 @@ import { BotFace } from "../BotFace";
 import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
 import { childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
+import { dur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
 import { Markdown } from "../markdown";
 import { AskCard, LiveDur, RequestCard, STATUS_LABEL, StepsBlock } from "../parts";
+import { runEnd } from "../run/summary";
 import { SurfaceCard } from "../SurfaceCard";
 import { ResultCards } from "./Results";
 
@@ -120,11 +122,14 @@ export function turnElapsed(turn: Pick<Turn, "runIds">, runs: Readonly<Record<st
 const steps = (n: number) => `${n} step${n === 1 ? "" : "s"}`;
 
 const END_WORDS: Record<string, string> = { done: "Worked for", error: "Failed after", stopped: "Stopped after", interrupted: "Interrupted after" };
+/** The same, for a run whose end is not known: no length of time rather than "0s". */
+const END_BARE: Record<string, string> = { done: "Worked", error: "Failed", stopped: "Stopped", interrupted: "Interrupted" };
 
-/** A finished run's work in a line: "Worked for 2m 05s · 7 steps". */
-export function activitySummary(run: Pick<Run, "status" | "startedAt" | "endedAt">, tools: readonly Pick<Step, "endedAt" | "startedAt">[]): string {
-  const end = run.endedAt ?? Math.max(run.startedAt, ...tools.map((t) => t.endedAt ?? t.startedAt));
-  return `${END_WORDS[run.status] ?? "Worked for"} ${elapsedWords(end - run.startedAt)} · ${steps(tools.length)}`;
+/** A finished run's work in a line: "Worked for 2m 05s · 7 steps", or "Interrupted · 2 steps" when its end is not known. */
+export function activitySummary(run: Pick<Run, "status" | "startedAt" | "endedAt"> & Partial<Pick<Run, "resume">>, tools: readonly Pick<Step, "endedAt" | "startedAt">[]): string {
+  const end = runEnd({ ...run, steps: tools });
+  if (end === undefined) return `${END_BARE[run.status] ?? "Worked"} · ${steps(tools.length)}`;
+  return `${END_WORDS[run.status] ?? "Worked for"} ${dur(Math.max(0, end - run.startedAt))} · ${steps(tools.length)}`;
 }
 
 /** The one line that says what a run is doing right now. */

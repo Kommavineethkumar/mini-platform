@@ -124,14 +124,27 @@ export function changesLine(c: RunChanges): string {
 export const stepCount = (run: Pick<Run, "steps">): number => run.steps.filter((s) => s.kind !== "model").length;
 
 /**
- * The footer's first words for a finished run: "4 steps · 3s · nothing changed on your Mac". The step count is left out
- * for a run that took none, the time for one with no end. `dur` formats a length of time.
+ * When a finished run ended, as best it is known: its recorded end, else (an older record of a run that lost its owner)
+ * the last moment it was seen alive, its latest step or its owner's last heartbeat. Nothing when there is no such
+ * moment after it started, so a length of time is left out rather than shown as none.
  */
-export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
+export function runEnd(run: Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume">> & { steps?: readonly Pick<Step, "startedAt" | "endedAt">[] }): number | undefined {
+  if (run.endedAt !== undefined) return run.endedAt;
+  let at = run.resume?.heartbeatAt ?? run.startedAt;
+  for (const step of run.steps ?? []) at = Math.max(at, step.endedAt ?? step.startedAt);
+  return at > run.startedAt ? at : undefined;
+}
+
+/**
+ * The footer's first words for a finished run: "4 steps · 3s · nothing changed on your Mac". The step count is left out
+ * for a run that took none, the time for one with no known end. `dur` formats a length of time.
+ */
+export function runSummaryLine(run: ChangeRun & Pick<Run, "startedAt"> & Partial<Pick<Run, "endedAt" | "resume">>, runs: Readonly<Record<string, ChangeRun | undefined>> | undefined, dur: (ms: number) => string): string {
   const n = stepCount(run);
+  const end = runEnd(run);
   return [
     n ? count(n, "step") : "",
-    run.endedAt ? dur(run.endedAt - run.startedAt) : "",
+    end !== undefined ? dur(Math.max(0, end - run.startedAt)) : "",
     changesLine(runChanges(run, runs)),
   ].filter(Boolean).join(" · ");
 }

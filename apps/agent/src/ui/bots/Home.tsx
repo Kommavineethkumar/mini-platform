@@ -4,7 +4,7 @@
 import { Button, Empty, Skeleton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
-import { BotFace } from "../BotFace";
+import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
 import { BOT_TEMPLATES, templateSeed } from "./draft";

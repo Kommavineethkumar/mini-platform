@@ -1,7 +1,8 @@
 // AGT-02 (ask and watch a run): the step a live run's sidebar row names, and the footer line under a finished run.
 import { describe, expect, it } from "vitest";
 import type { FileRecord, Run, Step } from "../src/core/types";
-import { LIVE_STEP_MAX, WORKING, changesLine, liveRowTitle, liveStepTitle, runChanges, runSummaryLine, stepCount } from "../src/ui/run/summary";
+import { LIVE_STEP_MAX, WORKING, changesLine, liveRowTitle, liveStepTitle, runChanges, runEnd, runSummaryLine, stepCount } from "../src/ui/run/summary";
+import { dur as realDur } from "../src/ui/common";
 import { chatEntries, publishSidebar } from "../src/ui/sidebar";
 
 let n = 0;
@@ -156,5 +157,20 @@ describe("the footer line", () => {
     expect(runSummaryLine(run({ status: "done", steps: [step({ action: "notes.create.v1", risk: "write_local" })], files: [file({ id: "n" })], endedAt: 1500 }), undefined, dur)).toBe("1 step · 0.5s · 1 file written");
     expect(runSummaryLine(run({ status: "done", endedAt: 2000 }), undefined, dur)).toBe("1.0s · nothing changed on your Mac");
     expect(runSummaryLine(run({ status: "interrupted" }), undefined, dur)).toBe("nothing changed on your Mac");
+  });
+
+  it("times an interrupted run from start to its recorded end, else to when it was last seen, never as none", () => {
+    const reads = [step({ action: "notes.read.v1", risk: "read", startedAt: 1000, endedAt: 3000 }), step({ action: "notes.create.v1", risk: "write_local", status: "waiting", startedAt: 4000, request: "req_1" })];
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, endedAt: 42_000, steps: reads }), undefined, realDur)).toMatch(/^2 steps · 42s · /);
+    // An older record with no end: its owner's last heartbeat, or its latest step.
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads, resume: { heartbeatAt: 65_000 } as Run["resume"] }), undefined, realDur)).toMatch(/^2 steps · 1m 05s · /);
+    expect(runEnd({ startedAt: 0, steps: reads })).toBe(4000);
+    expect(runSummaryLine(run({ status: "interrupted", startedAt: 0, steps: reads }), undefined, realDur)).toMatch(/^2 steps · 4s · /);
+    // Nothing known after the start: no time at all, not "0s".
+    const line = runSummaryLine(run({ status: "interrupted", startedAt: 5000, steps: [step({ startedAt: 5000 })] }), undefined, realDur);
+    expect(line).not.toMatch(/\b0s\b/);
+    expect(line.startsWith("1 step · ")).toBe(true);
+    expect(line.split(" · ")).toHaveLength(2);
+    expect(runEnd({ startedAt: 5000 })).toBeUndefined();
   });
 });

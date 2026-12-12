@@ -104,6 +104,22 @@ describe("the Bots page with no bot yet", () => {
     expect(all(".bots-template b").map((b) => b.textContent)).toEqual(TEMPLATES.map((t) => t.title));
   });
 
+  it("draws each template as the bot it makes: one flat disc in its hue with its initial, drawn by CSS (no orb, no text)", async () => {
+    await start();
+    await click(bots());
+    const rows = all(".bots-template");
+    expect(rows).toHaveLength(TEMPLATES.length);
+    rows.forEach((row, i) => {
+      const face = row.querySelector<HTMLElement>(".mini-bot");
+      const t = TEMPLATES[i];
+      expect(face?.classList.contains("ag-bot-letter")).toBe(true);
+      expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe(`"${t?.title.charAt(0).toUpperCase()}"`);
+      expect(face?.querySelector(".mini-bot-glyph")).toBeNull();
+      expect(face?.textContent ?? "").toBe("");
+      expect(row.querySelector("b")?.textContent).toBe(t?.title);
+    });
+  });
+
   it("opens the create flow blank from New bot", async () => {
     await start();
     await click(bots());

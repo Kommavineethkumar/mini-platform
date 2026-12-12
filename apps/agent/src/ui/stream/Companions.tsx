@@ -6,7 +6,7 @@
 // under those a line that they came up again, Echoes.tsx) and Come back to it (send an entry forward; it is back by the box
 // when its time comes, and a companion may suggest the time, Later.tsx). In a Room (Customs), each post is recorded as written
 // there (roomData.ts), so the stream can show one Room's entries and companions' echoes never reach across a wall.
-import { BotAvatar, Button, useFieldId } from "@mini/kit";
+import { Button, useFieldId } from "@mini/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cleanRoom } from "../../core/memory/rooms";
 import { repliesByNote, type StreamReply } from "../../core/stream/companions";
@@ -16,6 +16,7 @@ import type { StreamEntry } from "../../core/stream/entries";
 import { streamOn } from "../../core/stream/gate";
 import type { Later } from "../../core/stream/later";
 import type { KvStore } from "../../core/types";
+import { type BotFaceLook, BotLookFace } from "../BotFace";
 import { Markdown } from "../markdown";
 import { useNoteRooms } from "./roomData";
 import { addCompanion, addWords, checkCompanion, companionKv, loadCompanions, loadReplies, manageCompanion, registerSweep, wakeCompanions, type CompanionMini, type CompanionView } from "./companionData";
@@ -149,13 +150,15 @@ export function StreamWithCompanions({ mini, now, fastMs = COMPANIONS_FAST_MS, s
 const replyWords = (r: Pick<StreamReply, "summary" | "text">) => `${r.summary}\n${r.text}`;
 
 /**
- * A companion's face: its picture, or the look the Agent draws it with (its glyph, or its generated face). A reply whose
- * companion is gone keeps the companion's initial. Beside the name, so it is decoration to a screen reader.
+ * A companion's face, drawn as the Agent draws the bot everywhere else (BotLookFace): its picture or its chosen glyph,
+ * else one flat disc in its hue with its initial (CSS-drawn, so no text beside its name). A reply whose companion is
+ * gone keeps that disc, from the bot's id and the name the reply was signed with. Beside the name, so it is decoration
+ * to a screen reader.
  */
 function Face({ id, name, c, state = "idle" }: { id: string; name: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
   const look = c?.look;
-  const glyph = look?.glyph || (c ? undefined : name.trim().charAt(0).toUpperCase() || undefined);
-  return <BotAvatar seed={look?.seed || id} {...(look?.hue !== undefined ? { hue: look.hue } : {})} {...(glyph ? { glyph } : {})} {...(c?.src ? { src: c.src } : {})} state={state} size="sm" />;
+  const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, src: c?.src };
+  return <BotLookFace look={face} title={c?.name ?? name} state={state} size="sm" />;
 }
 
 interface ReplyCtx {
