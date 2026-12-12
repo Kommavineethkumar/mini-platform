@@ -16876,3 +16876,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Pause Start when the roster is refreshing or failed. If a selected workspace disappeared, explain why and let the operator explicitly reset only the workspace selection without changing the rest of the draft.
 
 **Verification:** Both stale-roster regressions reproduced before the fix. Five rendered mock tests and strict Portal TypeScript passed; no real rollout was started.
+
+## Prompt 1962: Retry the original workspace PDF at the requested page
+
+**Status:** Verified on main (314d6160b). Not deployed.
+
+**Prompt:** Offer an explicit single-flight Retry for a workspace file read failure, keeping the original requested page. Do nothing if the active workspace changed; do not alter parser or password flows.
+
+**Verification:** The old rendered view offered Back only. The new mock test recovered the same PDF on page 2 and rejected a stale retry; 78 focused tests and Reader TypeScript passed.
