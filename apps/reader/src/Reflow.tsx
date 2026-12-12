@@ -72,18 +72,19 @@ export interface ReflowProps {
   query: string;
   fontPx: number;
   lineHeight: number;
+  incomplete?: boolean;
 }
 
-const ReflowPage = memo(function ReflowPage({ page, query, isLast }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean }) {
+const ReflowPage = memo(function ReflowPage({ page, query, isLast, incomplete }: { page: ReadingModel["pages"][number]; query: string; isLast: boolean; incomplete?: boolean }) {
   return (
     <section class="rpage" data-page={page.pageNumber} aria-label={`Page ${page.label}`} style={isLast ? LAST_PAGE : undefined}>
       <div class="pagemark" aria-hidden="true">Page {page.label}</div>
-      {page.pending ? <p class="small pending">Reading this page…</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
+      {page.pending ? <p class="small pending">{incomplete ? "Text couldn't be prepared for this page." : "Reading this page…"}</p> : page.blocks.map((b) => <BlockView key={b.id} block={b} query={query} />)}
     </section>
   );
 });
 
-export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight }: ReflowProps) {
+export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHeight, incomplete }: ReflowProps) {
   const first = model.pages[0]?.blocks[0];
   const titleBlock = first?.type === "heading" && normalizeText(title) !== "" && normalizeText(first.text) === normalizeText(title) ? first : null;
   const lastIdx = model.pages.length - 1;
@@ -91,7 +92,7 @@ export const Reflow = memo(function Reflow({ model, title, query, fontPx, lineHe
     <article class="reflow" aria-label={`${title}, reading view`} style={{ fontSize: `${fontPx}px`, lineHeight }}>
       <h1 class={titleBlock ? "sr" : "rtitle"}>{title}</h1>
       {model.pages.map((page, i) => (
-        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} />
+        <ReflowPage key={page.pageNumber} page={page} query={query} isLast={i === lastIdx} incomplete={incomplete} />
       ))}
     </article>
   );

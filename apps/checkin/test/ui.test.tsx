@@ -745,3 +745,33 @@ it("does not capture the previous release readiness when the Board has just requ
     })]]);
   } finally { finish(); }
 });
+
+it("preserves existing local milestones when their list cannot be read", async () => {
+  const milestonesKey = key({ workspace: "local:one" }, "milestones");
+  const existing = { id: "release", title: "Existing launch" };
+  mocks.store.set(milestonesKey, [existing]);
+  mocks.beforeGet.mockImplementation(async asked => {
+    if (asked === milestonesKey) throw new Error("Milestones read failed");
+  });
+  await act(async () => { render(<App />, host); });
+  const gates = [...host.querySelectorAll<HTMLElement>(".viewbar button, .viewbar [role=radio]")].find(b => b.textContent?.trim() === "Release gates");
+  if (!gates) throw new Error("Missing Release gates control");
+  await act(() => gates.click());
+  await vi.waitFor(() => expect(host.textContent).toContain("Milestones read failed"));
+  const field = host.querySelector<HTMLInputElement>("input");
+  const add = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Add milestone");
+  if (!field || !add) throw new Error("Missing milestone controls");
+  await act(() => {
+    field.value = "Follow-up launch";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => add.click());
+  expect(mocks.store.get(milestonesKey)).toEqual([existing]);
+  expect(field.value).toBe("Follow-up launch");
+
+  mocks.beforeGet.mockResolvedValue(undefined);
+  await act(() => listeners.get("visibility")?.(true));
+  await vi.waitFor(() => expect(add.disabled).toBe(false));
+  await act(() => add.click());
+  expect(mocks.store.get(milestonesKey)).toEqual([existing, expect.objectContaining({ title: "Follow-up launch" })]);
+});

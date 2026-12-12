@@ -12,7 +12,7 @@ import { publishPacket } from "../../browser/src/portalShare";
 import { MiniApiError } from "@mini/sdk";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentSendChecks, AssignedTaskPlan } from "../src/ui/AssignedTaskPlan";
 import { AssignedPlanRevision } from "../src/ui/AssignedPlanRevision";
 import type { Mini } from "@mini/sdk";
@@ -266,6 +266,78 @@ it("keeps the original Agent plan private when cancelling its reviewer preview",
   await waitText("Portal recorded this plan’s send to Review");
   expect(sends()).toHaveLength(1);
   expect(f.complete).not.toHaveBeenCalled();
+});
+
+describe("historical assigned plan recovery", () => {
+  const output = "Retain the original verification notes.\nThen check the existing draft.";
+  const digest = createHash("sha256").update(output).digest("hex");
+  const operationId = "d54f97e8-7414-4bad-9b06-49b017b225bb";
+  const admissionId = "admitted";
+  const path = `/tasks/${seed.taskId}/assigned-agent/admissions/${operationId}/result`;
+  const journalKey = `assigned-plan.v1.${createHash("sha256").update(JSON.stringify(seed)).digest("hex")}`;
+  const record = { v: 1, operationId, intentDigest: "a".repeat(64), planSave: { admissionId, digest } };
+  const result = { result: { id: "original", admissionId, digest, output } };
+  const task = { reviewedRevision: "d".repeat(64), task: { id: seed.taskId, orgId: seed.orgId,
+    workspaceId: seed.workspaceId, projectId: seed.projectId, boardId: seed.boardId, assignee: "user:alice",
+    title: "Changed card", notes: "These are not part of the saved plan." } };
+  const clickCheck = async () => {
+    const button = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Check saved plan"), "Check saved plan");
+    await act(() => button.click());
+  };
+
+  it.each(["reassigned", "edited"] as const)("can check the exact private plan read-only after the task was %s", async (change) => {
+    const portal = vi.fn(async (_account: string, method: string, route: string) => {
+      if (method === "POST" && route.endsWith("/preflight")) {
+        if (change === "reassigned") throw new MiniApiError("conflict", "The assignment changed.", 409);
+        return { verified: true };
+      }
+      if (method === "GET" && route === `/tasks/${seed.taskId}`) return task;
+      if (method === "GET" && route === path) return result;
+      throw new Error("Unexpected call");
+    });
+    const f = fixture(seed, portal);
+    f.journal.set(journalKey, record);
+    await mount(f.mini, seed);
+    await waitText("Recover saved private plan");
+    expect(portal.mock.calls.filter(([, , route]) => route === path)).toHaveLength(0);
+    await clickCheck();
+    await waitText(output);
+    expect(root.textContent).toContain("Read-only");
+    expect(root.textContent).not.toMatch(/Preview for review|Draft plan|Changed card/);
+    expect(root.querySelector("textarea")).toBeNull();
+    expect(portal.mock.calls.filter(([, , route]) => route === path)).toEqual([[seed.account, "GET", path]]);
+    expect(portal.mock.calls.filter(([, method]) => method === "POST").every(([, , route]) => route.endsWith("/preflight"))).toBe(true);
+    expect(f.journal.get(journalKey)).toEqual(record);
+    expect(f.complete).not.toHaveBeenCalled();
+  });
+
+  it("does not show a wrong result or one returned after leaving the workspace during private recovery", async () => {
+    let resolved!: (reply: unknown) => void;
+    let reads = 0;
+    const portal = vi.fn(async (_account: string, method: string, route: string) => {
+      if (method === "POST" && route.endsWith("/preflight")) return { verified: false };
+      if (method === "GET" && route === path) {
+        if (++reads === 1) return { result: { ...result.result, output: "Not the saved plan" } };
+        return new Promise(resolve => { resolved = resolve; });
+      }
+      throw new Error("Unexpected call");
+    });
+    const f = fixture(seed, portal);
+    f.journal.set(journalKey, record);
+    await mount(f.mini, seed);
+    await waitText("Recover saved private plan");
+    await clickCheck();
+    await waitText("Portal did not confirm the saved plan");
+    expect(root.textContent).not.toContain("Not the saved plan");
+    await clickCheck();
+    await vi.waitFor(() => expect(resolved).toBeDefined());
+    await act(async () => { f.switchWorkspace(); resolved(result); });
+    await waitText("Assignment unavailable");
+    expect(root.textContent).not.toContain(output);
+    expect(root.textContent).not.toContain("Check saved plan");
+    expect(f.journal.get(journalKey)).toEqual(record);
+    expect(f.complete).not.toHaveBeenCalled();
+  });
 });
 
 it("retries the private Agent send list without falsely reporting it empty", async () => {

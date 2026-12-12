@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { LayoutEditFromApp } from "@mini/types/layoutEdit";
 import { PageEditRelay } from "./siteLayoutRelay";
-import { slotName } from "./siteLayout";
+import { slotName, stopScript } from "./siteLayout";
 
 const setURL = (u: string) => (window as unknown as { happyDOM: { setURL(u: string): void } }).happyDOM.setURL(u);
 /** The desktop's eval, in this test's document (happy-dom stands in for the page's main world). */
@@ -51,6 +51,33 @@ describe("PageEditRelay", () => {
     expect(fake().destroyed).toBe(true);
     expect((window as unknown as Record<string, unknown>)[slotName("abcdefghijklmnop1234")]).toBeUndefined();
     expect(h.polling()).toBe(false);
+  });
+
+  it("takes out the page runtime when the editor closes before its boot reply", async () => {
+    setURL("https://example.com/page");
+    const nonce = "pendingbootfixture001";
+    let reply: () => void = () => {};
+    const out: LayoutEditFromApp[] = [];
+    const runner = vi.fn(evalPage).mockImplementationOnce(async (script) => {
+      const result = await evalPage(script);
+      await new Promise<void>(resolve => { reply = resolve; });
+      return result;
+    });
+    const relay = new PageEditRelay({
+      evalPage: runner, site: "example.com", currentSite: () => "example.com", runtimeSource: async () => FAKE_RUNTIME,
+      emit: (m) => out.push(m), onEnd: () => {}, nonce,
+    });
+    const start = relay.start();
+    try {
+      await vi.waitFor(() => expect(fake()?.destroyed).toBe(false));
+      const stop = relay.stop();
+      reply();
+      expect(await start).toBe(false);
+      await stop;
+      expect(fake().destroyed).toBe(true);
+      expect(Object.hasOwn(window, slotName(nonce))).toBe(false);
+      expect(out).toEqual([]);
+    } finally { reply(); await evalPage(stopScript(nonce)); }
   });
 
   it("drops what a hostile page stuffs into the queue, keeps the rest", async () => {

@@ -305,7 +305,13 @@ export function App() {
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
-  const upsert = useCallback((n: NoteView) => { listVersion.current++; setNotes((cur) => order([...(cur ?? []).filter((x) => x.id !== n.id), n])); }, []);
+  const upsert = useCallback((n: NoteView, keepNewer = false) => {
+    listVersion.current++;
+    setNotes(cur => {
+      if (keepNewer && cur?.some(note => note.id === n.id && note.updatedAt > n.updatedAt)) return cur;
+      return order([...(cur ?? []).filter(x => x.id !== n.id), n]);
+    });
+  }, []);
 
   const load = useCallback(async function reload() {
     // A room that is still opening, or one that closed because the scope changed, has nothing to show yet.
@@ -877,14 +883,19 @@ export function App() {
   };
   const restoreNote = async (id: string) => {
     const ws = workspace.current;
+    const account = mini.context?.account;
+    const generation = connectGen.current;
+    const stillPersonal = () => generation === connectGen.current && !connecting.current && !roomRef.current
+      && ws === workspace.current && ws === mini.context?.workspace && account === mini.context?.account;
     if (ws !== mini.context?.workspace) { setError(WS_CHANGED); return; }
-    const key = JSON.stringify([ws, id]);
+    if (!stillPersonal()) return;
+    const key = JSON.stringify([account, ws, id]);
     if (restoringTrash.current.has(key)) return;
     restoringTrash.current.add(key);
     const nav = navigation.current;
     try {
       const note = await api.restore(id, ws);
-      if (ws !== workspace.current || ws !== mini.context?.workspace) return;
+      if (!stillPersonal()) return;
       upsert(note);
       trashRequest.current++;
       setTrash((c) => (c ? c.filter((n) => n.id !== id) : c));
@@ -898,7 +909,7 @@ export function App() {
       }
       mini.ui.toast("Note restored");
     } catch (e) {
-      if (ws === workspace.current && ws === mini.context?.workspace) setError(explain(e));
+      if (stillPersonal()) setError(explain(e));
     } finally { restoringTrash.current.delete(key); }
   };
   const undoDelete = async () => {
@@ -1783,7 +1794,7 @@ export function App() {
       if (!sameNote() || !await flush() || !sameNote() || !currentOffer()) return;
       const note = await api.restoreRevision(id, revisionId, ws);
       if (!sameWorkspace()) return;
-      upsert(note);
+      upsert(note, true); // a more recent save may have finished while the restore reply was pending
       if (!sameNote()) return;
       batonSaved(id, note.text);
       if (pending.current === null) {

@@ -216,6 +216,27 @@ it("offers profile-local recent pages, tabs and bookmarks before typing on an ex
   }
 });
 
+it.each(["unchanged", "navigated", "different profile", "private", "snoozed"])("checks a picked tab at palette commit (%s)", async change => {
+  const { openTab } = await import("../tabActions");
+  await act(async () => {
+    await openTab("https://palette-target.example/");
+    await openTab("https://palette-start.example/");
+  });
+  const start = tabs.peek();
+  const text = "@tabs palette-target";
+  const row = must((await call("toolbar.suggest", { text })).rows[0]);
+  expect(row.kind).toBe("tab");
+  const patch = change === "navigated" ? { url: "https://elsewhere.example/" }
+    : change === "different profile" ? { profile: "other" }
+    : change === "private" ? { private: true }
+    : change === "snoozed" ? { snoozedUntil: Date.now() + 60_000 } : {};
+  try {
+    act(() => { tabs.value = { ...start, tabs: start.tabs.map(t => t.id === row.tabId ? { ...t, ...patch } : t) }; });
+    await call("toolbar.commit", { text, row, tabId: start.activeId });
+    expect(tabs.peek().activeId).toBe(change === "unchanged" ? row.tabId : start.activeId);
+  } finally { act(() => { tabs.value = start; }); }
+});
+
 it("Return in the band's field opens what was typed in the current tab", async () => {
   await call("toolbar.commit", { text: "https://typed.example/", row: null, alt: false, meta: false });
   expect(tabs.value.tabs.some((t) => t.url.startsWith("https://typed.example"))).toBe(true);

@@ -1,7 +1,7 @@
 // The Updates tab as a list (LIB-07): each app with its versions, what it adds, its notes and Update (Review when it asks
 // for more), and Update all for the ones that add no access. Update all uses the same one-click update as the update icon,
 // one app at a time, and stops at the first review the host opens, so every permission review stays in the path.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { ContextsTree } from "@mini/types";
 import { Button, Pill, textPx } from "@mini/kit";
 import { UpdateButton } from "../../frame/UpdateButton";
@@ -19,8 +19,10 @@ export function UpdatesList(props: {
   const plan = updateAllPlan(props.entries);
   const note = updateAllNote(plan);
   const [all, setAll] = useState(false);
+  const updatingAll = useRef(false);
   const updateAll = async () => {
-    if (all) return;
+    if (updatingAll.current) return;
+    updatingAll.current = true;
     setAll(true);
     const updated: string[] = [], failed: string[] = [];
     let stopped: string | undefined;
@@ -33,6 +35,7 @@ export function UpdatesList(props: {
         if (updateFailures.peek()[e.packageId]) failed.push(e.name); else updated.push(e.name);
       }
     } finally {
+      updatingAll.current = false;
       setAll(false);
     }
     const s = updateAllSummary({ updated, failed, stoppedForReview: stopped });

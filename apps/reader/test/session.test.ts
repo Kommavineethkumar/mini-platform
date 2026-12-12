@@ -131,6 +131,27 @@ describe("ReaderSession", () => {
     }
   });
 
+  it("marks a partial reading preview terminal when extraction stops", async () => {
+    const pdf = textDoc(needlePages(24, 2)).doc;
+    const bad = deferred<never>();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const session = await openDoc({ ...pdf, getPage: (n: number) => n === 11 ? bad.promise : pdf.getPage(n) });
+    try {
+      await vi.waitFor(() => expect(session.state.preview?.partial).toBe(true));
+      const preview = session.state.preview;
+      bad.reject(new Error("Synthetic unreadable page"));
+      await expect(session.ensureModel()).resolves.toBeNull();
+      expect(session.state).toMatchObject({ status: "ready", textFailed: true });
+      expect(session.state.preview).toBe(preview);
+      expect(session.findInPages("needle", any).searched).toBe(10);
+      session.close();
+      expect(session.state).toMatchObject({ status: "idle", textFailed: false, preview: null });
+    } finally {
+      session.close();
+      warn.mockRestore();
+    }
+  });
+
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
     h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));

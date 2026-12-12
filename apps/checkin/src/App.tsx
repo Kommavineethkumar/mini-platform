@@ -60,6 +60,9 @@ export function App() {
   const posting = useRef(false);
   const capturingRelease = useRef(false);
   const seenSent = useRef(new Set<string>()), generation = useRef(0), visible = useRef(true), meCache = useRef<{ account?: string; name: string } | null>(null);
+  const [milestonesLoaded, setMilestonesLoaded] = useState(false);
+  const confirmedMilestonesRead = useRef<number>();
+  const addingMilestone = useRef(false);
   const confirmedGatesRead = useRef<number>();
   const client = useMemo(() => clientFor(ctx.account), [ctx.account]);
   const reload = useCallback(async () => {
@@ -81,8 +84,11 @@ export function App() {
     // Lazy-load Release gates data only when `mode === "gates"`; each source loads independently so a missing board
     // does not hide milestones or saved check-ins (Task 10, ruling 23).
     setGatesLoaded(false);
+    setMilestonesLoaded(false);
     const [fm, fb] = await Promise.allSettled([milestones(client, ctx), board(client, ctx)]);
     if (generation.current !== seq) return;
+    confirmedMilestonesRead.current = fm.status === "fulfilled" ? seq : undefined;
+    setMilestonesLoaded(fm.status === "fulfilled");
     if (fm.status === "fulfilled") { const m = fm.value; setList(m); setSelected(s => m.some(x => x.id === s) ? s : m[0]?.id ?? ""); }
     if (fb.status === "fulfilled") { setTasks(fb.value.tasks); setDoneColumn(fb.value.doneColumn); }
     const failed = [fm, fb].find((r): r is PromiseRejectedResult => r.status === "rejected");
@@ -102,7 +108,7 @@ export function App() {
       setFeed(null);
       setError(null);
       setNotice("");
-      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
+      setHeldCheckin(null); setShare(false); setForm(empty); setHealth("on_track"); setSelected(""); setList([]); setMilestonesLoaded(false); setTasks([]); setGatesLoaded(false); setSignsLoaded(false); setChecklist([]); setGathered(null); setPicked(new Set()); setMoved({}); setHealthTouched(false);
       setCtx(next);
     });
     const b = mini.on("visibility", v => { visible.current = v; if (v) void reload(); });
@@ -401,7 +407,20 @@ export function App() {
       <h2>Recent check-ins</h2>{feed?.length === 0 && <p class="muted">No check-ins yet.</p>}{feed === null && !error && <p class="muted" role="status">Loading check-ins…</p>}
       {feed?.map(u => <article class="entry" key={u.id}><div class="entry-head"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><Pill kind={u.health === "on_track" ? "ok" : u.health === "at_risk" ? "warn" : "danger"}>{healthLabel(u.health)}</Pill></div><time class="muted num">{new Date(u.createdAt).toLocaleString()}</time><p class="body">{u.body}</p></article>)}
     </section> : <section class="stack">
-      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !newMilestone.trim()} onClick={() => void run(async () => { const m = { id: crypto.randomUUID(), title: newMilestone.trim() }; const next = [...list, m]; await client.set(key(ctx, "milestones"), next); setList(next); setSelected(m.id); setNewMilestone(""); })}>Add milestone</Button></div>}
+      {personal(ctx) && <div class="actions"><Field label="Local milestone" value={newMilestone} onInput={setNewMilestone} /><Button disabled={busy || !milestonesLoaded || !newMilestone.trim()} onClick={() => {
+        if (!milestonesLoaded || confirmedMilestonesRead.current !== generation.current || activeContext.current !== ctx || addingMilestone.current) return;
+        addingMilestone.current = true;
+        void run(async () => {
+          const m = { id: crypto.randomUUID(), title: newMilestone.trim() };
+          const next = [...list, m];
+          try {
+            await client.set(key(ctx, "milestones"), next);
+            if (activeContext.current !== ctx) return;
+            setList(next); setSelected(m.id);
+            setNewMilestone(current => current.trim() === m.title ? "" : current);
+          } finally { addingMilestone.current = false; }
+        });
+      }}>Add milestone</Button></div>}
       {list.length ? <Select label="Milestone" value={selected} onChange={value => { setSignsLoaded(false); setSelected(value); }} options={list.map(m => ({ value: m.id, label: m.title }))} /> : <p class="muted">No active milestones. {personal(ctx) ? "Add one above." : "Add one to this project or workspace first."}</p>}
       {chosen && <><h2>Release readiness</h2><Pill kind={gatesLoaded && signsLoaded && !loadingSigns && ready.ready ? "ok" : "warn"}>{loadingSigns ? "Checking sign-offs" : !gatesLoaded || !signsLoaded ? "Readiness not confirmed" : ready.ready ? "Ready for release" : "Not ready"}</Pill>
         {personal(ctx) && <p class="muted">Local milestones use all tasks on your personal board.</p>}

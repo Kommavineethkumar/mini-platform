@@ -333,7 +333,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
   const [busy, setBusy] = useState(false);
   const [deleteProblem, setDeleteProblem] = useState(false);
   /** What the last range deletion did, with what Undo can put back (only entries the host never held). */
-  const [done, setDone] = useState<{ text: string; undo?: HistoryEntry[] }>();
+  const [done, setDone] = useState<{ text: string; workspace: string | undefined; undo?: HistoryEntry[] }>();
   const remove = async (pred?: (entry: HistoryEntry) => boolean) => {
     if (deleting.current) return;
     deleting.current = true;
@@ -370,18 +370,19 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     try {
       const res = await clearHistorySince(r.since);
       setDeleteProblem(!res.ok);
-      if (res.ok) setDone({ text: rangeDone(r.range, r.count), ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
+      if (res.ok && mini.context?.workspace === r.workspace) setDone({ text: rangeDone(r.range, r.count), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
       // Look again: a removed page's kept text goes with it, as for one row.
       for (const h of gone) void snapshots().forgetPage(h.url, h.profile).catch(() => {});
     }
     catch { setDeleteProblem(true); }
     finally { deleting.current = false; setBusy(false); setConfirm(); }
   };
-  const undo = async (back: HistoryEntry[]) => {
+  const undo = async (back: HistoryEntry[], workspace: string | undefined) => {
     if (deleting.current) return;
+    if (mini.context?.workspace !== workspace) { setDone(undefined); return; }
     deleting.current = true;
     setBusy(true);
-    try { await restoreHistory(back); setDone(undefined); }
+    try { await restoreHistory(back, workspace); setDone(undefined); }
     catch {
       setDone(current => current?.undo === back ? { ...current, text: "Couldn’t put those pages back. You can try Undo again." } : current);
     }
@@ -408,7 +409,7 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
         right={headRight} />
       <LookAgainForget />
       {busy && <p role="status">Deleting history…</p>}
-      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo); }}>Undo</Button>}</p>}
+      {done && !busy && <p role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{done.text}{done.undo && <Button size="sm" kind="ghost" onClick={() => { if (done.undo) void undo(done.undo, done.workspace); }}>Undo</Button>}</p>}
       {deleteProblem && <p role="alert">Browser couldn’t confirm the deletion. Reopen History to check what remains before retrying.</p>}
       <div style={{ display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
         <div style={{ flex: 1, maxWidth: 320 }}><Field icon="search" value={q} onInput={setQ} placeholder="Search history" /></div>

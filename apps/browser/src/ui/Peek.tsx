@@ -10,9 +10,9 @@ import type { Tab } from "../core/types";
 import { quietToast } from "../live";
 import { wv } from "../webview";
 
-export function dismissPeek() {
+export function dismissPeek(expectedId?: string) {
   const tab = activeTab.peek();
-  if (!tab?.peek) return;
+  if (!tab?.peek || (expectedId !== undefined && tab.id !== expectedId)) return;
   hidePageNow(tab.id);
   const close = { type: "close" as const, id: tab.id };
   const parent = tabs.peek().tabs.find(t => t.id === tab.parentId && !t.snoozedUntil);
@@ -58,7 +58,7 @@ export function PeekBar({ tab }: { tab: Tab }) {
   const parent = tabs.value.tabs.find(t => t.id === tab.parentId);
   const keep = (split: boolean) => void keepPeek(tab, split).catch(e => quietToast(String(e)));
   return <section class="br-peek-bar" aria-label="Link preview">
-    <IconButton icon="x" label="Close preview (Esc)" onClick={() => void dismissPeek()} />
+    <IconButton icon="x" label="Close preview (Esc)" onClick={() => void dismissPeek(tab.id)} />
     <strong>Peek</strong>
     <span class="br-peek-host" dir="ltr">{hostOf(tab.url)}</span>
     <IconButton icon="split" label="Open preview in split pane" disabled={!parent || !!parent.snoozedUntil} onClick={() => keep(true)} />

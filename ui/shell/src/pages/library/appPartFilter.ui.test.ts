@@ -242,3 +242,42 @@ describe("appPartFrom, what a panel passes", () => {
     expect(appPartFrom({ label: "Notes list", section: "settings" })).toBeUndefined();
   });
 });
+
+it("keeps edits made while App Settings saves an earlier draft", async () => {
+  const load = vi.spyOn(api, "app").mockResolvedValue(fixture());
+  type Saved = Awaited<ReturnType<typeof api.saveSettings>>;
+  let finish = (_saved: Saved): void => {};
+  const pending = new Promise<Saved>(resolve => { finish = resolve; });
+  const save = vi.spyOn(api, "saveSettings").mockReturnValueOnce(pending).mockResolvedValue({} as Saved);
+  await mount({ part: SCREEN });
+  await vi.waitFor(() => expect(rowKeys()).toContain("fontSize"));
+  const pick = root.querySelector<HTMLSelectElement>('[data-app-setting="scheme"] select');
+  const font = () => root.querySelector<HTMLInputElement>('[data-app-setting="fontSize"] input');
+  if (!pick || !font()) throw new Error("Missing fixture controls");
+  const edit = (el: HTMLInputElement | HTMLSelectElement, value: string) => {
+    el.value = value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  try {
+    await act(() => edit(pick, "paper"));
+    await act(() => button("Save")?.click());
+    expect(save).toHaveBeenCalledExactlyOnceWith(TERMINAL,
+      expect.objectContaining({ scheme: "paper", fontSize: 13 }));
+    const latest = font();
+    if (!latest) throw new Error("Missing font size");
+    await act(() => edit(latest, "17"));
+    const persisted = fixture();
+    persisted.settings = { ...persisted.settings, scheme: "paper" };
+    load.mockResolvedValue(persisted);
+  } finally {
+    await act(async () => { finish({} as Saved); await pending; });
+  }
+  await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await settle();
+  expect(font()?.value).toBe("17");
+  const next = button("Save");
+  expect(next?.disabled).toBe(false);
+  await act(() => next?.click());
+  expect(save).toHaveBeenLastCalledWith(TERMINAL, expect.objectContaining({ scheme: "paper", fontSize: 17 }));
+});

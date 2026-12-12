@@ -639,6 +639,37 @@ describe("Checkpoints rewind", () => {
     expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
   });
 
+  it("does not rename a same-named file from a preview left open in another workspace", async () => {
+    apiMocks.rename.mockClear();
+    await mount();
+    const rename = () => host.querySelector<HTMLButtonElement>('[aria-label="Rename file"]');
+    try {
+      await act(async () => { sdkMocks.currentWorkspace = "fixture-two"; sdkMocks.contextChanged?.(); });
+      await vi.waitFor(() => expect(host.querySelector(".file-row .file-name")?.textContent).toBe("README.md"));
+      expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+      await click(rename());
+      // If the old preview wrongly opened the dialog, finishing it would send the rename against fixture-two.
+      const unexpected = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+      if (unexpected) {
+        await type(unexpected, "wrong-workspace.md");
+        await click(byText("Rename"));
+      }
+      expect(apiMocks.rename).not.toHaveBeenCalled();
+      expect(host.textContent).toContain("Open the file in this workspace before renaming it.");
+
+      await click(host.querySelector(".file-row"));
+      await vi.waitFor(() => expect(host.querySelector('[aria-label="File preview"]')?.textContent).toContain("Welcome"));
+      await click(rename());
+      const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+      if (!field) throw new Error("missing current rename field");
+      await type(field, "confirmed.md");
+      await click(byText("Rename"));
+      expect(apiMocks.rename).toHaveBeenCalledExactlyOnceWith("README.md", "confirmed.md");
+    } finally {
+      sdkMocks.currentWorkspace = "fixture-one";
+    }
+  });
+
   it("renames the selected file and surfaces a conflict from the worker", async () => {
     await mount();
     await click(host.querySelector('[aria-label="Rename file"]'));

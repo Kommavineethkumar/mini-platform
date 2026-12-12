@@ -1065,3 +1065,35 @@ it("does not open a delayed Agent handoff after the user opens another task", as
     }));
   } finally { release(); }
 });
+
+it("keeps one latest card when Board refresh sees a task before its Quick Add reply", async () => {
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let finish = () => {};
+  const pending = new Promise<void>(resolve => { finish = resolve; });
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "POST" && /\/tasks$/.test(path)) {
+      const original = mk("quick-added", body.title, body.column, 50);
+      tasks.push({ ...original, title: "The teammate renamed this new task", updatedAt: 10 });
+      await pending;
+      return { task: original };
+    }
+    return portal(account, method, path, body);
+  });
+  const added = () => [...host.querySelectorAll('[data-task="quick-added"]')];
+  try {
+    await mount();
+    await click(byLabel("Add a task to To do", host));
+    const title = must(host.querySelector<HTMLInputElement>('input[aria-label="New task in To do"]'));
+    await type(title, "First saved title");
+    await key("Enter", title);
+    expect(sent("POST", /\/tasks$/)).toHaveLength(1);
+    await click(byLabel("Refresh board", host));
+    await vi.waitFor(() => expect(added()).toHaveLength(1));
+    expect(added()[0]?.textContent).toContain("The teammate renamed this new task");
+    await act(async () => { finish(); await pending; });
+    await flush();
+    expect(added()).toHaveLength(1);
+    expect(added()[0]?.textContent).toContain("The teammate renamed this new task");
+    expect(sent("POST", /\/tasks$/)).toHaveLength(1);
+  } finally { finish(); }
+});

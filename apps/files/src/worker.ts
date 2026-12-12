@@ -463,7 +463,9 @@ export default defineWorker<FilesActions>({
   async "files.bookmark.add.v1"(input, ctx) {
     const path = requireSafePath(input.path);
     const bookmarks = await kv.get<string[]>(ctx, BOOKMARK_KEY) ?? [];
-    const next = [...new Set([...bookmarks, path])].slice(0, 30);
+    if (bookmarks.includes(path)) return { bookmarks };
+    const next = [...new Set([...bookmarks, path])];
+    if (next.length > 30) throw coded("invalid_input", "This workspace already has 30 folder bookmarks. Remove a bookmark before adding another.");
     await kv.set(ctx, BOOKMARK_KEY, next);
     const undo = undoBookmark(path, true, bookmarks, next);
     return { bookmarks: next, ...(undo ? { undo } : {}) };

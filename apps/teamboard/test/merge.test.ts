@@ -69,3 +69,36 @@ it("does not submit compared edits if the board becomes read-only while keeping 
     expect(receiptStore.clear).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mergeRevision: revision }));
   } finally { keep(false); await act(() => render(null, root)); root.remove(); context.mockRestore(); }
 });
+
+it.each(["confirmed", "still missing"] as const)("rechecks the exact merge before dismissing when the receipt is %s", async verdict => {
+  const record = { requestId: "fixture-merge-request", mergeRevision: "a".repeat(64) };
+  const missing = Object.assign(new Error("No matching task proposal apply has been confirmed."), { code: "not_found" });
+  const receipt = vi.fn<ProposalTools["receipt"]>().mockRejectedValueOnce(missing);
+  if (verdict === "confirmed") receipt.mockResolvedValueOnce({ ...record, taskId: "task", recordedAt: 1, applied: true });
+  else receipt.mockRejectedValueOnce(missing);
+  const tools = {
+    list: vi.fn().mockResolvedValue({ proposals: [], applyReceipts: true }),
+    preview: vi.fn(), apply: vi.fn(), receipt, current: vi.fn(),
+  } satisfies ProposalTools;
+  const receiptStore = { read: vi.fn().mockResolvedValue(record), save: vi.fn(), clear: vi.fn().mockResolvedValue(true) } satisfies ProposalReceiptStore;
+  const context = vi.spyOn(mini, "context", "get").mockReturnValue({ workspace: "acct/workspace" });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = (title: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === title);
+  const click = async (title: string) => {
+    await vi.waitFor(() => expect(button(title)?.disabled).toBe(false));
+    await act(() => button(title)?.click());
+  };
+  try {
+    await act(() => render(h(TaskProposals, { id: "task", tools, writable: true, receiptStore, onClose() {}, onApplied() {} }), root));
+    await click("Check this exact merge");
+    expect(receiptStore.clear).not.toHaveBeenCalled();
+    await click("Dismiss local merge check");
+    expect(receipt.mock.calls).toEqual([["task", record.requestId], ["task", record.requestId]]);
+    expect(receiptStore.clear).toHaveBeenCalledExactlyOnceWith(record);
+    expect(tools.apply).not.toHaveBeenCalled();
+    await vi.waitFor(() => {
+      if (verdict === "confirmed") expect(button("Open latest task")).toBeDefined();
+      else expect(root.textContent).toContain("The local merge check was dismissed.");
+    });
+  } finally { await act(() => render(null, root)); root.remove(); context.mockRestore(); }
+});

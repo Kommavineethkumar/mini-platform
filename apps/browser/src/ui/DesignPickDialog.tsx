@@ -79,7 +79,7 @@ function DraftDialog(props: { tabId: string }) {
     discardDesignDraft();
   };
   const send = async () => {
-    if (busy) return;
+    if (busy || designDraft.peek() !== draft) return;
     setBusy(true);
     try {
       const outcome = await sendDesignDraft();

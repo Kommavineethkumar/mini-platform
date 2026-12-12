@@ -16206,3 +16206,259 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Synchronously block duplicate confirmations for the exact review and ignore an old completion after it closes. A fresh review can still confirm.
 
 **Verification:** 19 focused UI tests passed, one opt-in skipped, and strict focused Shell TypeScript passed. No actual installation.
+
+## Prompt 1879: Send only the Browser Design Pick draft actually reviewed
+
+**Status:** Verified on main (47e2856f3). Not deployed.
+
+**Prompt:** If the preview changes before the prior button is clicked, refuse to send. The current reviewed draft can still be sent once.
+
+**Verification:** 91 focused Browser tests and TypeScript passed; no real Agent call.
+
+## Prompt 1880: Keep App Settings edits made while saving
+
+**Status:** Verified on main (f218dae74). Not deployed.
+
+**Prompt:** Merge newer local values only back into the same install, version and workspace after an earlier save returns.
+
+**Verification:** 15 focused mock Shell tests and strict TypeScript passed.
+
+## Prompt 1881: Run Library Update all only once per batch
+
+**Status:** Verified on main (bc565bd03). Not deployed.
+
+**Prompt:** Ignore a duplicate click before the disabled state paints, so one batch stops at the first permission review.
+
+**Verification:** 11 rendered Shell tests and strict TypeScript passed; no real updates.
+
+## Prompt 1882: Recover the exact saved private Agent plan after the task changes
+
+**Status:** Verified on main (9d1c0945a). Not deployed.
+
+**Prompt:** When the original action can no longer verify its assignment, use only an explicit existing scoped historical read to recover its saved plan. Do not rerun or share it.
+
+**Verification:** 61 focused Agent tests and TypeScript passed after reproof; no real provider or private-plan read.
+
+## Prompt 1883: Keep Browser progress complete after a late tick
+
+**Status:** Verified on main (a5d5c83d1). Not deployed.
+
+**Prompt:** Once the current load queues 100 percent, ignore late progress until the next navigation resets the bar.
+
+**Verification:** 131 Browser tests and TypeScript passed.
+
+## Prompt 1884: Keep Library File Dialog tied to the most recent selection
+
+**Status:** Verified on main (179365f8e). Not deployed.
+
+**Prompt:** Retire older file inspection results when another package is dropped, the path changes, or the dialog closes.
+
+**Verification:** 5 rendered Shell tests and strict TypeScript passed; no package installed.
+
+## Prompt 1885: Deliver each remote Agent steering ID once
+
+**Status:** Verified on main (7088d4b1d). Not deployed.
+
+**Prompt:** Do not let retries with the same ID fill the pending queue or enter a run more than once. Distinct IDs and pause behavior are unchanged.
+
+**Verification:** 141 Agent tests and TypeScript passed, including a scripted run ingestion check.
+
+## Prompt 1886: Leave input-method events alone in Reader thumbnails
+
+**Status:** Verified on main (d157549dc). Not deployed.
+
+**Prompt:** Do not treat input-method key codes as page navigation or activation.
+
+**Verification:** 99 Reader tests and TypeScript passed.
+
+## Prompt 1887: Keep Library screenshot preview tied to its image
+
+**Status:** Verified on main (88db588cc). Not deployed.
+
+**Prompt:** If refresh removes the viewed image, close the preview. If the image reorders, keep showing the same image.
+
+**Verification:** Rendered crash regression and strict focused Shell TypeScript passed.
+
+## Prompt 1888: Protect Browser drafts in open Web Components before parking tabs
+
+**Status:** Verified on main (029ef55d1). Not deployed.
+
+**Prompt:** Run the existing boolean unsent-form check inside open shadow roots as well, without returning draft text.
+
+**Verification:** 55 Browser tests and TypeScript passed after the exact reproof. Closed roots, embedded frames and native Safari/WebKit were not tested.
+
+## Prompt 1889: Recheck a Team Board merge receipt before dismissing it
+
+**Status:** Verified on main (4c01f9385). Not deployed.
+
+**Prompt:** Read the exact merge request status again. Open the recorded result if confirmed; clear the check only after confirmed absence. Never reapply the old merge.
+
+**Verification:** 63 Team Board tests and TypeScript passed; two opt-ins skipped.
+
+## Prompt 1890: Show incomplete Library listing reads honestly
+
+**Status:** Verified on main (d02cef860). Not deployed.
+
+**Prompt:** Keep available results and offer a GET-only retry if some workspaces could not be checked. Do not claim no published apps when results are incomplete.
+
+**Verification:** 17 rendered Shell tests and strict TypeScript passed; no real listing checked or published.
+
+## Prompt 1891: Report when Files folder bookmark slots are full
+
+**Status:** Verified on main (55a966768). Not deployed.
+
+**Prompt:** Explain the 30-folder limit rather than silently ignoring a new bookmark. Keep earlier bookmarks and handle duplicate requests without rewriting.
+
+**Verification:** 116 Files tests and TypeScript passed.
+
+## Prompt 1892: Close only the Browser Preview the user sees
+
+**Status:** Verified on main (e889e6743). Not deployed.
+
+**Prompt:** Bind the Close button to its rendered preview so it cannot close a newer replacement preview.
+
+**Verification:** 53 focused Browser tests and TypeScript passed.
+
+## Prompt 1893: Keep Editor’s Agent handoff in the original workspace
+
+**Status:** Verified on main (6e2199d8a). Not deployed.
+
+**Prompt:** After navigation, do not send the old selection from a failed handoff. A newly reviewed selection in the current workspace can still be sent.
+
+**Verification:** 38 Editor tests and TypeScript passed; no real Agent calls.
+
+## Prompt 1894: Show version details for the current Library listing
+
+**Status:** Verified on main (18c3882cf). Not deployed.
+
+**Prompt:** Retire previous version history while the new version is checked, so current install and blocked-version status is displayed correctly.
+
+**Verification:** 6 focused Shell tests and strict TypeScript passed in mocks.
+
+## Prompt 1895: Clean up the Browser layout-edit runtime if startup was canceled
+
+**Status:** Verified on main (37352b047). Not deployed.
+
+**Prompt:** After a late startup reply, remove only the canceled runtime and do not announce it as ready.
+
+**Verification:** 115 Browser tests and TypeScript passed. A host evaluation that never resolves was not covered.
+
+## Prompt 1896: Keep partial Reader Reflow when PDF text extraction fails
+
+**Status:** Verified on main (883834a36). Not deployed.
+
+**Prompt:** Stop showing endless loading on unavailable pages; preserve prepared text and offer a return to regular pages.
+
+**Verification:** 197 focused Reader tests and TypeScript passed.
+
+## Prompt 1897: Keep a replacement Inbox draft open while an older request finishes
+
+**Status:** Verified on main (f874617a6). Not deployed.
+
+**Prompt:** Cancel retires the current composer. A request already submitted can finish without changing a replacement view.
+
+**Verification:** 55 Team Board tests and TypeScript passed; two opt-ins skipped.
+
+## Prompt 1898: Preserve human edits while Agent redrafts a task proposal
+
+**Status:** Verified on main (a6bca1e67). Not deployed.
+
+**Prompt:** A failed redraft preserves the current draft. A successful one is an optional alternative, and sharing still requires a separate action. If the task changed, keep notes but do not share against the stale task.
+
+**Verification:** 16 rendered Agent tests and full TypeScript passed. No real provider or Portal traffic.
+
+## Prompt 1899: Keep a single Quick Add card if a refresh already saw it
+
+**Status:** Verified on main (26820e05f). Not deployed.
+
+**Prompt:** When a board refresh delivers the just-created card before the create reply, retain that exact card and its newer title.
+
+**Verification:** 92 Team Board tests and TypeScript passed; three opt-ins skipped.
+
+## Prompt 1900: Confirm the workspace before creating a Files checkpoint
+
+**Status:** Verified on main (a56f667d0). Not deployed.
+
+**Prompt:** If a preview belongs to the previous workspace, wait for the file to be reopened within the current one. Otherwise preserve normal create-once behavior.
+
+**Verification:** 74 focused Files tests and TypeScript passed; no user files touched.
+
+## Prompt 1901: Clear a Team Board offer check only if it never sent
+
+**Status:** Verified on main (ab5076a71). Not deployed.
+
+**Prompt:** If review closes after reserving a local receipt but before the Portal write starts, remove only that unused reservation. Revive checks for actually sent offers normally.
+
+**Verification:** 73 Team Board tests and TypeScript passed; five opt-ins skipped.
+
+## Prompt 1902: Open Files Rename only from a current workspace preview
+
+**Status:** Verified on main (646ac758b). Not deployed.
+
+**Prompt:** After a workspace switch, reopen the file explicitly before renaming it. A stale preview cannot rename a same-named file in the replacement workspace.
+
+**Verification:** 65 focused Files tests and TypeScript passed. No actual file renamed.
+
+## Prompt 1903: Restore Browser history only in the workspace that cleared it
+
+**Status:** Verified on main (7b79acb17). Not deployed.
+
+**Prompt:** Fence Undo to the original workspace and confirm its state at the write so a later workspace cannot inherit the old visit.
+
+**Verification:** 113 focused Browser tests and TypeScript passed; one opt-in skipped.
+
+## Prompt 1904: Do not replace a newer Notes row with an older restore reply
+
+**Status:** Verified on main (070bc8f7e). Not deployed.
+
+**Prompt:** If the note list already has a newer confirmed version of the same note, leave that row and title in place after a late restore response.
+
+**Verification:** 62 Notes tests and TypeScript passed.
+
+## Prompt 1905: Show mute failures only for the current Browser page
+
+**Status:** Verified on main (65e92de9c). Not deployed.
+
+**Prompt:** Keep the prior WebView’s failed attempt for rollback, but do not show its notification over a successfully muted replacement.
+
+**Verification:** 211 focused Browser tests and TypeScript passed after reproof; no native audio tested.
+
+## Prompt 1906: Respect manual Reader navigation while a review passage resolves
+
+**Status:** Verified on main (a845160b4). Not deployed.
+
+**Prompt:** If the reader changes pages before model preparation finishes, preserve that choice instead of jumping back to the original passage.
+
+**Verification:** 102 focused Reader tests and TypeScript passed; two live Portal opt-ins skipped.
+
+## Prompt 1907: Keep existing Check-ins milestones if their list could not load
+
+**Status:** Verified on main (1468af117). Not deployed.
+
+**Prompt:** Save against a confirmed read of the same milestone scope, preserve the input on failure, and allow explicit retry after refresh.
+
+**Verification:** 67 focused Check-ins tests and TypeScript passed. This is not a cross-process write guarantee.
+
+## Prompt 1908: Keep Browser bookmarks for distinct sections of the same page
+
+**Status:** Verified on main (c72c7b32c). Not deployed.
+
+**Prompt:** Include real anchor fragments in bookmark identity while deduplicating exact matching targets.
+
+**Verification:** 111 Browser tests and TypeScript passed, including save and import fixtures.
+
+## Prompt 1909: Restore Reader thumbnail focus for the new PDF
+
+**Status:** Verified on main (a80d9c825). Not deployed.
+
+**Prompt:** When switching documents with focus already in the thumbnail list, focus the new current page. Do not move focus from other controls.
+
+**Verification:** 86 Reader tests and TypeScript passed.
+
+## Prompt 1910: Keep private Notes restore results in their personal view
+
+**Status:** Verified on main (7e9b91a67). Not deployed.
+
+**Prompt:** Apply restore results only to the personal account, workspace and view that started them. Do not display them if the user has switched to the team list.
+
+**Verification:** 63 Notes tests and TypeScript passed. The observed bug was wrong local display, not a shared write.

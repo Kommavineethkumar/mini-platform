@@ -623,3 +623,36 @@ it.each(["open", "loading"] as const)("requires a fresh exact coverage preview w
     expect(request.mock.calls.filter(([method]) => method === "POST")).toHaveLength(1);
   } finally { finish(); }
 });
+
+it("retires only the unused review-offer check when its task sheet closes before sending", async () => {
+  const lead = { reviewer: "lead", people: [{ id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" }] };
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST") throw new Error("No offer should be sent from a closed sheet");
+    return saved;
+  });
+  const client = { request: request as PortalClient["request"] };
+  const original = receiptDevice().scope("lead");
+  let allowWrite = () => {};
+  const held = new Promise<void>(resolve => { allowWrite = resolve; });
+  const storage = { ...original, save: vi.fn(async (submission: Parameters<typeof original.save>[0]) => {
+    await held;
+    return original.save(submission);
+  }), clear: vi.fn(original.clear) };
+  try {
+    await mount(client, "lead", task, "rule", lead, storage);
+    await choose("backup");
+    await click("Preview review offer");
+    await click("Send review offer");
+    expect(storage.save).toHaveBeenCalledTimes(1);
+    const submission = storage.save.mock.calls[0]?.[0];
+    if (!submission) throw new Error("Missing local review-offer reservation");
+    await act(() => render(null, root));
+    await act(async () => { allowWrite(); await held; });
+    await mount(client, "lead", task, "rule", lead, storage);
+    expect(await original.read()).toBeUndefined();
+    expect(find("Check sent offer")).toBeUndefined();
+    expect(storage.clear).toHaveBeenCalledExactlyOnceWith(submission);
+    expect(request.mock.calls.filter(([method]) => method === "POST")).toEqual([]);
+  } finally { allowWrite(); }
+});

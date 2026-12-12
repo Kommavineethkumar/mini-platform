@@ -3,10 +3,13 @@ import { parseUrl } from "./url";
 
 export const emptyBookmarks = (): BookmarksState => ({ folders: [], items: [] });
 
-/** Hosts ignore case; a bookmark's path and query can point at different pages when case changes. */
+/** Hosts ignore case; path, query and fragment identify the bookmark's specific destination. */
 export function bookmarkUrlKey(url: string): string {
   const u = parseUrl(url);
-  return u ? u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search : url.toLowerCase();
+  if (!u) return url.toLowerCase();
+  const hash = u.href.indexOf("#");
+  const fragment = hash >= 0 && hash < u.href.length - 1 ? u.href.slice(hash) : "";
+  return u.host.toLowerCase().replace(/^www\./, "") + u.pathname.replace(/\/$/, "") + u.search + fragment;
 }
 
 const bookmarkIndexCache = new WeakMap<readonly Bookmark[], Map<string, Bookmark>>();

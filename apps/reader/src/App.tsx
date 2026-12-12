@@ -499,8 +499,10 @@ export function App() {
       await opening;
       if (!current()) return;
       setReview({ view, revision: ref.revision, pages: rev.pages, textLayer: rev.textLayer, inexact: null, generation, account, workspace });
+      const openedPage = session.state.page;
       const model = await session.ensureModel();
-      if (!current()) return;
+      // The PDF is already readable in page view. Don't return someone who moved on to the original review page.
+      if (!current() || session.state.page !== openedPage) return;
       const at = locate(model, ref);
       if (at.blockId) blockTarget.current = at.blockId;
       session.goto(at.page);
@@ -824,7 +826,11 @@ export function App() {
     if (s.status === "error") return <div class="center err" role="alert"><Icon name="warn" size={22} /><p>{s.error}</p><Button onClick={() => session.close()}>Back</Button></div>;
     if (s.status === "password") return <PasswordForm name={s.name} retry={s.passwordRetry} onSubmit={(pw) => void session.submitPassword(pw)} onCancel={() => session.close()} />;
     if (view === "reflow") {
-      if (reflowModel) return <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} />;
+      if (reflowModel) return <>
+        {s.textFailed && <div class="notice"><span role="status">Reader could prepare only part of the text.</span><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>}
+        <Reflow model={reflowModel} title={s.title} query={query} fontPx={prefs.fontPx} lineHeight={prefs.lineHeight} incomplete={s.textFailed} />
+      </>;
+      if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No selectable text.</b> This PDF looks like a scan, and the Reader does not run OCR, so there is nothing to reflow.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
     }

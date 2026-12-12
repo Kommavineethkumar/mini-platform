@@ -312,3 +312,19 @@ it("protects a blurred image-only rich-text draft without treating an empty edit
     expect(dirty()).toBe(false);
   } finally { draft.remove(); outside.remove(); }
 });
+
+it("protects changed form inputs inside nested open shadow roots after focus leaves", () => {
+  const outer = document.createElement("div");
+  const inner = document.createElement("div");
+  const draft = document.createElement("textarea");
+  draft.defaultValue = "Original";
+  outer.attachShadow({ mode: "open" }).append(inner);
+  inner.attachShadow({ mode: "open" }).append(draft);
+  document.body.append(outer);
+  try {
+    const dirty = new Function(`return ${FORM_DIRTY_SCRIPT}`);
+    expect(dirty()).toBe(false);
+    draft.value = "An unsent draft";
+    expect(dirty()).toBe(true);
+  } finally { outer.remove(); }
+});

@@ -6,6 +6,8 @@ import { App } from "../src/App";
 
 const api = vi.hoisted(() => ({
   list: vi.fn(),
+  create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
+  rename: vi.fn(async (from: string, name: string) => ({ path: name, from })),
   read: vi.fn(async () => ({ preview: { kind: "text", text: "fixture" }, revision: "r" })),
   recent: vi.fn(async () => ({ items: [] })),
   bookmarks: vi.fn(async () => ({ bookmarks: [] })),
@@ -20,7 +22,7 @@ vi.mock("@mini/sdk", () => ({ mini: {
     return () => { sdk.contextListeners.delete(listener); };
   },
   handle: () => () => {},
-  ui: { setTitle: () => {} },
+  ui: { setTitle: () => {}, toast: () => {} },
 } }));
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class {
@@ -93,6 +95,69 @@ it("will not open a rendered folder row under another workspace before repaint",
     expect(api.list.mock.calls).toEqual([["", true], ["", true]]);
     await act(() => next.click());
     expect(api.read).toHaveBeenCalledExactlyOnceWith("b-file.txt");
+  } finally {
+    act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it.each([
+  ["New file", "Create file", "new.txt"],
+  ["Rename folder", "Rename", "renamed"],
+])("will not apply %s from the previous workspace folder toolbar", async (label, action, name) => {
+  sdk.workspace = "local:a";
+  api.create.mockClear();
+  api.rename.mockClear();
+  api.list.mockReset().mockImplementation(async (path: string) => ({
+    path,
+    entries: path ? [] : [{ path: "docs", name: "docs", kind: "dir", size: 0 }],
+  }));
+  const root = document.body.appendChild(document.createElement("div"));
+  const control = (text: string) => {
+    const button = root.querySelector<HTMLButtonElement>(`button[aria-label="${text}"]`);
+    if (!button) throw new Error(`missing ${text} control`);
+    return button;
+  };
+  const enterDocs = async () => {
+    const row = await vi.waitFor(() => {
+      const found = root.querySelector<HTMLButtonElement>('[role="option"]');
+      if (!found) throw new Error("missing docs folder");
+      return found;
+    });
+    await act(async () => row.click());
+    await vi.waitFor(() => control("Rename folder"));
+  };
+  const submitIfOpened = async () => {
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+    if (!input) return false;
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent === action);
+    if (!button) throw new Error("missing submit button");
+    await act(async () => {
+      input.value = name;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+    });
+    return true;
+  };
+  try {
+    await act(async () => render(<App />, root));
+    await enterDocs();
+    const old = control(label);
+    await act(async () => {
+      sdk.workspace = "local:b";
+      for (const listener of sdk.contextListeners) listener();
+      old.click();
+    });
+    await submitIfOpened();
+    expect(api.create).not.toHaveBeenCalled();
+    expect(api.rename).not.toHaveBeenCalled();
+    expect(root.querySelector('input[aria-label="Name"]')).toBeNull();
+
+    await enterDocs();
+    await act(() => control(label).click());
+    expect(await submitIfOpened()).toBe(true);
+    if (action === "Rename") expect(api.rename).toHaveBeenCalledExactlyOnceWith("docs", "renamed");
+    else expect(api.create).toHaveBeenCalledExactlyOnceWith("docs/new.txt");
   } finally {
     act(() => render(null, root));
     root.remove();

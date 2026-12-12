@@ -413,7 +413,7 @@ describe("page replacement", () => {
     expect(setMuted.mock.calls.at(-1)![0]).toBe("wv1");
   });
 
-  it("records the old page's late outcome for it while the replacement shows its own", async () => {
+  it("records the old page's late failure for a rollback without alarming the replacement page", async () => {
     const old = deferred<unknown>(); setMuted.mockReturnValueOnce(old.promise);
     const oldRun = A.mutePage("wv1", true, "t1");
     setMuted.mockResolvedValueOnce({ ok: true, muted: true, state: "confirmed" });
@@ -421,6 +421,7 @@ describe("page replacement", () => {
     old.reject(Object.assign(new Error("frame refused"), { code: "upstream_error" }));
     await oldRun;
     expect(status("t1")).toBeUndefined();
+    expect(quietToast).not.toHaveBeenCalled();
     A.forgetPageAudio("wv2");
     expect(status("t1")).toEqual({ muted: true, state: "failed", error: "frame refused" });
   });

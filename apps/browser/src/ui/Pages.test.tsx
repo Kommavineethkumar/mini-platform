@@ -6,11 +6,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
+const context: { workspace?: string } = {};
 let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
+    context,
     on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
@@ -28,7 +30,7 @@ const S = await import("../state");
 const P = await import("./Pages");
 const { mini } = await import("../mini");
 const { parseBookmarkHtml, mergeBookmarkImport, safeBookmarkUrl, IMPORT_MAX } = await import("../core/bookmarkImport");
-const { emptyBookmarks } = await import("../core/bookmarks");
+const { addBookmark, emptyBookmarks, findBookmark } = await import("../core/bookmarks");
 /** `v`, or a failed test when it is missing. */
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -202,6 +204,7 @@ const type = async (text: string) => {
 };
 
 beforeEach(() => {
+  delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
   P.startersHidden.value = null;
@@ -925,4 +928,46 @@ it("lets the user retry History Undo after an unconfirmed restore without duplic
     expect(root.textContent).toContain("Kept fixture page");
     expect(btn("Undo")).toBeUndefined();
   } finally { lost.mockRestore(); request.mockRestore(); }
+});
+
+
+it("does not restore an old History deletion into a newly selected workspace", async () => {
+  const key = "browser.history";
+  const row = { url: "https://fixture.example/old-workspace", title: "Old workspace visit", visitedAt: Date.now(), by: "you" as const };
+  const replacement = { ...row, url: "https://fixture.example/current-workspace", title: "Current workspace visit" };
+  context.workspace = "first";
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await click("Clear history");
+    await click("Last hour");
+    await click("Delete");
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    context.workspace = "second";
+    store.set(key, [replacement]);
+    await click("Undo");
+    await flush();
+    expect(store.get(key)).toEqual([replacement]);
+    expect(btn("Undo")).toBeUndefined();
+  } finally { request.mockRestore(); }
+});
+
+it("keeps bookmarks to different sections of the same page as separate entries", () => {
+  const first = "https://fixture.example/guide#Requirements";
+  const second = "https://fixture.example/guide#Examples";
+  let saved = addBookmark(emptyBookmarks(), { id: "req", url: first, title: "Requirements", at: 1 });
+  saved = addBookmark(saved, { id: "ex", url: second, title: "Examples", at: 2 });
+  saved = addBookmark(saved, { id: "same", url: first, title: "Updated requirements", at: 3 });
+  expect(saved.items).toHaveLength(2);
+  expect(findBookmark(saved, first)).toMatchObject({ id: "req", title: "Updated requirements", url: first });
+  expect(findBookmark(saved, second)).toMatchObject({ id: "ex", title: "Examples", url: second });
+
+  const file = `<DL><DT><A HREF="${first}">Requirements</A><DT><A HREF="${second}">Examples</A></DL>`;
+  const scanned = parseBookmarkHtml(file, { existing: [first] });
+  expect(scanned.items.map(row => row.url)).toEqual([second]);
+  expect(scanned.skipped.duplicate).toBe(1);
 });

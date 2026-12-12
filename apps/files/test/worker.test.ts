@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import worker from "../src/worker";
-import { CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
+import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, RECENT_KEY, SNAPSHOT_PREFIX, contentHash, type Checkpoint } from "../src/core";
 import { fakeCtx } from "./fake-ctx";
 
 function deferred() {
@@ -336,6 +336,26 @@ describe("Files actions", () => {
     expect(listed.checkpoints.some((c) => c.id === first.checkpoint.id)).toBe(false);
     expect(store.has(first.checkpoint.contentKey)).toBe(false);
   });
+  it("refuses an additional bookmark at the limit without removing saved folders", async () => {
+    const { ctx, store, calls } = fakeCtx();
+    const initial = Array.from({ length: 30 }, (_, index) => `folder-${index}`);
+    store.set(BOOKMARK_KEY, initial);
+    await expect(worker["files.bookmark.add.v1"]({ path: "one-too-many" }, ctx)).rejects.toMatchObject({
+      code: "invalid_input",
+      message: expect.stringContaining("Remove a bookmark"),
+    });
+    expect(store.get(BOOKMARK_KEY)).toEqual(initial);
+    expect(calls.filter(call => call.op === "set")).toHaveLength(0);
+
+    const first = "folder-0";
+    expect(await worker["files.bookmark.add.v1"]({ path: first }, ctx)).toEqual({ bookmarks: initial });
+    expect(calls.filter(call => call.op === "set")).toHaveLength(0);
+    await worker["files.bookmark.remove.v1"]({ path: first }, ctx);
+    await expect(worker["files.bookmark.add.v1"]({ path: "one-too-many" }, ctx)).resolves.toMatchObject({
+      bookmarks: [...initial.slice(1), "one-too-many"],
+    });
+  });
+
   it("stores and removes safe workspace bookmarks", async () => {
     const { ctx } = fakeCtx({ "src/a.ts": "x" });
     expect((await worker["files.bookmark.add.v1"]({ path: "src" }, ctx)).bookmarks).toEqual(["src"]);

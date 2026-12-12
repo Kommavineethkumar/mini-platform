@@ -1211,16 +1211,16 @@ export function App() {
   const openLink = (url: string, row?: string) => { void mini.intents.send({ intent: "open.url", data: row ? { url, kinFrom: row } : { url } }).then((r) => { if (!r.ok && r.status === "error" && r.error) mini.ui.toastError(r.error.message); }).catch(() => {}); };
 
   /** Without an app that takes `ask.agent`: run the agent directly and show its answer here. */
-  const askDirect = async (kind: AskKind, s: CodeSelection, why: string) => {
-    const mine = ++askSeq.current;
+  const askDirect = async (kind: AskKind, s: CodeSelection, why: string, current: () => boolean) => {
+    if (!current()) return;
     const title = `${ASK_KINDS.find((k) => k.kind === kind)!.label} ${lineRange(s.startLine, s.endLine)} of ${basename(s.path)}`;
     setAnswer({ title });
     void LazyMarkdown.preload().catch(() => {});
     try {
       const out = await mini.call<{ text?: string }>("agent.ask.v1", { prompt: askPrompt(kind, s) });
-      if (askSeq.current === mine) setAnswer({ title, text: out?.text?.trim() || "The agent finished without an answer." });
+      if (current()) setAnswer({ title, text: out?.text?.trim() || "The agent finished without an answer." });
     } catch {
-      if (askSeq.current !== mine) return;
+      if (!current()) return;
       setAnswer(null);
       setError(`Could not ask the agent: ${why}`);
     }
@@ -1232,11 +1232,14 @@ export function App() {
     if (!v || !t || t.kind !== "text") return;
     const s = selectionOf(v.state, t.path, extname(t.name) || undefined);
     if (!s) { mini.ui.toast("Select the code to ask about first."); return; }
+    const seq = contextSeq.current, mine = ++askSeq.current;
+    const current = () => live(seq) && askSeq.current === mine;
     try {
       const r = await mini.intents.send(askIntent(kind, s));
+      if (!current()) return;
       if (r.ok || r.status !== "error") { if (r.status === "denied" && r.error) mini.ui.toastError(r.error.message); return; }
-      await askDirect(kind, s, r.error?.message ?? "No app took the request.");
-    } catch (e) { await askDirect(kind, s, explain(e)); }
+      await askDirect(kind, s, r.error?.message ?? "No app took the request.", current);
+    } catch (e) { await askDirect(kind, s, explain(e), current); }
   };
 
   /** What the window-level handlers call: always the functions of the latest render. */
