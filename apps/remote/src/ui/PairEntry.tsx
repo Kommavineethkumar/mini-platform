@@ -1,5 +1,5 @@
 // A phone that is not paired (no token, no code in the link, or revoked): type the code shown in Mini.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { CodeInput, ConnectionPill, Icon, normalizeCode } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { friendlyError, isUnreachable } from "../model";
@@ -11,6 +11,7 @@ export const formatCode = (value: string) => (value.length > 4 ? `${value.slice(
 export function PairEntry({ source, error }: { source: LinkSource; error?: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const pairing = useRef(false);
   const [err, setErr] = useState<string | null>(null);
   // A refused code empties the boxes (a new key remounts them) and puts the cursor back in the first, so the next code starts clean.
   const [attempt, setAttempt] = useState(0);
@@ -29,9 +30,9 @@ export function PairEntry({ source, error }: { source: LinkSource; error?: strin
   const message = err ?? error ?? null;
   const ready = code.length === CODE_LENGTH;
   const submit = async (value: string) => {
-    if (busy) return;
-    setBusy(true); setErr(null); setTyping(false);
-    try { await source.pair(formatCode(value)); setUnreachable(false); } catch (x) { setErr(friendlyError(x)); setUnreachable(isUnreachable(x)); setCode(""); setAttempt((n) => n + 1); } finally { setBusy(false); }
+    if (pairing.current) return;
+    pairing.current = true; setBusy(true); setErr(null); setTyping(false);
+    try { await source.pair(formatCode(value)); setUnreachable(false); } catch (x) { setErr(friendlyError(x)); setUnreachable(isUnreachable(x)); setCode(""); setAttempt((n) => n + 1); } finally { pairing.current = false; setBusy(false); }
   };
   const change = (value: string) => { const next = normalizeCode(value, "alphanumeric", CODE_LENGTH); setCode(next); if (next) setTyping(true); };
   return (

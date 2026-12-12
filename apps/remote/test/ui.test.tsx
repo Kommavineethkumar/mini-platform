@@ -85,6 +85,8 @@ const m = vi.hoisted(() => {
 vi.mock("@mini/sdk", () => ({ mini: m.mini }));
 
 import { mount } from "../src/ui/App";
+import { PairEntry } from "../src/ui/PairEntry";
+import type { LinkSource } from "../src/client";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 
@@ -607,6 +609,26 @@ describe("phone remote over a relay pairing link", () => {
     document.head.append(meta);
   });
   afterEach(() => { meta.remove(); });
+
+  it("exchanges a manually entered pairing code at most once before the screen redraws", async () => {
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    const pair = vi.fn((_code: string) => wait);
+    const source = { pair } as unknown as LinkSource;
+    await act(() => render(<PairEntry source={source} />, host));
+    const first = host.querySelector<HTMLInputElement>(".code-cells input");
+    if (!first) throw new Error("Missing pairing code input");
+    const fill = () => {
+      first.value = "ABCD2345";
+      first.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    try {
+      await act(() => { fill(); fill(); });
+      expect(pair.mock.calls).toEqual([["ABCD-2345"]]);
+    } finally {
+      await act(async () => { finish(); await wait; });
+    }
+  });
 
   it("exchanges #pair=CODE, strips it from the URL, streams snapshots and sends commands", async () => {
     const { env, loc, store, requests, setSnap } = linkEnv("#pair=K7QX29MF");
