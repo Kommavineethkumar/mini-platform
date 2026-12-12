@@ -9,6 +9,7 @@ import { setAccount } from "./portal";
 import { Gateway } from "./sections/Gateway";
 import type { GatewayProvider, GatewayUsage } from "./types";
 import { PortalError } from "./host";
+import { ToastHost } from "./kitx";
 import { guardedHostFixture } from "../../../tools/e2e/guarded-host-fixture";
 
 // Untyped JSON as decoded from the portal wire (JSON.parse's own return type).
@@ -285,6 +286,41 @@ it("keeps a member's budget read-only", async () => {
   await mount();
   expect(read().disabled).toBe(true);
   expect(save()).toBeUndefined();
+});
+
+it("does not show a Gateway save from the previous organization", async () => {
+  const original = need(fx.request.getMockImplementation(), "Gateway mock");
+  let finish = () => {};
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "PUT" && path === route) await held;
+    if (path === "/orgs/org-2/gateway" && method === "GET") {
+      return { gateway: { enabled: false, updatedAt: 9, workspaceBudgetsMicros: { "ws-1": 8_000_000 } },
+        usage: { requests: 0 }, canManage: true, supportsConditionalSave: true };
+    }
+    return original(account, method, path.replace("/orgs/org-2/", "/orgs/org-1/"), body);
+  });
+  const show = () => act(async () => { render(h("div", {}, h(Gateway, {}), h("div", { id: "gateway-fixture-toast" }, h(ToastHost, {}))), root); });
+  const notice = () => root.querySelector('#gateway-fixture-toast')?.textContent ?? "";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("2"));
+  await act(() => {
+    for (const b of root.querySelectorAll("button")) if (b.textContent === "Dismiss") b.click();
+  });
+  expect(notice()).not.toContain("AI Gateway saved");
+  await type("3");
+  await act(() => { need(save(), "Save changes").click(); });
+  expect(fx.request.mock.calls.filter(([, method]) => method === "PUT")).toHaveLength(1);
+  fx.org = "org-2";
+  await show();
+  await vi.waitFor(() => expect(read().value).toBe("8"));
+  await act(async () => {
+    finish();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(budget).toBe(3_000_000);
+  expect(notice()).not.toContain("AI Gateway saved");
+  expect(read().value).toBe("8");
 });
 
 it("does not carry a budget draft into a different Portal account", async () => {
