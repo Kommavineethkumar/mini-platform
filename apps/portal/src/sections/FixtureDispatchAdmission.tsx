@@ -20,7 +20,9 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [list, setList] = useState<{ pools: FixturePool[]; more: boolean }>();
-  const [chosen, choose] = useState("");
+  const [chosen, paintChoice] = useState("");
+  const currentChoice = useRef("");
+  const choose = (value: string) => { currentChoice.current = value; paintChoice(value); };
   const [preview, setPreview] = useState<FixtureAdmissionReview>();
   const [pending, setPending] = useState<Pending>();
   const [absent, setAbsent] = useState(false);
@@ -71,7 +73,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
     setList(got);
   });
   const review = () => run(async () => {
-    const pool = list?.pools.find(item => item.id === chosen);
+    const pool = list?.pools.find(item => item.id === currentChoice.current);
     if (!canQueue || !pool) return;
     const got = await fixtureAdmission.preview(account, order, pool.id);
     if (!current()) return;
@@ -92,7 +94,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
     if (current()) onRecorded("Portal recorded the queue request.");
   };
   const submit = () => {
-    if (!ready || !canQueue || !preview || pending || preview.pool.id !== chosen) return;
+    if (!ready || !canQueue || !preview || pending || preview.pool.id !== currentChoice.current) return;
     const reviewed = preview;
     return run(async () => {
       setPreview(undefined);
@@ -140,7 +142,7 @@ export function FixtureDispatchAdmission({ account, viewer, order, receiving, ca
     </> : list ? <>
       {list.pools.length === 0 ? <p>No open local pool is granted for this test.</p> :
         <label>Local test pool{" "}<select aria-label="Local test pool" value={chosen} disabled={busy}
-          onChange={e => choose(e.currentTarget.value)}>
+          onChange={e => { if (!lock.current) choose(e.currentTarget.value); }}>
           <option value="">Choose a pool</option>
           {list.pools.map(pool => <option key={pool.id} value={pool.id}>{pool.name}
             {list.pools.filter(candidate => candidate.name === pool.name).length > 1 ? ` (${pool.id.slice(-8)})` : ""}
