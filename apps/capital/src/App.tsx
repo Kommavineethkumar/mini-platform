@@ -7,6 +7,8 @@ import { BarDryRunView, dryMarkFor, useBarDryRun } from "./BarDryRun";
 import { categories, closeHourFromParams, weeklyAnalytics, type Row } from "./core";
 import { PatternsView } from "./PatternsView";
 import { PromoteDialog } from "./PromoteDialog";
+import { RewindLookPanel } from "./RewindLookPanel";
+import { rewindLookOf, type RewindLook } from "./rewindLook";
 import { capitalWordsOn, plainSentences, twoWeeks } from "./sentences";
 import { TodayView } from "./TodayView";
 
@@ -29,6 +31,8 @@ export function App() {
   const [tab, setTab] = useState<string>("Today"), [hours, setHours] = useState<Row[]>([]), [backlog, setBacklog] = useState<Row[]>([]), [tasks, setTasks] = useState<Row[]>([]), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
   const [intention, setIntention] = useState(""), [expectedOutput, setExpected] = useState(""), [category, setCategory] = useState<string>(categories[0]), [energy, setEnergy] = useState("Medium"), [promotion, setPromotion] = useState<Row | null>(null);
   const [closeHourId, setCloseHourId] = useState<{ id: string } | null>(null);
+  // Replay (Agent labs): a take-back shown on an hour or a backlog item, asked for by view params (rewindLook.ts). Only shows.
+  const [rewindLook, setRewindLook] = useState<RewindLook | undefined>(undefined);
   const workspace = useRef(mini.context?.workspace);
   const shell = inShell();
   const weekly = useMemo(() => (tab === "7-Day Patterns" && loaded ? weeklyAnalytics(hours, today()) : undefined), [hours, loaded, tab]);
@@ -55,7 +59,12 @@ export function App() {
   }
   useEffect(() => {
     void refresh();
-    const openCloseOut = (params: unknown) => { const id = closeHourFromParams(params); if (id) { setTab("Today"); setCloseHourId({ id }); } };
+    const openCloseOut = (params: unknown) => {
+      const id = closeHourFromParams(params);
+      if (id) { setTab("Today"); setCloseHourId({ id }); }
+      const look = rewindLookOf(params);
+      if (look) { setRewindLook(look); setTab(look.record === "hour" ? "Today" : "Backlog"); }
+    };
     openCloseOut(mini.view?.params);
     const offParams = mini.on("command", ({ name, args }) => { if (name === "view.params") openCloseOut(args); });
     let offSettings = () => {};
@@ -84,6 +93,7 @@ export function App() {
       : <header class="masthead"><p class="eyebrow">Your time, intentionally</p><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
     <nav class="sections" aria-label="Capital sections">{TABS.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => setTab(t)}>{t}</button>)}</nav>
     {error && <p role="alert" class="error">{error}</p>}
+    {rewindLook && <RewindLookPanel look={rewindLook} rows={loaded ? (rewindLook.record === "hour" ? hours : backlog) : undefined} workspace={loaded ? workspace.current : undefined} onHide={() => setRewindLook(undefined)} />}
     {tab === "Today" && <TodayView dryMark={dryMark} closeHourId={closeHourId} hours={hours} act={act} intention={intention} setIntention={setIntention} expectedOutput={expectedOutput} setExpected={setExpected} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} />}
     {tab === "7-Day Patterns" && weekly && <PatternsView weekly={weekly} sentences={sentences} />}
     {tab === "Backlog" && <BacklogView dryMark={dryMark} backlog={backlog} act={act} category={category} setCategory={setCategory} energy={energy} setEnergy={setEnergy} expectedOutput={expectedOutput} setExpected={setExpected} setIntention={setIntention} setTab={setTab} setPromotion={setPromotion} />}

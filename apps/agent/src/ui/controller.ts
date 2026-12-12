@@ -101,6 +101,7 @@ import { createSurfaceWaits } from "./surfaceModel";
 import { readOnDisk, worldAt, type DiskRead, type WorldAt, type WorldCache, type WorldCut } from "../core/replay-world";
 import { ghostRewind, ghostShownText, type GhostSent } from "../core/replay-ghost";
 import { NOTE_LOOK_SENT, NOTES_APP_ID, noteLookOf } from "../core/replay-note-look";
+import { CAPITAL_APP_ID, CAPITAL_LOOK_SENT, capitalLookOf } from "../core/replay-capital-look";
 import { keptCopies, letGoBeforeScope, letGoCopies, letGoCopiesBefore, letGoScope, undoLetGoAll, type KeptCopies, type LetGoBeforeScope, type LetGoDone, type LetGoResult, type LetGoScope, type LetGoUndo } from "../core/replay-copies";
 import { checkTakeBack, stepTakeBackScope, takeBackStep, undoTakeBack, type StepTakeBack } from "../core/replay-step";
 import { checkRewindToStep, rewindToStep, rewindToStepScope, undoRewindToStep, type RewindToStep } from "../core/replay-to-step";
@@ -6303,6 +6304,25 @@ export class Controller {
       return { ok: false, error: "Notes could not be opened here." };
     }
     return { ok: true, text: NOTE_LOOK_SENT };
+  }
+
+  /**
+   * Replay's "Show in Capital": open Capital beside the chat at the hour or backlog item a checked take-back would change,
+   * asking it to show what taking the step back would do there (core/replay-capital-look.ts). Only the record's kind, id,
+   * edit time and workspace go, and for a put-back the record as Capital's own answer named it; Capital only draws.
+   * Nothing is taken back, written or sent; that stays on the take-back's own presses.
+   */
+  replayCapitalLook(conv: Conversation, scope: StepInverse): GhostSent {
+    if (!this.replayEnabled()) return { ok: false, error: "Replay is off." };
+    if (this.state.conv?.id !== conv.id) return { ok: false, error: "Open this chat first." };
+    const params = capitalLookOf(scope);
+    if (!params) return { ok: false, error: "Capital can't show this way back." };
+    try {
+      this.mini.ui.openView({ app: CAPITAL_APP_ID, view: "main", slot: "pane", params } as never);
+    } catch {
+      return { ok: false, error: "Capital could not be opened here." };
+    }
+    return { ok: true, text: CAPITAL_LOOK_SENT };
   }
 
   /**

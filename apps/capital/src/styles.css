@@ -329,3 +329,20 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
   .capital > .bar-dry, article.dry-ghost { border-color: Highlight; background: Canvas; color: CanvasText; }
   article.dry-mark { outline-color: Highlight; }
 }
+
+/* Replay (Agent labs): a take-back shown on an hour or a backlog item (RewindLookPanel.tsx). Only shows. */
+.capital .rewind-look { margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--wash); color: var(--ink); display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.capital .rewind-look-head { display: flex; align-items: center; gap: var(--sp-15); justify-content: space-between; }
+.capital .rewind-look-title { font-weight: var(--fw-semibold); font-size: var(--fs-body); min-width: 0; overflow-wrap: anywhere; }
+.capital .rewind-look-help { font-size: var(--fs-sm); color: var(--muted); }
+.capital .rewind-look-fields { margin: 0; display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: var(--sp-05) var(--sp-2); font-size: var(--fs-sm); }
+.capital .rewind-look-field { display: contents; }
+.capital .rewind-look-label { color: var(--muted); }
+.capital .rewind-look-value { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; }
+.capital .rewind-look-same .rewind-look-now { color: var(--muted); }
+.capital .rewind-look-old { background: var(--danger-wash); border-radius: var(--r-sm); padding: 0 var(--sp-1); }
+.capital .rewind-look-strike { text-decoration-color: var(--danger-ink); }
+.capital .rewind-look-new { display: inline-flex; gap: var(--sp-1); background: var(--ok-wash); color: var(--ok-ink); border-radius: var(--r-sm); padding: 0 var(--sp-1); }
+.capital .rewind-look-tag { font-size: var(--fs-meta); flex: none; }
+.capital .rewind-look-text { min-width: 0; }
+.capital .rewind-look-hide { flex: none; }

@@ -4,12 +4,14 @@
 // press only checks and says which of the app's actions would run; the second runs it once. When the app's answer names
 // its own way back from that, Undo runs it, again only on a press. The chat and every other step stay as they are.
 // Between the two presses, a note's take-back can be drawn over the note in Notes beside the chat (Show over the note,
-// core/replay-note-look.ts); that only opens Notes and draws, and changes nothing.
+// core/replay-note-look.ts); that only opens Notes and draws, and changes nothing. A Capital hour or backlog item's
+// take-back can be shown in Capital the same way (Show in Capital, core/replay-capital-look.ts).
 import { Button } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { InverseOutcome, StepInverse, StepInverseScope } from "../core/replay-inverse";
 import { LEASH_BEFORE } from "../core/replay-leash";
 import { noteLookOf } from "../core/replay-note-look";
+import { capitalLookOf } from "../core/replay-capital-look";
 import type { GhostSent } from "../core/replay-ghost";
 import { appName, type WorldStep } from "../core/replay-world";
 import type { Conversation } from "../core/types";
@@ -22,6 +24,8 @@ export interface InverseSource {
   replayInverseUndo(conv: Conversation, scope: StepInverse, again: UndoHint): Promise<InverseOutcome>;
   /** Open Notes beside the chat with the take-back drawn over the note. Only shows. Absent where it can't. */
   replayNoteLook?(conv: Conversation, scope: StepInverse): GhostSent;
+  /** Open Capital beside the chat with the take-back shown on the hour or backlog item. Only shows. Absent where it can't. */
+  replayCapitalLook?(conv: Conversation, scope: StepInverse): GhostSent;
 }
 
 type Phase =
@@ -171,6 +175,13 @@ export function ReplayInverse({ c, conv, step }: { c: InverseSource; conv: Conve
                 title="Open Notes beside the chat and draw what taking this step back would do to the note. Nothing changes there."
                 onClick={() => { const s = phase.scope; setLookSaid(c.replayNoteLook?.(conv, s)); }}>
                 Show over the note
+              </Button>
+            )}
+            {c.replayCapitalLook && capitalLookOf(phase.scope) && (
+              <Button size="sm" kind="ghost" icon="popout" disabled={phase.at === "doing"}
+                title="Open Capital beside the chat and show what taking this step back would do there. Nothing changes there."
+                onClick={() => { const s = phase.scope; setLookSaid(c.replayCapitalLook?.(conv, s)); }}>
+                Show in Capital
               </Button>
             )}
             <Button size="sm" kind="ghost" disabled={phase.at === "doing"} onClick={close}>Cancel</Button>

@@ -52,6 +52,8 @@ export interface WorldSource {
   replayInverseUndo?: InverseSource["replayInverseUndo"];
   /** "Show over the note": the take-back drawn over the note in Notes beside the chat. Only shows. Absent where it can't. */
   replayNoteLook?: InverseSource["replayNoteLook"];
+  /** "Show in Capital": a Capital take-back shown on the hour or backlog item in Capital beside the chat. Only shows. */
+  replayCapitalLook?: InverseSource["replayCapitalLook"];
   /** "Rewind files to here": every file a later step changed back as it was right after the picked step, the chat kept (ReplayToStep). */
   replayToStepCheck?: ToStepSource["replayToStepCheck"];
   replayToStep?: ToStepSource["replayToStep"];
@@ -315,7 +317,8 @@ function ReplayWorldView({ c, conv, runs, turn, focusStep, allSteps, onTurn }: R
                     {c.replayInverseCheck && c.replayInverseRun && c.replayInverseUndo && (
                       <ReplayInverse key={`inv:${at.step.id}`} conv={conv} step={at.step}
                         c={{ replayInverseCheck: c.replayInverseCheck.bind(c), replayInverseRun: c.replayInverseRun.bind(c), replayInverseUndo: c.replayInverseUndo.bind(c),
-                          ...(c.replayNoteLook ? { replayNoteLook: c.replayNoteLook.bind(c) } : {}) }} />
+                          ...(c.replayNoteLook ? { replayNoteLook: c.replayNoteLook.bind(c) } : {}),
+                          ...(c.replayCapitalLook ? { replayCapitalLook: c.replayCapitalLook.bind(c) } : {}) }} />
                     )}
                   </>
                 ) : <span class="muted">Pick a step to see the files as they were right after it.</span>}
