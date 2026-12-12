@@ -361,7 +361,16 @@ export async function initializeSharedBrief(
   const path = `/api/v1/collab/${scope.kind}/${encodeURIComponent(id)}/${BRIEF_ROOM}`;
   const query = new URLSearchParams({ account: scope.account, org: scope.orgId });
   try {
-    await request("POST", `${path}/notes-brief-initialize-v1?${query}`, { sections });
+    const receipt = await request("POST", `${path}/notes-brief-initialize-v1?${query}`, { sections }) as
+      { head?: unknown; applied?: unknown; rejected?: unknown } | null;
+    const { head, applied, rejected } = receipt ?? {};
+    // The versioned route commits exactly these ordered section operations, optionally followed by their arrangement.
+    if (stillHere() && typeof head === "number" && Number.isSafeInteger(head) &&
+        Array.isArray(applied) && applied.length >= sections.length && applied.length <= sections.length + 1 &&
+        head >= applied.length && Array.isArray(rejected) && rejected.length === 0 &&
+        applied.every((entry, i) => entry?.i === i && entry.seq === head - applied.length + i + 1)) {
+      return { count: sections.length, confirmed: true };
+    }
   } catch (error) {
     if (error instanceof MiniApiError) {
       if (error.status === 404) throw refuse("This version of Mini or Portal does not support sharing a first brief.");
@@ -371,7 +380,7 @@ export async function initializeSharedBrief(
     }
   }
   let confirmed = false;
-  // One fresh read covers both successful responses and a lost confirmation. Never resend this operation.
+  // Without a complete receipt, check the exact entries once. Never resend this operation.
   if (stillHere()) {
     try {
       const doc = await request("GET", `${path}?${query}`) as Partial<CollabDoc<Section, BriefArrangement>> | null;
