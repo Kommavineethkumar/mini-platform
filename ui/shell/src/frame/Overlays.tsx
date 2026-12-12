@@ -27,6 +27,7 @@ import { noticeSourceMark, sourceSub } from "./tideSource";
 import { besideFor, besidePress, goToFor, goToPress } from "./tideGoTo";
 import { watchLapsedRequests } from "../state/requestLapsed";
 import { watchAnsweredRequests } from "../state/requestAnswered";
+import { restoreSettled } from "../state/tideSettledKeep";
 import { quietActive, quietHeldRequests } from "../state/quietSignals";
 import { focusDimActive, focusHeldRequests, unionHeld } from "../state/focusDimSignals";
 import { glanceAudience } from "../state/glanceSafeStore";
@@ -224,6 +225,8 @@ export function Toasts() {
   useEffect(() => (tide ? watchLapsedRequests() : undefined), [tide]);
   // Tide: one answered on the phone or by the organization leaves one plain notice too (state/requestAnswered.ts).
   useEffect(() => (tide ? watchAnsweredRequests() : undefined), [tide]);
+  // Tide: after a reload, the island's settled lines come back, read again from the host (state/tideSettledKeep.ts).
+  useEffect(() => (tide ? restoreSettled() : undefined), [tide]);
   void now; void snoozedRequests.value; // the clock moving, or a snooze ending, draws the requests again
   // Requests stay in front of plain notices (the last item is the front of the stack).
   const drawnAt = Date.now();
