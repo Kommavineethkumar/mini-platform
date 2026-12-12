@@ -311,6 +311,37 @@ it("writes the latest file draft before repaint and keeps newer typing while it 
   }
 });
 
+it("writes a Files draft only after its body text finishes composing", async () => {
+  const { f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
+  try {
+    await writeFile(f, "Starting file bytes");
+    wired.write.mockImplementation((path: string, text: string, expectedRevision: string) =>
+      worker["files.write.v1"]({ path, content: text, expectedRevision }, ctx));
+    await act(() => { render(<App />, rootEl); });
+    await vi.waitFor(() => expect(rootEl.textContent).toContain("Starting file bytes"));
+    await press("Edit");
+    const area = rootEl.querySelector<HTMLTextAreaElement>("textarea");
+    const save = [...rootEl.querySelectorAll("button")].find(b => b.textContent?.trim() === "Save file");
+    if (!area || !save) throw new Error("Missing file editor");
+    await act(() => {
+      area.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      area.value = "確認";
+      area.dispatchEvent(new Event("input", { bubbles: true }));
+      save.click();
+    });
+    expect(wired.write).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+    expect(await readFile(f, "utf8")).toBe("Starting file bytes");
+    await act(() => {
+      area.value = "確認しました。";
+      area.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      save.click();
+    });
+    await vi.waitFor(() => expect(writes).toEqual(["確認しました。"]));
+    expect(await readFile(f, "utf8")).toBe("確認しました。");
+  } finally { await cleanup(); }
+});
+
 it("saves a rejected draft only to a deliberately named new file", async () => {
   const { root, f, ctx, writes, rootEl, press, cleanup } = await diskFixture();
   const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => act(async () => {

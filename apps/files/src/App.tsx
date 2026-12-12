@@ -129,6 +129,9 @@ export function App() {
   const [edit, setEdit] = useState(false);
   const [draft, paintDraft] = useState("");
   const currentDraft = useRef("");
+  const editText = useRef<HTMLTextAreaElement>(null);
+  const composingFile = useRef<HTMLTextAreaElement | null>(null);
+  const fileTextComposing = (): boolean => !!composingFile.current && composingFile.current === editText.current;
   const setDraft = useCallback((text: string) => { currentDraft.current = text; paintDraft(text); }, []);
   const [openedRevision, setOpenedRevision] = useState<string>();
   const openedWorkspace = useRef<string>();
@@ -544,8 +547,13 @@ export function App() {
     } catch (e) { setNameError(explain(e)); }
     finally { submittingName.current = false; setNamePending(false); }
   };
+  const updateFileText = (text: string) => {
+    draftRevision.current++;
+    dirtyRef.current = text !== (rawText(preview) ?? "");
+    setDraft(text);
+  };
   const saveEdit = async () => {
-    if (!selection || !edit || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
+    if (!selection || !edit || fileTextComposing() || writingFile.current || currentPendingNav.current || renderedEditEpoch !== editActionEpoch.current) return;
     const workspace = openedWorkspace.current;
     if (workspace !== mini.context?.workspace) {
       setSaveError("The workspace changed. Your draft is still here; reopen the file in its original workspace before saving.");
@@ -717,7 +725,14 @@ export function App() {
     if (preview.kind === "csv") return <div class="csv-wrap"><table><tbody>{(preview.rows ?? []).map((row, ri) => <tr key={ri}>{row.map((cell, ci) => ri === 0 ? <th key={ci} scope="col">{cell}</th> : <td key={ci}>{cell}</td>)}</tr>)}</tbody></table></div>;
     const content = edit ? draft : preview.kind === "html" ? preview.content ?? "" : preview.content ?? "";
     if (preview.kind === "json" && !edit && preview.tree !== undefined) return <div class="json-tree" role="tree" aria-label="JSON preview">{jsonNode(preview.tree, "root", 0, { nodes: 0, truncated: false })}</div>;
-    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea aria-label={`Edit ${basename(selection)}`} value={draft} onInput={(e) => { const text = e.currentTarget.value; draftRevision.current++; dirtyRef.current = text !== (rawText(preview) ?? ""); setDraft(text); }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
+    return <div class="text-preview">{preview.outline?.length ? <nav aria-label="Markdown outline" class="outline">{preview.outline.map((item, idx) => <span key={`${idx}:${item}`}>{item}</span>)}</nav> : null}{edit ? <textarea ref={editText} aria-label={`Edit ${basename(selection)}`} value={draft}
+        onInput={e => updateFileText(e.currentTarget.value)}
+        onCompositionStart={e => { composingFile.current = e.currentTarget; }}
+        onCompositionEnd={e => {
+          if (composingFile.current !== e.currentTarget) return;
+          composingFile.current = null;
+          updateFileText(e.currentTarget.value);
+        }} /> : preview.kind === "markdown" ? <pre class="markdown">{content}</pre> : <div class="numbered-code" role="group" aria-label="Code preview with line numbers"><pre class="line-numbers" aria-hidden="true">{content.split("\n").map((_, index) => index + 1).join("\n")}</pre><pre class="code">{content}</pre></div>}</div>;
   };
 
   const shell = inShell();
