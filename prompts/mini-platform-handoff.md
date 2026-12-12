@@ -15382,3 +15382,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retain the exact latest receipt for the original inbox and show its confirmed row status even if the individual review closed.
 
 **Verification:** 15 mocked tests, one opt-in skipped, focused Portal TypeScript.
+
+## Prompt 1776: Recover an exact Agent answer-share reservation after a lost storage reply
+
+**Status:** Verified on main (a3419243f). Not deployed.
+
+**Prompt:** Verify the original local reservation and current review before a single send; canceled or competing reservations never send.
+
+**Verification:** 16 focused Agent tests, one real opt-in skipped, full TypeScript.
+
+## Prompt 1777: Retire Files discard prompts when workspaces change
+
+**Status:** Verified on main (59aeac376). Not deployed.
+
+**Prompt:** Prevent an old Discard prompt from dropping unsaved work or opening a path in a new workspace.
+
+**Verification:** 69 Files tests and full TypeScript.
+
+## Prompt 1778: Let Team Board Portfolio retry an initial read
+
+**Status:** Verified on main (06e0a24e8). Not deployed.
+
+**Prompt:** Offer one read-only Retry and keep subsequent reads coalesced.
+
+**Verification:** 21 Team Board tests and full TypeScript.
+
+## Prompt 1779: Use only the final composed Portal invitation address
+
+**Status:** Verified on main (bb4a9c9ab). Not deployed.
+
+**Prompt:** Do not process or submit a provisional address while text input composition is active.
+
+**Verification:** 21 mocked Portal tests and focused TypeScript.
+
+## Prompt 1780: Reopen Browser tabs without losing their original pin
+
+**Status:** Verified on main (cf4d10be7). Not deployed.
+
+**Prompt:** Restore the last visited page and the original pinned passage independently.
+
+**Verification:** 68 focused Browser tests and full TypeScript; no native UI run.
