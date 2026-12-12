@@ -232,20 +232,23 @@ export function familyUnloaded(view: Pick<FamilyView, "runs">, nodes: readonly A
 
 export const agentGoing = (node: Pick<AgentNode, "state">): boolean => open(node.state);
 
-export interface FamilyCounts { total: number; going: number; done: number; failed: number; other: number }
+/** `going` counts every piece still open; `waiting` is how many of those are held on the person. */
+export interface FamilyCounts { total: number; going: number; waiting: number; done: number; failed: number; other: number }
 
 export function familyCounts(nodes: readonly AgentNode[]): FamilyCounts {
   const all = flatFamily(nodes);
   const going = all.filter(agentGoing).length;
   const done = all.filter((n) => n.state === "done").length;
   const failed = all.filter((n) => n.state === "failed" || n.state === "lost").length;
-  return { total: all.length, going, done, failed, other: all.length - going - done - failed };
+  const waiting = all.filter((n) => n.state === "waiting" && !n.queued).length;
+  return { total: all.length, going, waiting, done, failed, other: all.length - going - done - failed };
 }
 
-/** The family in a line: "2 working · 3 done · 1 failed". Empty when there is no one. */
+/** The family in a line: "1 waiting for you · 2 working · 3 done · 1 failed". Empty when there is no one. */
 export function familyLine(counts: FamilyCounts): string {
   const parts: string[] = [];
-  if (counts.going) parts.push(`${counts.going} working`);
+  if (counts.waiting) parts.push(`${counts.waiting} waiting for you`);
+  if (counts.going - counts.waiting > 0) parts.push(`${counts.going - counts.waiting} working`);
   if (counts.done) parts.push(`${counts.done} done`);
   if (counts.failed) parts.push(`${counts.failed} failed`);
   if (counts.other) parts.push(`${counts.other} stopped`);

@@ -235,7 +235,7 @@ describe("counts, order and time", () => {
 
   it("counts the whole tree and says it in a line", () => {
     const counts = familyCounts(tree);
-    expect(counts).toEqual({ total: 7, going: 2, done: 2, failed: 2, other: 1 });
+    expect(counts).toMatchObject({ total: 7, going: 2, done: 2, failed: 2, other: 1 });
     expect(familyLine(counts)).toBe("2 working · 2 done · 2 failed · 1 stopped");
     expect(familyLine(familyCounts([node({ state: "done" })]))).toBe("1 done");
     expect(familyLine(familyCounts([]))).toBe("");
@@ -330,5 +330,12 @@ describe("counts, order and time", () => {
     expect(faceState("interrupted")).toBe("paused");
     expect(faceState("done")).toBe("idle");
     expect(faceState(undefined)).toBe("idle");
+  });
+});
+
+describe("a family that waits on the person", () => {
+  it("says so before anything else", () => {
+    expect(familyLine({ total: 4, going: 2, waiting: 1, done: 1, failed: 1, other: 0 })).toBe("1 waiting for you · 1 working · 1 done · 1 failed");
+    expect(familyLine({ total: 1, going: 1, waiting: 1, done: 0, failed: 0, other: 0 })).toBe("1 waiting for you");
   });
 });
