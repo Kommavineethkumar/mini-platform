@@ -3311,6 +3311,20 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn notes_first_brief_converges_through_two_hosts() {
+        notes_first_brief_fixture(None).await;
+    }
+
+    /// Stage an up-to-date Notes .minipkg as dev.mini.notes.minipkg and a Shell build as shell/ in MINI_NOTES_BROWSER_STAGE.
+    /// MINI_NOTES_BROWSER_STAGE=/path/to/stage cargo test --offline --locked -p mini-host --lib notes_first_brief_packaged_in_browser -- --ignored --nocapture
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "requires staged Notes and Shell, Node, Playwright and an installed Chrome"]
+    async fn notes_first_brief_packaged_in_browser() {
+        let stage = std::path::PathBuf::from(std::env::var_os("MINI_NOTES_BROWSER_STAGE").expect("set MINI_NOTES_BROWSER_STAGE"));
+        assert!(stage.is_absolute() && stage.join("shell/index.html").is_file() && stage.join("dev.mini.notes.minipkg").is_file());
+        notes_first_brief_fixture(Some(stage)).await;
+    }
+
+    async fn notes_first_brief_fixture(browser_stage: Option<std::path::PathBuf>) {
         async fn call(base: &str, method: &str, path: &str, token: &str, body: Option<Value>) -> portal::PortalResponse {
             let body = body.map(|v| (serde_json::to_vec(&v).unwrap(), "application/json".to_owned()));
             portal::request(method, format!("{base}{path}"), (!token.is_empty()).then(|| token.to_owned()), body).await.unwrap()
@@ -3349,12 +3363,29 @@ mod tests {
             }))).await);
             let actor = who["user"]["id"].as_str().unwrap().to_owned();
             let host = crate::HostBuilder::new(dir.path().join(name)).detect_agents(false).memory_keystore()
-                .port(0).ui_dir(None).build().unwrap().serve().await.unwrap();
+                .capabilities(crate::default_capabilities()).port(0).role("server").dev(browser_stage.is_some())
+                .ui_dir(browser_stage.as_ref().map(|p| p.join("shell"))).build().unwrap().serve().await.unwrap();
             let base = format!("{}/api/v1", host.url());
             let account = ok(call(&base, "POST", "/accounts", &host.shell_token, Some(json!({
                 "portalUrl": portal_url, "email": email, "password": password,
             }))).await);
             let account = account["id"].as_str().unwrap();
+            if let Some(stage) = &browser_stage {
+                let ws_id = format!("{account}/{ws}");
+                ok(call(&base, "PUT", "/contexts/active", &host.shell_token, Some(json!({
+                    "account": account, "org": org, "workspace": ws_id, "project": project,
+                }))).await);
+                let install = ok(call(&base, "POST", "/apps/install", &host.shell_token, Some(json!({
+                    "source": {"kind": "file", "path": stage.join("dev.mini.notes.minipkg")},
+                }))).await);
+                if install["status"] == "review" {
+                    let grants: Vec<_> = install["review"]["capabilities"].as_array().unwrap().iter()
+                        .filter(|c| c["autoGranted"] != true).map(|c| c["id"].clone()).collect();
+                    ok(call(&base, "POST", "/apps/install/confirm", &host.shell_token, Some(json!({
+                        "reviewId": install["review"]["id"], "grants": grants,
+                    }))).await);
+                }
+            }
             let (token, _) = host.state.mint_token(TokenKind::App, Some("dev.mini.notes"), None, json!({}), None).unwrap();
             let path = format!("/collab/project/{project}/notes.brief");
             let query = format!("account={account}&org={org}");
@@ -3364,6 +3395,16 @@ mod tests {
             clients.push((name, actor, host, base, token, read, write));
         }
 
+        if browser_stage.is_some() {
+            let urls: Vec<_> = clients.iter().map(|client| client.2.url()).collect();
+            let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let status = tokio::process::Command::new("node").arg(repo.join("tools/e2e/notes-first-brief.browser.mjs"))
+                .args(urls).status().await.unwrap();
+            for (_, _, host, _, _, _, _) in clients { host.stop().await.unwrap(); }
+            server.abort();
+            assert!(status.success());
+            return;
+        }
         let a = &clients[0];
         let b = &clients[1];
         let first_brief = |name: &str| json!({"sections": [
