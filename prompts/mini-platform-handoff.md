@@ -15966,3 +15966,27 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** After asynchronous local lookup, confirm the tab still exists before showing a popup notification or action.
 
 **Verification:** 148 focused Browser tests and TypeScript passed.
+
+## Prompt 1849: Make Files folder keyboard traversal predictable
+
+**Status:** Verified on main (3df989eb9). Not deployed.
+
+**Prompt:** Use arrow keys to highlight folders without opening them, preview files as before, and open the highlighted folder only on Enter.
+
+**Verification:** 74 focused Files tests and TypeScript passed.
+
+## Prompt 1850: Wait for current release readiness before Check-ins capture
+
+**Status:** Verified on main (de7d9ff38). Not deployed.
+
+**Prompt:** Bind release capture to the latest confirmed task and milestone read. During refresh, do not capture stale Ready status.
+
+**Verification:** 66 Check-ins tests and TypeScript passed; a fresh capture reflects the teammate’s blocked task.
+
+## Prompt 1851: Open and review a shared Canvas frame on a teammate’s own Mini
+
+**Status:** Planned. Exact packaged acceptance has not run. A source-level routing hypothesis is not an observed product failure.
+
+**Prompt:** In an isolated loopback fixture, invite two ordinary members into the same Portal project with independent Mini profiles. Install exact Canvas and Portal packages through the normal workspace flow. On the recipient, start in a different allowed project with a same-named frame. From the author’s Canvas, copy the original frame link and send it once in Portal Messages. Paste its unchanged text into the recipient’s Mini Search, then verify that Mini stays in the recipient’s own account, opens the exact shared workspace, project and frame, and records one anchored comment. Confirm no comment appears on the decoy. After the happy path works, interrupt the recipient’s first read for that target room and verify that reopening the same unchanged link recovers without a duplicate comment or a false acknowledgement. Do not rewrite the link, share a profile, weaken membership checks, or claim native OS link coverage from browser testing.
+
+**Verification needed:** Use a verified sandbox-enabled, loopback-only browser environment with exact Host, Portal, Shell and app package fingerprints. Record the installed bytes and scope, one delivery, exact comment and interruption recovery. If the unchanged link is refused, capture that outcome before changing product behavior. Do not retry the blocked Mac Chrome setup.
