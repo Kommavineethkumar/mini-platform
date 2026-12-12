@@ -103,9 +103,18 @@ describe("focus and Exit", () => {
 
   it("leaves when the Exit button is clicked, and turns no page", async () => {
     await mount();
-    fire(exitBtn(), "click", { button: 0 });
-    expect(onExit).toHaveBeenCalledOnce();
+    const exit = exitBtn();
+    const slide = host.querySelector(".slide")!;
+    const arrow = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    await act(() => {
+      exit.click();
+      slide.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+      document.body.dispatchEvent(arrow);
+      exit.click();
+    });
     expect(onGo).not.toHaveBeenCalled();
+    expect(arrow.defaultPrevented).toBe(false);
+    expect(onExit).toHaveBeenCalledOnce();
   });
 });
 
