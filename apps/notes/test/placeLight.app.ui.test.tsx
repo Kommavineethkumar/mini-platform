@@ -98,7 +98,8 @@ describe("going back to a pinned note's place, with Gravity on", () => {
     sdk.kv.set(spotKey("n_1"), spotAt(QUEUE_TEXT, QUEUE_TEXT.indexOf("Fsync")));
     expect(await command("action", { id: "n_1", action: "place" })).toMatchObject({ done: true, lit: true });
     expect(lit()?.getAttribute("data-place-lit")).toBe("on");
-    const preview = host.querySelector(".preview")!;
+    const preview = host.querySelector(".preview");
+    if (!preview) throw new Error("Expected a note preview to scroll");
     preview.dispatchEvent(new Event("scroll")); // programmatic restore scroll does not dismiss it
     expect(lit()?.getAttribute("data-place-lit")).toBe("on");
     preview.dispatchEvent(new WheelEvent("wheel", { deltaY: 60, bubbles: true }));
