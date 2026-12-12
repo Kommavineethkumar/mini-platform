@@ -21,7 +21,21 @@ describe("what a run tried to change and did not", () => {
   });
 
   it("leaves out a change that worked on a later try", () => {
-    expect(unresolvedSteps([step("mail.send.v1", "error"), step("mail.send.v1", "ok")], readOnly)).toEqual([]);
+    expect(unresolvedSteps([step("mail.send.v1", "error", { input: {} }), step("mail.send.v1", "ok", { input: {} })], readOnly)).toEqual([]);
+  });
+
+  it("treats only identical recorded arguments as the same action attempt, regardless of object key order", () => {
+    const first = step("editor.write.v1", "denied", { input: { path: "draft-a.md", content: "Draft A" } });
+    const other = step("editor.write.v1", "ok", { input: { path: "draft-b.md", content: "Draft B" } });
+    const retry = step("editor.write.v1", "ok", { input: { content: "Draft A", path: "draft-a.md" } });
+    expect(unresolvedSteps([first, other], readOnly)).toEqual([first]);
+    expect(unresolvedSteps([first, other, retry], readOnly)).toEqual([]);
+  });
+
+  it.each(["shortened", "missing"] as const)("does not infer a retry from %s inputs", evidence => {
+    const input = evidence === "shortened" ? { _truncated: true, preview: "same visible prefix" } : undefined;
+    const failed = step("editor.write.v1", "error", { input });
+    expect(unresolvedSteps([failed, step("editor.write.v1", "ok", { input })], readOnly)).toEqual([failed]);
   });
 
   it("lists a change whose last try failed, even after an earlier success", () => {
@@ -57,7 +71,8 @@ describe("what a run tried to change and did not", () => {
   });
 
   it("leaves out an unknown outcome that a later plain success of the same action followed", () => {
-    expect(unresolvedSteps([step("browser.click.v1", "ok", { unsettled: true }), step("browser.click.v1", "ok")], readOnly)).toEqual([]);
+    const input = { ref: "e7" };
+    expect(unresolvedSteps([step("browser.click.v1", "ok", { input, unsettled: true }), step("browser.click.v1", "ok", { input })], readOnly)).toEqual([]);
   });
 
   it("reads only settled false or outcome unknown as an unknown outcome", () => {
@@ -145,6 +160,30 @@ describe("a run that ends after a change did not happen", () => {
     expect(r.run.unresolved).toEqual(["files.remove.v1 (denied)"]);
     expect(notices(r.run).join("\n")).toContain("Did not happen in this run: files.remove.v1 (denied).");
     expect(r.text).toBe("Done, I deleted the file.");
+  });
+
+  it.each(["denied", "unknown"] as const)("tells the person when one file write was %s despite another succeeding", async outcome => {
+    const wrote: string[] = [];
+    const p = new FakePlatform({
+      actions: [action("editor.write.v1", "local")],
+      script: [
+        [tool("t1", "editor__write__v1", { path: "draft-a.md", content: "Draft A" }), done("tool_use")],
+        [tool("t2", "editor__write__v1", { path: "draft-b.md", content: "Draft B" }), done("tool_use")],
+        [text("Both drafts are ready."), done()],
+      ],
+      invoke: (_a, input) => {
+        const { path } = input as { path: string };
+        if (path === "draft-a.md") return outcome === "denied" ? denied() : { status: "ok", output: { settled: false }, invocation: "first" };
+        wrote.push(path);
+        return { status: "ok", output: { ok: true }, invocation: "second" };
+      },
+    });
+    const r = await runTurn(p, { text: "Write two private drafts", options: opts() });
+    expect(wrote).toEqual(["draft-b.md"]);
+    expect(r.run.status).toBe("done");
+    expect(r.run.unresolved).toEqual([`editor.write.v1 · draft-a.md (${outcome === "denied" ? "denied" : "outcome unknown"})`]);
+    expect(notices(r.run).join("\n")).toContain("draft-a.md");
+    expect(notices(r.run).join("\n")).not.toContain("draft-b.md");
   });
 
   it("adds nothing when the change worked on a second try", async () => {
