@@ -30,7 +30,7 @@ const taskGraphs = () => import("../core/task-graph");
 import { indexedSearchKeys, type InitInfo, type Mini } from "@mini/sdk";
 import { clearSelection, readSelection, writeSelection } from "./restore";
 import { estimateTokens, shouldCompact } from "../core/compact";
-import { RunSlots } from "../core/control";
+import { RunSlots, remoteSteers, type RemoteCommand } from "../core/control";
 import { createGoal } from "../core/goal";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
 import { MAIN_BRANCH_ID, branchFromItem, forkConversation, switchBranch } from "../core/branch";
@@ -7809,6 +7809,16 @@ export class Controller {
     this.announce();
   }
 
+  private async sendRemoteRunControl(runId: string, cmd: "pause" | "resume" | "takeover" | "handback"): Promise<void> {
+    const at = Date.now();
+    // A control replaces the previous control, not the steering messages queued beside it.
+    await updateKv<RemoteCommand>(this.platform.store, K.ctl(runId), (current) => {
+      const steers = remoteSteers(current);
+      return { cmd, at, ...(steers.length ? { steers } : {}) };
+    });
+    this.announce();
+  }
+
   /**
    * Pause a run at its next step. The view that owns it does so (this one, or another pane or a headless runner through a
    * flag). The run is "pausing" until it really holds at a checkpoint; only then is it "paused".
@@ -7816,20 +7826,14 @@ export class Controller {
   async requestPause(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.pause();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "pause", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "pause");
     this.markPause(runId, "pausing");
   }
 
   async requestResume(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.resumeRun();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "resume", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "resume");
     this.markPause(runId, "none");
   }
 
@@ -7897,10 +7901,7 @@ export class Controller {
   async takeOver(runId: string, conversationId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.takeOver();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "takeover", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "takeover");
     this.markPause(runId, "pausing");
     this.set({ tasks: { ...this.state.tasks, runs: this.state.tasks.runs.map((r) => (r.id === runId ? { ...r, takenOver: true } : r)) } });
     await this.open(conversationId);
@@ -7919,10 +7920,7 @@ export class Controller {
   async handBack(runId: string) {
     const own = this.sessionByRun(runId);
     if (own) own.handBack();
-    else {
-      await this.mini.kv.set(K.ctl(runId), { cmd: "handback", at: Date.now() });
-      this.announce();
-    }
+    else await this.sendRemoteRunControl(runId, "handback");
     this.markPause(runId, "none");
   }
 

@@ -1,12 +1,12 @@
 // F5 · agent foundations: files a run made (DC3), local time zone for what the agent schedules, a chat scoped to a real project,
 // hand-offs that can only make a run stricter (RC4), pause / take over / hand back, and headless runs that can be paused.
 import { describe, expect, it } from "vitest";
-import { HeadlessControl } from "../src/core/control";
+import { HeadlessControl, type RemoteCommand } from "../src/core/control";
 import { addFile, fileRecord, splitFiles, writePath } from "../src/core/files";
 import { parseLaunch, stricterMode } from "../src/core/launch";
 import { runTurn } from "../src/core/loop";
 import { MemoryEngine } from "../src/core/memory";
-import { AgentStore, MemoryKv } from "../src/core/store";
+import { AgentStore, K, MemoryKv } from "../src/core/store";
 import worker from "../src/worker";
 import { Controller } from "../src/ui/controller";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -248,14 +248,25 @@ describe("headless control", () => {
 });
 
 describe("pausing and taking over in the Tasks view", () => {
-  function stub() {
+  function stub(beforeSwap?: (key: string, replacement: unknown) => Promise<void>) {
     const kv = new MemoryKv();
     const opened: unknown[] = [];
     const mini = {
       context: { workspace: "local:w" }, settings: {}, on: () => () => {},
       kv: { get: async (k: string) => kv.get(k), set: async (k: string, v: unknown) => kv.set(k, v), delete: async (k: string) => kv.delete?.(k) },
       model: { models: async () => [{ id: "m1", provider: "p", default: true }] },
-      cap: async (c: string, op: string) => (c === "storage.kv" && op === "compareExchange" ? Promise.reject(Object.assign(new Error("No such operation."), { code: "not_found" })) : c === "actions.invoke" && op === "list" ? { actions: [] } : {}),
+      cap: async (c: string, op: string, args?: { key: string; value?: unknown; expected?: { value?: unknown }; replacement?: { value?: unknown } }) => {
+        if (c === "storage.kv" && args) {
+          if (op === "get") return { value: await kv.get(args.key) };
+          if (op === "set") return kv.set(args.key, args.value);
+          if (op === "compareExchange") {
+            if (!beforeSwap) throw Object.assign(new Error("No such operation."), { code: "not_found" });
+            await beforeSwap(args.key, args.replacement?.value);
+            return { swapped: await kv.compareExchange(args.key, args.expected?.value, args.replacement?.value) };
+          }
+        }
+        return c === "actions.invoke" && op === "list" ? { actions: [] } : {};
+      },
       capStream: async function* () {},
       actions: { list: async () => [] },
       ui: { setTitle() {}, island() {}, openView: (o: unknown) => void opened.push(o) },
@@ -263,8 +274,8 @@ describe("pausing and taking over in the Tasks view", () => {
     };
     return { mini, kv, opened };
   }
-  async function make() {
-    const s = stub();
+  async function make(beforeSwap?: Parameters<typeof stub>[0]) {
+    const s = stub(beforeSwap);
     const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
     const store = new AgentStore(s.kv);
     await store.saveConversation({ id: "c1", title: "Job", createdAt: 1, updatedAt: 1, items: [], history: [] });
@@ -305,6 +316,51 @@ describe("pausing and taking over in the Tasks view", () => {
     expect(await kv.get("ctl:r1")).toMatchObject({ cmd: "handback" });
     expect(c.state.tasks.runs.find((r) => r.id === "r1")!.takenOver).toBeUndefined();
   });
+  it.each(["pause", "resume", "takeover", "handback"] as const)("keeps a teammate's acknowledged steer when Tasks sends %s", async cmd => {
+    const { c, kv, mini } = await make(async () => {});
+    const ctx = { cap: mini.cap, context: mini.context, settings: mini.settings };
+    const steer = await worker["agent.run.steer.v1"]({ task: "r1", id: "st_one", text: "Keep the newer draft." }, ctx as never);
+    expect(steer).toMatchObject({ steered: true, id: "st_one", headless: true });
+    const send = { pause: () => c.requestPause("r1"), resume: () => c.requestResume("r1"),
+      takeover: () => c.takeOver("r1", "c1"), handback: () => c.handBack("r1") }[cmd];
+    try {
+      await send();
+      expect(await kv.get(K.ctl("r1"))).toMatchObject({ cmd });
+      const owner = new HeadlessControl(async () => ({ ctl: await kv.get<RemoteCommand>(K.ctl("r1")) }), () => {});
+      await owner.poll();
+      await owner.poll();
+      expect(owner.takeSteers()).toEqual([{ text: "Keep the newer draft." }]);
+      expect(owner.paused).toBe(cmd === "pause" || cmd === "takeover");
+    } finally { c.dispose(); }
+  });
+
+  it("does not clobber a steering message arriving during a Tasks pause write", async () => {
+    let signalStart!: () => void, release!: () => void;
+    const observed = new Promise<void>(resolve => { signalStart = resolve; });
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    let pauseWrites = 0;
+    const { c, kv, mini } = await make(async (key, replacement) => {
+      if (key !== K.ctl("r1") || (replacement as RemoteCommand | undefined)?.cmd !== "pause") return;
+      if (++pauseWrites === 1) { signalStart(); await blocked; }
+    });
+    const ctx = { cap: mini.cap, context: mini.context, settings: mini.settings };
+    const pending = c.requestPause("r1");
+    try {
+      await Promise.race([observed, pending]);
+      expect(pauseWrites).toBe(1);
+      expect(await worker["agent.run.steer.v1"]({ task: "r1", id: "st_race", text: "Use only the agreed figures." }, ctx as never))
+        .toMatchObject({ steered: true });
+      release();
+      await pending;
+      expect(pauseWrites).toBe(2);
+      const owner = new HeadlessControl(async () => ({ ctl: await kv.get<RemoteCommand>(K.ctl("r1")) }), () => {});
+      await owner.poll();
+      await owner.poll();
+      expect(owner.paused).toBe(true);
+      expect(owner.takeSteers()).toEqual([{ text: "Use only the agreed figures." }]);
+    } finally { release(); await pending; c.dispose(); }
+  });
+
 });
 
 describe("deleting a chat forgets what only it taught and removes what it made (DC3)", () => {
