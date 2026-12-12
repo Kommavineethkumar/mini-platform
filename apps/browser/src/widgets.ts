@@ -81,6 +81,6 @@ export function recentPagesWidget(history: HistoryEntry[] | undefined | null, bo
   return {
     kind: "list" as const, title: "Recent pages", updatedAt: now, items,
     footer: { text: [rest > 0 ? `${rest} more` : "", marks ? plural(marks, "bookmark") : ""].filter(Boolean).join(" · ") || "History", open: open() },
-    glance: { text: clip(items[0]!.title, 24), icon: "history" },
+    glance: { text: plural(distinct, "recent page"), icon: "history" },
   };
 }
