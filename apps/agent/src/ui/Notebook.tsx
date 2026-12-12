@@ -41,7 +41,7 @@ function Line({ c, s, it, used, waiting }: { c: Controller; s: UiState; it: Memo
         {edit === undefined ? (
           struck ? <s class="nb-text">{it.text}</s> : <div class="nb-text">{it.text}</div>
         ) : (
-          <Field value={edit} onInput={setEdit} autoFocus onEnter={() => void save()}
+          <Field value={edit} onInput={setEdit} disabled={saving} autoFocus onEnter={() => void save()}
             trailing={<><Button size="sm" kind="primary" onClick={() => void save()} disabled={saving}>{saving ? "Saving…" : "Save"}</Button><Button size="sm" onClick={() => setEdit(undefined)} disabled={saving}>Cancel</Button></>} />
         )}
         <div class="nb-from">
