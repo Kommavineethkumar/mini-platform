@@ -129,6 +129,34 @@ describe("Files view", () => {
     expect(apiMocks.list.mock.calls.slice(before)).toEqual([["docs", true]]);
   });
 
+  it("passes modified filter keys through without changing the Files selection", async () => {
+    apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
+      { path: "README.md", name: "README.md", kind: "file", size: 11, mtime: 1, hidden: false, blocked: false },
+      { path: "second.md", name: "second.md", kind: "file", size: 20, mtime: 2, hidden: false, blocked: false },
+    ] });
+    await mount();
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Filter and search workspace files"]');
+    if (!input) throw new Error("missing Files filter");
+    input.focus();
+    const before = apiMocks.read.mock.calls.length;
+    const send = async (key: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+      await act(() => { input.dispatchEvent(event); });
+      return event;
+    };
+    const chord = await send("ArrowDown", { ctrlKey: true, altKey: true });
+    expect(apiMocks.read).toHaveBeenCalledTimes(before);
+    expect(chord.defaultPrevented).toBe(false);
+    expect(host.querySelector(".preview-path")?.textContent).toBe("README.md");
+    expect((await send("Enter", { metaKey: true })).defaultPrevented).toBe(false);
+    expect(apiMocks.read).toHaveBeenCalledTimes(before);
+    expect(document.activeElement).toBe(input);
+
+    expect((await send("ArrowDown")).defaultPrevented).toBe(true);
+    expect(apiMocks.read.mock.calls.slice(before)).toEqual([["second.md"]]);
+    expect(host.querySelector(".preview-path")?.textContent).toBe("second.md");
+  });
+
   it("opens the actually focused folder on Enter rather than the file in the preview", async () => {
     apiMocks.list.mockResolvedValueOnce({ path: "", entries: [
       { path: "docs", name: "docs", kind: "dir", size: 0, mtime: 1, hidden: false, blocked: false },
