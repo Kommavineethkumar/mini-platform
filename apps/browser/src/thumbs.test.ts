@@ -124,6 +124,24 @@ describe("thumbnails for Stacks", () => {
     expect(capture).toHaveBeenCalledTimes(3);
   });
 
+  it("does not permanently stop capturing after intermittent failures separated by success", async () => {
+    vi.stubGlobal("OffscreenCanvas", class {
+      getContext() { return { fillRect() {}, drawImage() {}, fillStyle: "" }; }
+      async convertToBlob() { return new Blob([new Uint8Array(10)], { type: "image/jpeg" }); }
+    });
+    const fail = async () => { throw Object.assign(new Error("Busy"), { code: "timeout" }); };
+    const capture = vi.fn(async () => ({ source: { width: 100, height: 90 } as ThumbSource }));
+    try {
+      expect(await T.maybeCapture("a", fail, 1_000_000)).toBe(false);
+      expect(await T.maybeCapture("b", fail, 1_010_000)).toBe(false);
+      expect(await T.maybeCapture("c", capture, 1_020_000)).toBe(true);
+      expect(await T.maybeCapture("d", fail, 1_030_000)).toBe(false);
+      expect(await T.maybeCapture("e", capture, 1_040_000)).toBe(true);
+      expect(capture).toHaveBeenCalledTimes(2);
+      expect(T.thumbs.value.e).toMatch(/^data:image\/jpeg/);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("keeps at most 40 and drops thumbnails of closed tabs", () => {
     for (let i = 0; i < 50; i++) T.setThumb(`t${i}`, "data:image/jpeg;base64,xx");
     expect(Object.keys(T.thumbs.value)).toHaveLength(40);

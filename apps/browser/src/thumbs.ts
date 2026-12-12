@@ -14,7 +14,7 @@ const MAX_STORED_BYTES = 1024 * 1024; // mini-caps storage.kv limit per JSON val
 export const thumbs = signal<Record<string, string>>({});
 /** null = not tried yet, false = the host has no capture op (never try again this session). */
 let supported: boolean | null = null;
-let failures = 0;
+let failures = 0; // Consecutive transient failures, reset by a stored thumbnail.
 const lastAt = new Map<string, { at: number }>();
 let lastAny = 0;
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -149,6 +149,7 @@ export async function maybeCapture(tabId: string, capture: () => Promise<{ png?:
     const jpeg = await shrunk;
     if (!jpeg || !current()) return false;
     setThumb(tabId, jpeg);
+    failures = 0;
     return true;
   } catch (e) {
     if (!current()) return false;
