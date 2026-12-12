@@ -213,6 +213,52 @@ describe("the Agents list", () => {
     expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Researcher");
   });
 
+  it.each(["read failed", "record not available"] as const)("retries only the exact child’s steps after %s without moving selection", async issue => {
+    const { c } = await setup();
+    const load = c.store.getRun.bind(c.store);
+    const stop = vi.spyOn(c, "requestStop").mockResolvedValue(undefined as never);
+    const send = vi.spyOn(c, "send");
+    let finish!: () => void;
+    const pending = new Promise<void>(r => { finish = r; });
+    let exactReads = 0;
+    const read = vi.spyOn(c.store, "getRun").mockImplementation(async (id) => {
+      if (id !== "sub_res") return load(id);
+      if (++exactReads === 1) {
+        if (issue === "read failed") throw new Error("Storage briefly unavailable");
+        return undefined;
+      }
+      await pending;
+      return load(id);
+    });
+    try {
+      await panel(c);
+      await click(row("Researcher"));
+      const steps = () => must(byLabel("Steps", the(".ag-agent-detail")));
+      expect(steps().textContent).toContain("Couldn’t read this sub-agent’s steps.");
+      expect(steps().textContent).not.toContain("Loading its steps");
+      const retry = must(all("button", steps()).find(b => b.textContent === "Retry steps"));
+      const previouslyRead = read.mock.calls.map(([id]) => id);
+      await act(() => { retry.click(); retry.click(); });
+      expect(steps().textContent).toContain("Loading its steps");
+      expect(read.mock.calls.slice(previouslyRead.length)).toEqual([["sub_res"]]);
+      await click(all("button").find(b => b.textContent === "Back to all agents"));
+      await click(row("Relay"));
+      await act(async () => { finish(); await pending; });
+      await vi.waitFor(() => expect(c.state.runs.sub_res?.id).toBe("sub_res"));
+      expect(the(".ag-agent-detail").getAttribute("aria-label")).toBe("Sub-agent: Relay");
+      expect(the(".ag-agent-note").textContent).toContain("Relay could not be reached");
+
+      await click(all("button").find(b => b.textContent === "Back to all agents"));
+      await click(row("Researcher"));
+      expect(steps().textContent).toContain("Read server.log");
+      expect(the(".ag-agent-reply").textContent).toContain("timeouts");
+      expect(steps().textContent).not.toContain("Retry steps");
+      expect(exactReads).toBe(2);
+      expect(stop).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    } finally { finish(); }
+  });
+
   it("goes back with the button or Escape, and puts focus on the row that was opened", async () => {
     const { c } = await setup();
     await panel(c);
