@@ -118,6 +118,33 @@ describe("with the switch on", () => {
     expect(compareExchange).toHaveBeenCalledTimes(2);
   });
 
+  it("does not restore an older site list after a confirmed Never keep choice", async () => {
+    const key = "browser.lookAgainNever";
+    await kv.set(key, { v: 1, hosts: ["original.example"] });
+    await show();
+    const get = kv.get.bind(kv);
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    let holdNext = true;
+    kv.get = async <T,>(k: string) => {
+      const value = await get<T>(k);
+      if (k === key && holdNext) {
+        holdNext = false;
+        await held;
+      }
+      return value;
+    };
+    const old = L.loadNeverList();
+    await Promise.resolve();
+    await act(async () => { await L.neverKeepSite("fixture-tab", "https://private.example/report"); });
+    expect(kv.m.get(key)).toEqual({ v: 1, hosts: ["private.example", "original.example"] });
+    let delivered: string[] = [];
+    await act(async () => { release(); delivered = await old; });
+    expect(delivered).toEqual(["private.example", "original.example"]);
+    expect(root.querySelector('[role="group"]')?.textContent).toContain("private.example");
+    expect(await L.snapshots().record({ url: "https://private.example/report", text: "Synthetic page" })).toBe(false);
+  });
+
   it("explains a failed History site preference change and permits only one deliberate retry", async () => {
     const key = "browser.lookAgainNever";
     await kv.set(key, { v: 1, hosts: ["fern.example", "private.example"] });

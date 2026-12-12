@@ -57,10 +57,20 @@ const kvNow = (): SnapshotKv => { if (!storeKv) snapshots(); return storeKv!; };
 /** The person's own never-store list (hosts, from "Never keep this site"). Read at start-up and before each page is kept. */
 export const neverHosts = signal<string[]>([]);
 
-/** Read the never-store list from storage. A list that cannot be read leaves the one in memory as it was. */
+let neverIssued = 0;
+let neverApplied = 0;
+
+/** Read the never-store list. Ignore a reply overtaken by a newer read or a confirmed local write. */
 export async function loadNeverList(): Promise<string[]> {
-  try { neverHosts.value = readNeverList(await kvNow().get<unknown>(NEVER_KV_KEY)); }
-  catch { /* keep what we have */ }
+  const kv = kvNow();
+  const revision = ++neverIssued;
+  try {
+    const raw = await kv.get<unknown>(NEVER_KV_KEY);
+    if (kv === storeKv && revision > neverApplied) {
+      neverApplied = revision;
+      neverHosts.value = readNeverList(raw);
+    }
+  } catch { /* keep what we have */ }
   return neverHosts.peek();
 }
 
@@ -75,7 +85,10 @@ function saveNeverList(fn: (hosts: string[]) => string[]): Promise<string[]> {
       const swapped = await kv.compareExchange?.(NEVER_KV_KEY, raw, value);
       if (swapped === false) continue;
       if (swapped === undefined) await kv.set(NEVER_KV_KEY, value);
-      if (kv === storeKv) neverHosts.value = hosts;
+      if (kv === storeKv) {
+        neverApplied = ++neverIssued;
+        neverHosts.value = hosts;
+      }
       return hosts;
     }
     throw new Error("The Look again site choices kept changing while saving.");
