@@ -6,6 +6,8 @@
 # If ImageMagick's `import` is available, a screenshot of the virtual screen is saved.
 #
 # Usage: crates/mini-desktop/scripts/smoke-linux.sh [output-dir]      (default: a temp dir, printed at the end)
+# In a real Wayland session or under a headless compositor, set MINI_SMOKE_DISPLAY=wayland.
+# This requires a working WAYLAND_DISPLAY and XDG_RUNTIME_DIR and does not capture a screenshot.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -13,11 +15,20 @@ repo="$(cd "$here/../../.." && pwd)"
 out="${1:-$(mktemp -d)}"
 mkdir -p "$out"
 
-command -v xvfb-run >/dev/null || { echo "xvfb-run is not installed (apt install xvfb)"; exit 2; }
+mode=${MINI_SMOKE_DISPLAY:-xvfb}
+case "$mode" in
+  xvfb)
+    command -v xvfb-run >/dev/null || { echo "xvfb-run is not installed (apt install xvfb)"; exit 2; }
+    ;;
+  wayland)
+    : "${WAYLAND_DISPLAY:?start a Wayland compositor first}" "${XDG_RUNTIME_DIR:?missing runtime directory}"
+    ;;
+  *) echo "MINI_SMOKE_DISPLAY must be xvfb or wayland" >&2; exit 2 ;;
+esac
 
 echo "== building the smoke example"
 (cd "$repo" && cargo build -p mini-desktop --example smoke)
-bin="$repo/target/debug/examples/smoke"
+bin="${CARGO_TARGET_DIR:-$repo/target}/debug/examples/smoke"
 
 profile="$out/profile"
 rm -rf "$profile"; mkdir -p "$profile"
@@ -28,16 +39,25 @@ log="$out/smoke.log"
 mkdir -p "$out/bin"
 printf '#!/bin/sh\nprintf "%%s\\n" "$1" >> "$XDG_LOG"\n' > "$out/bin/xdg-open"
 chmod +x "$out/bin/xdg-open"
-export XDG_LOG="$out/xdg-open.log"; touch "$XDG_LOG"
+export XDG_LOG="$out/xdg-open.log"; : > "$XDG_LOG"
 export PATH="$out/bin:$PATH"
 
 # Software rendering under Xvfb is more reliable without GPU compositing. (The WebKit sandbox stays on.)
-export WEBKIT_DISABLE_COMPOSITING_MODE=1
+status=0
+: > "$log"
 export MINI_SMOKE_PROFILE="$profile" MINI_SMOKE_READY="$ready" MINI_SMOKE_HOLD_MS=3000
 
-echo "== running under xvfb (log: $log)"
-xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
-  "$0" >"$1" 2>&1 &
+echo "== running under $mode (log: $log)"
+if [ "$mode" = wayland ]; then
+  # An XWayland connection must not turn a broken native Wayland run green.
+  unset DISPLAY
+  export XDG_SESSION_TYPE=wayland GDK_BACKEND=wayland
+  timeout -k 5s 90s "$bin" >"$log" 2>&1 || status=$?
+else
+  unset WAYLAND_DISPLAY WAYLAND_SOCKET
+  export XDG_SESSION_TYPE=x11 GDK_BACKEND=x11 WEBKIT_DISABLE_COMPOSITING_MODE=1
+  xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
+  timeout -k 5s 90s "$0" >"$1" 2>&1 &
   pid=$!
   # wait for the child page to be on screen (or the app to end)
   for _ in $(seq 1 120); do
@@ -50,14 +70,15 @@ xvfb-run -a -s "-screen 0 1280x860x24" bash -c '
     if command -v import >/dev/null; then import -window root "$3" && echo "screenshot: $3"; else echo "ImageMagick (import) not found: no screenshot"; fi
   fi
   wait $pid
-  echo "exit status: $?"
-' "$bin" "$log" "$ready" "$out/screenshot.png" || true
+' "$bin" "$log" "$ready" "$out/screenshot.png" || status=$?
+fi
 
 echo "== output"
 cat "$log"
 echo "== window state saved: $([ -f "$profile/window.json" ] && tr -d '\n ' < "$profile/window.json" || echo none)"
 echo "== shell IPC: links handed to xdg-open: $([ -f "$XDG_LOG" ] && tr '\n' ' ' < "$XDG_LOG" || echo none)"
 ok=1
+if [ "$status" -ne 0 ]; then echo "smoke process exited with status $status"; ok=0; fi
 grep -q "SMOKE RESULT OK" "$log" || ok=0
 # cookie export and import against the real WebKitGTK store: set in the page, export, clear, import, seen again
 grep -q "SMOKE cookies: page sees the imported cookie again -> ok" "$log" || { echo "cookie round trip check missing"; ok=0; }
