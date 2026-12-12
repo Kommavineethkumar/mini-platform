@@ -85,6 +85,18 @@ describe("the board's keys", () => {
     expect(called()).toEqual([]);
   });
 
+  it("releases Space pan when focus leaves before the keyup can reach Canvas", () => {
+    expect(press({ key: " " })).toBe(true);
+    expect(host.spaceDown.current).toBe(true);
+    window.dispatchEvent(new Event("blur"));
+    expect(host.spaceDown.current).toBe(false);
+    expect(called()).toEqual([]);
+    expect(press({ key: " " })).toBe(true);
+    expect(host.spaceDown.current).toBe(true);
+    press({ key: " " }, canvas, "keyup");
+    expect(host.spaceDown.current).toBe(false);
+  });
+
   it("Escape cancels a gesture in flight", () => {
     host.mode.current = DRAGGING;
     press({ key: "Escape" });
