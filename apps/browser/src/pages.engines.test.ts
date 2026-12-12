@@ -940,3 +940,27 @@ describe("mute status across views", () => {
     expect(P.tabMuteStatus.value.b).toBeUndefined();
   });
 });
+
+it.each(["still current", "newer navigation"] as const)("only shows a rejected Retry for its own load (%s)", async kind => {
+  const original = "https://fixture.example/first";
+  const next = "https://fixture.example/next";
+  useEngines(chr.id);
+  await open("a", original);
+  await P.ensurePage(tab("a"));
+  const id = P.pages.value.a?.wvId;
+  if (!id || !evHandler) throw new Error("Expected a fixture webview");
+  evHandler({ id, event: "loadError", error: "net::ERR_CONNECTION_REFUSED" });
+
+  let reject = (_reason: Error): void => { throw new Error("Expected a pending retry"); };
+  wv.navigate.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+  const retry = P.retryPage("a");
+  await vi.waitFor(() => expect(wv.navigate).toHaveBeenCalledWith(id, original));
+  if (kind === "newer navigation") {
+    await P.navigate("a", next);
+    expect(tab("a").url).toBe(next);
+  }
+  reject(new Error("The original retry failed"));
+  await retry;
+  if (kind === "still current") expect(P.pages.value.a?.failed).toBe("The original retry failed");
+  else expect(P.pages.value.a).toMatchObject({ wvId: id, failed: undefined, loading: true });
+});

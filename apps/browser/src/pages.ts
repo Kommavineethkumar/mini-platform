@@ -1129,9 +1129,8 @@ export function retryPage(tabId: string) {
   const hadWv = !!pages.value[tabId]?.wvId;
   setPage(tabId, { failed: undefined, failedEngine: undefined });
   if (hadWv) {
-    return navigate(tabId, t.url, { record: false }).catch((e) => {
-      setPage(tabId, { loading: false, failed: (e as Error)?.message || "The page could not load." });
-    });
+    // navigate reports failures only for the webview and load it started. Do not publish its error again after a newer load.
+    return navigate(tabId, t.url, { record: false }).catch(() => {});
   }
   if (iframeSrc.value[tabId]) {
     const { [tabId]: _old, ...rest } = iframeSrc.value;
