@@ -68,10 +68,11 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const [when, setWhen] = useState(options[2]?.value ?? "now");
   const [custom, setCustom] = useState("");
   const [busy, wrap] = useBusy();
-  const activeReview = useMemo(() => ({ open: true }), [org, member.userId]);
+  const review = useMemo(() => new AbortController(), [s.account, s.me.user.id, s.role, org, member.userId]);
   const confirming = useRef(false);
-  useLayoutEffect(() => () => { activeReview.open = false; }, [activeReview]);
-  const close = () => { activeReview.open = false; onClose(); };
+  useLayoutEffect(() => () => review.abort(), [review]);
+  const close = () => { review.abort(); onClose(); };
+  const current = () => !review.signal.aborted && api.getAccount() === s.account && can(s.role, "members.manage");
   // "What moves" (PTL-27): counted from reads the portal already answers; a source that fails says so on its card.
   const sources = useResource(async () => {
     const [people, devices, listings] = await Promise.all([
@@ -90,13 +91,13 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
   const cards = sources.data ? offboardPreview(member, sources.data, { toName, when: sooner ? "as soon as you confirm" : `at ${fmtTime(at)}`, nameOf: s.nameOf }) : [];
 
   const submit = async () => {
-    if (bad || !activeReview.open || confirming.current) return;
+    if (bad || !current() || confirming.current) return;
     confirming.current = true;
     try {
-      if (!(await confirmDialog({ title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !activeReview.open) return;
+      if (!(await confirmDialog({ signal: review.signal, title: `Offboard ${member.name}?`, body: sooner ? `${member.name} loses access now, and their work moves to ${toName}.` : `${member.name} keeps access until ${fmtTime(at)}. Then their access ends and their work moves to ${toName}.`, confirmLabel: sooner ? "Offboard now" : "Schedule offboarding" })) || !current()) return;
       const note = offboardDoneNote(member.name || member.email, sooner, fmtTime(at));
-      const ok = await wrap(() => run({ done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
-      if (ok && activeReview.open) close();
+      const ok = await wrap(() => run({ signal: review.signal, done: sooner ? `${member.name} offboarded` : `Offboarding scheduled for ${fmtTime(at)}` }, () => api.offboardMember(org, member.userId, { transferTo: to, at: sooner ? undefined : at }), () => onDone(note)));
+      if (ok && current()) close();
     } finally { confirming.current = false; }
   };
 

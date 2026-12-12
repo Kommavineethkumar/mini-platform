@@ -242,10 +242,16 @@ export function useBoardHistory(host: BoardHistoryHost): BoardHistory {
     if (!room || h.readOnly) return;
     const target = readTimeline(room.entries()).docAt(id);
     if (!target) { h.toast("That moment is no longer in the history."); return; }
-    // The board as it is now goes into the history first, so a restore never loses what it replaces.
+    // The board as it is now goes into history first. Don't restore over edits that arrive while saving that moment.
+    const before = h.doc();
     try { await record(room, "before-restore"); }
     catch (e) { h.toast(`Nothing was restored: the board as it is now could not be kept first (${explain(e)}).`); return; }
-    const ops = restoreOps(h.doc(), target);
+    const now = h.doc();
+    if (restoreOps(before, now).length) {
+      h.toast("Nothing was restored: the board changed while saving its current state. Review it before restoring again.");
+      return;
+    }
+    const ops = restoreOps(now, target);
     if (!ops.length) { setOpen(false); return; }
     if (!h.commit(ops, true)) { h.toast("The board could not be restored."); return; }
     h.setSelection([]);

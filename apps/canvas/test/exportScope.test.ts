@@ -95,6 +95,24 @@ describe("the part of the board a picture shows", () => {
     expect(exportScene(board(), { kind: "selection", ids: [id(9)] }, text)).toBeNull();
     expect(exportScene(board(), { kind: "frame", id: id(9) }, text)).toBeNull();
   });
+  it("keeps a branch folded by a teammate out of an existing selection export", () => {
+    const root = id(1), child = id(2), line = id(3), other = id(4);
+    const doc: Doc = new Map<ShapeId, Shape>([
+      [root, shape({ mind: {} })],
+      [child, shape({ mind: {}, x: 300, parent: { id: "root", pos: "b" } })],
+      [line, { kind: "connector", parent: { id: "root", pos: "c" },
+        from: { shape: root, side: "right" }, to: { shape: child, side: "left" },
+        route: "straight", fromHead: "none", toHead: "none", stroke: "neutral" }],
+      [other, shape({ x: 0, y: 100, parent: { id: "root", pos: "d" } })],
+    ]);
+    const selection = { kind: "selection" as const, ids: [child, other] };
+    expect(exportScene(doc, selection, text, 0)?.layout.tree.order).toEqual([child, other]);
+    const folded = new Map(doc);
+    folded.set(root, shape({ mind: { folded: true } }));
+    expect(exportScene(folded, selection, text, 0)?.layout.tree.order).toEqual([other]);
+    expect(exportScene(folded, { kind: "selection", ids: [child] }, text)).toBeNull();
+  });
+
   it("never changes the document it reads", () => {
     const doc = board(), before = JSON.stringify([...doc]);
     exportScene(doc, { kind: "selection", ids: [id(5), id(3)] }, text);

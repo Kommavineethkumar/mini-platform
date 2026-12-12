@@ -19,8 +19,9 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const [id, setId] = useState<string>("");
   const [data, setData] = useState<PortfolioData | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const reviewing = useRef(false);
+  const reviewing = useMemo(() => new Set<string>(), [api]);
+  const [, updateReviewStatus] = useState(0);
+  const busy = reviewing.has(id);
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const readGeneration = useRef(0);
   const current = useRef({ api, id });
@@ -66,15 +67,15 @@ export function Portfolio({ ctx }: { ctx: Ctx }) {
   const markReviewed = async () => {
     const version = data?.reviewVersion;
     const stillHere = () => current.current.api === api && current.current.id === id;
-    if (!id || reviewing.current || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
-    reviewing.current = true;
-    setBusy(true);
+    if (!id || reviewing.has(id) || needsRefresh || !stillHere() || data?.portfolio.id !== id || !version) return;
+    reviewing.add(id);
+    updateReviewStatus(n => n + 1);
     try {
       await api.review(id, version);
       if (stillHere()) { setNeedsRefresh(true); await load(id); }
     } catch (e) {
       if (stillHere()) { ++readGeneration.current; setNeedsRefresh(true); setError(explain(e)); }
-    } finally { reviewing.current = false; setBusy(false); }
+    } finally { reviewing.delete(id); updateReviewStatus(n => n + 1); }
   };
 
   if (listing && !listing.length && !error) {

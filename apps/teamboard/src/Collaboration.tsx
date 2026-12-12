@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { mini, type CollabRoom } from "@mini/sdk";
 import { notificationWords, type OrgNotification } from "@mini/types";
 import { CollabAvatarStack, CollabStatusPill, useCollabRoom } from "@mini/kit";
@@ -163,20 +163,25 @@ export function BoardMentions({
   const [items, setItems] = useState<OrgNotification[]>([]);
   const [error, setError] = useState("");
   const [open, setOpen] = useState(false);
-  const refresh = () =>
-    mini.portal
-      .request<{ notifications: typeof items }>(
-        account,
-        "GET",
-        `orgs/${encodeURIComponent(org)}/notifications`,
-      )
-      .then((r) => setItems(r.notifications))
-      .catch((e) => setError(String(e)));
+  const scope = useMemo(() => ({ live: false, read: 0 }), [account, org, open]);
+  const refresh = async () => {
+    if (!scope.live) return;
+    const read = ++scope.read;
+    const current = () => scope.live && read === scope.read;
+    try {
+      const r = await mini.portal.request<{ notifications: typeof items }>(
+        account, "GET", `orgs/${encodeURIComponent(org)}/notifications`,
+      );
+      if (current()) { setItems(r.notifications); setError(""); }
+    } catch (e) { if (current()) setError(String(e)); }
+  };
   useEffect(() => {
     if (!open) return;
+    scope.live = true;
     void refresh();
-    return onTaskChanges(() => void refresh(), { account, org });
-  }, [open, account, org]);
+    const off = onTaskChanges(() => void refresh(), { account, org });
+    return () => { scope.live = false; off(); };
+  }, [scope]);
   return (
     <details class="collab-disclosure" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Mentions inbox</summary>

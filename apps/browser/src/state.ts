@@ -433,8 +433,13 @@ export function restoreHistory(back: HistoryEntry[]): Promise<void> {
 
 // ---------------------------------------------------------------- bookmarks
 
-export async function loadBookmarks() {
-  bookmarks.value = readBookmarks(await mini.kv.get<unknown>(KV.bookmarks));
+export function loadBookmarks() {
+  const workspace = mini.context?.workspace;
+  return enqueue(async () => {
+    if (mini.context?.workspace !== workspace) return;
+    const raw = await mini.kv.get<unknown>(KV.bookmarks, workspace);
+    if (mini.context?.workspace === workspace) bookmarks.value = readBookmarks(raw);
+  });
 }
 
 export function mutateBookmarks(fn: (s: BookmarksState) => BookmarksState) {
@@ -468,6 +473,11 @@ export async function boot(opts: { wipePrivate: boolean }) {
   if (!settingsWired) {
     settingsWired = true;
     mini.on("settings", (s: Record<string, unknown>) => { settings.value = readSettings(s); });
+    mini.on("storage.changed", (event) => {
+      if (event.appId === mini.app?.id && event.workspace === mini.context?.workspace && event.key === KV.bookmarks) {
+        void loadBookmarks().catch(() => {});
+      }
+    });
   }
   if (opts.wipePrivate) {
     // A fresh Browser session never restores private tabs (their webview data is gone).

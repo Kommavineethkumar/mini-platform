@@ -143,3 +143,44 @@ it("previews the latest goal and selected work orders before repaint", async () 
     root.remove();
   }
 });
+
+it("allows reviewing a different portfolio while the first portfolio confirmation is pending", async () => {
+  const data = (id: string): PortfolioData => ({ portfolio: { id, name: id, leadUserId: "lead" },
+    view: "lead", items: [], projects: [], dependencies: [], reviewVersion: `visible-${id}` });
+  let finish!: () => void;
+  const pending = new Promise(resolve => { finish = () => resolve({ review: { id: "first-review" } }); });
+  fx.request.mockReset().mockImplementation(async (_account, method, path) => {
+    if (path === "orgs/org/portfolios") return { portfolios: [
+      { id: "first", name: "First portfolio", role: "lead" }, { id: "second", name: "Second portfolio", role: "lead" },
+    ] };
+    if (method === "POST") return path.includes("/first/") ? pending : { review: { id: "second-review" } };
+    return data(path.split("/")[1]);
+  });
+  const root = document.body.appendChild(document.createElement("div"));
+  const button = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Mark reviewed");
+  const select = async (id: string) => {
+    const picker = root.querySelector<HTMLSelectElement>('select[aria-label="Portfolio"]')!;
+    await act(() => { picker.value = id; picker.dispatchEvent(new Event("change", { bubbles: true })); });
+  };
+  try {
+    await act(() => render(<Portfolio ctx={{ account: "fixture", org: "fixture/org", workspace: "fixture/ws" }} />, root));
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(() => button()?.click());
+    expect(button()?.disabled).toBe(true);
+    await select("second");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+    await act(() => button()?.click());
+    expect(fx.request.mock.calls.filter(call => call[1] === "POST")).toEqual([
+      ["fixture", "POST", "portfolios/first/reviews", { reviewVersion: "visible-first" }],
+      ["fixture", "POST", "portfolios/second/reviews", { reviewVersion: "visible-second" }],
+    ]);
+    await select("first");
+    await vi.waitFor(() => expect(button()?.disabled).toBe(true));
+    await act(async () => { finish(); await pending; });
+    await vi.waitFor(() => expect(button()?.disabled).toBe(false));
+  } finally {
+    finish();
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

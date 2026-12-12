@@ -60,18 +60,20 @@ export function landedEdit(before: string, after: string): { at: number; inserte
   return { at: p, inserted, replaced: before.slice(p, before.length - q) };
 }
 
+/** A repeated passage is ambiguous even if one copy still starts at the old offset. */
+function uniqueLandingAt(draft: string, inserted: string): number {
+  if (!inserted) return -1;
+  const at = draft.indexOf(inserted);
+  return at < 0 || draft.indexOf(inserted, at + 1) >= 0 ? -1 : at;
+}
+
 /**
  * `draft` with the landing taken back out (what it replaced put back), or null when it is no longer there as it landed: at
- * its place, or else anywhere exactly once (an edit before it moved it). Twice or more, Notes cannot tell which, so null.
+ * its place or anywhere it moved, but only once. Twice or more, Notes cannot tell which, so null.
  */
 export function undoLanding(draft: string, l: Pick<Landing, "at" | "inserted" | "replaced">): string | null {
-  if (!l.inserted) return null;
-  let at = draft.slice(l.at, l.at + l.inserted.length) === l.inserted ? l.at : -1;
-  if (at < 0) {
-    const first = draft.indexOf(l.inserted);
-    if (first < 0 || draft.indexOf(l.inserted, first + 1) >= 0) return null;
-    at = first;
-  }
+  const at = uniqueLandingAt(draft, l.inserted);
+  if (at < 0) return null;
   return draft.slice(0, at) + l.replaced + draft.slice(at + l.inserted.length);
 }
 
@@ -226,16 +228,11 @@ export function createSources(onChanged: (token: string) => void, cap = SOURCES_
 
 /**
  * `draft` with what landed swapped for `text`, and where it now sits; null when what landed is no longer there as it
- * landed (at its place, or else anywhere exactly once), as for Undo.
+ * landed exactly once, as for Undo.
  */
 export function swapLanding(draft: string, l: Pick<Landing, "at" | "inserted">, text: string): { draft: string; at: number } | null {
-  if (!l.inserted) return null;
-  let at = draft.slice(l.at, l.at + l.inserted.length) === l.inserted ? l.at : -1;
-  if (at < 0) {
-    const first = draft.indexOf(l.inserted);
-    if (first < 0 || draft.indexOf(l.inserted, first + 1) >= 0) return null;
-    at = first;
-  }
+  const at = uniqueLandingAt(draft, l.inserted);
+  if (at < 0) return null;
   return { draft: draft.slice(0, at) + text + draft.slice(at + l.inserted.length), at };
 }
 

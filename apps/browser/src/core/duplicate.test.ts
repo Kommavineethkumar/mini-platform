@@ -114,6 +114,35 @@ describe("a duplicate for Passing paper", () => {
     expect(deps.close).toHaveBeenCalledTimes(1);
   });
 
+  it("does not try to close the same copy twice while the first close is pending", async () => {
+    let finish!: () => void;
+    let signalClose!: () => void;
+    const closing = new Promise<void>((resolve) => { finish = resolve; });
+    const started = new Promise<void>((resolve) => { signalClose = resolve; });
+    const close = vi.fn(async () => { signalClose(); await closing; });
+    const { dup } = setup({ close });
+    const a = await dup.duplicate({ params: null });
+    const req = { params: a?.params ?? null };
+    const first = dup.discard(req);
+    await started;
+    const second = dup.discard(req);
+    await Promise.resolve();
+    finish();
+    expect(await first).toEqual({ deleted: true });
+    expect(await second).toMatchObject({ deleted: false });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an explicit retry after the close was refused", async () => {
+    const close = vi.fn(async () => {}).mockRejectedValueOnce(new Error("close refused"));
+    const { dup } = setup({ close });
+    const a = await dup.duplicate({ params: null });
+    const req = { params: a?.params ?? null };
+    await expect(dup.discard(req)).rejects.toThrow("close refused");
+    expect(await dup.discard(req)).toEqual({ deleted: true });
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
   it("says so when the copy was already closed by hand", async () => {
     const { dup, open, deps } = setup();
     const a = await dup.duplicate({ params: null });
