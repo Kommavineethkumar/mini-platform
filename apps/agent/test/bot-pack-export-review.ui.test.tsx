@@ -18,10 +18,14 @@ it("withholds an in-flight pack if working memory was excluded before it finishe
   const c = {} as Controller;
   let finish!: (value: BotPackV2) => void;
   const make = vi.mocked(exportBots).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(pack);
-  const button = () => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Export pack")!;
-  const state = () => [...root.querySelectorAll("input")].find((b) => b.closest("label")?.textContent?.includes("Include working memory"))!;
+  const button = () => {
+    const exportButton = [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Export pack");
+    if (!exportButton) throw new Error("Missing Export pack button");
+    return exportButton;
+  };
   const check = (value: boolean) => act(() => {
-    const input = state();
+    const input = [...root.querySelectorAll("input")].find((b) => b.closest("label")?.textContent?.includes("Include working memory"));
+    if (!input) throw new Error("Missing Include working memory checkbox");
     input.checked = value;
     input.dispatchEvent(new Event("change", { bubbles: true }));
   });

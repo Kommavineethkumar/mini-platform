@@ -15,7 +15,11 @@ it("does not carry a delete review across profiles with matching archived chat I
     const conv = { id, title: id } as Conversation;
     render(<PastChats c={c as unknown as Controller} s={s} conv={conv} />, root);
   });
-  const deleteRow = (title: string) => root.querySelector<HTMLButtonElement>(`[aria-label="Delete ${title}"]`)!;
+  const deleteRow = (title: string) => {
+    const button = root.querySelector<HTMLButtonElement>(`[aria-label="Delete ${title}"]`);
+    if (!button) throw new Error(`Missing delete button for ${title}`);
+    return button;
+  };
   const confirm = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Delete chat");
   try {
     await show("first");
@@ -25,7 +29,9 @@ it("does not carry a delete review across profiles with matching archived chat I
     expect(confirm()).toBeUndefined();
     expect(c.deleteBotPastChat).not.toHaveBeenCalled();
     await act(() => { deleteRow("Second conversation").click(); });
-    await act(async () => { confirm()!.click(); });
+    const confirmation = confirm();
+    if (!confirmation) throw new Error("Missing delete confirmation for the second conversation");
+    await act(async () => { confirmation.click(); });
     expect(c.deleteBotPastChat).toHaveBeenCalledExactlyOnceWith("second", "archived");
   } finally {
     render(null, root);
