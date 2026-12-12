@@ -676,7 +676,10 @@ export function App() {
         if (!sameWorkspace()) throw new Error("The workspace changed. Reopen Rename in the workspace you want.");
         const renamed = await api.rename(nameDialog.target, name);
         setNameDialog(null);
-        const confirmedElsewhere = () => { if (sameWorkspace()) mini.ui.toast(`Renamed to ${renamed.path}`); };
+        const renameNotice = renamed.trackingIncomplete
+          ? `Renamed to ${renamed.path}. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.`
+          : `Renamed to ${renamed.path}`;
+        const confirmedElsewhere = () => { if (sameWorkspace()) mini.ui.toast(renameNotice); };
         if (folderRequest.current !== originalFolder || !samePreview()) { confirmedElsewhere(); return; }
         const inside = (p: string) => p === renamed.from || p.startsWith(`${renamed.from}/`);
         const moved = (p: string) => renamed.path + p.slice(renamed.from.length);
@@ -691,6 +694,7 @@ export function App() {
           else void openFile(moved(selection), true);
         }
         void loadBookmarks(true);
+        if (renamed.trackingIncomplete) confirmedElsewhere();
       }
     } catch (e) { setNameError(explain(e)); }
     finally { submittingName.current = false; setNamePending(false); }

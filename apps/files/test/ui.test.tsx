@@ -15,7 +15,7 @@ const apiMocks = vi.hoisted(() => ({
   createCheckpoint: vi.fn(async () => ({})),
   write: vi.fn(async (_path: string, content: string, _expectedRevision: string): Promise<{ path: string; bytes: number; revision?: string }> => ({ path: "README.md", bytes: content.length, revision: contentHash(content) })),
   create: vi.fn(async (path: string) => ({ path, bytes: 0 })),
-  rename: vi.fn(async (path: string, name: string) => ({ path: name, from: path })),
+  rename: vi.fn(async (path: string, name: string): Promise<{ path: string; from: string; trackingIncomplete?: true }> => ({ path: name, from: path })),
 }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error).message) }));
 const sdkMocks = vi.hoisted(() => ({ currentWorkspace: "fixture-one", contextChanged: undefined as (() => void) | undefined, command: undefined as ((e: { name: string; args?: unknown }) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async () => ({ ok: true, handler: "dev.mini.reader" } as { ok: boolean; handler: string | null; status?: string })), toast: vi.fn() }));
@@ -571,6 +571,19 @@ describe("Checkpoints rewind", () => {
       finish({ bookmarks: [] });
       sdkMocks.currentWorkspace = "fixture-one";
     }
+  });
+
+  it("follows a confirmed rename even if its saved history could not be updated", async () => {
+    apiMocks.rename.mockResolvedValueOnce({ path: "renamed.md", from: "README.md", trackingIncomplete: true });
+    sdkMocks.toast.mockClear();
+    await mount();
+    await click(host.querySelector('[aria-label="Rename file"]'));
+    const field = host.querySelector<HTMLInputElement>('input[aria-label="Name"]');
+    if (!field) throw new Error("missing filename field");
+    await type(field, "renamed.md");
+    await click(byText("Rename"));
+    await vi.waitFor(() => expect(host.querySelector(".preview-path")?.textContent).toBe("renamed.md"));
+    expect(sdkMocks.toast).toHaveBeenCalledWith("Renamed to renamed.md. Some saved bookmarks, Recent entries, or checkpoints may still use the old name.");
   });
 
   it("renames the selected file and surfaces a conflict from the worker", async () => {

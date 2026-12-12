@@ -362,6 +362,19 @@ describe("Files actions", () => {
       expect(files.has("guides/b.md")).toBe(true);
       expect((await worker["files.bookmark.list.v1"](undefined, ctx)).bookmarks).toEqual(["guides"]);
     });
+    it.each(["get", "set"] as const)("returns the confirmed rename when refreshing Recent cannot %s", async op => {
+      const { ctx, store, files, tried } = withUnavailableRecent({ "a.txt": "Keep these bytes" }, op);
+      store.set(RECENT_KEY, [{ path: "a.txt", size: 16, mtime: 100 }]);
+      const result = worker["files.rename.v1"]({ path: "a.txt", name: "b.txt" }, ctx);
+      try {
+        await expect(result).resolves.toEqual({ path: "b.txt", from: "a.txt", trackingIncomplete: true });
+      } finally {
+        expect(files.has("a.txt")).toBe(false);
+        expect(files.get("b.txt")?.content).toBe("Keep these bytes");
+        expect(tried).toHaveBeenCalledExactlyOnceWith(op);
+      }
+    });
+
     it("moves checkpoints and Recent with a renamed file or folder, so a restore lands on the current name", async () => {
       const { ctx, files } = fakeCtx({ "docs/a.md": "one", "docs/sub/b.md": "two", "top.md": "t" });
       const a = await worker["files.checkpoint.create.v1"]({ path: "docs/a.md" }, ctx);
