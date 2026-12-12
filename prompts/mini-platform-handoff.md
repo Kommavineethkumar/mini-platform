@@ -17054,3 +17054,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie It ran and Let it run again to the firing actually shown, not the reusable trigger key. Recheck that evidence during each atomic update; a replacement firing needs fresh review and keeps its duplicate protection.
 
 **Verification:** Two rendered control cases reproduced stale decisions on the replacement. Eighty-two focused tests and full Agent TypeScript passed; no real bot ran.
+
+## Prompt 1984: Browser download cards stay while hovered or focused
+
+**Status:** Verified on main (01d52d260). Not deployed.
+
+**Prompt:** Keep the download strip visible until both pointer hover and keyboard focus have left; do not auto-file a card while its controls are still in use.
+
+**Verification:** 01d52d260; reproduced both release orders, then passed 30 focused rendered tests and full Browser TypeScript. No actual download or native Mini test.
