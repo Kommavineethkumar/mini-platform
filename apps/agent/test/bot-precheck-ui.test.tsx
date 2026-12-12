@@ -160,6 +160,35 @@ describe("check first, in Bot Studio", () => {
     expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f fresh.fixture" } });
   });
 
+  it("never saves or runs unfinished composition and uses the committed text before repaint", async () => {
+    const { data, id, procs } = await setup();
+    await click("Add a check");
+    await type("test -f old.fixture");
+    const input = row()?.querySelector<HTMLInputElement>('[aria-label="Check command: Hourly"]')!;
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "test -f partial.fixture";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      button("Run check now")?.click();
+      button("Save check")?.click();
+    });
+    await settle();
+    expect(procs).toHaveLength(0);
+    expect(data.has(botPrecheckKey(id))).toBe(false);
+    await act(() => {
+      input.value = "test -f finish.fixture";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await act(() => {
+      input.value = "test -f latest.fixture";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+      button("Run check now")?.click();
+    });
+    await vi.waitFor(() => expect(procs).toHaveLength(1));
+    expect(procs[0]?.args).toEqual(["-c", "test -f latest.fixture"]);
+    expect(data.has(botPrecheckKey(id))).toBe(false);
+  });
+
   it("a rapid double click runs the reviewed check just once", async () => {
     const { host, procs } = await setup();
     await click("Add a check");
