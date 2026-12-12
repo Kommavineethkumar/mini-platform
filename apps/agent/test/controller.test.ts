@@ -3034,6 +3034,31 @@ describe("Sending before the model list arrives", () => {
     } finally { resume(); await pending; await c.session.idle(); await c.dispose(); }
   });
 
+  it.each([false,true])("forgets the restored model only after the person empties the entire composer (attachment=%s)", async (withAttachment) => {
+    const { c,mini,data,requests } = fresh();
+    try {
+      mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+      const attachments = withAttachment ? [{ kind:"file",label:"Original note",text:"Private words" }] : [];
+      data.set(UNSENT_KEY,[{ id:"kept-original", kind:"failed", at:1, text:"Original recovered message", attachments,
+        reviewedModelRoute:"fixture-a::first" }]);
+      await c.load({ openLast:false });
+      await c.restoreRecovered("kept-original");
+      expect(c.state.recoveredDraftModel?.original).toBe("fixture-a::first");
+      c.saveDraft(undefined,"");
+      if (withAttachment) {
+        expect(c.state.recoveredDraftModel?.original).toBe("fixture-a::first");
+        c.detach(0);
+      }
+      expect(c.state.recoveredDraftModel).toBeUndefined();
+      await c.flushDrafts();
+      expect(JSON.stringify(data.get(UNSENT_KEY) ?? [])).not.toContain("kept-original");
+      c.saveDraft(undefined,"Unrelated new draft");
+      expect(await c.send("Unrelated new draft",{ fromDraft:true })).toBe(true);
+      await c.session.idle();
+      expect(requests.map(r => r.provider)).toEqual(["fixture-b"]);
+    } finally { await c.session.idle(); await c.dispose(); }
+  });
+
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");

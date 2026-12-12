@@ -1261,7 +1261,9 @@ export class Controller {
   }
 
   detach(i: number) {
+    if (!this.state.attachments[i]) return;
     this.set({ attachments: this.state.attachments.filter((_, j) => j !== i) });
+    this.retireEmptyRecoveredDraft(this.openId());
   }
 
   /**
@@ -2323,7 +2325,9 @@ export class Controller {
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
   saveDraft(convId: string | undefined, text: string) {
-    this.writeDraft(this.draftKey(convId), text);
+    const chat = this.draftKey(convId);
+    this.writeDraft(chat, text);
+    if (!text.trim()) this.retireEmptyRecoveredDraft(chat);
   }
 
   /** `saveDraft` for exactly that chat (`undefined`: the new-chat slot), whatever composer is on screen. */
@@ -2500,10 +2504,24 @@ export class Controller {
     return open ? this.chatRecs.get(open) : this.slotRec;
   }
 
+  /** A user-cleared draft cannot carry its model choice into the next message. */
+  private retireEmptyRecoveredDraft(chat: string | undefined) {
+    const rec = chat ? this.chatRecs.get(chat) : this.slotRec;
+    const review = rec && this.reviewedDrafts.get(rec);
+    if (!rec || !review || this.chipsFor(chat).length || this.imageLoss.get(rec)) return;
+    if ((chat ? review.text : this.newChatDraft)?.trim()) return;
+    if (chat) this.chatRecs.delete(chat);
+    else this.slotRec = undefined;
+    this.dropRec(rec);
+    this.set({});
+    void this.unsent.schedule(0);
+  }
+
   /** The person read the notice about images an unsent draft lost: it goes, here and from the saved copy. */
   dismissImageLoss() {
     const rec = this.shownRec();
     if (!rec || !this.imageLoss.delete(rec)) return;
+    this.retireEmptyRecoveredDraft(this.openId());
     this.set({});
     void this.unsent.schedule(0);
   }
