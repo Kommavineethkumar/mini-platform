@@ -210,6 +210,30 @@ describe("downloading", () => {
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.svg"]);
   });
 
+  it("requires a fresh Selection choice if different Canvas shapes are selected", async () => {
+    const w = world();
+    const doc = board();
+    const say = vi.fn();
+    const into = document.createElement("div");
+    host = into;
+    document.body.append(into);
+    const show = (selection: ShapeId[]) => act(() => {
+      render(<ExportMenu doc={() => doc} selection={selection} palette={() => palette} say={say} />, into);
+    });
+    show([id(3)]);
+    await click(button());
+    const stale = item("Download SVG");
+    show([id(4)]);
+    await click(stale);
+    expect(w.downloads).toEqual([]);
+    expect(item("Selection").getAttribute("aria-current")).toBeNull();
+    expect(item("Download SVG").disabled).toBe(true);
+    await click(item("Selection"));
+    await click(item("Download SVG"));
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+    expect(await w.file()).toContain('viewBox="884 684 132 82"');
+  });
+
   it("does not substitute a teammate's new frame for the Canvas frame reviewed", async () => {
     const w = world();
     const doc = new Map(board());

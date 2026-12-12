@@ -23,6 +23,12 @@ export interface ExportMenuProps {
 }
 
 type ScopeKind = ExportScope["kind"];
+interface ReviewedScope { kind: ScopeKind; frame: ShapeId | null; ids: readonly ShapeId[] }
+const sameSelection = (a: readonly ShapeId[], b: readonly ShapeId[]): boolean => {
+  if (!a.length || a.length !== b.length) return false;
+  const ids = new Set(b);
+  return a.every(id => ids.has(id));
+};
 
 /** The frame an export of "one frame" means: the selected frame, else the frame that holds the first selected shape. */
 export function frameInFocus(doc: Doc, selection: readonly ShapeId[]): ShapeId | null {
@@ -43,10 +49,10 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const [at, setAt] = useState<{ x: number; y: number; id: symbol } | null>(null);
   const openReview = useRef<symbol>();
   useLayoutEffect(() => () => { openReview.current = undefined; }, []);
-  const [picked, showPicked] = useState<{ kind: ScopeKind; frame: ShapeId | null }>({ kind: "board", frame: null });
+  const [picked, showPicked] = useState<ReviewedScope>({ kind: "board", frame: null, ids: [] });
   const latestPick = useRef(picked);
-  const setPicked = (kind: ScopeKind, frame: ShapeId | null = null) => {
-    const next = { kind, frame };
+  const setPicked = (kind: ScopeKind, frame: ShapeId | null = null, ids: readonly ShapeId[] = []) => {
+    const next = { kind, frame, ids };
     latestPick.current = next;
     showPicked(next);
   };
@@ -59,7 +65,8 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const can: Record<ScopeKind, boolean> = { selection: selected.length > 0, frame: frame !== null, board: (now?.size ?? 0) > 0 };
   const kind = picked.kind;
   const frameReviewed = kind === "frame" && frame !== null && frame === picked.frame;
-  const canExport = kind === "frame" ? frameReviewed : can[kind];
+  const selectionReviewed = kind === "selection" && sameSelection(selected, picked.ids);
+  const canExport = kind === "frame" ? frameReviewed : kind === "selection" ? selectionReviewed : can.board;
 
   const close = (id: symbol | undefined): boolean => {
     if (!id || openReview.current !== id) return false;
@@ -71,7 +78,8 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
     if (close(openReview.current)) return;
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const opened = doc();
-    setPicked(selection.some(id => opened.has(id)) ? "selection" : "board");
+    const ids = selection.filter(id => opened.has(id));
+    setPicked(ids.length ? "selection" : "board", null, ids);
     const id = Symbol();
     openReview.current = id;
     setAt({ x: r.left, y: r.bottom + 4, id });
@@ -80,7 +88,7 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
   const scopeNow = (d: Doc): ExportScope | null => {
     const ids = selection.filter(id => d.has(id));
     const choice = latestPick.current;
-    if (choice.kind === "selection") return ids.length ? { kind: "selection", ids } : null;
+    if (choice.kind === "selection") return sameSelection(ids, choice.ids) ? { kind: "selection", ids } : null;
     if (choice.kind === "frame") {
       const id = frameInFocus(d, ids);
       return id && id === choice.frame ? { kind: "frame", id } : null;
@@ -112,7 +120,7 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
       <IconButton icon="download" label="Export" title="Export as PNG or SVG" expanded={at !== null} haspopup="menu" onClick={open} />
       {at && (
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
-          <MenuItem check={kind === "selection"} selected={kind === "selection"} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection"); }}
+          <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}
             sub={can.selection ? `${selected.length} ${selected.length === 1 ? "shape" : "shapes"}` : "Nothing selected"}>Selection</MenuItem>
           <MenuItem check={frameReviewed} selected={frameReviewed} disabled={!can.frame} onClick={() => { if (openReview.current === at.id) setPicked("frame", frame); }}
             sub={can.frame ? frameName : "Select a frame, or a shape in one"}>Frame</MenuItem>
