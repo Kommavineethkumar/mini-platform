@@ -247,6 +247,21 @@ describe("pointer, keyboard, IME and paste", () => {
     expect(moves[moves.length - 1].x).toBe(19);
   });
 
+  it("sends AltGr characters as text instead of treating them as tab shortcuts or paste", async () => {
+    const key = (type: string, key: string, code: string, altGraph: boolean) => {
+      const event = new KeyboardEvent(type, { key, code, altKey: altGraph, ctrlKey: altGraph, bubbles: true, cancelable: true });
+      vi.spyOn(event, "getModifierState").mockImplementation(name => name === "AltGraph" && altGraph);
+      ta.dispatchEvent(event);
+      return event;
+    };
+    expect(key("keydown", "[", "Digit8", true).defaultPrevented).toBe(true);
+    key("keyup", "8", "Digit8", false); // releasing AltGr first must not send an unmatched keyup
+    expect(key("keydown", "@", "KeyV", true).defaultPrevented).toBe(true);
+    key("keyup", "@", "KeyV", true);
+    await tick(); await tick();
+    expect(sent()).toEqual([{ type: "text", text: "[" }, { type: "text", text: "@" }]);
+  });
+
   it("forwards the wheel and stops the Browser from scrolling", async () => {
     const e = new WheelEvent("wheel", { deltaY: 100, deltaMode: 0, bubbles: true, cancelable: true });
     Object.defineProperties(e, { clientX: { value: 200 }, clientY: { value: 100 } });
