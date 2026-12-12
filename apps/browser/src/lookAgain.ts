@@ -209,6 +209,8 @@ export function resetSnapshotsForTests(kv?: SnapshotKv, now?: () => number) {
   placeReturn.value = null;
   for (const id of [...waiters.keys()]) settleRead(id, { url: null, kept: false });
   loadCounts.clear();
+  leaveReads.clear();
+  front = undefined;
   neverHosts.value = [];
   neverNotice.value = null;
   store = kv ? withNotes(createSnapshotStore({ kv, enabled: () => lookAgainOn.peek(), now, never: () => neverHosts.peek() })) : null;
@@ -512,6 +514,7 @@ export type CacheRules = () => Promise<{ noStore: boolean | null; private: boole
 export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY_MS, cacheRules?: CacheRules): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
+  leaveReads.delete(tabId);
   dropNote(tabId, false, true);
   evaluators.set(tabId, evaluate as PageEval);
   tell((l) => l.loaded?.(tabId));
@@ -544,6 +547,7 @@ export function noteLoaded(tabId: string, evaluate: Evaluate, delay = READ_DELAY
     void readPage(tabId, url, evaluate, rules).catch((): Outcome => "no").then((o) => {
       settleRead(tabId, { url, kept: o === "kept", ...(o === "sealed" ? { sealed: true as const } : {}) }, load);
       if (loadCounts.get(tabId) === load) tell((l) => l.read?.(tabId, url, evaluate as PageEval));
+      if (o === "kept") void rememberForLeave(tabId, url, tab.profile, load).catch(() => {});
     });
   }, delay));
 }
@@ -566,6 +570,7 @@ async function forgetSealed(url: string, profile: string | undefined): Promise<b
 export function forgetTabRead(tabId: string): void {
   clearTimeout(timers.get(tabId));
   timers.delete(tabId);
+  leaveReads.delete(tabId);
   dropNote(tabId, false, true);
   evaluators.delete(tabId);
   setKept(tabId, null);
@@ -625,6 +630,76 @@ async function noteChanges(tabId: string, url: string, profile: string | undefin
   changeNotes.value = { ...changeNotes.peek(), [tabId]: note };
 }
 
+// ---------------------------------------------------------------- read again on leaving (core/lookAgain.ts applyLeave)
+//
+// The hub's "the engine reports the page's readable text when you leave". The reading 2.5 s after a load can miss what came in
+// later (a live blog, a late script, more loaded below), and that would come back as "added" on the next visit although the person
+// saw it. So when the person leaves a page they stay on in the Browser, another tab coming to the front or the Browser going behind,
+// the page is read once more and that reading takes the place of the one its load kept. Only the page this visit kept, in the same
+// tab, load and profile; never while its changes since an older baseline are unseen (the baseline stays), never for a private or
+// Agent tab, a page the never-store list or its own response keeps out, and never one forgotten meanwhile. Leaving by a link in the
+// page, or closing the tab, reaches the Browser only once the page has gone, so those keep the load's reading.
+
+/** What a tab's visit kept, so leaving it can read the page once more: the page, the load and the kept reading's `latest.at`. */
+interface LeaveRead { url: string; profile?: string; load: number; at: number; last: number; busy: boolean }
+const leaveReads = new Map<string, LeaveRead>();
+/** At most one reading on leaving per tab this often: switching back and forth reads nothing new. */
+export const LEAVE_EVERY_MS = 15_000;
+/** The tab in front, as this view last saw it (undefined: not looked yet). */
+let front: string | null | undefined;
+
+async function rememberForLeave(tabId: string, url: string, profile: string | undefined, load: number): Promise<void> {
+  const s = await snapshots().read(url, profile);
+  if (!s || loadCounts.get(tabId) !== load || !lookAgainOn.peek()) return;
+  leaveReads.set(tabId, { url, ...(profile ? { profile } : {}), load, at: s.latest.at, last: -Infinity, busy: false });
+}
+
+/**
+ * The person is leaving a tab's page (another tab came to the front, the Browser went behind): read it once more and keep that as
+ * what this visit showed (`refresh`). Answers whether a reading was kept. Exported for tests.
+ */
+export async function readOnLeave(tabId: string, now: () => number = Date.now): Promise<boolean> {
+  const c = leaveReads.get(tabId);
+  const evaluate = evaluators.get(tabId);
+  if (!c || c.busy || !evaluate || !lookAgainOn.peek() || now() - c.last < LEAVE_EVERY_MS) return false;
+  const same = (t: Tab | undefined): t is Tab =>
+    !!t && leaveReads.get(tabId) === c && loadCounts.get(tabId) === c.load && normalisePageUrl(t.url) === c.url && (t.profile ?? "") === (c.profile ?? "");
+  const leaving = current(tabId);
+  if (!same(leaving) || !mayKeep(leaving, true, await loadNeverList())) return false;
+  c.busy = true;
+  c.last = now();
+  try {
+    const r = await evaluate(LOOK_FETCH_SCRIPT) as { url?: string; html?: string; shadow?: boolean } | null | undefined;
+    const tab = current(tabId);
+    // The page moved on, the tab went, the switch went off or the site went on the never-store list while it was read: keep nothing.
+    if (!r?.html || !same(tab) || !lookAgainOn.peek() || !mayKeep(tab, true, neverHosts.peek()) || normalisePageUrl(r.url ?? "") !== c.url) return false;
+    if (looksSignedIn(c.url, r.html)) return false;
+    const article = extractFromHtml(r.html);
+    if (article.words < MIN_WORDS) return false;
+    const at = await snapshots().refresh({ url: c.url, profile: c.profile, text: article.text, format: COMPOSED_FORMAT, ...(r.shadow === true ? { shadow: true } : {}) }, c.at);
+    if (at === null) return false;
+    if (leaveReads.get(tabId) === c) c.at = at;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    c.busy = false;
+  }
+}
+
+/** The tab in front changed: the one the person left is read once more. */
+function noteFront(id: string | null): void {
+  const was = front;
+  front = id;
+  if (was && was !== id) void readOnLeave(was).catch(() => false);
+}
+
+/** The Browser went behind (hidden): the tab in front is read once more. */
+function leaveFront(): void {
+  const id = tabs.peek().activeId;
+  if (id) void readOnLeave(id).catch(() => false);
+}
+
 /**
  * Forget on switch-off: when this view sees the switch go from on to off, and once at start-up when it is off (a switch turned off
  * while Mini was closed). Returns the effect's stop.
@@ -652,6 +727,7 @@ export function startLookAgain(): () => void {
       return;
     }
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }
+    leaveReads.clear();
     for (const id of [...timers.keys()]) forgetTabRead(id);
     dropMarks(undefined, true);
     changeNotes.value = {};
@@ -663,12 +739,22 @@ export function startLookAgain(): () => void {
     tell((l) => l.forgot?.(() => true));
     if (was === null || was) void snapshots().forgetAll().catch(() => {});
   });
+  // Leaving a page: another tab came to the front, or the Browser went behind. The page left is read once more.
+  front = tabs.peek().activeId;
+  const stopFront = effect(() => { noteFront(tabs.value.activeId); });
+  const onHidden = () => { if (typeof document !== "undefined" && document.visibilityState === "hidden") leaveFront(); };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onHidden);
   // History may have been deleted elsewhere while the Browser was behind (Settings › Privacy): check when it comes back.
-  const offVisible = mini.on?.("visibility", (v: unknown) => { if (v === true || (v as { visible?: unknown } | null)?.visible === true) tieOnReturn(); });
+  const offVisible = mini.on?.("visibility", (v: unknown) => {
+    const shown = v === true || (v as { visible?: unknown } | null)?.visible === true;
+    if (shown) tieOnReturn();
+    else if (v === false || (v as { visible?: unknown } | null)?.visible === false) leaveFront();
+  });
   const onFocus = () => tieOnReturn();
   if (typeof window !== "undefined") window.addEventListener("focus", onFocus);
   return () => {
-    stopMarks(); stop();
+    stopMarks(); stop(); stopFront();
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onHidden);
     if (typeof offVisible === "function") offVisible();
     if (typeof window !== "undefined") window.removeEventListener("focus", onFocus);
     if (tieTimer) { clearTimeout(tieTimer); tieTimer = null; }

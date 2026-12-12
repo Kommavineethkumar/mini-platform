@@ -84,6 +84,13 @@ describe("which panes are across a seam", () => {
     expect(quoteTargets("b", l)).toEqual([{ item: "c", app: C, side: "left" }]);
     expect(quoteLabel({ item: "c", app: C, side: "left" }, "Canvas")).toBe("Quote into Canvas on the left");
   });
+  it("offers the Editor's pane too, which writes a quote into the file in front", () => {
+    const E = "dev.mini.editor";
+    const l: SeamLayout = { slots: [p("b", B), p("e", E)], dock: p("t", T), above: [p("b", B), p("e", E)] };
+    expect(quoteTargets("b", l)).toEqual([{ item: "e", app: E, side: "right" }]);
+    // From the Editor itself, Notes across its seam is offered, and the Terminal in the dock is not.
+    expect(quoteTargets("e", { slots: [p("n", N), p("e", E)], dock: p("t", T), above: [p("n", N), p("e", E)] })).toEqual([{ item: "n", app: N, side: "left" }]);
+  });
   it("forgets what is on screen when the lab goes off", () => {
     publishSeamLayout(twoCols);
     expect(seamLayout.value?.slots.map((s) => s?.id)).toEqual(["b", "n"]);

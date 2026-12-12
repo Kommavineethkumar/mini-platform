@@ -428,7 +428,7 @@ export function App() {
   // A pinned PDF keeps where the person was (page, point on it, zoom) and comes back there from Mini's sidebar; only the
   // view moves. Written only on the person's press: More › Pin and Remember this spot, or the sidebar row's menu.
   const places = usePlaces({
-    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(),
+    session, pages: pagesHandle, openedAt: () => lastGen.current, view: () => ui.current.view(), rotation: () => session.state.rotation,
     sizing: () => ({ fit: prefsRef.current.fit, zoom: prefsRef.current.zoom }), setSizing: (z) => change(z),
     tell: (t) => mini.ui.toast(t), say: (t) => say(t), problem: setNotice,
   });

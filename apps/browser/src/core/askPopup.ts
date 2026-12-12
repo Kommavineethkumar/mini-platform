@@ -19,7 +19,11 @@ import { askFromOf } from "./askAnchor";
  * Where one pop-up tab came from: the opener page's host and what was used there, if it was found. `origin` is the origin of the
  * page the pop-up opened (round fifty-four), so the mark in the address shows only while the tab is still on that site.
  */
-export interface PopupFrom { tabId: string; opener: string; from?: AskFrom; at: number; origin?: string }
+export interface PopupFrom {
+  tabId: string; opener: string; from?: AskFrom; at: number; origin?: string;
+  /** Round fifty-seven: the tab that opened it and the address it was on, so the opener's site information can list it. */
+  openerTabId?: string; openerUrl?: string;
+}
 export type PopupFroms = readonly PopupFrom[];
 
 export const MAX_POPUP_FROMS = 30;
@@ -60,11 +64,14 @@ export function popupFromLine(p: Pick<PopupFrom, "opener" | "from">): string {
 }
 
 /** Keep where a pop-up tab came from (replacing an earlier entry for that tab). Nothing for a private tab or without a host. */
-export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean; url?: string }, now: number): PopupFroms {
+export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean; url?: string; openerTabId?: string; openerUrl?: string }, now: number): PopupFroms {
   if (e.private || !e.tabId || !e.opener) return list;
   const from = askFromOf(e.anchor && e.anchor.kind === "element" ? e.anchor : null, null, e.agent);
   const origin = e.url ? webOrigin(e.url) : "";
-  const next: PopupFrom = { tabId: e.tabId, opener: e.opener, at: now, ...(from ? { from } : {}), ...(origin ? { origin } : {}) };
+  const next: PopupFrom = {
+    tabId: e.tabId, opener: e.opener, at: now, ...(from ? { from } : {}), ...(origin ? { origin } : {}),
+    ...(e.openerTabId && e.openerUrl ? { openerTabId: e.openerTabId, openerUrl: e.openerUrl } : {}),
+  };
   return [...list.filter((x) => x.tabId !== e.tabId), next].slice(-MAX_POPUP_FROMS);
 }
 
@@ -106,4 +113,44 @@ export function popupMarkLabel(p: Pick<PopupFrom, "opener" | "from">): string {
   if (p.from?.kind !== "control") return `A pop-up from ${by}. Mini couldn't tell which part of the page opened it. Opens site information.`;
   const who = p.from.agent ? "the agent" : "you";
   return `A pop-up from ${by}, opened when ${who} used ${quoted(p.from.name)}. Opens site information.`;
+}
+
+// Round fifty-seven, the mark on the control that opened a pop-up (browse.html#ask-where: "left behind as a small mark, on the
+// button and in the address"). Round fifty-four put the pop-up's mark in the new tab's address; the opener page still showed nothing
+// on the control that did it. Now that control keeps a small quiet chip with the same pop-out glyph, drawn by the page script at the
+// box found as the pop-up arrived (askPopupMarks.ts, core/askBeforeMark.ts with `glyphs` and `quiet`), for as long as the pop-up tab
+// is open and the opener stays on that page. The opener's site information lists the pop-ups opened from this page, which is where
+// the chip's meaning is spelled out (the chip itself ignores the pointer). It only shows: nothing is held, blocked, answered or kept.
+
+/** The pop-out glyph, Mini's own `popout` icon in the mark's 16 px box. */
+export const POPUP_GLYPH = "M9.2 2.4h4.4v4.4M13.6 2.4L8 8M11.8 9.6v3a1 1 0 0 1-1 1H3.4a1 1 0 0 1-1-1V5.2a1 1 0 0 1 1-1h3";
+
+/** The id the opener's chip is kept under on the page (askBeforeMark.ts prefixes it with "before:"), one per pop-up tab. */
+export const popupOpenerRequest = (popupTabId: string): string => `popup:${popupTabId}`;
+
+/** The most opener chips one tab keeps at once; the oldest goes first. */
+export const POPUP_OPENER_MARKS_PER_TAB = 4;
+
+/** The pop-ups opened from this tab while it was on the page it is on now, oldest first. Never for a private tab. */
+export function popupsOpenedFrom(list: PopupFroms, tab: { id: string; url: string; private?: boolean }): PopupFrom[] {
+  if (tab.private) return [];
+  return list.filter((p) => p.openerTabId === tab.id && p.openerUrl === tab.url);
+}
+
+/** Whether an opener chip still says something true: its pop-up is still open, and the opener is on the page it was drawn on. */
+export function popupOpenerHolds(list: PopupFroms, m: { popupTabId: string; openerTabId: string; openerUrl: string }): boolean {
+  return list.some((p) => p.tabId === m.popupTabId && p.openerTabId === m.openerTabId && p.openerUrl === m.openerUrl);
+}
+
+const hostOfOrigin = (origin: string | undefined) => { try { return origin ? new URL(origin).host.replace(/^www\./, "") : ""; } catch { return ""; } };
+
+/**
+ * The opener's site information line for one pop-up: "maps.example, opened when you used “Directions”" (the agent when it used
+ * the control), or "maps.example. Mini couldn't tell which part of the page opened it."
+ */
+export function popupOpenedLine(p: Pick<PopupFrom, "origin" | "from">): string {
+  const what = hostOfOrigin(p.origin) || "A page";
+  if (p.from?.kind !== "control") return `${what}. Mini couldn't tell which part of the page opened it.`;
+  const who = p.from.agent ? "the agent" : "you";
+  return `${what}, opened when ${who} used ${quoted(p.from.name)}`;
 }

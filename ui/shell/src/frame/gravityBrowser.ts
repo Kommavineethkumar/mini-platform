@@ -16,6 +16,9 @@
 //
 // The Editor hears it too (apps/editor/src/placeLight.ts): with it on, going back to a pinned file's place lights the line it
 // lands on for a moment. It only shows; the Editor sends nothing back for Gravity.
+//
+// So does the Reader (apps/reader/src/placeLight.ts): with it on, going back to a pinned PDF's place lights the words the person
+// had selected as they kept it, for a moment. It only shows; the Reader sends nothing back for Gravity.
 import { effect } from "@preact/signals";
 import { labGravity } from "../state/labSignals";
 import { clearFrontNotes, noteFront } from "../state/gravityFront";
@@ -33,16 +36,20 @@ export const GRAVITY_COMMAND = "labs.gravity";
 /** The Editor app (its manifest id). */
 export const EDITOR_APP = "dev.mini.editor";
 
+/** The Reader app (its manifest id). */
+export const READER_APP = "dev.mini.reader";
+
 /**
- * The apps told the switch: the Browser (its page menu), Notes (the note in front), Schedule (the events on now or soon) and
- * the Editor (the light on a place gone back to).
+ * The apps told the switch: the Browser (its page menu), Notes (the note in front), Schedule (the events on now or soon), and
+ * the Editor and the Reader (the light on a place gone back to).
  */
-const told = (appId: string) => appId === BROWSER_APP || appId === FRONT_NOTES_APP || appId === SOON_SCHEDULE_APP || appId === EDITOR_APP;
+const told = (appId: string) =>
+  appId === BROWSER_APP || appId === FRONT_NOTES_APP || appId === SOON_SCHEDULE_APP || appId === EDITOR_APP || appId === READER_APP;
 
 const message = (on: boolean) => ({ type: "command", name: GRAVITY_COMMAND, args: { on } });
 
 let wired = false;
-/** Keep Browser, Notes, Schedule and Editor frames told whether Gravity is on, and read what Notes and Schedule say. Idempotent. */
+/** Keep Browser, Notes, Schedule, Editor and Reader frames told whether Gravity is on, and read what Notes and Schedule say. Idempotent. */
 export function wireGravityBrowser(): void {
   if (wired) return;
   wired = true;
@@ -56,7 +63,7 @@ export function wireGravityBrowser(): void {
     if (!on) { clearFrontNotes(); clearSoonEvents(); }
     broadcast(message(on), (c) => told(c.appId));
   });
-  // A new Browser, Notes, Schedule or Editor document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
+  // A new Browser, Notes, Schedule, Editor or Reader document (first load or a reload) starts off; it hears only while the lab is on. A reloaded Notes
   // pane has nothing open yet, so what it said before is forgotten until it says again.
   onFrameReady((ctx) => {
     if (ctx.appId === FRONT_NOTES_APP) noteFront(ctx.itemId, null);

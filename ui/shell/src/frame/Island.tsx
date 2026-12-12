@@ -24,6 +24,8 @@ import { expiryText, snoozeLabel, snoozeRequest } from "../state/requestSnooze";
 import { getPages } from "../state/pages";
 import { forgetSettled, settledLines, settledShown, type SettledLine } from "../state/tideSettled";
 import "./tideSettled.css";
+import { TideCells } from "./tideCells";
+import { IslandAnswerButtons, islandAnswerOf } from "./tideIsland";
 import { micActive, micBridge } from "./micRuntime";
 import { startVoice, voiceAvailable } from "./voice/start";
 import { dock, pillW, takeover } from "./voice/hostState";
@@ -159,17 +161,24 @@ function Card() {
           <IconButton icon="x" label="Close" onClick={() => { islandOpen.value = false; }} />
         </div>
         {rows.map((a) => <Row key={a.key} a={a} now={now} />)}
-        {pending.map((r) => { const seen = seenOf(r), hint = seen.reduced ? undefined : stainOf(r); return (
-          <div class="isl-need" key={r.id}>
+        {pending.map((r, place) => { const seen = seenOf(r), hint = seen.reduced ? undefined : stainOf(r);
+          // Tide: the card's four cells under the summary, and Deny and Approve in place of Review only beside them
+          // (frame/tideIsland.tsx, the toast's own rule; never while someone else may be looking).
+          const quick = islandAnswerOf(r, labTide.value, seen.inPlace && !seen.reduced);
+          return (
+          <div class="isl-need" key={r.id} data-tide-answer={quick ? "" : undefined}>
             <NeedsRing><Breath still size={7} /></NeedsRing>
             <span class="isl-need-body">
               <span class="s"><b>Needs you:</b> {seen.text}{!seen.reduced && soonText(r)}</span>
+              {quick && <TideCells line={quick.line} />}
               {hint && <StainHint text={hint} class="isl-need-stain" />}
             </span>
             {asks
               ? snoozeWords(r) && <Button size="sm" onClick={() => { if (snoozeRequest(r.id, livePending.peek().map((x) => x.id), Date.now(), r.expiresAt)) islandOpen.value = false; }}>{snoozeWords(r)}</Button>
               : <Button size="sm" onClick={() => { dismissedRequests.value = new Set([...dismissedRequests.value, r.id]); }}>Not now</Button>}
-            <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>
+            {quick
+              ? <IslandAnswerButtons r={r} answer={quick} place={place} />
+              : <Button size="sm" kind="primary" onClick={() => { islandOpen.value = false; reviewRequestId.value = r.id; }}>Review</Button>}
           </div>
         ); })}
         {settled.map((l) => <SettledRow key={l.id} l={l} short={shields(glanceAudience.value)} page={settledPage} />)}

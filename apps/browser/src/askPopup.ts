@@ -7,6 +7,7 @@ import { identifyEarly, pageOriginOf, type EarlyHow } from "./askEarly";
 import { POPUP_LOOK_MS, popupNote } from "./core/askPopup";
 import type { AskAnchor } from "./core/askAnchor";
 import type { QuietToast } from "./live";
+import { markPopupOpener } from "./askPopupMarks";
 
 export interface PopupEvent {
   /** The page that opened the pop-up. */
@@ -48,5 +49,7 @@ export async function notePopup(e: PopupEvent, how: PopupHow, lookMs = POPUP_LOO
   const opener = hostOf(e.opener.url);
   how.toast(popupNote({ target: hostOf(e.url), opener, anchor, agent: !!e.opener.agent, front: e.front }), e.action);
   if (how.tabOpen && !how.tabOpen(e.tabId)) return;
-  notePopupFrom({ tabId: e.tabId, opener, anchor, agent: !!e.opener.agent, private: !!e.opener.private, url: e.url });
+  notePopupFrom({ tabId: e.tabId, opener, anchor, agent: !!e.opener.agent, private: !!e.opener.private, url: e.url, openerTabId: e.opener.id, openerUrl: e.opener.url });
+  // Round fifty-seven (askPopupMarks.ts): the control that opened it keeps a small quiet mark while the pop-up is open.
+  await markPopupOpener(e.opener, e.tabId, anchor, how.run);
 }

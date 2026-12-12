@@ -17,6 +17,7 @@ import type { FindOptions } from "./find";
 import { boxStyle, PageView, type PageFind } from "./PageView";
 import { LIVE_PAGES, type RenderQueue } from "./renderQueue";
 import type { ViewState } from "./viewState";
+import { rectOnPage, type PageRect } from "../placeLight";
 
 export interface PageScrollerHandle {
   /** Bring `page` into view. `pos` is a point on the page as fractions of its box (0..1 from the left and from the top);
@@ -30,6 +31,11 @@ export interface PageScrollerHandle {
    *  its box (`x` only when the pages are wider than the pane, or along a horizontal scroll). Null with no layout yet.
    *  Read only on the person's press, to keep a place (place.ts). Optional, as `showMark` is. */
   where?(): { page: number; y: number; x?: number } | null;
+  /** The box round the words the person last selected on a page here, on the page they start on, while they are still on
+   *  screen (placeLight.ts `rectOnPage`). Null with no selection. Read only on the person's press, to keep a place. */
+  selected?(): PageRect | null;
+  /** Light a kept place's rectangle (or, null, end it): Pins as places' light on going back (placeLight.ts). It only shows. */
+  light?(lit: (PageRect & { out?: boolean }) | null): void;
 }
 
 /** What find marks on the pages: the query and options, and the current hit, marked apart on its page. */
@@ -177,6 +183,27 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const preview = useRef<{ x: number; y: number; s: number } | null>(null);
 
   const scrollPane = (): HTMLElement | null => hostRef.current?.parentElement ?? null;
+
+  /** Pins as places, the light on going back (placeLight.ts): a rectangle on one page, in this document generation only. */
+  const [lit, setLit] = useState<(PageRect & { out?: boolean; gen: number }) | null>(null);
+  /** The words selected last on a page here. A press outside the pages (the More menu) can clear the document's selection
+   *  before the place is kept, so it is remembered until the person selects again or clears it on the pages or the stage. */
+  const picked = useRef<Range | null>(null);
+  useEffect(() => {
+    const host = hostRef.current?.ownerDocument;
+    if (!host) return;
+    const note = () => {
+      const sel = host.getSelection?.(), el = hostRef.current, stage = scrollPane();
+      if (!sel || !el || sel.rangeCount === 0) return;
+      const r = sel.getRangeAt(0);
+      if (!sel.isCollapsed && el.contains(r.startContainer)) picked.current = r.cloneRange();
+      // A click on the pages or the stage round them clears it; one in the chrome or a menu does not.
+      else if (sel.isCollapsed && stage?.contains(r.startContainer)) picked.current = null;
+    };
+    host.addEventListener("selectionchange", note);
+    return () => host.removeEventListener("selectionchange", note);
+  }, []);
+  useEffect(() => { picked.current = null; setLit(null); }, [gen]);
 
   /** Layout coordinates of the pane's scroll origin: `.pages` may not start at the pane's own origin. */
   const origin = useCallback((): { x: number; y: number } => {
@@ -624,10 +651,21 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     return viewPointAt(l, layoutTop(el), layoutLeft(el), inner(p), modeRef.current === "horizontal");
   }, [layoutTop, layoutLeft]);
 
+  const selected = useCallback((): PageRect | null => {
+    const r = picked.current, host = hostRef.current, el = scrollPane();
+    if (!r || !host || !el || r.collapsed) return null;
+    const start = r.startContainer, at = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(".page[data-page]");
+    const page = Number(at?.dataset.page);
+    if (!at || !host.contains(at) || !Number.isInteger(page) || page < 1) return null;
+    const box = (b: DOMRect) => ({ left: b.left, top: b.top, width: b.width, height: b.height });
+    return rectOnPage(Array.from(r.getClientRects(), box), box(at.getBoundingClientRect()), page, viewRef.current.rotation, box(el.getBoundingClientRect()));
+  }, []);
+  const light = useCallback((next: (PageRect & { out?: boolean }) | null) => { setLit(next ? { ...next, gen: genRef.current } : null); }, []);
+
   useLayoutEffect(() => {
-    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark, where });
+    handle({ scrollToPage: (page, pos) => jump(page, pos), showMark, where, selected, light });
     return () => handle(null);
-  }, [handle, jump, showMark, where]);
+  }, [handle, jump, showMark, where, selected, light]);
 
   // Every page gets the same find object, so a step re-marks only the pages whose current hit changes.
   const fq = find?.query ?? "", fOpts = find?.opts, hitPage = find?.hit?.page ?? 0, hitOrdinal = find?.hit?.ordinal ?? -1;
@@ -644,6 +682,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
   const centre = ours?.centre ?? 1;
   const live = nearestPages(centre, view.pages, LIVE_PAGES);
   const labelOf = (n: number): string => labels?.[n - 1] || String(n);
+  // The kept place's rectangle over its page, from the layout's own box so it follows zoom; only on the page turned as it was.
+  const litBox = lit && lit.gen === gen && lit.rot === view.rotation ? layout.boxes.find((b) => b.page === lit.page) : undefined;
   const empty = (b: PageBox) => (
     <div key={b.page} class="page" data-page={b.page} role="group" aria-label={`Page ${labelOf(b.page)}`} style={boxStyle(b) as never} />
   );
@@ -656,6 +696,10 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
             queue={queue} gen={gen} priority={Math.abs(b.page - centre)} onSize={onSize} onLink={follow}
             find={b.page === hitPage ? hitFind : pageFind} />
         : empty(b))}
+      {lit && litBox && (
+        <div class="placeLit" aria-hidden="true" data-place-lit={lit.out ? "out" : "on"}
+          style={{ left: `${litBox.x + lit.x * litBox.w}px`, top: `${litBox.y + lit.y * litBox.h}px`, width: `${lit.w * litBox.w}px`, height: `${lit.h * litBox.h}px` }} />
+      )}
     </div>
   );
 }

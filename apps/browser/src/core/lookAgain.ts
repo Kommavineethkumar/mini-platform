@@ -258,6 +258,30 @@ export function applyCapture(existing: Snapshot | undefined, cap: { url: string;
   return { ...who, latest: { text, at: now, seen: now }, prev: pending ? baseline : base.latest, ...(pending ? { pending: true as const } : {}), ...(seen.length ? { seen } : {}), ...(streak ? { streak } : {}), ...(marksKept ? { marksKept: true as const } : {}) };
 }
 
+/**
+ * The hub's "the engine reports the page's readable text when you leave": a reading of the same visit taken as the person leaves
+ * the page (another tab comes to the front, the Browser goes behind). It says what the page showed when they last saw it, so it
+ * takes the place of the reading taken when the page loaded, rather than starting a new version: text that came in while they
+ * were on the page (a live blog, a late script, more loaded below) is not shown as added on the next visit.
+ *
+ * Folded in only while the page's kept reading is still the one this visit took (`latest.at === expectAt`; another view or a later
+ * load reading in between leaves it alone) and nothing is pending: while changes since an older baseline are unseen, that baseline
+ * stays and the next visit compares against it whatever the page showed meanwhile, so nothing is skipped. Never makes a snapshot
+ * (a forgotten page stays forgotten), never touches the baseline, the churn streak or what was seen. Answers the snapshot to write,
+ * or null when there is nothing to change.
+ */
+export function applyLeave(existing: Snapshot | undefined, cap: { url: string; profile?: string; text: string; format?: 2 }, expectAt: number, now: number, limits: Limits = DEFAULT_LIMITS): Snapshot | null {
+  const s = existing && existing.url === cap.url && (existing.profile ?? "") === (cap.profile ?? "") ? expire(existing, now, limits.keepMs) : undefined;
+  if (!s || s.pending || s.latest.at !== expectAt) return null;
+  // A light-DOM reading and a composed one may not say the same thing: only a reading of the same kind takes its place.
+  if ((s.format ?? 1) !== (cap.format ?? 1)) return null;
+  const text = cap.text.length > limits.maxTextChars ? cap.text.slice(0, limits.maxTextChars) : cap.text;
+  if (text === s.latest.text) return { ...s, latest: { ...s.latest, seen: now } };
+  // Back to the text before it: that one is the latest again, and there is no version before it to keep.
+  if (s.prev && s.prev.text === text) { const { prev: _p, ...rest } = s; return { ...rest, latest: { text, at: now, seen: now } }; }
+  return { ...s, latest: { text, at: now, seen: now } };
+}
+
 /** Rows to keep and keys to delete: expired rows go, then the least recently seen until the page and size caps hold. */
 export function pruneIndex(rows: IndexRow[], now: number, limits: Limits = DEFAULT_LIMITS): { keep: IndexRow[]; drop: string[] } {
   const dropKeys = new Set<string>();
@@ -650,6 +674,12 @@ export interface Capture {
 export interface SnapshotStore {
   /** Keep a reading of a page. Does nothing (and answers false) while `enabled()` is false or the address may not be kept. */
   record(cap: Capture): Promise<boolean>;
+  /**
+   * A reading of the same visit taken as the person leaves the page (`applyLeave`): it takes the place of the one this visit kept
+   * (first seen at `expectAt`). Does nothing while `enabled()` is false, the address may not be kept, the page has no kept reading
+   * or its changes are pending. Answers the kept reading's `latest.at` now, or null when nothing was written.
+   */
+  refresh(cap: Capture, expectAt: number): Promise<number | null>;
   /** The page's snapshot, without versions older than 30 days. */
   read(url: string, profile?: string): Promise<Snapshot | undefined>;
   /**
@@ -749,6 +779,29 @@ export function createSnapshotStore(opts: { kv: SnapshotKv; enabled: () => boole
       });
       await removeKeys(drop.map(LOOK_KV.page));
       return !drop.includes(k);
+    }),
+    refresh: (cap, expectAt) => serial(async () => {
+      if (!enabled()) return null;
+      const url = normalisePageUrl(cap.url);
+      if (!url || looksSignedIn(url) || onNeverList(url, never())) return null;
+      const k = snapshotKey(url, cap.profile);
+      // Only a page the index still lists: one that History, Forget or the never-store list took is not brought back.
+      if (!readIndex(await kv.get<unknown>(LOOK_KV.index)).rows.some((r) => r.k === k)) return null;
+      const t = now();
+      const snap = applyLeave(readSnapshot(await kv.get<unknown>(LOOK_KV.page(k))), { url, profile: cap.profile, text: cap.text, ...(cap.format ? { format: cap.format } : {}) }, expectAt, t, limits);
+      if (!snap || !enabled()) return null;
+      await kv.set(LOOK_KV.page(k), snap);
+      let drop: string[] = [];
+      await mutateIndex((rows) => {
+        const had = rows.find((r) => r.k === k);
+        // Forgotten from another view while this was written: what was written goes too.
+        if (!had) { drop = [k]; return rows; }
+        const r = pruneIndex(upsertRow(rows, { ...had, seen: t, size: sizeOf(snap) }), t, limits);
+        drop = r.drop;
+        return r.keep;
+      });
+      await removeKeys(drop.map(LOOK_KV.page));
+      return drop.includes(k) ? null : snap.latest.at;
     }),
     async read(url, profile) {
       const u = normalisePageUrl(url);
