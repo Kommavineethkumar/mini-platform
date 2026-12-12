@@ -98,7 +98,7 @@ describe("the settings-page slot", () => {
     expect(nav.textContent).toContain("Notes settings");
     expect(nav.textContent).not.toContain("Notes settings Diagnostics");
     // Diagnostics sits under More settings (Simple first); open it to see the one row.
-    await act(async () => { nav.querySelector<HTMLButtonElement>("button.set-more")!.click(); });
+    await act(async () => { nav.querySelector<HTMLButtonElement>("button.set-more")?.click(); });
     expect([...nav.querySelectorAll("button")].filter((b) => b.textContent === "Diagnostics")).toHaveLength(1);
     localStorage.removeItem("mini.settings.more");
   });

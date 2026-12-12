@@ -37,7 +37,8 @@ it("keeps navigation selected and navigable", () => {
 });
 
 it("shows every section once More settings is open, and remembers it", () => {
-  const toggle = moreToggle()!;
+  const toggle = moreToggle();
+  if (!toggle) throw new Error("no More settings toggle");
   expect(toggle.getAttribute("aria-expanded")).toBe("false");
   expect(toggle.textContent).toBe("More settings");
   act(() => toggle.click());
@@ -45,10 +46,10 @@ it("shows every section once More settings is open, and remembers it", () => {
   expect(rows).toHaveLength(23);
   expect(rows.find((row) => row.textContent === "Use Mini remotely")).toBeDefined();
   expect(rows.find((row) => row.textContent === "Channels")).toBeDefined();
-  expect(moreToggle()!.getAttribute("aria-expanded")).toBe("true");
-  expect(moreToggle()!.textContent).toBe("Fewer settings");
+  expect(moreToggle()?.getAttribute("aria-expanded")).toBe("true");
+  expect(moreToggle()?.textContent).toBe("Fewer settings");
   expect(localStorage.getItem("mini.settings.more")).toBe("1");
-  act(() => moreToggle()!.click());
+  act(() => moreToggle()?.click());
   expect(navRows()).toHaveLength(23 - MORE_SECTIONS.size + 1);
   expect(localStorage.getItem("mini.settings.more")).toBeNull();
 });
@@ -70,9 +71,9 @@ it("keeps every section reachable: the drawn list with More open covers them all
 it("finds a section under More settings by search, by its old name too", async () => {
   await type("mini relay");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
-  expect(opts[0]!.textContent).toContain("Use Mini remotely");
+  expect(opts[0]?.textContent).toContain("Use Mini remotely");
   await type("lasso");
-  expect(root.querySelector<HTMLElement>('#set-hits [role="option"]')!.textContent).toContain("Selection shortcuts");
+  expect(root.querySelector<HTMLElement>('#set-hits [role="option"]')?.textContent).toContain("Selection shortcuts");
 });
 
 it("filters sections as you type and opens one with the keyboard", async () => {
