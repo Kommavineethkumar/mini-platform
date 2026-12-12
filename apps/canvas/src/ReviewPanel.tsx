@@ -104,7 +104,17 @@ export function ReviewPanel(p: ReviewPanelProps) {
             <div class="review-grid">
               {NUMBER_FIELDS.map(({ field, label, unit }) => (
                 <NumberEdit key={`${oneId}:${field}:${fieldValue(known, field)}`} field={field} label={label} unit={unit} value={fieldValue(known, field)} disabled={p.readOnly}
-                  onCommit={(raw) => { if (!canCommit()) return false; const r = numberPatch(field, raw); if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return false; } write(r.patch); return true; }} />
+                  onCancel={() => setProblem(null)} onCommit={(raw) => {
+                    if (!canCommit()) return "reset";
+                    const r = numberPatch(field, raw);
+                    if ("problem" in r) { setProblem(`${label}: ${r.problem}`); return "reset"; }
+                    const ops = patchOps(p.doc, editable, r.patch);
+                    setProblem(null);
+                    if (!ops.length) return "reset";
+                    if (p.onWrite(ops)) return "applied";
+                    setProblem(`${label}: Could not save. Your edit is here. Press Enter to try again.`);
+                    return "refused";
+                  }} />
               ))}
             </div>
             {known.kind !== "frame" && <p class="review-hint">X and Y are measured from the top-left corner of {p.frame ? p.frameName(p.frame) : "the canvas"}.</p>}
@@ -139,17 +149,19 @@ function Section(p: { title: string; children: ComponentChildren }) {
   );
 }
 
+type NumberCommit = "applied" | "reset" | "refused";
+
 /** A number typed and written on Enter or when the field loses focus; Escape puts the shape's value back. */
-function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCommit(raw: string): boolean }) {
+function NumberEdit(p: { field: NumberField; label: string; unit: string; value: number; disabled: boolean; onCancel(): void; onCommit(raw: string): NumberCommit }) {
   const [text, setText] = useState(String(p.value));
-  // Enter writes, and the blur that may follow must not write the same text again.
-  const last = useRef<string | null>(null);
+  const last = useRef<{ text: string; accepted: boolean } | null>(null);
   const composing = useRef(false);
-  const commit = (el: HTMLInputElement) => {
+  const commit = (el: HTMLInputElement, explicit = false) => {
     if (p.disabled || composing.current) return;
-    if (el.value.trim() === String(p.value) || el.value === last.current) return;
-    last.current = el.value;
-    if (!p.onCommit(el.value)) { last.current = null; setText(String(p.value)); }
+    if (el.value.trim() === String(p.value) || (el.value === last.current?.text && (last.current.accepted || !explicit))) return;
+    const result = p.onCommit(el.value);
+    last.current = result === "reset" ? null : { text: el.value, accepted: result === "applied" };
+    if (result === "reset") setText(String(p.value));
   };
   return (
     <label class="review-field">
@@ -164,12 +176,14 @@ function NumberEdit(p: { field: NumberField; label: string; unit: string; value:
           const el = e.currentTarget as HTMLInputElement;
           if (e.key === "Enter") {
             e.preventDefault();
-            if (!e.repeat) commit(el);
+            if (!e.repeat) commit(el, true);
           }
           if (e.key === "Escape") {
             e.preventDefault();
             el.value = String(p.value);
+            last.current = null;
             setText(el.value);
+            p.onCancel();
           }
         }} />
       <span class="review-unit" aria-hidden="true">{p.unit}</span>
