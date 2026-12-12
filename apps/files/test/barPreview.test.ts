@@ -142,6 +142,12 @@ describe("whether Undo in the bar could take it back", () => {
     expect(undo("files.bookmark.add.v1", { path: "docs" })).toBe("For 10 minutes, Undo in the bar can remove the bookmark again.");
     expect(undo("files.bookmark.remove.v1", { path: "docs" }, { bookmarks: ["docs"] })).toBe("For 10 minutes, Undo in the bar can bookmark it again.");
   });
+  it("does not promise Undo for an unseen checkpoint or when the file may have to be recreated", () => {
+    expect(undo("files.checkpoint.restore.v1", { id: "not-listed" })).toBeNull();
+    expect(undo("files.checkpoint.restore.v1", { id: "cp_1" }, { checkpoints: [cp("cp_1", "docs/gone.md")] })).toBe(
+      "If the file still exists, Undo in the bar can put it back as it is now for 10 minutes, if nothing else changes it first. Undo can't take a recreated file away.",
+    );
+  });
   it("says a new file or a write with no checkpoint can't be taken back", () => {
     expect(undo("files.create.v1", { path: "docs/new.md" })).toBe("Undo in the bar can't take a new file away.");
     expect(undo("files.write.v1", { path: "docs/new.md", content: "x" })).toBe("Undo in the bar can't take a new file away.");

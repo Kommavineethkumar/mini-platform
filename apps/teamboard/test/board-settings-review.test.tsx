@@ -111,3 +111,27 @@ it("keeps the draft when Keep editing retires the old Discard", async () => {
   expect(close).toHaveBeenCalledTimes(1);
   expect(put).not.toHaveBeenCalled();
 });
+
+it("locks the reviewed settings and target while the save is pending, then allows corrections after a refusal", async () => {
+  let refuse!: (error: Error) => void;
+  const put = vi.fn<BoardApi["putConfig"]>(async () => ({}))
+    .mockImplementationOnce(() => new Promise((_resolve, reject) => { refuse = reject; }));
+  const { close } = mount(data({ ...board, exactReviewVersion: 1 }), put);
+  await check();
+  await submit();
+  await check();
+  expect(expectControl().checked).toBe(true);
+  const frozen = expectControl().closest("fieldset");
+  expect(frozen?.disabled).toBe(true);
+  expect(root.querySelector('[aria-label="Column 1 name"]')?.closest("fieldset")).toBe(frozen);
+  expect(put.mock.calls[0]?.[1]).toMatchObject({ reviewWorkflow: { requireExactReview: true } });
+
+  await act(async () => refuse(new Error("The board changed")));
+  expect(frozen?.disabled).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  expect(expectControl().checked).toBe(true);
+  expect(root.textContent).toContain("The board changed");
+  await submit();
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(close).toHaveBeenCalledTimes(1);
+});
