@@ -16990,3 +16990,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Leave the last confirmed milestones visible if the background refresh fails. Only replace the list after a successful read, including a confirmed empty result.
 
 **Verification:** The old mounted view unmounted its draft after a simulated failed read. The focused check preserved the same editor and text through retry without mutations; strict TypeScript passed.
+
+## Prompt 1976: Keep unsaved Portal Access Settings across an unchanged refresh
+
+**Status:** Verified on main (b76989e65). Not deployed.
+
+**Prompt:** Compare the saved policy fields, not the object identity. Do not replace the local domain draft if the refreshed policy is unchanged; keep the existing behavior when the saved policy really changed.
+
+**Verification:** The old rendered form replaced the typed domain after a no-op refresh. One focused regression including the changed-policy control and strict Portal TypeScript passed; no permissions changed.
