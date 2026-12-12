@@ -658,6 +658,11 @@ export interface KinGraph {
   /** The relatives of one entry: where it came from first (newest link first), then what came from it (newest first). */
   of(key: string): KinRelative[];
   /**
+   * How many direct relatives one entry has: what `of(key)` lists, counted by the same rules but with no cap on what came
+   * from it (`of` lists at most 12 of those). 0 for a private row.
+   */
+  ofCount(key: string): number;
+  /**
    * The thread one entry sits on: the chain it came from, walked back to where it started (the start first), then what came
    * from it and from those, nearest first. Siblings are not on it. At most `KIN_THREAD_DEPTH` steps each way and
    * `KIN_THREAD_MAX` relatives (12 children per entry); a private row ends the walk and is never walked through. `threadMore`
@@ -767,6 +772,7 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
       const downs = childrenOf(key).map((x) => rel(x.child, x, "to"));
       return [...ups, ...downs];
     },
+    ofCount: (key) => (privateKey(key) ? 0 : (up.get(key) ?? []).length + childrenOf(key, Infinity).length),
     thread,
     threadMore: (key) => (privateKey(key) ? 0 : Math.max(0, walk(key, Infinity, Infinity).length - thread(key).length)),
   };
@@ -828,10 +834,11 @@ export const closedName = (r: Pick<KinRelative, "key" | "acrossApps">): string =
  * The kin mark's words: "Opened from Ring buffers" when the opener is known; else, for a copy Passing paper's Copy made,
  * "Copied from Queue notes"; for a row an Agent run made or found or a note that cites another, "Made by Ring buffers chat",
  * "Found by Ring buffers" or "Cites Durable queues" when that one is named here; for a row a note cites (a page saved to
- * Notes), "Cited in Queue notes"; else "3 related".
+ * Notes), "Cited in Queue notes"; else "3 related". `total` is how many relatives it has in all (`KinGraph.ofCount`), when
+ * `list` (`KinGraph.of`) lists only some of them.
  */
-export function kinMarkLabel(list: readonly KinRelative[]): string {
-  const more = list.length > 1 ? `, ${list.length} related` : "";
+export function kinMarkLabel(list: readonly KinRelative[], total = list.length): string {
+  const more = total > 1 ? `, ${total} related` : "";
   const direct = (rel: KinRel) => list.find((r) => r.dir === "from" && r.rel === rel && (r.depth ?? 1) === 1);
   const opener = direct("opened");
   if (opener) return `Opened from ${opener.private ? "a private tab" : opener.title ?? closedName(opener)}${more}`;
@@ -846,7 +853,7 @@ export function kinMarkLabel(list: readonly KinRelative[]): string {
   // Cited by a note (a page saved to Notes, or a note linked with [[…]]): the note that cites it, by name.
   const citer = list.find((r) => r.dir === "to" && r.rel === "cites" && (r.depth ?? 1) === 1 && !r.private && r.title);
   if (citer) return `Cited in ${citer.title}${more}`;
-  return `${list.length} related`;
+  return `${total} related`;
 }
 
 // ---------------------------------------------------------------- storage

@@ -204,6 +204,41 @@ describe("the thread (pulling it)", () => {
     // A private row has no thread, so nothing is left out of it.
     expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).threadMore(K("p"))).toBe(0);
   });
+  it("counts every relative a row has for its mark, though of lists at most 12 opened from it (ofCount)", () => {
+    const fifteen = [tab("t1"), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }] }))];
+    const g = kinGraph(fifteen, []);
+    expect(g.of(K("t1"))).toHaveLength(12); // the list menus and actions use stays capped
+    expect(g.ofCount(K("t1"))).toBe(15);
+    expect(kinMarkLabel(g.of(K("t1")), g.ofCount(K("t1")))).toBe("15 related");
+    expect(kinMarkLabel(g.of(K("t1")))).toBe("12 related"); // with no total, the list's length as before
+    // With an opener: the opener and all 15 opened from it.
+    const opened = [tab("t0", { title: "Ring buffers" }), tab("t1", { from: [{ rel: "opened", id: "t0" }] }), ...fifteen.slice(1)];
+    const g2 = kinGraph(opened, []);
+    expect(g2.of(K("t1"))).toHaveLength(13);
+    expect(g2.ofCount(K("t1"))).toBe(16);
+    expect(kinMarkLabel(g2.of(K("t1")), g2.ofCount(K("t1")))).toBe("Opened from Ring buffers, 16 related");
+    // A private row has none, and a private relative is not counted, as of leaves it out.
+    expect(kinGraph([tab("p", { private: true }), ...Array.from({ length: 15 }, (_, i) => tab(`q${i}`, { from: [{ rel: "opened", id: "p" }] }))], []).ofCount(K("p"))).toBe(0);
+    const withPrivate = kinGraph([...fifteen, tab("hid", { private: true, from: [{ rel: "opened", id: "t1" }] })], []);
+    expect(withPrivate.ofCount(K("t1"))).toBe(15);
+    // The same link published twice counts once, as of lists it once.
+    const twice = kinGraph([tab("a"), tab("b", { from: [{ rel: "opened", id: "a" }, { rel: "opened", id: "a" }] })], []);
+    expect(twice.of(K("a"))).toHaveLength(1);
+    expect(twice.ofCount(K("a"))).toBe(1);
+    expect(twice.ofCount(K("b"))).toBe(1);
+  });
+  it("counts as of lists when a row has 12 relatives or fewer", () => {
+    const short = [tab("t1", { title: "Ring buffers" }), tab("t2", { title: "Durable queues", from: [{ rel: "opened", id: "t1" }] }), tab("t3", { from: [{ rel: "opened", id: "t2" }] })];
+    const g = kinGraph(short, []);
+    for (const id of ["t1", "t2", "t3"]) expect(g.ofCount(K(id))).toBe(g.of(K(id)).length);
+    expect(kinMarkLabel(g.of(K("t2")), g.ofCount(K("t2")))).toBe("Opened from Ring buffers, 2 related");
+    expect(kinMarkLabel(g.of(K("t3")), g.ofCount(K("t3")))).toBe("Opened from Durable queues");
+    const twelve = kinGraph([tab("r"), ...Array.from({ length: 12 }, (_, i) => tab(`k${i}`, { from: [{ rel: "opened", id: "r" }] }))], []);
+    expect(twelve.of(K("r"))).toHaveLength(12);
+    expect(twelve.ofCount(K("r"))).toBe(12);
+    expect(kinMarkLabel(twelve.of(K("r")), twelve.ofCount(K("r")))).toBe("12 related");
+    expect(kinGraph([tab("lone")], []).ofCount(K("lone"))).toBe(0);
+  });
   it("stops counting at a private row, as the walk does", () => {
     // Back: c0 to c11, c2 private. From c11, 8 are listed (c3 to c10); the whole walk adds the private c2 and stops there.
     const chain = Array.from({ length: 12 }, (_, i) => tab(`c${i}`, { ...(i === 2 ? { private: true } : {}), ...(i ? { from: [{ rel: "opened", id: `c${i - 1}` }] } : {}) }));

@@ -287,6 +287,52 @@ it("allows an explicit Pin retry after the first save is refused", async () => {
   } finally { write.mockRestore(); }
 });
 
+it("preserves a different pin saved by another Canvas pane between read and write", async () => {
+  const key = placesKey("local:ws_1");
+  const shared = appKv as typeof appKv & { compareExchange?: (key:string,expected:unknown,next:unknown,ws?:string) => Promise<boolean> };
+  const put = shared.set;
+  const peer = { key:"j:acc/org/ws/other", title:"Other board", kind:"project", at:1 };
+  let raced = false;
+  const race = (where: string) => {
+    if (!raced && where === key) { raced = true; shared.store.set(key,{ v:1,pins:[peer] }); }
+  };
+  const plain = vi.spyOn(shared,"set").mockImplementation(async (where,value) => { race(where); await put(where,value); });
+  const swap = vi.fn(async (where,expected,next,ws) => {
+    expect(ws).toBe("local:ws_1");
+    race(where);
+    if (JSON.stringify(shared.store.get(where)) !== JSON.stringify(expected)) return false;
+    await put(where,next);
+    return true;
+  });
+  shared.compareExchange = swap;
+  try {
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key:SCOPE.key }),
+      expect.objectContaining({ key:peer.key }),
+    ]));
+    expect(swap).toHaveBeenCalledTimes(2);
+    expect(plain).not.toHaveBeenCalled();
+    expect(mocks.set).toHaveBeenCalledTimes(1);
+  } finally { plain.mockRestore(); }
+});
+
+it("does not replace saved pins when an atomic write returns no confirmation", async () => {
+  const key = placesKey("local:ws_1");
+  const shared = appKv as typeof appKv & { compareExchange?: () => Promise<undefined> };
+  const peer = { key:"j:acc/org/ws/other", title:"Other board", kind:"project", at:1 };
+  shared.store.set(key,{ v:1,pins:[peer] });
+  shared.compareExchange = vi.fn(async () => undefined);
+  const plain = vi.spyOn(shared,"set");
+  try {
+    await click(button("Pin this board"));
+    expect(kept()?.pins).toEqual([peer]);
+    expect(plain).not.toHaveBeenCalled();
+    expect(mocks.set).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("could not confirm the change");
+  } finally { plain.mockRestore(); }
+});
+
 it("unpins from the sidebar and from the Pin button", async () => {
   await pinOnRight();
   expect(await command("action", { id: SCOPE.key, action: "unpin" })).toEqual({ done: true });
