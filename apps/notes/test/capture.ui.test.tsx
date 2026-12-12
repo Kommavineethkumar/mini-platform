@@ -6,14 +6,14 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => ({
-  params: {} as unknown, listeners: new Map<string, (a: any) => void>(), collab: undefined as unknown,
-  call: vi.fn(async (_action: string, _input: any): Promise<any> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
+  params: {} as unknown, listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
+  call: vi.fn(async (_action: string, _input: Record<string, unknown>): Promise<unknown> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
     get collab() { return sdk.collab; },
-    call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; },
+    call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; },
     ui: { setTitle: sdk.setTitle, openView: sdk.openView, close: sdk.close },
   },
 }));
@@ -22,6 +22,12 @@ import { teamStore } from "../src/capture/store";
 import { parseCapture } from "../src/capture/capture";
 import type { NotesRoom } from "../src/collab";
 import type { Note } from "../src/core";
+
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
 
 const URL_A = "https://github.com/acme/ring";
 const PAGE = { capture: { url: URL_A, title: "Ring buffers", selection: "A ring buffer is a queue.", text: "All of the page.", app: "Browser" }, kinFrom: { id: "t7", appId: "dev.mini.browser" } };
@@ -53,7 +59,7 @@ const group = (legend: string) => [...host.querySelectorAll("fieldset")].find((f
 const radios = (legend: string) => [...(group(legend)?.querySelectorAll("label.mini-radio") ?? [])].map((l) => (l.querySelector("span:last-child")?.firstChild?.textContent ?? "").trim());
 const radio = (legend: string, name: string) => [...(group(legend)?.querySelectorAll<HTMLLabelElement>("label.mini-radio") ?? [])].find((l) => (l.textContent ?? "").startsWith(name))?.querySelector("input");
 const type = async (input: HTMLInputElement, value: string) => { await act(async () => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
-const lineField = () => host.querySelector<HTMLInputElement>('input[placeholder="Optional"]')!;
+const lineField = () => must(host.querySelector<HTMLInputElement>('input[placeholder="Optional"]'));
 const writes = () => sdk.call.mock.calls.filter(([a]) => a !== "notes.list.v1" && a !== "notes.search.v1");
 
 describe("the sheet", () => {
@@ -137,15 +143,15 @@ describe("the sheet", () => {
   it("saves the whole page as a clip with Mod+Enter, once", async () => {
     await mount();
     await click(radio("Save as", "Whole page"));
-    const key = () => host.querySelector(".capture")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
+    const key = () => host.querySelector(".capture")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }));
     await act(async () => { key(); key(); });
     await tick();
     expect(writes()).toHaveLength(1);
-    expect(writes()[0]![1]).toMatchObject({ text: "Ring buffers\n\nAll of the page.", kind: "clip" });
+    expect(writes()[0]?.[1]).toMatchObject({ text: "Ring buffers\n\nAll of the page.", kind: "clip" });
     // Enter alone does not save.
     render(null, host); sdk.call.mockClear();
     await mount();
-    await act(async () => { host.querySelector(".capture")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    await act(async () => { host.querySelector(".capture")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
     expect(writes()).toHaveLength(0);
   });
 
@@ -174,7 +180,7 @@ describe("the sheet", () => {
     expect(radios("Save as")).toEqual(["Clip", "Bookmark"]);
     expect(group("Save as")?.textContent).toContain("The passages, as quotes");
     await click(button("Save"));
-    expect(writes()[0]![1]).toMatchObject({ text: `Ring buffers\n\n${md}`, kind: "clip", url: URL_A, kinSource: { appId: "dev.mini.browser", id: "t7" } });
+    expect(writes()[0]?.[1]).toMatchObject({ text: `Ring buffers\n\n${md}`, kind: "clip", url: URL_A, kinSource: { appId: "dev.mini.browser", id: "t7" } });
   });
 
   it("saves an Agent answer as a note that cites the chat, the whole of it or the part chosen", async () => {
@@ -196,7 +202,7 @@ describe("the sheet", () => {
     expect(radios("Save as")).toEqual(["Transcript"]);
     expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
     await click(button("Save"));
-    expect(writes()[0]![1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
+    expect(writes()[0]?.[1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
   });
 
   it("reads right for every sender: a lassoed region, the shell's Lasso, a Reader document", async () => {
@@ -239,7 +245,7 @@ describe("the sheet", () => {
 
   it("takes a later hand-off to the open sheet", async () => {
     await mount();
-    await act(async () => { sdk.listeners.get("command")!({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { intent: "share.url", data: { url: "https://example.org/a", title: "Another" }, from: "dev.mini.reader" } }); });
     await tick();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Reader · example.org");
     expect(radios("Save as")).toEqual(["Bookmark"]);
@@ -259,7 +265,7 @@ describe("adding to an existing note", () => {
 
   it("searches, moves through the rows with the arrows, and appends with the guard", async () => {
     await pick();
-    const search = host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]')!;
+    const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]'));
     await type(search, "reading");
     await wait(140);
     expect(sdk.call).toHaveBeenCalledWith("notes.search.v1", { query: "reading", limit: 20 });
@@ -268,7 +274,7 @@ describe("adding to an existing note", () => {
     await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows()[0]);
     await click(rows()[0]);
-    expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
+    expect(rows()[0]?.getAttribute("aria-current")).toBe("true");
     await click(button("Save"));
     expect(writes()).toEqual([["notes.update.v1", {
       id: "n_1", expectedUpdatedAt: 5_000, expectedWorkspace: "local:ws_1",
@@ -299,7 +305,7 @@ describe("a team workspace", () => {
     const room = {
       scope: { kind: "workspace", label: { workspace: "Design" }, role: "editor", capabilities: { canWrite: true } }, readOnly: false, close: vi.fn(),
       get: (id: string) => map.get(id), entries: () => [...map.values()],
-      batch: vi.fn(async (ops: any[]) => {
+      batch: vi.fn(async (ops: { id: string; value: Note; ifSeq?: number }[]) => {
         for (const op of ops) {
           if (op.ifSeq !== undefined && map.get(op.id)?.seq !== op.ifSeq) throw new Error("conflict");
           map.set(op.id, { id: op.id, value: op.value, seq: ++seq, by: "usr_me", at: 1 });
@@ -318,7 +324,7 @@ describe("a team workspace", () => {
     expect(radios("Keep it in")).toEqual(["Mine", "Design"]);
     expect(radio("Keep it in", "Mine")?.checked).toBe(true);
     await click(button("Save"));
-    expect(writes()[0]![0]).toBe("notes.create.v1");
+    expect(writes()[0]?.[0]).toBe("notes.create.v1");
     expect(r.raw.batch).not.toHaveBeenCalled();
     expect(host.textContent).toContain("Kept in your own notes on this device.");
     expect(button("Open note")).toBeUndefined();
@@ -332,9 +338,9 @@ describe("a team workspace", () => {
     await click(button("Save"));
     expect(writes()).toHaveLength(0);
     const [made] = [...r.map.values()];
-    expect(made!.value).toMatchObject({ kind: "clip", pinned: false, text: `Ring buffers\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` });
+    expect(made?.value).toMatchObject({ kind: "clip", pinned: false, text: `Ring buffers\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` });
     await click(button("Open note"));
-    expect(sdk.openView).toHaveBeenCalledWith({ view: "main", params: { noteId: made!.id } });
+    expect(sdk.openView).toHaveBeenCalledWith({ view: "main", params: { noteId: made?.id } });
     await click(button("Undo"));
     expect(r.map.size).toBe(0);
   });
@@ -352,13 +358,13 @@ describe("a team workspace", () => {
     const note: Note = { id: "n_t1", text: "Team list", pinned: false, createdAt: 1, updatedAt: 10 };
     const r = fakeRoom([note]);
     const store = teamStore(r.room);
-    const c = parseCapture(PAGE)!;
+    const c = must(parseCapture(PAGE));
     const [target] = await store.recent();
-    const saved = await store.append(target!, c, "bookmark", "worth a look");
+    const saved = await store.append(must(target), c, "bookmark", "worth a look");
     expect(r.raw.batch).toHaveBeenLastCalledWith([{ op: "set", id: "n_t1", value: expect.objectContaining({ text: `Team list\n\nworth a look\n\n> — Source: [Ring buffers](${URL_A}) · via Browser` }), ifSeq: 1 }]);
-    await expect(store.append(target!, c, "bookmark", "")).rejects.toThrow("changed since");
-    await saved.undo!();
-    expect(r.map.get("n_t1")!.value.text).toBe("Team list");
+    await expect(store.append(must(target), c, "bookmark", "")).rejects.toThrow("changed since");
+    await saved.undo?.();
+    expect(r.map.get("n_t1")?.value.text).toBe("Team list");
     expect((await store.search("team")).map((t) => t.id)).toEqual(["n_t1"]);
   });
 });

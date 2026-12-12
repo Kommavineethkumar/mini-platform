@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { afterSteps, surfaceOf, surfaceSteps, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
 import { api, explain } from "../api";
 import { titleOf, type NoteView } from "../core";
-import { BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
+import { type BOARD_APP, CANVAS_APP, NOTES_WHERE, TOO_LONG, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "../surface";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 
 export function useSurface(

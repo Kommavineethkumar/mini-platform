@@ -26,7 +26,8 @@ describe("roomStore: a note's kind", () => {
     const room = await open(), store = roomStore(room);
     const { id, note: made } = await store.create("Hello");
     expect(made.kind).toBe("note");
-    expect("kind" in room.get(id)!.value).toBe(false);
+    expect(room.get(id)?.value).toBeDefined();
+    expect(room.get(id)?.value).not.toHaveProperty("kind");
   });
 
   it("changes the kind, and going back to a plain note drops the key", async () => {
@@ -34,29 +35,31 @@ describe("roomStore: a note's kind", () => {
     const { id } = await store.create("Hello");
     const clip = await store.update(id, { kind: "clip" });
     expect(clip.kind).toBe("clip");
-    expect(room.get(id)!.value).toMatchObject({ text: "Hello", kind: "clip" });
+    expect(room.get(id)?.value).toMatchObject({ text: "Hello", kind: "clip" });
 
     // a text edit and a pin keep it
     await store.update(id, { text: "Hello again" });
     await store.update(id, { pinned: true });
-    expect(room.get(id)!.value).toMatchObject({ text: "Hello again", pinned: true, kind: "clip" });
+    expect(room.get(id)?.value).toMatchObject({ text: "Hello again", pinned: true, kind: "clip" });
 
     const plain = await store.update(id, { kind: "note" });
     expect(plain.kind).toBe("note");
-    expect("kind" in room.get(id)!.value).toBe(false);
-    expect(room.get(id)!.value).toMatchObject({ text: "Hello again", pinned: true });
+    expect(room.get(id)?.value).toBeDefined();
+    expect(room.get(id)?.value).not.toHaveProperty("kind");
+    expect(room.get(id)?.value).toMatchObject({ text: "Hello again", pinned: true });
   });
 
   it("writes nothing when the kind asked for is the one the note has", async () => {
     const room = await open(), store = roomStore(room);
     await room.update("n_a", note("n_a", "Article", 1, "clip"));
     await room.update("n_b", note("n_b", "Plain", 1));
-    const seqs = () => [room.get("n_a")!.seq, room.get("n_b")!.seq];
+    const seqs = () => [room.get("n_a")?.seq, room.get("n_b")?.seq];
     const before = seqs();
     expect((await store.update("n_a", { kind: "clip" })).updatedAt).toBe(1);
     expect((await store.update("n_b", { kind: "note" })).kind).toBe("note");
     expect(seqs()).toEqual(before);
-    expect("kind" in room.get("n_b")!.value).toBe(false);
+    expect(room.get("n_b")?.value).toBeDefined();
+    expect(room.get("n_b")?.value).not.toHaveProperty("kind");
   });
 
   it("refuses a kind that is not one, and leaves a stored kind it does not know alone on a text edit", async () => {
@@ -64,7 +67,7 @@ describe("roomStore: a note's kind", () => {
     await room.update("n_a", { ...note("n_a", "From a newer Notes", 1), kind: "podcast" } as unknown as Note);
     await expect(store.update("n_a", { kind: "podcast" as never })).rejects.toThrow(/"kind" must be one of/);
     expect((await store.update("n_a", { text: "Edited" })).kind).toBe("note");
-    expect(room.get("n_a")!.value).toMatchObject({ text: "Edited", kind: "podcast" });
+    expect(room.get("n_a")?.value).toMatchObject({ text: "Edited", kind: "podcast" });
   });
 
   it("a copy of a note is what its original is; a copy of a plain note, or of one that is gone, is plain", async () => {
@@ -73,11 +76,12 @@ describe("roomStore: a note's kind", () => {
     await room.update("n_b", note("n_b", "Plain", 1));
     const a = await store.create("Copy of Soup", false, undefined, "n_a");
     expect(a.note.kind).toBe("recipe");
-    expect(room.get(a.id)!.value.kind).toBe("recipe");
+    expect(room.get(a.id)?.value.kind).toBe("recipe");
     for (const of of ["n_b", "n_gone"]) {
       const c = await store.create("Copy", false, undefined, of);
       expect(c.note.kind).toBe("note");
-      expect("kind" in room.get(c.id)!.value).toBe(false);
+      expect(room.get(c.id)?.value).toBeDefined();
+      expect(room.get(c.id)?.value).not.toHaveProperty("kind");
     }
   });
 
@@ -87,7 +91,8 @@ describe("roomStore: a note's kind", () => {
     await room.update("n_b", note("n_b", "Plain", 1));
     const fork = await room.fork("notes.personal") as NotesRoom;
     expect((await roomStore(fork).list()).map((n) => [n.id, n.kind]).sort()).toEqual([["n_a", "recipe"], ["n_b", "note"]]);
-    expect("kind" in fork.get("n_b")!.value).toBe(false);
+    expect(fork.get("n_b")?.value).toBeDefined();
+    expect(fork.get("n_b")?.value).not.toHaveProperty("kind");
   });
 });
 

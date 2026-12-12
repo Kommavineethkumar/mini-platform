@@ -154,10 +154,14 @@ run('shell', async ({ page, shot }) => {
   await page.getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: /Ask the Agent/ }).click();
   await page.getByRole('button', { name: 'More' }).click();
-  await page.getByRole('menuitem', { name: /to Notes/ }).click();
+  await page.getByRole('menuitem', { name: /Save page to Notes/ }).click();
   const sent = await page.evaluate(() => window.__sent);
   assert.equal(sent.find(([i]) => i === 'ask.agent')[1].attachments[0].text.includes('Left column sentence 1'), true);
-  assert.match(sent.find(([i]) => i === 'create.note')[1].text, /^\[Generic Two Column Reading Order Fixture With A Spanning Title, p\. 1\]/);
+  // Save page to Notes hands the page's text to Notes' capture sheet as share.text, with the file and page it came from.
+  const shared = sent.find(([i]) => i === 'share.text')[1];
+  assert.equal(shared.text.includes('Left column sentence 1'), true);
+  assert.deepEqual([shared.path, shared.page, shared.app], ['docs/columns.pdf', 1, 'Reader']);
+  assert.match(shared.title, /^Generic Two Column Reading Order Fixture With A Spanning Title/);
   assert.ok((await page.evaluate(() => window.__saved)).some((s) => s.path === 'docs/columns.pdf' && s.page === 1 && s.pages === 1), 'reading position is saved');
 
 

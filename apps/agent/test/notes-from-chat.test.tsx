@@ -8,6 +8,12 @@ import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { NOTES_FROM_CHAT_LABEL, SAVE_SELECTION_MAX, notesFromChatView, openNotesFromChat, openSaveToNotes, saveToNotesView, selectionIn } from "../src/ui/notesFromChat";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+
 const init = { settings: {}, token: "fake", hostUrl: "http://invalid", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "test" }, theme: "light" } as never;
 
 function stub() {
@@ -107,10 +113,10 @@ describe("Save to Notes from an answer", () => {
     const other = document.createElement("p");
     other.textContent = "Elsewhere";
     document.body.append(answer, other);
-    const sel = document.getSelection()!;
+    const sel = must(document.getSelection());
     sel.removeAllRanges();
     const r = document.createRange();
-    r.selectNodeContents(answer.querySelector("b")!);
+    r.selectNodeContents(must(answer.querySelector("b")));
     sel.addRange(r);
     expect(selectionIn(answer)).toBe("ring");
     sel.removeAllRanges();

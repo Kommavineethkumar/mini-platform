@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseToolbarState } from "@mini/types/toolbar";
 import { enterPick, resolveCommit } from "./omnibox";
 import type { Suggestion } from "./suggest";
-import { EXT_HOLE_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
+import { EXT_HOLE_ITEM, KEPT_ABOUT_ITEM, LENS_ITEM, LOGIN_OFFER_ITEM, LOOK_AGAIN_CHANGES_ITEM, LOOK_AGAIN_ITEM, popupAt, suggestionRows, toolbarItems, toolbarMenu, toolbarState, type ToolbarInput } from "./toolbar";
 import { LOOK_AGAIN_LABEL } from "./lookAgain";
 
 function must<T>(x: T | null | undefined): T {
@@ -177,6 +177,14 @@ describe("toolbarMenu", () => {
     expect(ids({ ...base, canSnooze: false })).not.toContain("snooze:tonight");
     expect(ids({ ...base, web: false })).not.toContain("zoom");
     expect(ids({ ...base, web: false }).some((x) => x.startsWith("page:"))).toBe(false);
+  });
+  it("carries Kept About This Page beside the page's actions, as the Browser's own menu does, on a web page only", () => {
+    const m = toolbarMenu(base);
+    const at = m.findIndex((x) => x.id === KEPT_ABOUT_ITEM);
+    expect(m[at]?.label).toBe("Kept About This Page");
+    expect(m[at - 1]?.id).toBe("page:recipe");
+    expect(m[at + 1]?.id).toBe("page:askSelection");
+    expect(ids({ ...base, web: false })).not.toContain(KEPT_ABOUT_ITEM);
   });
   it("offers pointing a part out to the Agent only with the Labs switch on, on a web page, in the main window", () => {
     expect(ids(base)).not.toContain("menu:designPick");

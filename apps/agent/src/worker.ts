@@ -517,9 +517,10 @@ function keptDeps(ctx: WorkerCtx): KeptDeps {
   const platform = createWorkerPlatform(ctx);
   const cfg = readSettings(ctx.settings).memoryConfig;
   const cx = ctx.context as { workspace?: string; org?: string; project?: string } | undefined;
+  const personStore = platform.personStore;
   return {
     kv: { get: (key) => platform.store.get(key) },
-    person: platform.personStore ? { get: (key) => platform.personStore!.get(key) } : undefined,
+    person: personStore ? { get: (key) => personStore.get(key) } : undefined,
     memory: { personWide: cfg.personWide, ...(cfg.hold ? { hold: true } : {}) },
     context: { workspace: cx?.workspace, org: cx?.org, project: cx?.project },
     skills: async () => asSkills(await ctx.cap("actions.invoke", "skills", skillContext({ workspace: cx?.workspace, project: cx?.project }))),

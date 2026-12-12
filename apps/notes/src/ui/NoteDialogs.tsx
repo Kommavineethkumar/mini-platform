@@ -19,7 +19,7 @@ export function NoteDialogs({ deleteShown, current, setConfirmDelete, remove, ro
       {deleteShown && current && (
         <Dialog title="Delete this note?" sub={current.title} width={380} onClose={() => setConfirmDelete(null)}
           footer={<><Button onClick={() => setConfirmDelete(null)}>Cancel</Button><Button kind="danger" icon="trash" onClick={remove}>Delete</Button></>}>
-          <span class="muted">{room ? (team && !personalCopy ? `It will be removed for everyone in ${scopeName(scope!)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
+          <span class="muted">{room ? (team && !personalCopy && scope ? `It will be removed for everyone in ${scopeName(scope)} and cannot be recovered.` : "It will be removed from this device and cannot be recovered.") : "It moves to Trash, where you can restore it or delete it for good."}</span>
           {openLink && openLink.elsewhere.length > 0 && <p class="muted surface-delete">{deleteWords(openLink.elsewhere.map((e) => e.where))}</p>}
         </Dialog>
       )}

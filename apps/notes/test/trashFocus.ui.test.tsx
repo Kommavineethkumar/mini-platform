@@ -5,38 +5,40 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 type Row = { id: string; text: string; title: string; pinned: boolean; kind?: string; createdAt: number; updatedAt: number };
-const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: text.split("\n")[0]!, pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
+const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: must(text.split("\n")[0]), pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
 const PLAN = note("n_1", "Plan\n#work the plan", 5_000, "note");
 const IDEA = note("n_2", "Idea\n#home an idea", 4_000);
-const CLIP_WORK = note("n_3", "Article\n#work saved from the web", 3_000, "clip");
-const CLIP_HOME = note("n_4", "Essay\n#home also saved", 2_000, "clip");
-const RECIPE = note("n_5", "Weekly report\n#work steps", 1_000, "recipe");
 const PLAIN = [PLAN, IDEA];
-const MIXED = [PLAN, IDEA, CLIP_WORK, CLIP_HOME, RECIPE];
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async (_query: string, _kind?: string) => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
+  search: vi.fn(async (_query: string, _kind?: string) => [] as unknown[]),
   create: vi.fn(),
-  update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as any),
+  update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as unknown),
   remove: vi.fn(),
   restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), params: {} as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), params: {} as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
 import { App } from "../src/App";
 
-if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as any;
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+
+if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
 document.body.append(host);
 let library: Row[] = [];
@@ -47,7 +49,7 @@ beforeEach(() => {
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   // As the worker answers: the note with the new kind ("note" for a plain one), and the library holds it from then on.
   apiMocks.update.mockImplementation(async (id, patch) => {
-    const next = { ...library.find((n) => n.id === id)!, ...(patch.kind ? { kind: patch.kind } : {}) };
+    const next = { ...must(library.find((n) => n.id === id)), ...(patch.kind ? { kind: patch.kind } : {}) };
     library = library.map((n) => (n.id === id ? next : n));
     return next;
   });
@@ -63,7 +65,7 @@ describe("the list header across Trash", () => {
     await mount();
     const back = host.querySelector<HTMLElement>('.list-head [aria-label="Show all notes"]');
     expect(back).toBeTruthy();
-    back!.focus();
+    back?.focus();
     expect(document.activeElement).toBe(back);
     await click(back);
     // The same button, now "New note": a remount here would drop focus to the body.

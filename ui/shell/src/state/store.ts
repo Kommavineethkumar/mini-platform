@@ -839,8 +839,8 @@ export function openView(req: OpenRequest): string | null {
     const now = Date.now();
     quietOpens = quietOpens.filter((q) => q.until > now);
     const at = quietOpens.findIndex((q) => q.appId === req.appId && (!req.viewId || q.viewId === req.viewId));
-    if (at >= 0) {
-      const q = quietOpens[at]!;
+    const q = quietOpens[at];
+    if (q) {
       quietOpens = quietOpens.filter((_, i) => i !== at);
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }

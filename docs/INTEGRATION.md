@@ -120,13 +120,13 @@ Notes is the one place where a person sees what every app keeps (notes, clips, A
 
 // consumer (Notes)
 "consumes": [ { "id": "kept.items", "range": "^1.0.0", "optional": true } ],
-"capabilities": [ { "id": "actions.invoke", "reason": "…", "actions": ["*.kept.list.v1", "*.kept.about.v1"] } ]
+"capabilities": [ { "id": "actions.invoke", "reason": "…", "actions": ["*.kept.list.v1", "*.kept.about.v1", "*.kept.item.v1", /* and Notes' run ids */] } ]
 ```
 
 How the rules above apply:
 
 1. **Host-mediated:** every call goes through `actions.invoke`; frames never meet.
-2. **Declared:** `provides` / `consumes` as above. The consumer's `actions.invoke` is narrowed to the two action tails (`mini_contract::invoke_scope`), so the grant the person gives reaches these reads and nothing else, without naming any provider.
+2. **Declared:** `provides` / `consumes` as above. The consumer's `actions.invoke` is narrowed to the action tails (`mini_contract::invoke_scope`), so for `kept.items` the grant the person gives reaches these reads without naming any provider. Notes' list also names the exact ids of a note that runs (`recipes.note.*`, `moldable.notebook.*`, runs-RN1 to RN4), so its grant reaches those too and nothing else. A tail matches by id alone: the host does not check that a matched action is read-only (the consumer's `findKeptProviders` does).
 3. **Negotiated at runtime:** the consumer finds providers in the action catalogue (`actions.invoke` op `list`: enabled apps that apply in the current context) by the action ids, read-only and worker-handled (`findKeptProviders`). The action id carries the major version (`.v1`); a v2 ships new ids beside the old.
 4. **Validated at the boundary:** `parseKeptList`, `parseKeptAbout`, `parseKeptSubject` drop, cut and cap (developer/kept-items.md has the table). Rows are labelled with the app the consumer asked, never an app named in the data.
 5. **Degrade:** see the table below.

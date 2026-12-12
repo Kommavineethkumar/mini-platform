@@ -16,6 +16,8 @@ export const LENS_ITEM = "engine";
 export const EXT_HOLE_ITEM = "exthole";
 /** The `toolbar.item` id of the saved-login offer (flow BRW-31): shown while a sign-in field has focus; a press lists the Vault's logins. */
 export const LOGIN_OFFER_ITEM = "vaultLogin";
+/** The `toolbar.item` id of Kept About This Page in the band's menu: opens Notes' panel about the tab in front (keptAbout.ts). */
+export const KEPT_ABOUT_ITEM = "menu:keptAbout";
 /** The `toolbar.item` id of Pin this place (Gravity, Labs; core/pagePlace.ts `toolbarPlaceStep`): a press runs the page menu's own step. */
 export const PLACE_ITEM = "pinPlace";
 
@@ -125,7 +127,12 @@ export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   if (i.web && !i.standalone && i.designPick) m.push({ id: "menu:designPick", label: "Point out part of page to the Agent…", icon: "send" });
   if (i.web && i.lassoRegion) m.push({ id: "menu:lassoRegion", label: "Lasso a region…", icon: "window" });
   m.push({ id: "menu:find", label: "Find in page", icon: "search", shortcut: "Mod+F" });
-  if (i.web) for (const [id, icon, label] of PAGE_ACTIONS) m.push({ id: `page:${id}`, label, icon });
+  if (i.web) {
+    for (const [id, icon, label] of PAGE_ACTIONS.slice(0, 3)) m.push({ id: `page:${id}`, label, icon });
+    // Kept About This Page sits with the page's actions, as in the Browser's own menu (ui/PageActions.tsx).
+    m.push({ id: KEPT_ABOUT_ITEM, label: "Kept About This Page", icon: "note" });
+    for (const [id, icon, label] of PAGE_ACTIONS.slice(3)) m.push({ id: `page:${id}`, label, icon });
+  }
   if (i.inspectable) {
     m.push({ id: "menu:inspect", label: "Developer Tools", icon: "code", shortcut: "Mod+Alt+I" });
     m.push({ id: "menu:inspectPick", label: "Inspect Element…", icon: "code", shortcut: "Mod+Shift+C" });

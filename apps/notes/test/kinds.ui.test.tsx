@@ -6,7 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 type Row = { id: string; text: string; title: string; pinned: boolean; kind?: string; createdAt: number; updatedAt: number };
-const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: text.split("\n")[0]!, pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
+const note = (id: string, text: string, updatedAt: number, kind?: string): Row => ({ id, text, title: must(text.split("\n")[0]), pinned: false, ...(kind ? { kind } : {}), createdAt: 1, updatedAt });
 const PLAN = note("n_1", "Plan\n#work the plan", 5_000, "note");
 const IDEA = note("n_2", "Idea\n#home an idea", 4_000);
 const CLIP_WORK = note("n_3", "Article\n#work saved from the web", 3_000, "clip");
@@ -16,30 +16,36 @@ const PLAIN = [PLAN, IDEA];
 const MIXED = [PLAN, IDEA, CLIP_WORK, CLIP_HOME, RECIPE];
 
 const apiMocks = vi.hoisted(() => ({
-  list: vi.fn(async () => [] as any[]),
-  search: vi.fn(async (_query: string, _kind?: string) => [] as any[]),
+  list: vi.fn(async () => [] as unknown[]),
+  search: vi.fn(async (_query: string, _kind?: string) => [] as unknown[]),
   create: vi.fn(),
-  update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as any),
+  update: vi.fn(async (_id: string, _patch: { text?: string; pinned?: boolean; kind?: string }, _ws?: string) => ({}) as unknown),
   remove: vi.fn(),
   restore: vi.fn(),
-  trash: vi.fn(async () => [] as any[]),
-  revisions: vi.fn(async () => [] as any[]),
+  trash: vi.fn(async () => [] as unknown[]),
+  revisions: vi.fn(async () => [] as unknown[]),
   restoreRevision: vi.fn(),
 }));
-const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: any) => void>(), params: {} as Record<string, unknown> }));
+const sdk = vi.hoisted(() => ({ listeners: new Map<string, (a: unknown) => void>(), params: {} as Record<string, unknown> }));
 vi.mock("../src/api", () => ({ api: apiMocks, explain: (e: unknown) => String((e as Error)?.message ?? e) }));
 vi.mock("@mini/sdk", () => ({
   mini: {
     context: { workspace: "local:ws_1" }, settings: {}, view: { get params() { return sdk.params; }, slot: "pane" },
-    on: (name: string, cb: (a: any) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
+    on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; }, handle: () => () => {}, sidebar: { on: () => () => {} },
     ui: { setTitle: vi.fn(), toast: vi.fn(), openView: vi.fn() },
   },
 }));
 import { App } from "../src/App";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+
 // A pane 700 px wide: room for the list and the editor, not for the sources rail, so the kind filters are the list's chips
 // (at a rail's width the rail holds them: test/shelf.ui.test.tsx).
-globalThis.ResizeObserver = class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([{ contentRect: { width: 700 } }]); } disconnect() {} unobserve() {} } as any;
+globalThis.ResizeObserver = class { constructor(private cb: (e: unknown[]) => void) {} observe() { this.cb([{ contentRect: { width: 700 } }]); } disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
 const host = document.createElement("div");
 document.body.append(host);
 let library: Row[] = [];
@@ -50,7 +56,7 @@ beforeEach(() => {
   apiMocks.trash.mockResolvedValue([]); apiMocks.search.mockResolvedValue([]);
   // As the worker answers: the note with the new kind ("note" for a plain one), and the library holds it from then on.
   apiMocks.update.mockImplementation(async (id, patch) => {
-    const next = { ...library.find((n) => n.id === id)!, ...(patch.kind ? { kind: patch.kind } : {}) };
+    const next = { ...must(library.find((n) => n.id === id)), ...(patch.kind ? { kind: patch.kind } : {}) };
     library = library.map((n) => (n.id === id ? next : n));
     return next;
   });
@@ -60,7 +66,7 @@ const tick = async (n = 6) => { for (let i = 0; i < n; i++) await act(async () =
 const mount = async () => { await act(async () => { render(<App />, host); }); await tick(); };
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 const titles = () => [...host.querySelectorAll(".list .item .title")].map((t) => t.textContent);
-const row = (title: string) => [...host.querySelectorAll<HTMLElement>(".list .item")].find((r) => r.querySelector(".title")?.textContent === title)!;
+const row = (title: string) => must([...host.querySelectorAll<HTMLElement>(".list .item")].find((r) => r.querySelector(".title")?.textContent === title));
 const kindGroup = () => host.querySelector('[role="group"][aria-label="Filter by kind"]');
 const kindChips = () => [...(kindGroup()?.querySelectorAll("button") ?? [])];
 /** A chip's words without its count. */
@@ -180,10 +186,10 @@ describe("the `kind` view param", () => {
 
   it("follows a later view.params command, and anything that is not a kind shows every kind", async () => {
     await mount();
-    await act(async () => { sdk.listeners.get("command")!({ name: "view.params", args: { kind: "recipe" } }); });
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { kind: "recipe" } }); });
     expect(pressed()).toEqual(["Recipes"]);
     expect(titles()).toEqual(["Weekly report"]);
-    await act(async () => { sdk.listeners.get("command")!({ name: "view.params", args: { kind: "all" } }); });
+    await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: { kind: "all" } }); });
     expect(pressed()).toEqual(["All"]);
     expect(titles()).toHaveLength(5);
   });
@@ -217,18 +223,18 @@ describe("the editor's Change kind", () => {
   it("names the kind of an open clip and saves the kind picked from its menu", async () => {
     sdk.params = { noteId: "n_3" };
     await mount();
-    const button = kindButton()!;
+    const button = must(kindButton());
     expect(button.textContent).toBe("Clip");
     expect([button.getAttribute("aria-haspopup"), button.getAttribute("aria-expanded")]).toEqual(["menu", "false"]);
     await click(button);
-    expect(kindButton()!.getAttribute("aria-expanded")).toBe("true");
+    expect(kindButton()?.getAttribute("aria-expanded")).toBe("true");
     expect(menuItems().map((m) => m.textContent)).toEqual(["Note", "Clip", "Bookmark", "Transcript", "Recipe", "Notebook"]);
     expect(menuItems().filter((m) => m.getAttribute("aria-current") === "true").map((m) => m.textContent)).toEqual(["Clip"]);
     await click(menuItems().find((m) => m.textContent === "Bookmark"));
     expect(apiMocks.update).toHaveBeenCalledTimes(1);
     expect(apiMocks.update).toHaveBeenCalledWith("n_3", { kind: "bookmark" }, "local:ws_1");
     expect(menuItems()).toEqual([]);
-    expect(kindButton()!.textContent).toBe("Bookmark");
+    expect(kindButton()?.textContent).toBe("Bookmark");
     expect(row("Article").querySelector(".kind")?.getAttribute("aria-label")).toBe("Bookmark");
     expect(kindChips().map(chipName)).toEqual(["All", "Notes", "Clips", "Bookmarks", "Recipes"]);
   });
@@ -238,7 +244,7 @@ describe("the editor's Change kind", () => {
     sdk.params = { noteId: "n_2" };
     await mount();
     expect(kindGroup()).toBeNull();
-    const button = kindButton()!;
+    const button = must(kindButton());
     expect([button.getAttribute("aria-label"), button.textContent]).toEqual(["Change kind", ""]);
     await click(button);
     await click(menuItems().find((m) => m.textContent === "Clip"));

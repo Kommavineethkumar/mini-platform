@@ -9,11 +9,17 @@ import { parseRecipeNote } from "@mini/sdk/runs";
 import { BUILTIN } from "../src/core";
 import { Detail } from "../src/ui/Detail";
 
+/** The value, or the test fails here saying it was missing. */
+function must<T>(v: T | null | undefined): T {
+  if (v === null || v === undefined) throw new Error("expected a value");
+  return v;
+}
+
 let root: HTMLElement;
 const saved: Record<string, PropertyDescriptor | undefined> = {};
 const openView = vi.fn();
 const toast = vi.fn();
-const call = vi.fn(async (_action: string, _input: any) => ({ id: "n_9", note: {} }));
+const call = vi.fn(async (_action: string, _input: { kind?: string; text: string }) => ({ id: "n_9", note: {} }));
 beforeEach(() => {
   for (const k of ["ui", "call"]) saved[k] = Object.getOwnPropertyDescriptor(mini, k);
   Object.defineProperty(mini, "ui", { configurable: true, value: { setTitle() {}, toast, openView } });
@@ -28,13 +34,13 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 const byText = (t: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
-const standup = BUILTIN.find((b) => b.id === "daily-standup")!;
+const standup = must(BUILTIN.find((b) => b.id === "daily-standup"));
 
 it("makes a recipe note that reads back as the recipe, and opens it in Notes", async () => {
   await act(() => render(<Detail recipe={standup} installed={new Set(["dev.mini.notes"])} onClose={() => {}} onEdit={() => {}} onRoutine={() => {}} />, root));
   await act(async () => { byText("Keep in Notes")?.click(); });
   expect(call).toHaveBeenCalledTimes(1);
-  const [action, input] = call.mock.calls[0]!;
+  const [action, input] = must(call.mock.calls[0]);
   expect(action).toBe("notes.create.v1");
   expect(input.kind).toBe("recipe");
   const { recipe, problems } = parseRecipeNote(input.text);
