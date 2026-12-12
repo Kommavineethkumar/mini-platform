@@ -11,11 +11,21 @@ import { openBlockers } from "./triage";
 export function BlockedMoveDialog({ title, columnName, blockers, onCancel, onConfirm }: {
   title: string; columnName: string; blockers: BlockedBy[]; onCancel: () => void; onConfirm?: () => void;
 }) {
+  const reviewed = useRef(true);
+  const cancel = () => {
+    reviewed.current = false;
+    onCancel();
+  };
+  const confirm = () => {
+    if (!reviewed.current || !onConfirm) return;
+    reviewed.current = false;
+    onConfirm();
+  };
   return (
-    <Dialog title={onConfirm ? "Move a blocked task?" : "This task is blocked"} sub={title} width={420} onClose={onCancel}
+    <Dialog title={onConfirm ? "Move a blocked task?" : "This task is blocked"} sub={title} width={420} onClose={cancel}
       footer={onConfirm
-        ? <><Button onClick={onCancel}>Cancel</Button><Button kind="primary" icon="right" onClick={onConfirm}>Move anyway</Button></>
-        : <Button kind="primary" onClick={onCancel}>OK</Button>}>
+        ? <><Button onClick={cancel}>Cancel</Button><Button kind="primary" icon="right" onClick={confirm}>Move anyway</Button></>
+        : <Button kind="primary" onClick={cancel}>OK</Button>}>
       <div class="gate">
         {onConfirm
           ? <p class="gate-p">This task is still waiting on unfinished work. Moving it to <b>{columnName}</b> starts it before that work is done.</p>
