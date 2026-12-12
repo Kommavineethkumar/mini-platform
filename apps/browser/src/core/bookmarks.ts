@@ -15,8 +15,7 @@ function indexOfBookmarks(items: readonly Bookmark[]): Map<string, Bookmark> {
   let map = bookmarkIndexCache.get(items);
   if (!map) {
     map = new Map<string, Bookmark>();
-    for (let i = 0; i < items.length; i++) {
-      const b = items[i]!;
+    for (const b of items) {
       const k = bookmarkUrlKey(b.url);
       if (!map.has(k)) map.set(k, b);
     }

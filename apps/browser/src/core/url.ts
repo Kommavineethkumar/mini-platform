@@ -18,15 +18,16 @@ export function parseUrl(raw: string): ParsedUrl | null {
   if (URLCtor) {
     try { const u = new URLCtor(raw); parsed = { href: u.href, protocol: u.protocol, host: u.host, pathname: u.pathname, search: u.search }; } catch { parsed = null; }
   } else {
-    const m = /^(https?):\/\/([^\/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
+    const m = /^(https?):\/\/([^/?#\s]+)([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(raw.trim());
     if (!m) {
       parsed = null;
     } else {
-      const protocol = m[1]!.toLowerCase() + ":";
-      const host = m[2]!.replace(/^[^@]*@/, "").toLowerCase();
+      const protocol = `${m[1].toLowerCase()}:`;
+      const authority = m[2].toLowerCase();
+      const host = authority.replace(/^[^@]*@/, "");
       const pathname = (m[3] || "/").replace(/ /g, "%20");
       const search = (m[4] ?? "").replace(/ /g, "%20");
-      parsed = { href: `${protocol}//${m[2]!.toLowerCase()}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
+      parsed = { href: `${protocol}//${authority}${pathname}${search}${m[5] ?? ""}`, protocol, host, pathname, search };
     }
   }
   if (parseUrlCache.size >= PARSE_URL_CACHE_MAX) parseUrlCache.clear();

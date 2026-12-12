@@ -334,13 +334,11 @@ export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
   let budget = MAX_THUMBS_BYTES;
   if (env.thumbs) {
     const withThumb: SidebarEntry[] = [];
-    for (let i = 0; i < entries.length; i++) {
-      const row = entries[i]!;
+    for (const row of entries) {
       if (env.thumbs[row.id]) withThumb.push(row);
     }
     withThumb.sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0));
-    for (let i = 0; i < withThumb.length; i++) {
-      const e = withThumb[i]!;
+    for (const e of withThumb) {
       const th = env.thumbs[e.id];
       if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
       budget -= th.length;
@@ -393,8 +391,7 @@ export type SentEntries = ReadonlyMap<string, SentEntry>;
 export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: SidebarEntry[]; remove: string[]; json: Map<string, SentEntry> } {
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
-  for (let i = 0; i < next.length; i++) {
-    const e = next[i]!;
+  for (const e of next) {
     let body = entryBodyJson.get(e);
     if (body === undefined) {
       const { thumbnail: _t, icon: _i, ...rest } = e;

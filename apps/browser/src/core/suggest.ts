@@ -128,7 +128,7 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
     // KV JSON reloads produce new object instances for identical history rows: scan a bounded prefix for the dropped head.
     const scanMax = Math.min(prev.length, 64);
     for (let i = 0; i < scanMax; i++) {
-      if (sameHistoryEntry(prev[i]!, head)) { d = i; break; }
+      if (sameHistoryEntry(prev[i], head)) { d = i; break; }
     }
   }
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
@@ -145,24 +145,22 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   }
   const dropped: Page[] = [];
   for (let i = 0; i < d; i++) {
-    const h = prev[i]!;
+    const h = prev[i];
     const page = ix.byKey.get(addrOf(h.url).key);
     if (!page) return false;
     dropped.push(page);
   }
   // Dropped from the front: if a page's newest visit is dropped, so are all its older ones.
-  for (let i = 0; i < dropped.length; i++) {
-    const page = dropped[i]!;
+  for (const page of dropped) {
     if (--page.n === 0) ix.byKey.delete(page.a.key);
   }
   // Replaced in place by the same page: its count and position stay; it may be the page's newest visit.
-  for (let i = 0; i < replaced.length; i++) {
-    const { was, now, page } = replaced[i]!;
+  for (const { was, now, page } of replaced) {
     if (sameHistoryEntry(page.h, was)) { page.h = now; page.t = now.title.toLowerCase(); }
   }
   // Appended: the newest visit of its page, which moves to the end.
   for (let i = overlap; i < next.length; i++) {
-    const h = next[i]!;
+    const h = next[i];
     const a = addrOf(h.url);
     const p = ix.byKey.get(a.key);
     if (p) ix.byKey.delete(a.key);
