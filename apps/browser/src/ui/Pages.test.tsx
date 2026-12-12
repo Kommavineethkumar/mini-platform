@@ -852,3 +852,34 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(root.textContent).toContain("No matching bookmarks");
   });
 });
+
+it("lets the user retry History Undo after an unconfirmed restore without duplicating a visit", async () => {
+  const key = "browser.history";
+  const row = { url: "https://fixture.example/visit", title: "Kept fixture page", visitedAt: Date.now(), by: "you" as const };
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+  await click("Clear history");
+  await click("Last hour");
+  await click("Delete");
+  expect(store.get(key)).toEqual([]);
+  await vi.waitFor(() => expect(btn("Undo"), root.textContent).toBeDefined());
+  const save = mini.kv.set.bind(mini.kv);
+  const lost = vi.spyOn(mini.kv, "set").mockImplementationOnce(async (...args) => {
+    await save(...args);
+    throw new Error("Lost the restore reply");
+  });
+  try {
+    await click("Undo");
+    await vi.waitFor(() => expect(root.textContent).toContain("Couldn’t put those pages back."));
+    expect(store.get(key)).toEqual([row]);
+    await click("Undo");
+    await vi.waitFor(() => expect(root.textContent).toContain("Kept fixture page"));
+    expect(store.get(key)).toEqual([row]);
+    expect(root.textContent).toContain("Kept fixture page");
+    expect(btn("Undo")).toBeUndefined();
+  } finally { lost.mockRestore(); request.mockRestore(); }
+});

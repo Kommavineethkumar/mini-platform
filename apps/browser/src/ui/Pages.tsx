@@ -382,7 +382,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     deleting.current = true;
     setBusy(true);
     try { await restoreHistory(back); setDone(undefined); }
-    catch { setDone({ text: "Couldn’t put those pages back." }); }
+    catch {
+      setDone(current => current?.undo === back ? { ...current, text: "Couldn’t put those pages back. You can try Undo again." } : current);
+    }
     finally { deleting.current = false; setBusy(false); }
   };
   const headRight = confirm
