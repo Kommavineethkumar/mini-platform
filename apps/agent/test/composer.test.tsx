@@ -202,6 +202,14 @@ describe("hero starters go through the composer's own submission", () => {
     } finally { finish(); }
   });
 
+  it("shows an unavailable selected provider without showing the replacement as chosen", async () => {
+    const fixture = setup({ model:"fixture-a::picked", models:[{ id:"alternate",provider:"fixture-b" }] });
+    await show(fixture);
+    const picker = root.querySelector(".pick-model .pick-label");
+    expect(picker?.textContent).toBe("fixture-a::picked · unavailable");
+    expect(picker?.textContent).not.toContain("alternate");
+  });
+
   it("opts Agent’s prompt field out of native autocorrection", async () => {
     await show(setup());
     const field = root.querySelector("#ag-input");

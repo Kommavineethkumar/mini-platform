@@ -531,7 +531,11 @@ export class Controller {
       // here too while the app is open. The list is read again so a model of an agent just turned on is found.
       if (readSettings(v).model !== defaultModel) {
         defaultModel = readSettings(v).model;
-        if (defaultModel) { this.set({ model: defaultModel }); void this.loadModels(); }
+        if (defaultModel) {
+          this.pickedModel = undefined;
+          this.set({ model: defaultModel });
+          void this.loadModels();
+        }
       }
     });
     // Customs (labs), round twenty-six: the shell tells this frame a Room or the hallway exactly while the lab is on. Record
@@ -939,6 +943,7 @@ export class Controller {
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
   private modelsLoading?: Promise<void>;
   private modelsRevision = 0;
+  private pickedModel?: string;
   private modelBarrier?: { ready: Promise<void>; finish: () => void };
 
   loadModels(): Promise<void> {
@@ -976,7 +981,7 @@ export class Controller {
       const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
       let model = this.state.model;
-      if (model && !keys.includes(model)) {
+      if (model && model !== this.pickedModel && !keys.includes(model)) {
         // A bare model id from settings: find it under any provider.
         const m = models.find((x) => x.id === model);
         model = m ? modelKey(m) : "";
@@ -2806,6 +2811,15 @@ export class Controller {
     const sess = this.session;
     const conv = this.state.conv;
     const convId = conv?.id;
+    const explicit = this.pickedModel;
+    const delegatesToBot = (opts.attachments ?? this.state.attachments).some(a => a.kind === "bot" && a.refId && a.refId !== convId);
+    if (explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot && !(opts.how === "steer" && sess.snapshot.running)) {
+      const model = this.state.models.find(m => modelKey(m) === explicit);
+      if (!model || this.state.modelProviders?.some(p => p.id === model.provider && !p.available)) {
+        this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
+        return false;
+      }
+    }
     // Taken before any await: an edit made while a skill is read or the message is saved is newer than what was sent.
     const draftRev = this.draftRevs.get(this.draftKey(convId));
     // The saved copy of the draft it is typed from: a notice of images that draft lost is done with once it goes out.
@@ -7008,6 +7022,7 @@ export class Controller {
     this.set({ mode });
   }
   setModel(model: string) {
+    this.pickedModel = model || undefined;
     this.set({ model });
   }
   setResearch(research: boolean) {

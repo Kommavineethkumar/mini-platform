@@ -180,15 +180,19 @@ export function modelOptions(models: ModelInfo[], providers: ProviderGroup[] = [
 function ModelPicker({ c, s, hero }: { c: Controller; s: UiState; hero?: boolean }) {
   const [open, setOpen] = useState(false);
   const cur = s.models.find((m) => modelKey(m) === s.model);
+  const unavailable = !!s.model && s.modelsLoaded && !s.modelsError &&
+    (!cur || s.modelProviders?.some(provider => provider.id === cur.provider && !provider.available));
+  const label = unavailable ? `${cur ? modelLabel(cur) : s.model} · unavailable`
+    : cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model";
   // Older states (and tests) may carry only `thinking`; the effort shown follows it.
   const effort: EffortLevel = s.effort ?? effortFor(s.thinking);
   const info = EFFORT_INFO[effort];
   const options = modelOptions(s.models, s.modelProviders);
   return (
     <span class="pick-model" style={{ position: "relative" }}>
-      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur ? modelLabel(cur) : "none"}, effort ${info.label}`} title={cur ? `${modelLabel(cur)} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
+      <button type="button" class="pick" aria-haspopup="dialog" aria-expanded={open} aria-label={`Model: ${cur || unavailable ? label : "none"}, effort ${info.label}`} title={cur || unavailable ? `${label} · effort ${info.label}` : undefined} onClick={() => setOpen(!open)}>
         {hero && <Spark />}
-        <span class="pick-label">{cur ? modelLabel(cur) : s.modelsError ? "Models unavailable" : s.models.length ? "Model" : "No model"}</span>
+        <span class="pick-label">{label}</span>
         {hero ? <span class="pick-k">({info.label})</span> : <><span class="pick-sep" aria-hidden="true" /><Icon name="zap" size={12} />{info.label}</>}
         <Icon name="down" size={hero ? 13 : 11} />
       </button>
