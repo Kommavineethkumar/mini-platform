@@ -19,13 +19,16 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const [availabilityError, setAvailabilityError] = useState(false);
   const retryAvailability = useRef<() => void>();
   const [recipientId, setRecipientId] = useState("");
+  const currentRecipientId = useRef("");
   const [uncertainSend, setUncertainSend] = useState<CoverageSubmission>();
   const [missingCheck, setMissingCheck] = useState(false);
   const [receiptReady, setReceiptReady] = useState(!receiptStore);
   const [receiptError, setReceiptError] = useState("");
   const retryReceipt = useRef<() => void>();
   const [offer, setOffer] = useState<CoverageOffer | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, paintPreview] = useState<Preview | null>(null);
+  const currentPreview = useRef<Preview | null>(null);
+  const setPreview = (value: Preview | null) => { currentPreview.current = value; paintPreview(value); };
   const [busy, setBusy] = useState(false);
   const [checkNeeded, paintCheckNeeded] = useState(false);
   const needsCheck = useRef(false);
@@ -144,14 +147,14 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     }
   });
   const prepareSend = () => void run(async () => {
-    if (!canSend || !canOffer || !recipient || uncertainSend) return;
+    if (!canSend || !canOffer || !recipient || recipient.id !== currentRecipientId.current || uncertainSend) return;
     setNote("");
     try { await loadPreview(); } catch {
       if (open.current) setNote("Could not open the saved task. Reopen it before sending an offer.");
     }
   });
   const send = () => void run(async () => {
-    if (!canSend || !canOffer || !recipient || !preview || uncertainSend) return;
+    if (!canSend || !canOffer || !recipient || recipient.id !== currentRecipientId.current || !preview || preview !== currentPreview.current || uncertainSend) return;
     const body = { toUserId:recipient.id, workflowRevision:workflow,
       reviewedTaskRevision:preview.reviewedRevision, requestId:crypto.randomUUID() };
     setPreview(null);
@@ -319,7 +322,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
           {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review
             <select class="inp" value={recipientId} disabled={busy || !canSend} onChange={e => {
-              setRecipientId(e.currentTarget.value); setPreview(null); setNote("");
+              if (!open.current || pending.current) return;
+              currentRecipientId.current = e.currentTarget.value;
+              setRecipientId(currentRecipientId.current); setPreview(null); setNote("");
             }}>
               <option value="">Choose a teammate</option>
               {candidates.map(p => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}

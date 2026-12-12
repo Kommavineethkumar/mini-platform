@@ -520,3 +520,36 @@ it("recovers an unreadable private coverage check without asking Portal or rewri
   expect(storage.clear).not.toHaveBeenCalled();
   expect(request).not.toHaveBeenCalled();
 });
+
+it("requires a fresh Team Board coverage preview after the recipient changes", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+    { id: "other", name: "Other", email: "other@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string, body?: unknown) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST" && path.endsWith("/review-coverage")) return { offer: { ...offer, offeredTo: (body as { toUserId: string }).toUserId } };
+    return saved;
+  });
+  const device = receiptDevice();
+  await mount({ request: request as PortalClient["request"] }, "lead", task, "rule", lead, device.scope("lead"));
+  await choose("backup");
+  await click("Preview review offer");
+  await vi.waitFor(() => expect(find("Send review offer")?.disabled).toBe(false));
+  const send = find("Send review offer");
+  const select = root.querySelector("select");
+  if (!send || !select) throw new Error("Missing review controls");
+  await act(async () => {
+    select.value = "other";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    send.click();
+  });
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  expect(writes()).toEqual([]);
+  expect(find("Send review offer")).toBeUndefined();
+  await click("Preview review offer");
+  expect(root.textContent).toContain("other@fixture.test");
+  await click("Send review offer");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[2]).toMatchObject({ toUserId: "other" });
+}, 5000);
