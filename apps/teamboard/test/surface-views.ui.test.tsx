@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // One surface in the Team board's Table and Timeline views (labs `surface`): a linked card says where else it lives there too,
 // as the Board view's cards do; an unlinked card, or the lab off (alsoOn gives ""), shows nothing new.
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import type { Task } from "../src/core";
 import { TableView } from "../src/TableView";
+import { lazyView } from "../src/App";
 import { TimelineView } from "../src/TimelineView";
 
 const host = document.createElement("div");
@@ -56,4 +57,21 @@ describe("One surface in the Table and Timeline views", () => {
     expect(host.querySelector(".tl-also")).toBeNull();
     expect(host.querySelector('[data-unscheduled="c"]')?.getAttribute("aria-label")).toBeNull();
   });
+});
+
+it("can recover a Team Board pane when loading the view fails once", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const load = vi.fn().mockRejectedValueOnce(new Error("Fixture could not fetch the view"))
+    .mockResolvedValueOnce(({ label }: { label: string }) => h("h2", null, label));
+  const Lazy = lazyView<{ label: string }>(load);
+  try {
+    await act(() => render(h(Lazy, { label: "Inbox pane" }), root));
+    expect(load).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent ?? "").toContain("Could not open this Team Board view"));
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry");
+    expect(retry).toBeDefined();
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(root.textContent).toBe("Inbox pane"));
+    expect(load).toHaveBeenCalledTimes(2);
+  } finally { await act(() => render(null, root)); root.remove(); }
 });
