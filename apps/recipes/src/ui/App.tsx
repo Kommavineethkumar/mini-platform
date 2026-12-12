@@ -249,6 +249,7 @@ const MENU_WIDTH = 220;
 function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdit, onNew, onHeartbeat, onDeleted }: {
   rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; tz: number; refresh: () => Promise<void>; dry: string | null; onEdit: (r: RoutineRow) => void; onNew: () => void; onHeartbeat: () => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
+  const running = useRef(new Set<string>());
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
@@ -259,12 +260,17 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
   if (!rows.length) return <Empty icon="clock" title="No routines yet" sub="Open a recipe and choose “Make it a routine” to run it on a schedule while Mini is open." action={<><Button icon="wand" onClick={onNew}>Browse recipes</Button><Button icon="agent" onClick={onHeartbeat}>Continue a chat</Button></>} />;
 
   const runNow = async (r: RoutineRow) => {
+    if (running.current.has(r.id)) return;
+    running.current.add(r.id);
     setBusy(r.id); setErr(null);
     try {
       const res = await api.runNow(r.id);
       mini.ui.toast(res.skipped ? `${r.label} is already running, so this one was skipped.` : `${r.label}: ${res.record?.summary ?? "ran"}`);
       setOpen(r.id); await refresh();
-    } catch (e) { setErr(explain(e)); } finally { setBusy(null); }
+    } catch (e) { setErr(explain(e)); } finally {
+      running.current.delete(r.id);
+      setBusy(null);
+    }
   };
   const remove = async (r: RoutineRow) => {
     if (deleting.current) return;
