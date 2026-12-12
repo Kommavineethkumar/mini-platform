@@ -171,6 +171,14 @@ describe("the Agents list", () => {
     expect(opened.at(-1)).toEqual({ view: "run", params: { runId: "sub_bot" }, slot: "pane" });
   });
 
+  it("pills what a sub-agent is only where its name does not say it: a bot is pilled, a role is not", async () => {
+    const { c } = await setup();
+    await panel(c);
+    await click(row("Relay"));
+    expect(text(".ag-agent-pills > *")[0]).toBe("Bot");
+    expect(text(".ag-agent-pills > *")).toHaveLength(2);
+  });
+
   it("opens a sub-agent in place: who it is, how it went, its steps, its reply and whom it started", async () => {
     const { c } = await setup();
     await panel(c);
@@ -181,6 +189,8 @@ describe("the Agents list", () => {
     expect(the(".ag-agent-who .ag-agent-name", detail).textContent).toBe("Researcher");
     expect(one('.ag-agent-who .ag-face[data-size="lg"]', detail)).not.toBeNull();
     expect(the(".ag-agent-task", detail).textContent).toBe("Look into the logs");
+    // The role is not said twice: a role's own sub-agent is named by it, so only the state is pilled.
+    expect(text(".ag-agent-pills > *", detail)).toEqual(["Working"]);
     const facts = Object.fromEntries(all(".ag-agent-facts > div", detail).map((d) => [the("dt", d).textContent, the("dd", d).textContent]));
     expect(facts).toMatchObject({ Status: "Working", Steps: "2", Model: "deep" });
     expect(facts["Running for"]).toMatch(/^4\ds$/);

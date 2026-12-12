@@ -12,7 +12,9 @@
    both themes (--on-badge: ink on a coloured fill, never recomputed from the accent), holds about 4:1 on it in light
    and more in dark; white on the kit's own base was near 2:1 in light, and the ground colour was near-black in dark. */
 .ag-face, .nc-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
-.ag-face { --bot-mid-l: var(--bot-deep-l); --bot-lite-l: var(--bot-mid-l); }
+/* Two steps, because a property set beside --bot-mid-l would read the new value: the wrapper keeps the kit's base, the avatar inside takes it as its highlight. */
+.ag-face { --ag-tile-lite: var(--bot-mid-l); }
+.ag-face .mini-bot { --bot-mid-l: var(--bot-deep-l); --bot-lite-l: var(--ag-tile-lite); }
 .ag-face .mini-bot, .ag-face .mini-bot-art { border-radius: var(--r-sm); }
 .ag-face[data-size="md"] .mini-bot, .ag-face[data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
 .ag-face:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }

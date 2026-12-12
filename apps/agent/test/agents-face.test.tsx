@@ -13,9 +13,9 @@ let root: HTMLElement;
 beforeEach(() => { root = document.createElement("div"); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 
-const s = { botPictures: {}, convs: [{ id: "conv_bot", title: "Relay", bot: { id: "conv_bot" } }] } as unknown as Parameters<typeof AgentFace>[0]["s"];
+const s = { botPictures: {}, sessions: {}, runs: {}, convs: [{ id: "conv_bot", title: "Relay", bot: { id: "conv_bot" } }] } as unknown as Parameters<typeof AgentFace>[0]["s"];
 const dot = () => root.querySelector(".ag-face-state");
-const css = readFileSync(new URL("../src/ui/agents/agents.css", import.meta.url), "utf8");
+const css = readFileSync("src/ui/agents/agents.css", "utf8") // read from the package root, where vitest runs;
 
 describe("the state dot on a tile", () => {
   const cases: [StartedState, boolean, string | null][] = [
