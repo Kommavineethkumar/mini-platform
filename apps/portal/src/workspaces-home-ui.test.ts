@@ -7,7 +7,7 @@ import { Workspaces, TEAM_DESCRIPTION_MAX } from "./sections/Workspaces";
 import { SessionProvider, useBoot } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
 
-const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, offer: false, patchTeam: vi.fn(),
+const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
   withdrawStatus: 200, withdrawMessage: "", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
 
 vi.mock("./host", async (orig) => {
@@ -34,8 +34,9 @@ vi.mock("./host", async (orig) => {
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests") {
             await state.accessHold;
-            if (state.askFails) throw { status: 503, message: "down" };
+            if (state.askFails) throw { status: 422, message: "down" };
             state.asked = true;
+            if (state.lostAskReply) throw { status: 503, message: "Synthetic lost request reply" };
             return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests/war_1/withdraw") {
@@ -69,7 +70,7 @@ function Harness({ edit }: { edit?: boolean }) {
   return h(SessionProvider, { session: s }, h("span", {}, `at:${s.nav.section}:${s.nav.params.workspace ?? ""}`), edit ? h(Workspaces, { manage: true }) : h(WorkspacesHome, {}), h(ConfirmHost, {}), h(ToastHost, {}));
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
-beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.offer = false; state.requests.length = 0;
+beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
   state.withdrawStatus = 200; state.withdrawMessage = ""; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
@@ -403,4 +404,22 @@ it("never shows admin controls to a member who opens a workspace", async () => {
   const texts = buttons().map((b) => b.textContent?.trim());
   for (const admin of ["New workspace", "Edit team", "Rename", "Delete", "New project"]) expect(texts).not.toContain(admin);
   expect(buttons().some((b) => /^(Rename|Delete) /.test(b.getAttribute("aria-label") ?? ""))).toBe(false);
+});
+
+it("checks a lost workspace access reply without making a second request", async () => {
+  state.workspaces = [];
+  state.offer = true;
+  state.lostAskReply = true;
+  mount();
+  await findText("Request goes to Priya Nair");
+  click("Request access");
+  await findText("Check request status");
+  expect(root.querySelector('button[aria-label="Request access to Platform"]')).toBeNull();
+  const from = state.requests.length;
+  const check = [...root.querySelectorAll("button")].find(b => b.textContent === "Check request status")!;
+  await act(() => { check.click(); check.click(); });
+  await findText("Pending with Priya Nair");
+  expect(state.requests.slice(from)).toEqual(["GET /orgs/acme/workspace-access"]);
+  expect(state.requests.filter(s => s === "POST /workspaces/platform/access-requests")).toHaveLength(1);
+  expect(root.querySelector('button[aria-label="Withdraw your request to join Platform"]')).not.toBeNull();
 });
