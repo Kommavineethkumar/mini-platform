@@ -6,6 +6,8 @@ import { APP_ID, KEY_PREFIX, byAgent, stampWriter, type NoteSource, type NotesAc
 import { morePlaceStates, placesKey, placeStateOf, spotKey } from "./place";
 import { heldKey } from "./baton";
 import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
+import { aboutLookup } from "./about/match";
+import { aboutSource } from "./about/source";
 
 /** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
 const MANY_BATCH = 16;
@@ -465,6 +467,8 @@ export default defineWorker<NotesActions>({
     // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
     const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
     const note = withKind<Note>({ id: newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+    // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
+    if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
     await kv.set(ctx, note, input.expectedWorkspace);
     ctx.log("created", note.id);
     await publishSidebar(ctx);
@@ -617,5 +621,12 @@ export default defineWorker<NotesActions>({
 
   async "notes.trash.list.v1"(input, ctx) {
     return { notes: (await listNotes(ctx, "trash", clampLimit(input?.limit, 200, 500), false, optionalKind(input?.kind))).map(view) };
+  },
+
+  // "Kept about this" (about/match.ts): what is kept about a web page, an Agent chat or a document. It reads the
+  // whole library a window at a time, as a search does without the index: the index knows a note's words and kind,
+  // not the address it was kept from or the chat that made it. Only the rows it answers with are held.
+  async "notes.about.v1"(input, ctx) {
+    return aboutLookup(input, async (each) => eachWindow(manyReader(ctx), await opening(ctx), (rows) => each(rows.map((row) => row.value))));
   },
 });

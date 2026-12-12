@@ -24,6 +24,15 @@
         "sidebar-panel"
       ],
       "default": "pane"
+    },
+    {
+      "id": "about",
+      "title": "Kept about this",
+      "slots": [
+        "sidebar-panel",
+        "pane"
+      ],
+      "default": "sidebar-panel"
     }
   ],
   "actions": [
@@ -629,6 +638,61 @@
       },
       "sideEffect": "none",
       "handler": "ui"
+    },
+    {
+      "id": "notes.about.v1",
+      "title": "Find what is kept about something",
+      "description": "Finds what Notes already keeps about a web page, an Agent chat or a document. Give one of url, chatId or path. For a page: clips saved from it, other notes that cite it, and a few kept from the same site. For a chat: the notes it made and the notes that cite it. For a document: the notes that name its path. Changes nothing; notes in Trash are left out.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The web page (http or https). Matched on site and path; the part after # is ignored, and the query only tells apart pages that differ in nothing else"
+          },
+          "chatId": {
+            "type": "string",
+            "description": "The Agent chat, by its id"
+          },
+          "path": {
+            "type": "string",
+            "description": "The document, by its full path"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The page of the document in front, shown with its name"
+          },
+          "title": {
+            "type": "string",
+            "description": "What the page, chat or document is called"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "subject": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the lookup was understood to be about, or null when nothing usable was named"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Only the sections that hold something: an id, a title, how many notes belong (total) and the most recently edited of them (notes: id, title, kind, a short snippet)"
+          }
+        },
+        "required": [
+          "sections"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [

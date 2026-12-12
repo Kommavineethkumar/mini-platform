@@ -79,6 +79,7 @@ export type NotesActions = {
   "notes.widget.recent.v1": { input: { limit?: number } | undefined; output: PinnedWidget };
   "notes.revisions.list.v1": { input: { id: string }; output: { revisions: RevisionView[] } };
   "notes.revisions.restore.v1": { input: { id: string; revisionId: string; expectedWorkspace?: string; expectedUpdatedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
+  "notes.about.v1": { input: import("./about/match").AboutInput | undefined; output: import("./about/match").AboutAnswer };
 };
 
 /**

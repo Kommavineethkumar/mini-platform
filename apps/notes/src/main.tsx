@@ -9,6 +9,7 @@ import { watchBaton } from "./batonLab";
 import { watchKin } from "./kinLinks";
 import { watchGravity } from "./gravityFront";
 import { watchPremended } from "./premended";
+import { ABOUT_VIEW, AboutPanel } from "./about/AboutPanel";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -21,6 +22,10 @@ watchGravity();
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).
 watchPremended(mini);
 mini.ready().then(
-  () => { render(<App />, root); watchSeams(); watchPointParts(); },
+  () => {
+    // "Kept about this" (view `about`): the panel beside another app, not the notes workspace.
+    if (mini.view?.id === ABOUT_VIEW) { render(<AboutPanel />, root); return; }
+    render(<App />, root); watchSeams(); watchPointParts();
+  },
   (e) => { root.innerHTML = ""; const p = document.createElement("p"); p.className = "boot-error"; p.textContent = explain(e); root.append(p); },
 );
