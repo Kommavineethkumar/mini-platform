@@ -333,7 +333,10 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const wheel = useRef({ sum: 0, until: 0 });
   const onWheel = (e: WheelEvent) => {
     if (!geomRef.current || e.ctrlKey || (e.target as Element | null)?.closest?.(".hl-rail")) return;
-    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    // Compare distances in the same units: some wheel devices report lines or pages, not pixels.
+    const unit = e.deltaMode;
+    const scale = unit === WheelEvent.DOM_DELTA_LINE ? 40 : unit === WheelEvent.DOM_DELTA_PAGE ? 800 : 1;
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * scale;
     const w = wheel.current;
     const now = Date.now();
     if (now < w.until) { w.sum = 0; return; }
