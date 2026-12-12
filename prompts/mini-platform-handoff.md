@@ -16760,3 +16760,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Do not treat Ctrl, Alt, or Meta shortcuts as a request to open another file. Keep plain arrow navigation.
 
 **Verification:** 81 focused Files tests and TypeScript passed in a serial run against the latest shared Kit.
+
+## Prompt 1948: Preserve keyboard focus when Browser Rewrite finishes later
+
+**Status:** Verified on main (3392e0a3f). Not deployed.
+
+**Prompt:** Only restore focus when no actual sibling control has focus. A delayed result must not steal the keyboard from an active field.
+
+**Verification:** 14 rendered Browser tests and full TypeScript passed in the exact newer Kit graph. No native keyboard test.
