@@ -343,16 +343,29 @@ export function App() {
     } finally { if (bookmarkReading.current === read) bookmarkReading.current = undefined; }
   };
   useEffect(() => () => { mounted.current = false; }, []);
-  // Another program changing the folder on screen shows here without a refresh. Unsaved edits are never disturbed: a listing
-  // is not read over them, the next navigation reads it fresh anyway.
+  // A folder event during an edit is deferred, not lost. The refresh waits for a clean draft and never supersedes navigation.
+  const deferredFolderRefresh = useRef<{ path: string; workspace?: string }>();
   useEffect(() => {
     if (noFolder || folderGone) return; // a folder taken back on the map is not watched any more (accessTaken.ts)
-    return followFolder(path, {
+    const stop = followFolder(path, {
       watch: (hostPath, onChange) => mini.fs.watch(hostPath, onChange),
-      refresh: () => { if (mounted.current && !dirtyRef.current) void loadFolder(path, true, true); },
+      refresh: () => {
+        if (!mounted.current) return;
+        if (dirtyRef.current) deferredFolderRefresh.current = { path, workspace: mini.context?.workspace };
+        else void loadFolder(path, true, true);
+      },
       listing: () => folderListing.current,
     });
+    return () => { stop(); deferredFolderRefresh.current = undefined; };
   }, [path, noFolder, folderGone, loadFolder]);
+  useEffect(() => {
+    const pending = deferredFolderRefresh.current;
+    if (dirty || !pending) return;
+    deferredFolderRefresh.current = undefined;
+    if (mounted.current && pending.path === path && pending.workspace === mini.context?.workspace && !folderListing.current) {
+      void loadFolder(path, true, true);
+    }
+  }, [dirty, path, loadFolder]);
   useEffect(() => {
     if (!showingNoFolder || folderGone) return;
     let flight = false, live = true;
