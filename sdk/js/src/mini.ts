@@ -110,6 +110,8 @@ export interface InvokeOrWaitOptions extends InvokeOptions {
   signal?: AbortSignal;
   /** Called once each time the call waits for a person's decision (a rule asks), with the request's id. */
   onPending?: (request: string) => void;
+  /** Called when the person allowed it and the call is made again (after `onPending`). */
+  onAllowed?: () => void;
 }
 
 export interface ReadyOptions {
@@ -958,6 +960,7 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
       if (req.status === "expired") return { status: "denied", error: { code: "request_expired", message: "The request expired before anyone decided." }, invocation: res.invocation };
       // The host records the resolved context on action approvals, including calls that omitted it.
       context = req.detail?.context ?? context;
+      opts.onAllowed?.();
       res = await invoke(action, input, { task: opts.task, context, waitMs: 0, ...(opts.stain ? { stain: opts.stain } : {}) });
     }
     return res;

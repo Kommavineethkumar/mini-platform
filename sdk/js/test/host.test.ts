@@ -118,9 +118,12 @@ describe("invoke", () => {
       if (c.url.includes("/requests/req_7/wait")) return { json: { status: ++waits === 1 ? "pending" : "allowed", detail: { context } } };
       return { status: 500, json: {} };
     });
-    const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" });
+    const told: string[] = [];
+    const r = await mini.invokeOrWait("notes.delete.v1", { id: "n1" }, { onPending: (q) => told.push(`pending ${q}`), onAllowed: () => told.push("allowed") });
     expect(r).toMatchObject({ status: "ok", output: { done: true } });
     expect(waits).toBe(2);
+    // told once that it waits (not per long-poll), then that it goes ahead
+    expect(told).toEqual(["pending req_7", "allowed"]);
     const [initial, retry] = calls.filter((c) => c.url.endsWith("/actions/invoke"));
     expect(initial?.body).not.toHaveProperty("context");
     expect(retry?.body).toMatchObject({ context });
