@@ -536,7 +536,10 @@ export async function runGraph(host: GraphHost, graph: TaskGraph): Promise<TaskG
         permissionRules: host.options.permissionRules,
         rootConversationId: owner.rootConversationId ?? owner.conversationId,
       }, spec, `graph:${graph.id}:${n.id}`, {
+        onControl: (control) => life.own(() => control.cancel()),
         onStart: (r) => {
+          // A delayed admission may arrive after Stop and a successful retry of this same node.
+          if (life.signal.aborted) return;
           bind(r.id);
           n.runId = r.id;
           void save().catch(() => {}); // The owning chain still surfaces a failed progress write.

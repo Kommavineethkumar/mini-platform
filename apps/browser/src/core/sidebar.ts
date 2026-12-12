@@ -234,15 +234,20 @@ export function tabToEntry(t: Tab, s: TabsState, index: number, env: EntryEnv, i
 
 /** All entries, in tab order. Thumbnails are attached within a size budget (the active tab never gets one: it is on screen). */
 export function buildEntries(s: TabsState, env: EntryEnv): SidebarEntry[] {
-  let tabs = s.tabs;
+  const preview = s.tabs.find(t => t.peek && t.id === env.activeId);
+  if (preview) env = { ...env, activeId: preview.parentId };
+  let tabs = s.tabs.filter(t => !t.peek);
   if (tabs.length > MAX_ENTRIES) {
-    const keep = new Set([...tabs].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive).slice(0, MAX_ENTRIES).map((t) => t.id));
+    const keep = new Set([...tabs].sort((a, b) =>
+      Number(b.id === env.activeId) - Number(a.id === env.activeId) ||
+      Number(b.pinned) - Number(a.pinned) || b.lastActive - a.lastActive
+    ).slice(0, MAX_ENTRIES).map((t) => t.id));
     tabs = tabs.filter((t) => keep.has(t.id));
   }
-  const ix = indexState(s);
+  const ix = indexState({ ...s, tabs });
   const entries = tabs.map((t, i) => tabToEntry(t, s, i, env, ix));
   let budget = MAX_THUMBS_BYTES;
-  for (const e of [...entries].sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
+  for (const e of entries.filter(row => env.thumbs?.[row.id]).sort((a, b) => (b.lastActiveAt ?? 0) - (a.lastActiveAt ?? 0))) {
     const th = env.thumbs?.[e.id];
     if (!th || ix.tabs.get(e.id)?.private || e.state?.active || th.length > MAX_THUMB || !th.startsWith("data:image/") || th.length > budget) continue;
     budget -= th.length;
@@ -286,12 +291,8 @@ export function closedEntries(list: readonly ClosedTab[], env: { now: number; ic
   });
 }
 
-/**
- * What the host holds for one entry: the entry's JSON without its thumbnail, plus the thumbnail string itself. The
- * thumbnail is most of an entry's bytes and rarely changes, so it is compared by reference (the same `thumbs` string
- * publish after publish compares in O(1)) instead of being serialised again on every publish.
- */
-export interface SentEntry { body: string; thumb?: string }
+/** Compare image strings separately so each refresh avoids copying them into every row's JSON. */
+export interface SentEntry { body: string; thumb?: string; icon?: string }
 export type SentEntries = ReadonlyMap<string, SentEntry>;
 
 /** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
@@ -299,11 +300,11 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
   const json = new Map<string, SentEntry>();
   const upsert: SidebarEntry[] = [];
   for (const e of next) {
-    const { thumbnail, ...rest } = e;
-    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail };
+    const { thumbnail, icon, ...rest } = e;
+    const sent: SentEntry = { body: JSON.stringify(rest), thumb: thumbnail, icon };
     json.set(e.id, sent);
     const was = prev.get(e.id);
-    if (!was || was.body !== sent.body || was.thumb !== sent.thumb) upsert.push(e);
+    if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon) upsert.push(e);
   }
   const remove = [...prev.keys()].filter((id) => !json.has(id));
   return { upsert, remove, json };

@@ -1,6 +1,7 @@
 // Work per keystroke in the address bar and per history push: URL parses counted with a counting `URL`.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mergeHistory } from "./hostHistory";
+import { addressSuggestions, enterPick, resolveCommit } from "./omnibox";
 import { suggest } from "./suggest";
 import type { HistoryEntry } from "./types";
 
@@ -24,6 +25,59 @@ function history(n: number, pages = 1500): HistoryEntry[] {
 const input = (h: HistoryEntry[]) => ({ tabs: [], bookmarks: [], history: h, engine: "duckduckgo" as const, now: NOW });
 
 describe("address bar work", () => {
+  it("ranks an exact title above newer partial URL matches outside the first eight tabs", () => {
+    const tabs = Array.from({ length: 5000 }, (_, i) => ({
+      id: String(i), title: `Fixture ${i}`, url: `https://host1.example/${i}`, lastActive: NOW + i, private: false, pinned: false, agent: false,
+    }));
+    const source = { ...input([]), tabs };
+    const rows = addressSuggestions("@tabs Fixture 1", null, source);
+    expect(rows).toHaveLength(8);
+    expect(rows[0]?.tabId).toBe("1");
+    expect(parses).toBeLessThanOrEqual(8);
+    expect(addressSuggestions("@tabs", null, source)[0]?.tabId).toBe("4999");
+  });
+
+  it("searches open tabs by title and URL within the current profile, retaining duplicate pages", () => {
+    const current = { id: "here", url: "https://docs.example/", title: "Design", pinned: false, private: false, agent: false, lastActive: NOW };
+    const tabs = [current, { ...current, id: "old", lastActive: NOW - 1 }, { ...current, id: "new" },
+      { ...current, id: "hidden", private: true }, { ...current, id: "project", profile: "other" },
+      { ...current, id: "agent", agent: true }, { ...current, id: "later", snoozedUntil: NOW + 1000 }, { ...current, id: "peek", peek: true as const }];
+    const source = { ...input(history(5000)), tabs };
+    const query = "@TABS docs des";
+    const rows = addressSuggestions(query, current, source);
+    expect(rows.map(r => r.tabId)).toEqual(["new", "old"]);
+    expect(enterPick(query, rows, 1, false, source.engine)).toBe(rows[0]);
+    expect(enterPick(query, rows, 1, true, source.engine)).toBe(rows[1]);
+    expect(resolveCommit(query, rows[0], {}, source.engine)).toEqual({ kind: "switch", tabId: "new" });
+    expect(addressSuggestions("@tabs missing", current, source)).toEqual([]);
+    expect(resolveCommit("@tabs missing", undefined, { meta: true }, source.engine)).toBeNull();
+    expect(parses).toBeLessThanOrEqual(4);
+    expect(addressSuggestions("@tabspace", current, source).some(r => r.kind === "search")).toBe(true);
+  });
+
+  it("skips repeat URLs on focus while still finding the older distinct page", () => {
+    const h = history(5000).map((entry, i) => ({ ...entry, by: "you" as const, url: i ? "https://repeat.example/" : "https://older.example/" }));
+    const rows = addressSuggestions("", null, input(h));
+    expect(rows.map(r => r.url)).toEqual(["https://repeat.example/", "https://older.example/"]);
+    expect(parses).toBeLessThanOrEqual(6);
+  });
+
+  it("does not format thousands of lower-ranked fallback titles on each keystroke", () => {
+    const h = history(5000).map((entry, i) => ({ ...entry, title: "", url: `https://alpha.example/${i}` }));
+    suggest("a", input(h));
+    parses = 0;
+    const rows = suggest("alpha", input(h));
+    expect(rows.filter(r => r.kind === "history").map(r => r.url)).toEqual(h.slice(-6).reverse().map(e => e.url));
+    expect(parses).toBeLessThanOrEqual(16);
+  });
+
+  it("remembers exact URLs outside the visible rows and preserves stable ties", () => {
+    const h = history(50).map((entry, i) => ({ ...entry, title: "Match", url: `https://alpha.example/${i || ""}`, visitedAt: i ? NOW : NOW - 86400000 }));
+    const rows = suggest("alpha.example", input(h));
+    expect(rows.some(r => r.kind === "url")).toBe(false);
+    expect(rows.filter(r => r.kind === "history").map(r => r.url)).toEqual(h.slice(-6).reverse().map(e => e.url));
+  });
+
   it("parses each history page once across keystrokes, not on every key", () => {
     const h = history(5000);
     const per: number[] = [];

@@ -131,17 +131,19 @@ try {
     await frame.waitForSelector(`iframe[src="${url}"]`, { timeout: 15000 });
   };
 
-  // A person opens a tab from the More menu in the top bar ("New tab").
+  // New tab has a dedicated sidebar button. The More menu only includes it when the toolbar overflows.
+  const openTab = page.getByRole("toolbar", { name: "Tab actions" }).getByRole("button", { name: "New tab", exact: true });
   const newTab = async () => {
-    await page.getByRole("button", { name: "More", exact: false }).first().click();
-    await page.getByRole("menuitem", { name: /^New tab/ }).click();
+    await openTab.click();
     // A new tab opens with the address bar already in edit mode (ui/shell/src/frame/BrowserBand.tsx, `addressRequest`): the
     // text field covers the pill. Wait for it, so goTo types into it instead of clicking the pill under it.
     await page.getByRole("combobox", { name: /address/i }).first().waitFor({ state: "visible", timeout: 8000 });
   };
   await check("AP-04: the Browser opens in Mini's shell with a first tab", async () => {
-    assert(await page.getByRole("button", { name: "Tabs" }).count() >= 1, "no Tabs control");
-    assert(await page.getByRole("button", { name: /^Address:/ }).count() >= 1, "no address pill");
+    await openTab.waitFor({ state: "visible" });
+    await page.getByRole("button", { name: /^Address:/ }).waitFor({ state: "visible" });
+    const { tabs } = await invoke("browser.tabs.list.v1");
+    assert(tabs.length === 1 && tabs[0].active, "expected a single active tab on first launch");
   });
   await check("AP-05: the Browser opens a page, then a second, and the first is a tab again with history", async () => {
     await goTo(`${base}/article`);
@@ -162,7 +164,7 @@ try {
   // so the page never loads and the address pill stays on the previous tab. The guards are covered by unit tests
   // (apps/browser/src/core/share.test.ts, tabDrag.private.test.ts, integrations.private.test.ts). The Main.tsx wiring (the toast and the disabled menu item) is not unit tested; see docs/release/open-items.md.
   await check("XA-07: the chooser for ask.agent lists exactly the apps that declare it (only the Agent)", async () => {
-    await page.getByRole("button", { name: "More", exact: false }).first().click();
+    await page.getByRole("toolbar", { name: "Page", exact: true }).getByRole("button", { name: "More", exact: true }).click();
     await page.getByRole("menuitem", { name: /Ask Agent about Page/ }).click();
     const dlg = page.getByRole("dialog").first();
     await dlg.waitFor({ timeout: 10000 });
@@ -172,7 +174,9 @@ try {
     assert(opts.length === askHandlers.length && opts.length === 1 && /Ask the Agent/.test(opts[0]), `chooser lists ${JSON.stringify(opts)}`);
     await dlg.getByRole("button", { name: /^Send/ }).click();
   });
-  const agentFrame = await waitFor("the Agent panel", () => page.frames().find((f) => f.url().includes(`/apps/${AGENT}/`)));
+  // Mini can keep a main chat mounted while the intent is delivered to the panel.
+  const agentView = (view) => page.frames().find((f) => f.url().includes(`/apps/${AGENT}/`) && new URL(f.url()).searchParams.get("view") === view);
+  const agentFrame = await waitFor("the Agent panel", () => agentView("panel"));
   await check("XA-07: the page arrives in the Agent as a labelled attachment with the prompt filled in", async () => {
     await agentFrame.getByRole("textbox").first().waitFor({ timeout: 10000 });
     // The composer fills the hand-off's words after it has read the saved draft (Composer.tsx, draftOf(...).then), so the box exists empty for a moment: wait for the words, then assert on them.
@@ -198,7 +202,7 @@ try {
     assert(readFileSync(join(host.workspace, RESULT_PATH), "utf8") === RESULT_TEXT, "the file is not the model's text");
   });
   await agentFrame.getByRole("button", { name: "Open chat" }).click();
-  const chat = await waitFor("the full chat", () => page.frames().find((f) => f.url().includes(`/apps/${AGENT}/`) && f.url().includes("view=main")));
+  const chat = await waitFor("the full chat", () => agentView("main"));
   await chat.getByRole("button", { name: /Write a workspace file/ }).click();
   await chat.getByRole("button", { name: `Open ${RESULT_PATH} in Editor`, exact: true }).click();
   await check("The Agent's own Open in Editor puts the result in the Editor, text intact", async () => {

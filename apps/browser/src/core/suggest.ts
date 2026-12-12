@@ -1,6 +1,6 @@
 // Omnibox suggestions: open tabs, bookmarks, history, search. One ranked list.
 import type { Bookmark, HistoryEntry, SearchEngine, Tab } from "./types";
-import { displayUrl, hostOf, parseInput, searchUrl, urlKey } from "./url";
+import { displayUrl, hostOf, parseInput, parseUrl, searchUrl, urlKey } from "./url";
 
 export type SuggestKind = "tab" | "bookmark" | "history" | "url" | "search" | "ask";
 export interface Suggestion {
@@ -68,16 +68,18 @@ function rel(h: HistoryEntry, now: number): number {
 /** At most this many of the newest visits are searched per keystroke (the Browser keeps `HISTORY_CAP`, 5,000). */
 export const HISTORY_SCAN_MAX = 5000;
 
-/** An address parsed once: `key` is `urlKey`, `host` is `hostOf`. Kept by url, so a new history list or a keystroke reuses it. */
-export interface Addr { key: string; host: string; lowHost: string }
+/** Keep page keys case-sensitive in the path and query; ranking can still ignore case. */
+export interface Addr { key: string; matchKey: string; host: string; lowHost: string }
 const ADDR_CACHE_MAX = 8000;
 const addrs = new Map<string, Addr>();
 function addrOf(url: string): Addr {
   let a = addrs.get(url);
   if (!a) {
     if (addrs.size >= ADDR_CACHE_MAX) addrs.clear();
-    const host = hostOf(url);
-    a = { key: urlKey(url), host, lowHost: host.toLowerCase() };
+    const parsed = parseUrl(url);
+    const host = parsed ? parsed.host.replace(/^www\./, "") : "";
+    const key = parsed ? host.toLowerCase() + parsed.pathname.replace(/\/$/, "") + parsed.search : url;
+    a = { key, matchKey: key.toLowerCase(), host, lowHost: host.toLowerCase() };
     addrs.set(url, a);
   }
   return a;
@@ -190,12 +192,12 @@ export const askRow = (q: string): Suggestion => ({ kind: "ask", title: `Ask Min
 export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const q = query.trim();
   const now = inp.now ?? Date.now();
-  const limit = inp.limit ?? 6;
+  const limit = Math.trunc(inp.limit ?? 6);
   const parsed = parseInput(q, inp.engine);
   if (!q) return [];
   const toks = tokens(q);
   const joined = q.toLowerCase();
-  const score = (a: Addr, title: string) => scoreOf(toks, joined, title, a.key, a.lowHost);
+  const score = (a: Addr, title: string) => scoreOf(toks, joined, title, a.matchKey, a.lowHost);
 
   const byKey = new Map<string, Suggestion>();
   const put = (k: string, s: Suggestion) => {
@@ -220,20 +222,35 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
     put(a.key, { kind: "bookmark", title: b.title, url: b.url, label: "Bookmark", sub: a.host, score: KIND_BASE.bookmark! + sc });
   }
 
-  // history: count visits per URL for a frequency bonus, newest entry represents the page
+  // History already has one page per key. Merge overlaps in place to preserve tie order,
+  // and prune history-only matches in small batches before formatting more fallback titles.
+  const rank = (a: Suggestion, b: Suggestion) => b.score - a.score || a.title.localeCompare(b.title);
+  const typedKey = parsed.kind === "url" ? addrOf(parsed.url).key : "";
+  let known = byKey.has(typedKey);
+  const history: Suggestion[] = [];
+  let floor = -Infinity;
   for (const { h, n, a, t } of historyPages(inp.history)) {
     const sc = score(a, t);
     if (sc < 0) continue;
-    put(a.key, { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: KIND_BASE.history! + sc + rel(h, now) + Math.min(8, Math.log2(n + 1) * 3) });
+    if (a.key === typedKey) known = true;
+    const points = KIND_BASE.history! + sc + rel(h, now) + Math.min(8, Math.log2(n + 1) * 3);
+    if (points < floor) continue;
+    const row: Suggestion = { kind: "history", title: h.title || displayUrl(h.url), url: h.url, label: "History", sub: a.host, score: points };
+    if (byKey.has(a.key)) put(a.key, row);
+    else history.push(row);
+    if (limit > 0 && history.length === 2 * limit) {
+      history.sort(rank);
+      history.length = limit;
+      floor = history.at(-1)?.score ?? -Infinity;
+    }
   }
 
-  const rows = [...byKey.values()].sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit);
+  const rows = [...byKey.values(), ...history].sort(rank).slice(0, limit);
   if (rows[0]) rows[0] = { ...rows[0], top: true, label: rows[0].kind === "tab" ? "Open tab" : "Top hit" };
 
   // If what was typed is itself a URL, offer "Go to" first unless a known page already is the top hit for it.
   const extra: Suggestion[] = [];
-  const typedKey = parsed.kind === "url" ? urlKey(parsed.url) : "";
-  if (parsed.kind === "url" && !byKey.has(typedKey)) {
+  if (parsed.kind === "url" && !known) {
     extra.push({ kind: "url", title: displayUrl(parsed.url), url: parsed.url, label: "Go", score: 1000 });
   }
   if (parsed.kind === "search" || parsed.kind === "url") {
@@ -242,7 +259,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   }
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.
-  const knownFirst = !!rows[0] && !!typedKey && urlKey(rows[0].url).startsWith(typedKey.replace(/\/$/, ""));
+  const knownFirst = !!rows[0] && !!typedKey && addrOf(rows[0].url).key.startsWith(typedKey.replace(/\/$/, ""));
   const out = knownFirst ? [rows[0]!, ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.

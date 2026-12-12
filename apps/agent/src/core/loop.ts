@@ -24,6 +24,7 @@ import { LiveBoard } from "./liveboard/board";
 import { isRiskyClass } from "./liveboard/edits";
 import { BOARD_DRAW_TOOL, BOARD_RESPOND_TOOL } from "./virtual-names";
 import { stainForHost } from "./stain";
+import { ambiguousContact } from "./contact-target";
 import { invokeKey, receiptReason, replayOutcome, retryKey } from "./invoke-key";
 import { washedForHost } from "./stain-wash";
 import { carryBookFor, type CarryBook } from "./stain-carry";
@@ -1230,7 +1231,10 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   }
   // A chat scoped to a project runs its calls in that project's context, not just under its label.
   const runContext = chatScope(conv, opts);
-  const memoryOn = opts.memory !== false && !isSub && !conv.memoryOff;
+  // The memory store is bound to the view's workspace. A pinned chat elsewhere must
+  // neither read that store nor record a task or expose its memory actions.
+  const sameWorkspace = reviewScope.workspace === opts.context?.workspace;
+  const memoryOn = sameWorkspace && opts.memory !== false && !isSub && !conv.memoryOff;
   const allowedActions = intersectActions(actions, scopeAllowed(conv, opts), opts.allowedActions);
   const toolFilter = { mode: readOnly ? stricterMode(opts.mode, "read") : opts.mode, memory: memoryOn, allowedActions };
   const offered = filterActions(actions, toolFilter);
@@ -1281,7 +1285,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
   const memCtx: MemoryContext = {
     workspace: opts.context?.workspace,
     org: opts.context?.org,
-    project: conv.projectId ?? opts.context?.project,
+    project: reviewScope.project,
     chatId: conv.id,
     workspaceName: opts.context?.workspaceName,
     projectName: conv.project ?? opts.context?.projectName,
@@ -1584,7 +1588,16 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     return decision;
   };
   const pinnedText = isSub ? "" : pinnedContextBlock(pinnedSent);
-  const system = systemPrompt({ ...opts, mode: guard.mode }, offered, now(), {
+  // Match the tools' effective project, including a chat pinned outside the foreground view.
+  const labels = opts.typed && run.origin === "ui" && !review && !conv.bot && !isSub ? p.promptLabels?.(reviewScope) : undefined;
+  const sameProject = sameWorkspace && reviewScope.project === opts.context?.project;
+  const context = {
+    ...reviewScope,
+    workspaceName: labels?.workspace ?? (sameWorkspace ? opts.context?.workspaceName : undefined),
+    projectName: labels?.project ?? (conv.projectId ? conv.project : undefined) ?? (sameProject ? opts.context?.projectName : undefined),
+  };
+  const system = systemPrompt({ ...opts, context, mode: guard.mode }, offered, now(), {
+    person: labels?.person,
     memory: core.text,
     skills: isSub ? "" : [skillsBlock(skills), fileAgentsBlock(fileAgents.roles)].filter(Boolean).join("\n\n"),
     tools: virtualBase,
@@ -2859,6 +2872,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     }
     // A dry run sends nothing that changes anything: the call is answered with what it would have done.
     const simulated = dryRun && action.sideEffect !== "none";
+    if (!simulated && !reattach && action.sideEffect !== "none" && ambiguousContact(run, action.id, input)) {
+      return { type: "tool_result", toolUseId: tu.id, content: "No change made. Multiple contacts matched. Ask the person which contact they mean, listing the matching names. Wait for their choice before changing anything.", isError: true };
+    }
     const callKey = stableKey(action.id, input);
     if (!simulated && unknownCalls.has(callKey)) {
       return { type: "tool_result", toolUseId: tu.id, content: `Not run again: the last ${action.id} call with these arguments has an unknown outcome and may still take effect, so repeating it could do it twice. Check what happened first (read the state back), then decide whether it is still needed.`, isError: true };

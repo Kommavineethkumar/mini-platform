@@ -67,6 +67,53 @@ beforeEach(async () => {
 });
 
 describe("native webview placement", () => {
+  it("keeps a narrow split inside its frame and remeasures before first show", async () => {
+    const el = document.createElement("div");
+    el.getBoundingClientRect = () => new DOMRect(10, 40, 155, 125);
+    P.setContainer(el);
+    wv.create.mockImplementationOnce(async () => {
+      el.getBoundingClientRect = () => new DOMRect(10, 40, 1200, 900);
+      return { id: "late" };
+    });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("late"));
+    expect(wv.create).toHaveBeenCalledWith(expect.objectContaining({ bounds: { x: 110, y: 90, w: 155, h: 125 } }));
+    expect(wv.setBounds).toHaveBeenCalledWith("late", { x: 110, y: 90, w: 890, h: 660 });
+    expect(wv.setBounds).toHaveBeenCalledBefore(wv.show);
+  });
+
+  it("does not reveal a page over a Mini overlay opened during split placement", async () => {
+    const el = document.createElement("div");
+    el.getBoundingClientRect = () => new DOMRect(10, 40, 320, 480);
+    wv.create.mockImplementationOnce(async () => {
+      P.setContainer(el);
+      return { id: "moving" };
+    });
+    wv.setBounds.mockImplementationOnce(async () => { P.cover.value = true; return {}; });
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("moving"));
+    expect(wv.show).not.toHaveBeenCalled();
+    P.cover.value = false;
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("moving"));
+  });
+
+  it("hides a collapsed split until it has a usable page box again", async () => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    const el = document.createElement("div");
+    el.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    P.setContainer(el);
+    await vi.waitFor(() => expect(wv.hide).toHaveBeenCalledWith("wv1"));
+    wv.show.mockClear();
+    P.scheduleSync();
+    await flush();
+    expect(wv.show).not.toHaveBeenCalled();
+    el.getBoundingClientRect = () => new DOMRect(10, 40, 320, 480);
+    P.scheduleBounds();
+    await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));
+    expect(wv.setBounds).toHaveBeenCalledWith("wv1", { x: 110, y: 90, w: 320, h: 480 });
+  });
+
   it("creates the active tab's webview at rect + container offset and shows it", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(wv.show).toHaveBeenCalledWith("wv1"));

@@ -85,7 +85,10 @@ store.contexts.value = {
 };
 store.themePref.value = params.get("dark") === "1" ? "dark" : "light";
 // resume=1: the shell has just restored two panes, so the "Restored 2 panes" strip shows above the stage.
-if (params.get("resume") === "1") store.resumeInfo.value = { paneNames: ["Browser", "Notes"], pendingRequests: 0 };
+if (params.get("resume") === "1") {
+  store.resumeStripEnabled.value = true;
+  store.resumeInfo.value = { paneNames: ["Browser", "Notes"], pendingRequests: 0 };
+}
 if (params.get("working") === "1") store.islands.value = { [AGENT]: { appId: AGENT, kind: "working", text: "Reading the repository", at: Date.now() } };
 const pack = params.get("pack");
 if (pack) setThemePack(pack);

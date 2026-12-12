@@ -66,8 +66,7 @@ try {
   await post("/api/v1/views/open", { appId: agent, viewId: "main", slot: "full-page", params: { conversationId } });
   const handle = await page.locator(`.fl-host:not([data-hidden]) iframe[data-item][src*="/apps/${agent}/"][src*="?view=main&"]`).elementHandle();
   const app = await handle.contentFrame();
-  await app.waitForSelector(".ag-scroll .msg, .ag-scroll .ag-turn, .ag-scroll [data-run-id], .ag-scroll > *", { state: "attached" });
-  await page.waitForTimeout(1500);
+  await app.locator(".ag-scroll").getByText(`Question ${TURNS - 1}: how does this part work?`, { exact: true }).waitFor();
 
   const gpu = await page.evaluate(() => { const gl = document.createElement("canvas").getContext("webgl"); const x = gl?.getExtension("WEBGL_debug_renderer_info"); return x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : "unavailable"; });
   const setTransparency = (value) => app.evaluate((v) => document.documentElement.setAttribute("data-transparency", v), value);
@@ -105,7 +104,12 @@ try {
       await compare.apply(name);
       await page.waitForTimeout(400);
       blur[name] = { header: await blurOf(".ag-head"), composer: await blurOf(".composer:not(.hero)") };
-      const run = await scrollOnce();
+      // A hidden frame can stop receiving animation callbacks altogether.
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Scroll stalled in ${name} run ${r + 1}`)), 15000);
+      });
+      const run = await Promise.race([scrollOnce(), timeout]).finally(() => clearTimeout(timer));
       // The thread is mid-scroll on the last frame, so the fade is in force whenever content is hidden above.
       if (COMPARE === "mask") mask[name] = await maskOf();
       runs[name].push(run);

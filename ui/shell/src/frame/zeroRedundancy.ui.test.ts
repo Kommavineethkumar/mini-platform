@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { BAND_TITLE_HIDDEN_AT, apps, layout, sidebarCollapsed, soloPane, titles, winW } from "../state/store";
+import { recordCollabStatus, resetCollab } from "../state/collabScope";
+import { BAND_TITLE_HIDDEN_AT, apps, contexts, layout, sidebarCollapsed, soloPane, titles, winW } from "../state/store";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { frameRadius } from "./layer/geometry";
 
@@ -40,8 +41,37 @@ beforeEach(() => {
 afterEach(() => {
   act(() => render(null, root)); root.remove();
   layout.value = emptyLayout(); titles.value = {}; apps.value = [];
+  resetCollab(); contexts.value = null;
   delete (document as { elementsFromPoint?: unknown }).elementsFromPoint;
   vi.unstubAllGlobals(); vi.clearAllMocks();
+});
+
+it("names a live editable workspace once and keeps the access dialog and exceptional states", () => {
+  const report = { room: "main", status: "live" as const, readOnly: false, peers: [] };
+  act(() => {
+    contexts.value = {
+      active: { account: "account", org: "org", workspace: "ws" }, local: [],
+      accounts: [{ id: "account", portalUrl: "https://portal.example", user: { id: "me", name: "Asha", email: "asha@example.com" },
+        orgs: [{ id: "org", name: "Team", role: "member", workspaces: [{ id: "ws", name: "Studio", role: "member", projects: [] }] }] }],
+    };
+    layout.value = { mode: 1, items: [notes] };
+    recordCollabStatus(notes.id, report);
+  });
+  const pill = () => root.querySelector<HTMLButtonElement>(".tb-collab button");
+  expect(root.querySelector(".sidebar .ctx-btn")?.textContent).toContain("Studio");
+  expect(pill()?.dataset.compact).toBe("true");
+  expect(pill()?.getAttribute("aria-label")).toContain("Studio, you can edit as member");
+  act(() => { sidebarCollapsed.value = true; });
+  expect(pill()?.dataset.compact).toBeUndefined();
+  expect(pill()?.textContent).toBe("Studio");
+  act(() => { sidebarCollapsed.value = false; recordCollabStatus(notes.id, { ...report, status: "offline" }); });
+  expect(pill()?.textContent).toContain("Offline");
+  expect(pill()?.dataset.compact).toBeUndefined();
+  act(() => recordCollabStatus(notes.id, { ...report, readOnly: true }));
+  expect(pill()?.textContent).toContain("View only");
+  expect(pill()?.getAttribute("aria-label")).toContain("view only as member");
+  act(() => pill()?.click());
+  expect(document.querySelector(".collab-pop")?.textContent).toContain("can't edit shared items");
 });
 
 it("names a lone view once, in the band, and gives the band its controls", () => {

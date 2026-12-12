@@ -130,6 +130,17 @@ describe("createLasso", () => {
     expect(p.report).not.toHaveBeenCalled();
   });
 
+  it("drops a read that resolves after stopping or hiding and showing the same tab", async () => {
+    for (const resume of [false, true]) {
+      const h = setup(shown(tab()));
+      h.lasso.sync();
+      h.lasso.stop();
+      if (resume) h.lasso.sync();
+      await Promise.resolve();
+      expect(h.report).not.toHaveBeenCalled();
+    }
+  });
+
   it("reports null when the tab or its url changes, and drops an answer that arrives after", async () => {
     const h = setup(shown(tab()));
     h.lasso.sync(); await h.lasso.tick();

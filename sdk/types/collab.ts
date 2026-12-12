@@ -190,6 +190,6 @@ export interface WirePresence { session: string; id: string; name: string; role:
 
 /** What travels on the shell's `collab.local` relay between windows of one app. */
 export type WireLocal =
-  | { k: "ops"; head: number; session: string; ops: WireOp[] }
+  | { k: "ops"; head: number; session: string; ops: WireOp[]; roomGeneration?: string }
   | { k: "presence"; peer: WirePresence }
   | { k: "bye"; session: string };

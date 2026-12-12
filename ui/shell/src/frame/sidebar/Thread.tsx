@@ -8,9 +8,10 @@
 // ribbon behind the Now marker can be scrubbed by pointer and arrow keys (TAB-11), and while it is, the list says what was
 // open at that hour, with Restore and "Reopen this hour" (state/sidebarHistory.ts, ClosedTabs.tsx). Escape returns to now.
 import "./thread.css";
-import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { Fragment, type ComponentChildren, type RenderableProps } from "preact";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Button, Field, Icon, rovingNext, shortcutTitle, useFlip } from "@mini/kit";
+import { toolbarCall, toolbarStates } from "../../state/toolbar";
 import { sidebarRowsPrivate } from "@mini/types";
 import { api } from "../../api/client";
 import { announce } from "../../state/announce";
@@ -27,13 +28,13 @@ import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
 import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
-import { currentRoom, hideKin, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
+import { currentRoom, hiddenKinKeys, hideKin, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
-import { appName, closedRows, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
+import { appName, closedRows, sidebarLayoutEntries as entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
 import { filterLine, tabMatches } from "../../state/tabFilter";
 import { TABS_SORTS, WEIGHT_WORD, daysSince, keyOf, pileSubtitle, weighLens, weightLevel, type Pile, type SbEntry, type TabsSort } from "../../state/sidebarModel";
-import { appById, focusView, focused, layout, resolvedTheme, toast } from "../../state/store";
+import { appById, focusView, focused, layout, resolvedTheme, sidebarSheet, toast } from "../../state/store";
 import {
   LENSES, NO_PILE, appContext, buildLensStacks, buildLensTabs, buildThread, isBack, onScreenApps, paneColumns, paneMap,
   type AppContext, type Bead, type Lens, type LensGroup, type PaneCell, type PaneMap, type RibbonHour,
@@ -159,22 +160,46 @@ function PaneMapView({ map }: { map: PaneMap }) {
  * Goes under the search pill: the focused app (icon, name and up to three of its own quick actions: the top-bar actions it
  * declares, `topbar.actions`), the lens control, and with two or more panes the pane map. Shows nothing app-specific on a core page.
  */
-export function ThreadHeader() {
+export function ThreadHeader({ compact = false, children }: RenderableProps<{ compact?: boolean }>) {
   const v = viewOf();
   const s = strip.value;
   const acts = v.appId && s && !s.preview && s.appId === v.appId ? [...s.model.visible, ...s.model.more].slice(0, 3) : [];
   const name = v.appId ? appById.value.get(v.appId)?.manifest.name ?? appName(v.appId) : "";
   const f = focused.value;
+  const toolbar = compact && f ? toolbarStates.value[f.id] : undefined;
+  const create = toolbar?.items.find((item) => item.id === "menu:newTab");
+  const downloads = toolbar?.items.find((item) => item.id === "downloads");
+  const press = (id: string) => {
+    if (!f) return;
+    sidebarSheet.value = false;
+    void toolbarCall(f.id, "toolbar.item", { id });
+  };
   const corePage = !v.appId && f && f.appId === CORE ? pageTitle(f.viewId) : "";
   return (
     <div class="th-head" style={{ "--th-accent": accentVar(v.appId) }}>
       {/* The row is always there, so the list below never jumps when focus moves to a core page or is still settling:
           the app (icon, name, quick actions), else the core page's title, else an empty row of the same height. */}
       {!v.appId && <div class="th-app" aria-hidden={corePage ? undefined : "true"}>{corePage && <span class="nm" data-cut-tip="">{corePage}</span>}</div>}
-      {v.appId && (
+      {toolbar && create ? (
+        <div class="th-tab-actions" role="toolbar" aria-label="Tab actions">
+          <button type="button" class="sb-allapps" disabled={create.disabled} onClick={() => press(create.id)}
+            title={create.shortcut ? shortcutTitle(create.title, create.shortcut) : create.title}>
+            <Icon name={create.icon} size={15} /><span class="t">{create.title}</span>
+          </button>
+          {children}
+          {toolbar.menu.filter((a) => a.id === "menu:history" || a.id === "menu:bookmarks").map((a) => (
+            <button key={a.id} type="button" class="sb-ib" aria-label={a.label} title={a.label} disabled={a.disabled} onClick={() => press(a.id)}>
+              <Icon name={a.icon ?? "list"} size={15} />
+            </button>
+          ))}
+          {downloads && <button type="button" class="sb-ib" aria-label={downloads.title} title={downloads.title} disabled={downloads.disabled}
+            data-dot={downloads.dot} onClick={() => press(downloads.id)}><Icon name={downloads.icon} size={15} /></button>}
+        </div>
+      ) : v.appId && (
         <div class="th-app">
           <AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" />
           <span class="nm" data-cut-tip="">{name}</span>
+          {children}
           {acts.map((a) => (
             <button key={a.id} type="button" class="sb-ib" aria-label={a.title} title={a.shortcut ? shortcutTitle(a.title, a.shortcut) : a.title}
               disabled={running.value.has(`${v.appId}/${a.id}`)} onClick={() => { if (v.appId) void pressTopbarAction(v.appId, a); }}>
@@ -183,7 +208,7 @@ export function ThreadHeader() {
           ))}
         </div>
       )}
-      <LensControl appId={v.appId} />
+      {!compact && <LensControl appId={v.appId} />}
       {v.map.cells.length + Number(!!v.map.dock) > 1 && <PaneMapView map={v.map} />}
     </div>
   );
@@ -342,14 +367,18 @@ function Ribbon({ hours, at, onScrub, valueText }: { hours: RibbonHour[]; at: nu
   );
 }
 
-export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
+export function ThreadList({ onMenu, tabScope, search }: {
+  onMenu: (m: MenuAt) => void;
+  tabScope?: string;
+  search?: { open: boolean; show: () => void; close: () => void };
+}) {
   const v = viewOf();
   const lens = lensFor(v.appId);
   const root = useRef<HTMLDivElement>(null);
   // What needs you, first (lab): the rows carry the shell's own unread mark, and in Stacks and Tabs the ones that call for the
   // person lead. With the lab off (or locked, or presenting) the entries are the sidebar's own and every row is idle, so
   // each lift below hands its input back. Day is a timeline and keeps its order.
-  const list = attendedEntries.value;
+  const list = tabScope ? attendedEntries.value.filter((e) => e.appId === tabScope && e.kind === "tab") : attendedEntries.value;
   const att = attentionLookup.value;
   // The open stack follows the selected row. A stack the person opened or folded by hand holds only until the selection moves on.
   const selected = list.find((e) => e.selected);
@@ -365,7 +394,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   const t = now.value;
   // TAB-33: today's closed tabs, newest first, for the Earlier fold (Day, Tabs), the Tabs filter and the ribbon.
-  const closed = closedToday(closedRows.value, t);
+  const closed = closedToday(tabScope ? closedRows.value.filter((e) => e.appId === tabScope) : closedRows.value, t);
   const day = lens === "day" ? buildThread(list, t, appName, v.ctx, chosen, closed) : null;
   const lensStacks = lens === "stacks" ? buildLensStacks(list, t, appName, v.ctx) : null;
   const stacks = lensStacks
@@ -373,8 +402,9 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     : null;
   // Gravity (lab): "By weight" re-sorts the same rows, heaviest first, and light tabs left alone for days sink into Later (a tab
   // on screen in a pane never does). With the lab off `tabsSort` is always "recent", and Recent never sinks anything.
-  const gravity = labGravity.value;
-  const byWeight = tabsSort.value === "weight";
+  // An app's ordered tabs keep their positions. Workspace sorting applies again in the full sidebar.
+  const gravity = !tabScope && labGravity.value;
+  const byWeight = gravity && tabsSort.value === "weight";
   const lensTabs = lens === "tabs" ? buildLensTabs(list, t, appName, v.ctx) : null;
   const weighed = lensTabs
     ? byWeight
@@ -383,7 +413,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     : null;
   // After the weight sort, so the two compose: attention tiers first, weight or recency inside the idle tier. A sunk or folded
   // tab that calls for the person comes back onto the list, before the offer and the "sank" notice below read what sank.
-  const tabs = weighed ? { ...weighed, ...liftLens(weighed, att) } : null;
+  const tabs = weighed && !tabScope ? { ...weighed, ...liftLens(weighed, att) } : weighed;
   const lifted = byWeight ? floated.value : null;
   // Gravity (lab): sunk tabs related to the row in front are offered back, only on the person's press.
   const rowPrivate = (e: SbEntry) => e.private ?? sidebarRowsPrivate(appById.value.get(e.appId)?.manifest);
@@ -429,11 +459,12 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // ---- Kin (lab), the same pull-a-thread as the Rooms sidebar (Rooms.tsx `KinThread`): a small mark on rows that have kin,
   // "Show kin" in the row menu and on K, the thread listed under the row, every row on it lit and the rest dimmed. Looking
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
-  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value) : null;
-  const shownKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
+  const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value, hiddenKinKeys.value) : null;
+  const requestedKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   // The capped thread, or all of it after "Show all" (Rooms.tsx `KinThread`); the rows lit are those listed.
-  const kinListed = shownKey && graph ? kinThreadListed(graph, shownKey, kinShowsAll(shownKey)) : null;
+  const kinListed = requestedKey && graph ? kinThreadListed(graph, requestedKey, kinShowsAll(requestedKey)) : null;
   const kinThread = kinListed?.list ?? [];
+  const shownKey = kinThread.length ? requestedKey : null;
   const kinMore = kinListed?.more ?? 0;
   const kinAll = kinListed?.all ?? false;
   const kinBy = new Map(kinThread.map((r) => [r.key, r] as const));
@@ -714,6 +745,10 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
 
   // ---- Tabs: the filter field (TAB-14) and moving through the rows with the arrow keys
   const filterInput = () => root.current?.querySelector<HTMLInputElement>(".sb-filter input") ?? null;
+  useLayoutEffect(() => {
+    if (search?.open) filterInput()?.focus();
+    else if (search) setTabQuery("");
+  }, [search?.open]);
   /** The list's row buttons in order (not those of a kin thread, which has its own keys). */
   const rowButtons = () => [...(root.current?.querySelectorAll<HTMLElement>(".sb-item > .sb-r") ?? [])].filter((b) => !b.closest(".rm-kin"));
   /** In the Tabs lens, ↑ and ↓ step through the rows; ↑ on the first row, or Escape on a row while filtering, goes back to the
@@ -721,25 +756,40 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
    * is lifted the arrows are its own (they come here already taken). */
   const fieldKeys = useRef<(ev: KeyboardEvent) => void>(() => {});
   const listKey = (ev: KeyboardEvent) => {
-    if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
+    if (lens !== "tabs" || ev.defaultPrevented || ev.isComposing || ev.keyCode === 229 || ev.ctrlKey || ev.metaKey || ev.altKey || ev.shiftKey) return;
     const t = ev.target as HTMLElement;
+    if (search?.open && ev.key === "Escape" && !kinShown.peek()) {
+      ev.preventDefault(); ev.stopImmediatePropagation(); search.close(); return;
+    }
     if (t.closest?.(".sb-filter")) { fieldKeys.current(ev); return; }
     if (!t.classList?.contains("sb-r") || t.closest(".rm-kin")) return;
-    const field = filterInput();
+    if (search && ev.key === "/") {
+      ev.preventDefault();
+      if (search.open) filterInput()?.focus(); else search.show();
+      return;
+    }
     if (ev.key === "Escape") {
+      const field = filterInput();
       if (!tabQuery || !field || kinShown.peek()) return;
       ev.preventDefault(); ev.stopImmediatePropagation();
       field.focus();
       return;
     }
-    if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      // Repeated arrows normally step one sibling. Only scan the list at a boundary or across a nested section.
+      const sibling = ev.key === "ArrowDown" ? t.parentElement?.nextElementSibling : t.parentElement?.previousElementSibling;
+      const next = sibling?.classList.contains("sb-item") && sibling.querySelector<HTMLElement>(".sb-r");
+      if (next) { ev.preventDefault(); next.focus(); return; }
+    } else if (ev.key !== "Home" && ev.key !== "End") return;
     const rows = rowButtons();
     const at = rows.indexOf(t);
     if (at < 0) return;
     ev.preventDefault();
-    if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
+    if (ev.key === "Home") rows[0]?.focus();
+    else if (ev.key === "End") rows[rows.length - 1]?.focus();
+    else if (ev.key === "ArrowDown") rows[Math.min(rows.length - 1, at + 1)]?.focus();
     else if (at > 0) rows[at - 1]?.focus();
-    else field?.focus();
+    else filterInput()?.focus();
   };
 
   tabKeys.current = listKey;
@@ -769,18 +819,14 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     // TAB-33: today's closed tabs are searched too, and list after everything that is open, as history.
     const closedHits = q ? closed.filter((e) => tabMatches(e, tabQuery)) : [];
     const line = q ? filterLine(f.shown + closedHits.length, f.total + closed.length) : f.line;
-    const firstHit = f.hits[0] ?? f.earlierHits[0] ?? f.sunkHits[0];
-    const firstClosed = closedHits[0];
-    /** Enter in the field opens the first match, as Enter on a row opens that row (a closed tab is reopened). */
-    const openFirst = () => {
-      if (!q) return;
-      if (firstHit) rowButtons().find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === keyOf(firstHit.entry))?.click();
-      else if (firstClosed) rowButtons().find((b) => b.closest<HTMLElement>("[data-closed]")?.dataset.closed === keyOf(firstClosed))?.click();
-    };
+    // Filtered rows are matches in display order (open, then closed). Skip nested kin threads.
+    const firstMatch = () => root.current?.querySelector<HTMLElement>(".sb-item > .sb-r:not(.rm-kin *)");
+    const openFirst = () => { if (q) firstMatch()?.click(); };
     const earlierRows = m.earlier?.rows ?? [];
     const earlierN = earlierRows.length + closed.length;
+    const fieldLabel = search ? "Search tabs" : "Filter tabs";
     const clearFilter = () => { setTabQuery(""); filterInput()?.focus(); };
-    /** Escape clears the field, and a second Escape leaves it (to the row in front, else the first row); ↓ moves into the rows. */
+    /** Escape clears the field, then leaves it. Down starts at the first row and Up at the last. */
     fieldKeys.current = (ev: KeyboardEvent) => {
       if (!(ev.target as HTMLElement).matches?.("input")) return;
       if (ev.key === "Escape") {
@@ -789,11 +835,11 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         const rows = rowButtons();
         const front = rows.find((b) => b.closest<HTMLElement>("[data-entry]")?.dataset.entry === sel) ?? rows[0];
         if (front) front.focus(); else (ev.target as HTMLElement).blur();
-      } else if (ev.key === "ArrowDown") {
-        const first = rowButtons()[0];
-        if (!first) return;
+      } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        const target = ev.key === "ArrowDown" ? firstMatch() : rowButtons().at(-1);
+        if (!target) return;
         ev.preventDefault();
-        first.focus();
+        target.focus();
       }
     };
     const floatedTitles = lifted ? m.rows.filter((r) => lifted.has(keyOf(r.entry))).map((r) => r.entry.title) : [];
@@ -802,8 +848,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
     const tools = m.rows.length + earlierN + m.sunk.length >= tabTools.from || !!tabQuery || tabsSort.value !== "recent";
     return (
       <>
-        {tools && <div class="sb-filter">
-          <Field type="search" icon="search" ariaLabel="Filter tabs" placeholder="Filter tabs" value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
+        {(search ? search.open : tools) && <div class="sb-filter">
+          <Field type="search" icon="search" ariaLabel={fieldLabel} placeholder={fieldLabel} value={tabQuery} onInput={setTabQuery} onEnter={openFirst}
             trailing={tabQuery ? <button type="button" class="sb-filter-x" aria-label="Clear filter" title="Clear filter" onClick={clearFilter}><Icon name="x" size={11} stroke={1.7} /></button> : undefined} />
         </div>}
         {/* The count, and "No tabs match": one polite live region that is always there (empty and unseen with no query), so a
@@ -831,8 +877,8 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
             {earlierOpen && <ClosedToday list={closed} />}
           </>
         )}
-        {!q && !m.rows.length && !earlierN && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
-        {later(m.later, m.sunk.filter((r) => !f.sunkHits.includes(r)).map((r) => r.entry))}
+        {!q && !tabScope && !m.rows.length && !earlierN && !m.sunk.length && <div class="sb-empty">Nothing open yet. Tabs, chats and runs show up here, newest first.</div>}
+        {!q && later(m.later, m.sunk.map((r) => r.entry))}
       </>
     );
   };

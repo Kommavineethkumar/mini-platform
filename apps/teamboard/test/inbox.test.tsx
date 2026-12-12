@@ -290,3 +290,25 @@ describe("a missing grant", () => {
     expect(document.body.textContent).toContain("This app is not allowed to use your messages");
   });
 });
+
+it("sends one channel create for rapid submit clicks and lets a refused create be retried", async () => {
+  seedTeam();
+  const createSpy = vi.spyOn(sdk.mini.messages, "create").mockRejectedValueOnce(new Error("Channel creation refused"));
+  try {
+    await mount(TEAM);
+    await click(btn("New"));
+    await click(tab("Channel"));
+    await type(need(document.querySelector<HTMLInputElement>('input[placeholder="design-reviews"]')), "planning");
+    const submit = need(btn("Create channel"));
+    await act(async () => { submit.click(); submit.click(); });
+    await flush();
+
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    expect(fake.created).toEqual([]);
+    expect(document.body.textContent).toContain("Channel creation refused");
+
+    await click(btn("Create channel"));
+    expect(createSpy).toHaveBeenCalledTimes(2);
+    expect(fake.created).toEqual([{ kind: "channel", title: "planning", scope: { kind: "workspace", id: "ws1" }, members: [] }]);
+  } finally { createSpy.mockRestore(); }
+});

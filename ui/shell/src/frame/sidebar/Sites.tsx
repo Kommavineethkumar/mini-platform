@@ -2,7 +2,7 @@
 // that folds to its heading and count, by click or keyboard (Enter or Space toggles, Left folds, Right unfolds). The fold is
 // remembered per site in the sidebar's fold store (`site:<host>`). Rows that have no site stay under "Everything else".
 import { Icon } from "@mini/kit";
-import { entries, now, chosenSite, chooseSite, folded, toggleFold } from "../../state/sidebar";
+import { sidebarLayoutEntries as entries, now, chosenSite, chooseSite, folded, toggleFold } from "../../state/sidebar";
 import { buildSites, keyOf, type SbEntry } from "../../state/sidebarModel";
 import { EntryIcon, EntryRow, type MenuAt } from "./rows";
 import "./inbox-sites.css";

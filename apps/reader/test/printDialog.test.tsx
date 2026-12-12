@@ -336,6 +336,31 @@ describe("PrintDialog: not available and failed", () => {
     expect(onSaveCopy).toHaveBeenCalledTimes(1);
   });
 
+  it("ignores Try again after closing the failed print dialog and accepts only one retry from a fresh dialog", async () => {
+    await show({ state: { phase: "failed" } });
+    const staleRetry = must(button("Try again"), "retry");
+    await act(() => {
+      must(button("Close"), "close").click();
+      staleRetry.click();
+    });
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(onRetry).not.toHaveBeenCalled();
+
+    await act(() => render(null, host));
+    await show({ state: { phase: "failed" } });
+    await act(() => {
+      const retry = must(button("Try again"), "fresh retry");
+      retry.click();
+      retry.click();
+    });
+    expect(onRetry).toHaveBeenCalledOnce();
+
+    await show({ state: { phase: "idle" } });
+    await show({ state: { phase: "failed" } });
+    await click(button("Try again"));
+    expect(onRetry).toHaveBeenCalledTimes(2);
+  });
+
   it("failed shows its message as an alert and Try again returns to choosing with the choice kept", async () => {
     await type("2-5");
     await show({ state: { phase: "failed" } });

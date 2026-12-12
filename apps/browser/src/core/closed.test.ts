@@ -38,6 +38,16 @@ describe("the ring buffer", () => {
     expect(l).toHaveLength(1);
     expect(l[0]!.closedAt).toBe(9);
   });
+  it("reopens the same address from each originating profile", () => {
+    const personal = e(1);
+    const work = { ...personal, closedAt: 2, profile: "project-work" };
+    const other = { ...personal, closedAt: 3, profile: "project-other" };
+    const latestWork = { ...work, closedAt: 4 };
+    const recent = [personal, work, other, latestWork].reduce<ClosedTab[]>(pushClosed, []);
+    const { entry, rest } = popClosed(readClosed(recent));
+    expect(entry).toEqual(latestWork);
+    expect(rest).toEqual([other, work, personal]);
+  });
   it("pop returns the newest and the rest; an empty list gives null", () => {
     const l = pushClosed(pushClosed([], e(1)), e(2));
     const { entry, rest } = popClosed(l);

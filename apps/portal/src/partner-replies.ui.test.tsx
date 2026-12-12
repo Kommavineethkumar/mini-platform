@@ -6,8 +6,8 @@ import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { normList, partnerReplies } from "./partnerShare";
 
-const fx = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), go: vi.fn(), target: null as unknown, closed: 0 }));
-vi.mock("./session", () => ({ useSession: () => ({ account: "acct", me: { user: { id: "owner" } }, org: { id: "acct/org" }, go: fx.go }) }));
+const fx = vi.hoisted(() => ({ list: vi.fn(), history: vi.fn(), go: vi.fn(), target: null as unknown, closed: 0, viewer: "owner" }));
+vi.mock("./session", () => ({ useSession: () => ({ account: "acct", me: { user: { id: fx.viewer } }, org: { id: "acct/org" }, go: fx.go }) }));
 vi.mock("./portal", async (orig) => ({ ...(await orig<typeof import("./portal")>()), getAccount: () => "acct", partnerShares: fx.list }));
 vi.mock("./host", async (orig) => {
   const messages = {
@@ -41,7 +41,7 @@ describe("partnerReplies", () => {
 });
 
 const root = document.createElement("div");
-afterEach(() => { act(() => render(null, root)); root.remove(); fx.list.mockReset(); fx.history.mockReset(); fx.go.mockReset(); });
+afterEach(() => { act(() => render(null, root)); root.remove(); fx.list.mockReset(); fx.history.mockReset(); fx.go.mockReset(); fx.viewer = "owner"; });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const button = (label: string) => {
   const b = [...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === label);
@@ -67,6 +67,37 @@ describe("the sharing record", () => {
     expect(fx.closed).toBeGreaterThan(0);
     await act(async () => { button("Open the conversation").click(); });
     expect(fx.go).toHaveBeenCalledWith("messages", { conversation: "dm_1" });
+  });
+
+  it("clears a previous viewer's sharing record before loading for a new viewer", async () => {
+    const previous = normList({ pilot: { enabled: true, canEdit: true }, shares: [share()], cannotRecall: "Previous policy." });
+    const next = normList({ pilot: { enabled: false, canEdit: false }, shares: [], cannotRecall: "Current policy." });
+    let finish!: (value: typeof next) => void;
+    const held = new Promise<typeof next>((resolve) => { finish = resolve; });
+    fx.list.mockResolvedValueOnce(previous).mockReturnValueOnce(held);
+    fx.history.mockResolvedValue([{ id: "reply", from: MARA, at: 5_000, body: "Previous viewer's reply." }]);
+    document.body.append(root);
+    try {
+      await act(async () => { render(h(PartnerShares, null), root); });
+      await settle();
+      await act(async () => { button("Replies").click(); });
+      await settle();
+      expect(root.textContent).toContain("Atlas retro");
+      expect(root.textContent).toContain("Previous viewer's reply.");
+
+      fx.viewer = "replacement";
+      await act(async () => { render(h(PartnerShares, null), root); });
+      expect(root.textContent).not.toContain("Atlas retro");
+      expect(root.textContent).not.toContain("Previous viewer's reply.");
+      expect(fx.list).toHaveBeenCalledTimes(2);
+
+      finish(next);
+      await settle();
+      expect(root.textContent).toContain("Nothing shared with partners");
+      expect(root.textContent).toContain("Current policy.");
+    } finally {
+      finish(next);
+    }
   });
 
   it("says when the partner has not replied, and offers no replies for someone else's share", async () => {

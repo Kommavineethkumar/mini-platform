@@ -25,7 +25,7 @@ import { SideChat } from "./SideChat";
 import { imageSrc } from "./images";
 import { lazyModule } from "./lazy";
 import { REVEAL_ITEM, scrollToItem } from "./scrollItem";
-import { TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
+import { TURN_RAIL_MAX, TURN_RAIL_PANE_MIN, TurnRail } from "./TurnRail";
 import { pinChat, useThreadPlace } from "./chatPlace";
 import { CheckpointPicker, CheckpointsControl } from "./Checkpoints";
 import { ReplayButton, ReplayUndoToast } from "./Replay";
@@ -652,7 +652,8 @@ export function Chat({ c }: { c: Controller }) {
   useEffect(() => {
     const el = scroll.current;
     if (!el || typeof ResizeObserver === "undefined") return;
-    const measure = () => setPaneRoom(el.clientWidth === 0 || el.clientWidth >= TURN_RAIL_PANE_MIN);
+    // Keep the 14px targets inside the thread when a recovery banner or composer grows.
+    const measure = () => setPaneRoom(el.clientWidth === 0 || (el.clientWidth >= TURN_RAIL_PANE_MIN && el.clientHeight >= TURN_RAIL_MAX * 14));
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(el);
@@ -795,6 +796,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.session.error && <FailureCard class="ag-session-error" title="The run stopped" happened={s.session.error}
           safe={s.session.text ? <>Your message is kept: “{s.session.text}”</> : "Nothing more runs until you send again."}
           todo="Check the run before resending." attrs={{ "data-mini-region": "session-error", "data-mini-region-label": "Run error" }} />}
+        <div class="ag-thread-pane">
         {conv && page === "chat" && railRoom && paneRoom && <TurnRail key={conv.id} items={conv.items} />}
         <div class="ag-scroll mini-scroll-fade-top" ref={attachScroll} data-mini-region="thread" data-mini-region-label="Conversation">
           {!s.ready ? (
@@ -842,6 +844,7 @@ export function Chat({ c }: { c: Controller }) {
             </div>
             </ZoomRegion>
           )}
+        </div>
         </div>
         {conv?.bot && <LazyQuietChecks conv={conv} />}
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}

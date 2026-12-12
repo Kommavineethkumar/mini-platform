@@ -141,7 +141,9 @@ const approver = (async () => {
 /** Send one message with a script for the model, and wait until its run has finished. Returns what the model saw. */
 const say = async (f, script) => {
   const directive = script.map((s) => `${s[0]} ${JSON.stringify(s[1])}`).join(" ;; ");
+  await f.getByRole("button", { name: /^Model: mock-agent-1,/ }).waitFor();
   await f.locator("#ag-input").fill(`do: ${directive} :end`);
+  await f.locator('button.send[aria-label="Send"]:enabled').waitFor();
   await f.locator("#ag-input").press("Enter");
   const run = await waitFor(`the run of "${directive.slice(0, 60)}"`, () => model.seen.runs.find((r) => r.directive === directive && r.done), 40000).catch(async (e) => {
     // What the chat shows when a run stalls says why (a card waiting for an answer, an error), which a timeout does not.
@@ -162,7 +164,7 @@ const openSheet = async (f) => {
   return sheetOf(f);
 };
 const tab = (sheet, name) => sheet.getByRole("tab", { name });
-const remembered = async (sheet) => { await tab(sheet, /^Remembered/).click(); return sheet.locator(".mem-text").allTextContents(); };
+const remembered = async (sheet) => { await tab(sheet, /^Items\b/).click(); return sheet.locator(".mem-text").allTextContents(); };
 
 let a;
 // A refused call (the path outside the tree, below) is answered `invalid_input`, which the host sends as HTTP 400 and

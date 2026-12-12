@@ -32,9 +32,16 @@ export function fileName(e: DownloadEvent): string {
 /** Chromium events carry a stable download id; WebKit correlates by page/path/address. */
 export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: number; id: () => string; private?: boolean; tabId?: string; wvId?: string; blocked?: boolean }): Download[] {
   const url = typeof e.url === "string" ? e.url.slice(0, 2000) : "";
-  const i = list.findIndex((d) => e.downloadId ? d.downloadId === e.downloadId :
-    !d.downloadId && d.state === "started" && e.state !== "started" &&
-    (e.path && d.path === e.path || d.url === url && (!ctx.wvId || !d.wvId || d.wvId === ctx.wvId)));
+  let i = -1;
+  if (e.downloadId) {
+    i = list.findIndex(d => d.downloadId === e.downloadId);
+  } else if (e.state !== "started") {
+    const pending = (d: Download) => !d.downloadId && d.state === "started";
+    // Repeated copies of the same URL may have different destinations. Prefer the exact destination over the URL.
+    if (e.path) i = list.findIndex(d => pending(d) && d.path === e.path);
+    if (i < 0) i = list.findIndex(d => pending(d) && (!e.path || !d.path) && d.url === url &&
+      (!ctx.wvId || !d.wvId || d.wvId === ctx.wvId));
+  }
   const previous = list[i];
   const state = e.state === "completed" ? "completed" : ctx.blocked || e.state === "failed" ? "failed" : previous?.state ?? "started";
   const suggestedFilename = e.suggestedFilename ?? previous?.suggestedFilename;

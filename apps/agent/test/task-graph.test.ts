@@ -236,6 +236,34 @@ describe("task graph on a disposable repository", () => {
     expect(git(repo, "status", "--porcelain")).toBe("");
   });
 
+  it("ignores a cancelled worker's late admission after the same step succeeds on retry", async () => {
+    const { p, calls } = host();
+    const g = draft(p);
+    g.nodes = [g.nodes[0]];
+    const stop = new AbortController();
+    let release = () => {};
+    const blocked = new Promise<void>(resolve => { release = resolve; });
+    let late: ReturnType<typeof runTurn> | undefined;
+    await runGraph({
+      ...await graphHost(p, stop.signal),
+      runTurn: (platform, input) => {
+        stop.abort();
+        late = blocked.then(() => runTurn(platform, input));
+        return late;
+      },
+    }, g);
+    expect(g.nodes[0].status).toBe("stopped");
+    retryNode(g, "src");
+    await runGraph(await graphHost(p), g);
+    const current = need(g.nodes[0].runId, "retry run ID");
+    release();
+    await need(late, "cancelled worker");
+    const expected = { status: "done", attempts: 2, runId: current };
+    expect(g.nodes[0]).toMatchObject(expected);
+    expect((await loadGraph(p.store, g.id))?.nodes[0]).toMatchObject(expected);
+    expect(calls).toEqual(["Read source"]);
+  });
+
   it("cancellation: stopping the parent leaves a running child stopped and retryable, finished work kept", async () => {
     const hang = new Set<Step>(["Read docs"]);
     const stop = new AbortController();

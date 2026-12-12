@@ -11,6 +11,7 @@ import { PageActions } from "./PageActions";
 import type { HitTest } from "../webview";
 import { gravityOn } from "../gravity";
 import { pagePlaceItems } from "../core/pagePlace";
+import { peekLink } from "../peekLink";
 import { pagePlace } from "../pagePlaceRun";
 
 export interface PageMenu { tabId: string; source: PageActionSource; x: number; y: number; pageX: number; pageY: number; hit: HitTest }
@@ -40,6 +41,7 @@ export function PageContextMenu({ menu, onClose }: { menu: PageMenu; onClose(): 
     <MenuItem onClick={() => run(() => control(tabId, "reload"))}>Reload</MenuItem>
     {hit.linkUrl && isWebUrl(hit.linkUrl) && <>
       <MenuSep />
+      {tab && !tab.agent && <MenuItem icon="eye" onClick={() => run(() => peekLink(tabId, hit.linkUrl ?? ""))}>Peek Link</MenuItem>}
       {/* parentId: the new tab remembers the page it was opened from (Kin), like a link that opens a new tab. */}
       <MenuItem onClick={() => run(() => openTab(hit.linkUrl!, { after: tabId, parentId: tabId, private: privateTab }))}>Open Link in New Tab</MenuItem>
       <MenuItem onClick={() => run(async () => { const id = await openTab(hit.linkUrl!, { after: tabId, parentId: tabId, activate: false, private: privateTab });

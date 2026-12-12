@@ -25,6 +25,13 @@ describe("findInItems: the plan's cases", () => {
 });
 
 describe("findInItems: offsets", () => {
+  it("finds Greek final sigma irrespective of case without changing source offsets", () => {
+    const text = one("Ο μέσος και ΜΕΣΟΣ.");
+    const ranges = [{ item: 0, start: 2, end: 7 }, { item: 0, start: 12, end: 17 }];
+    expect(findInItems(text, "ΜΕΣΟΣ", WORD).flatMap(hit => hit.ranges)).toEqual(ranges);
+    expect(findInItems(text, "μέσος", WORD).flatMap(hit => hit.ranges)).toEqual(ranges);
+    expect(findInItems(text, "μέσος", CASE).flatMap(hit => hit.ranges)).toEqual([ranges[0]]);
+  });
   it("covers a character whose fold differs from its lower case", () =>
     expect(findInItems(one("İstanbul"), "istanbul", ANY)[0].ranges).toEqual([{ item: 0, start: 0, end: 8 }]));
   it("counts an astral character before the match as two units", () =>

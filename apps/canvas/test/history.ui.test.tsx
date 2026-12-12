@@ -327,6 +327,25 @@ describe("the view by itself", () => {
     await tick(10);
   };
 
+  it.each(["appends a moment", "removes the reviewed moment"])("never retargets a restore when a teammate %s", async (change) => {
+    const timeline = timelineOf([ONE, TWO]);
+    const reviewed = need(timeline.moments[1], "the reviewed moment").id;
+    const onRestore = vi.fn();
+    await show({ timeline, onRestore });
+    await click("Restore this moment");
+    expect(button("Restore")).not.toBeNull();
+    const updated = timelineOf(change === "appends a moment" ? [ONE, TWO, THREE] : [ONE]);
+    await show({ timeline: updated, onRestore });
+    if (change === "appends a moment") {
+      expect(status()).toContain("Moment 3 of 3");
+      await click("Restore");
+      expect(onRestore).toHaveBeenCalledExactlyOnceWith(reviewed);
+    } else {
+      expect(button("Restore")).toBeNull();
+      expect(onRestore).not.toHaveBeenCalled();
+    }
+  });
+
   it("plays from the first moment when started at the last, and stops by itself at the newest", async () => {
     await show({ playMs: 20 });
     expect(status()).toContain("Moment 3 of 3");

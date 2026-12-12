@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { capabilitiesFor, type CollabEntry, type CollabPeer, type CollabScope, type CollabScopeKind } from "@mini/types";
+import { capabilitiesFor, COLLAB_LIMITS, type CollabEntry, type CollabPeer, type CollabScope, type CollabScopeKind } from "@mini/types";
 import { followPhase, followTarget, walkthroughProblem, type WalkthroughEntry } from "./core/walkthrough";
 import {
   follow, identityFor, inviteCode, newWalkthroughRoomName, parseInviteCode, present, type WalkthroughRoom,
@@ -140,6 +140,26 @@ describe("a walkthrough room", () => {
     expect(asha.followers()[0]?.signal).toEqual({ mode: "following", blocked: 1 });
     await asha.share(page(2));
     expect(followTarget(ben.state())?.seq).toBe(2);
+  });
+
+  it("expires initial silence if the presenter leaves before the first heartbeat", async () => {
+    vi.useFakeTimers();
+    try {
+      const space = fakeSpace();
+      const asha = await present(space.join("asha"), "Onboarding");
+      await asha.invite([{ id: "ben", name: "Ben" }]);
+      await asha.share(page(1));
+      asha.close();
+      const room = space.join("ben");
+      const ben = follow({ ...room, presence: () => [], setPresence: () => {} }, "asha");
+      expect(followPhase(ben.state())).toBe("live");
+      vi.advanceTimersByTime(COLLAB_LIMITS.peerSilenceMs);
+      expect(followPhase(ben.state())).toBe("presenterAway");
+      expect(followTarget(ben.state())).toBeNull();
+      space.join("asha");
+      expect(followPhase(ben.state())).toBe("live");
+      ben.close();
+    } finally { vi.useRealTimers(); }
   });
 
   it("notices the presenter leaving and coming back", async () => {

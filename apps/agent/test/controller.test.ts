@@ -1,5 +1,5 @@
 // Hand-offs into the Agent composer: Browser (B4), Terminal (SA8), the palette. Real Controller and session, stub Mini.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, assert, describe, expect, it, vi } from "vitest";
 import { request as httpRequest } from "node:http";
 import { capturePlaybook, projectPlaybookMethod, publishPlaybook } from "../src/core/playbooks";
 import { MemoryKv } from "../src/core/store";
@@ -2779,7 +2779,7 @@ describe("Sending before the model list arrives", () => {
       await dispatched(requests,1);
       await c.session.idle();
       expect(requests).toHaveLength(1);
-      expect(lastUser(requests[0] as CompleteRequest)).toContain(changedText);
+      expect(lastUser(requests[0])).toContain(changedText);
     } finally { release(); await c.session.idle(); await c.dispose(); }
   });
 
@@ -2903,7 +2903,7 @@ describe("Sending before the model list arrives", () => {
       await c.session.idle();
       if (route === "available") {
         expect(requests).toHaveLength(2);
-        expect(lastUser(requests[1] as CompleteRequest)).toContain("Queued with provider A");
+        expect(lastUser(requests[1])).toContain("Queued with provider A");
         expect(requests[1]?.provider).toBe("fixture-a");
         // The actual completion request uses the pinned model's output cap, not the open picker's window.
         expect(requests[0]?.maxTokens).toBe(4096);
@@ -2913,7 +2913,11 @@ describe("Sending before the model list arrives", () => {
         expect(requests[2]).toMatchObject({ provider:"fixture-b", maxTokens:8192 });
       } else {
         expect(requests).toHaveLength(1);
-        const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
+        const kept = () => {
+          const message = c.state.recovered.find(r=>r.text==="Queued with provider A");
+          assert(message, "Missing queued message");
+          return message;
+        };
         await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment], reviewedModelRoute:"fixture-a::first" }));
         // A new Controller reads the durable value, not shared view state or the first controller's queued object.
         const reopened = fresh();
@@ -2921,10 +2925,11 @@ describe("Sending before the model list arrives", () => {
           for (const [key,value] of data) reopened.data.set(key,structuredClone(value));
           reopened.mini.model.models = mini.model.models;
           await reopened.c.load({ openLast:false });
-          const saved = reopened.c.state.recovered.find(r => r.id === kept()?.id);
+          const saved = reopened.c.state.recovered.find(r => r.id === kept().id);
+          assert(saved, "Missing persisted queued message");
           expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
           expect(reopened.requests).toEqual([]);
-          await reopened.c.restoreRecovered(saved?.id ?? "");
+          await reopened.c.restoreRecovered(saved.id);
           expect(reopened.c.state.prefill?.text).toBe("Queued with provider A");
           expect(reopened.c.state.attachments).toEqual([attachment]);
           expect(reopened.requests).toEqual([]);
@@ -2936,7 +2941,7 @@ describe("Sending before the model list arrives", () => {
           await reopened.c.session.idle();
           expect(reopened.requests).toEqual([expect.objectContaining({ provider:"fixture-b", maxTokens:8192 })]);
         } finally { await reopened.c.dispose(); }
-        await c.restoreRecovered(kept()?.id ?? "");
+        await c.restoreRecovered(kept().id);
         expect(c.state.prefill?.text).toBe("Queued with provider A");
         expect(c.state.attachments).toEqual([attachment]);
         expect(requests).toHaveLength(1);
@@ -2958,7 +2963,8 @@ describe("Sending before the model list arrives", () => {
       await owner.c.load({ openLast:false });
       await owner.c.send("Start a conversation");
       await owner.c.session.idle();
-      const chat = owner.c.state.conv?.id ?? "";
+      assert(owner.c.state.conv, "Missing owner's conversation");
+      const chat = owner.c.state.conv.id;
       const recovered = { id:"protected-queued", kind:"failed", fromConv:chat, at:Date.now(), text:"Private restored words",
         attachments:[], reviewedModelRoute:"fixture-a::old" };
       owner.data.set(UNSENT_KEY,[recovered]);

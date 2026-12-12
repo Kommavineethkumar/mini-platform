@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import { Icon } from "@mini/kit";
-import { entries, isSynthetic, now } from "../../state/sidebar";
+import { isSynthetic, now, sidebarLayoutEntries } from "../../state/sidebar";
 import { buildInbox, domainOf, keyOf, snoozeLabel, type SbEntry } from "../../state/sidebarModel";
 import { AskMark, EntryIcon, Moon, type MenuAt } from "./rows";
 import { askingAway, askingOf } from "../../state/askPulse";
@@ -10,7 +10,7 @@ import "./inbox-sites.css";
 
 export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [tab, setTab] = useState<"open" | "later">("open");
-  const model = buildInbox(entries.value, now.value);
+  const model = buildInbox(sidebarLayoutEntries.value, now.value);
   const list = model[tab];
   return <>
     <div class="sb-inbox-title">Inbox <span>{model.open.length}</span></div>

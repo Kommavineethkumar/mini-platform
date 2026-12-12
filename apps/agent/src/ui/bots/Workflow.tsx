@@ -1,7 +1,7 @@
 // Workflow pieces of Bot Studio 2.0: a schedule's time zone and the next times it fires, the call that fires a trigger
 // (to copy into a recipe, a webhook or another app), and the conditions a handoff may carry.
 import { Button, Icon, Select } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { previewScheduleRuns } from "../../core/bot-engine";
 import type { BotHandoffRule, BotTrigger } from "../../core/types";
 import { copyText } from "../copy";
@@ -51,8 +51,19 @@ export function TriggerSnippet({ botId, trigger }: { botId: string; trigger: Bot
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const text = triggerSnippet(botId, trigger);
+  const copyScope = useRef<{ attempt: number }>();
+  useLayoutEffect(() => {
+    copyScope.current = { attempt: 0 };
+    setNote("");
+    return () => { copyScope.current = undefined; };
+  }, [text]);
   const copy = async () => {
-    const ok = await copyText(text);
+    const scope = copyScope.current;
+    if (!scope) return;
+    const attempt = ++scope.attempt;
+    const current = () => copyScope.current === scope && scope.attempt === attempt;
+    const ok = await copyText(text, current);
+    if (!current()) return;
     setNote(ok ? "Copied the trigger call." : "Could not copy. Select the text below instead.");
     if (!ok) setOpen(true);
   };

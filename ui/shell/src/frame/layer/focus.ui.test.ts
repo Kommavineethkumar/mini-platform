@@ -6,7 +6,7 @@ import { apps, focusedId, layout } from "../../state/store";
 import { attachStage, enterStrip, openOnStage } from "../../state/stageMode";
 import { visibleFrames } from "../../state/frames";
 import type { ViewItem } from "../../state/layout";
-import { FrameLayer, FrameSlot } from "./FrameLayer";
+import { FrameLayer, FrameSlot, syncFrameLayerNow } from "./FrameLayer";
 
 vi.mock("../AppFrame", () => ({ AppFrame: ({ item }: { item: { id: string } }) => h("iframe", { "data-item": item.id }) }));
 
@@ -41,6 +41,19 @@ afterEach(() => {
   act(() => render(null, root)); root.remove();
   attachStage(); apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null;
   vi.restoreAllMocks(); vi.unstubAllGlobals();
+});
+
+it("parks a pane scrolled entirely off stage and restores it as it scrolls back", () => {
+  root.className = "main";
+  const slot = root.querySelector<HTMLElement>(".fl-slot");
+  if (!slot) throw new Error("Expected a frame slot");
+  const rect = vi.spyOn(slot, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 600, 800, 300));
+  act(() => syncFrameLayerNow());
+  expect(visibleFrames.peek().has(item.id)).toBe(false);
+  rect.mockReturnValue(new DOMRect(0, 500, 800, 300));
+  act(() => syncFrameLayerNow());
+  expect(visibleFrames.peek().has(item.id)).toBe(true);
+  expect(frame().closest<HTMLElement>(".fl-host")?.style.clipPath).toContain("200px");
 });
 
 it("places and focuses the selected embedding element synchronously during navigation", () => {

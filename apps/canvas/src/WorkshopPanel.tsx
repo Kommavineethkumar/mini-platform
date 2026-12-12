@@ -134,7 +134,7 @@ function WorkshopPane(p: WorkshopProps) {
                 <Results session={session} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
                   state.status !== "access-removed" && state.status !== "closed" &&
-                  <SavedBallot session={session} state={state} me={me} room={room} request={p.roomRequest} />}
+                  <SavedBallot isOpen={isOpen} session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
                 ? <Decide isOpen={isOpen} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
@@ -562,7 +562,7 @@ function Results({ session: s }: { session: Session }) {
 }
 
 /** The room's latest ballot is not a receipt for the facilitator's earlier tally. */
-function SavedBallot({ session, state, me, room, request }: { session: Session; state: WorkshopState; me: Person;
+function SavedBallot({ isOpen, session, state, me, room, request }: { isOpen(): boolean; session: Session; state: WorkshopState; me: Person;
   room: WorkshopRoom; request?: PortalRequest }) {
   const id = ballotId(session.id, me.id);
   const own = state.entries.find(e => e.id === id && e.by === me.id && e.value.kind === "ballot" && validEntry(id, e.value) === null);
@@ -584,30 +584,35 @@ function SavedBallot({ session, state, me, room, request }: { session: Session; 
           {titles.length < ideas.length && <p class="chat-note">Some saved choices are not listed in these results.</p>}
           {!ideas.length && <p class="chat-note">No choices on the latest saved ballot.</p>}
           {seal && request && <BallotReceipt key={JSON.stringify([room.scope.key, me.id, session.id, seal, own?.seq])}
-            room={room} me={me.id} workshop={session.id} seal={seal} latest={own?.seq} request={request} />}
+            isOpen={isOpen} room={room} me={me.id} workshop={session.id} seal={seal} latest={own?.seq} request={request} />}
         </>}
     </section>
   );
 }
 
-function BallotReceipt(p: { room: WorkshopRoom; me: string; workshop: string; seal: string; latest?: number; request: PortalRequest }) {
+function BallotReceipt(p: { isOpen(): boolean; room: WorkshopRoom; me: string; workshop: string; seal: string; latest?: number; request: PortalRequest }) {
   const [checking, setChecking] = useState(false);
   const [note, setNote] = useState<string>();
   const loading = useRef(false);
+  const mounted = useRef(true);
+  useLayoutEffect(() => () => { mounted.current = false; }, []);
+  const current = () => mounted.current && p.isOpen() && p.room.status === "live";
   const check = async () => {
-    if (loading.current) return;
+    if (!current() || loading.current) return;
     loading.current = true; setChecking(true); setNote(undefined);
     try {
       const counted = await readCountedBallot(p.request, p.room.scope, p.me, p.workshop, p.seal);
+      if (!current()) return;
       setNote(counted === null ? "Portal did not count a ballot from you in these frozen results."
         : counted === p.latest ? "Portal counted this saved ballot in the frozen results."
         : p.latest === undefined ? "Portal counted a ballot from you. That version is not shown here."
         : counted < p.latest ? "Portal counted an earlier version of your ballot. The latest version shown here did not count."
         : "Portal counted a newer version than the one shown here. Reconnect to see your latest saved ballot.");
     } catch {
-      setNote("Mini could not verify your ballot receipt. No vote was sent.");
+      if (current()) setNote("Mini could not verify your ballot receipt. No vote was sent.");
     } finally {
-      loading.current = false; setChecking(false);
+      loading.current = false;
+      if (mounted.current) setChecking(false);
     }
   };
   return <>

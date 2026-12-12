@@ -67,3 +67,36 @@ it("sends only the final composed project search query on explicit Search", asyn
     root.remove();
   }
 });
+
+it("does not show a search response for a different project", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const response = (id: string, name: string, title: string) => ({
+    project: { id, name, workspaceId: "ws1", workspaceName: "Team" }, query: "brief",
+    results: [{ id: "note-1", title, source: "note", projectId: id, snippet: title + " snippet" }],
+  });
+  search.mockReset().mockImplementationOnce(async (p: string) => normSearch(response("p2", "Wrong project", "Foreign note"), p))
+    .mockImplementationOnce(async (p: string) => normSearch(response("p1", "Pilot", "Current project note"), p));
+  try {
+    await act(() => render(<ProjectSearch projectId="p1" projectName="Pilot" />, root));
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="Search Pilot"]');
+    const button = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Search");
+    if (!input || !button) throw new Error("Missing search controls");
+    await act(() => {
+      input.value = "brief";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      button.click();
+    });
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal returned search results for a different project."));
+    expect(root.textContent).not.toContain("Foreign note");
+    expect(root.textContent).not.toContain("Wrong project");
+    expect(root.querySelector('[aria-label="Search results"]')).toBeNull();
+    await vi.waitFor(() => expect(button.disabled).toBe(false));
+    await act(() => button.click());
+    await vi.waitFor(() => expect(root.textContent).toContain("Current project note"));
+    expect(root.textContent).not.toContain("Foreign note");
+    expect(search.mock.calls).toEqual([["p1", "brief"], ["p1", "brief"]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

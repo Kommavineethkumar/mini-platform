@@ -51,6 +51,71 @@ describe("Omnibox typing", () => {
   beforeEach(() => { history.value = visits; suggestCalls.length = 0; vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); history.value = []; });
 
+  it("keeps a local tab search editable when no tabs match", async () => {
+    const go = vi.fn();
+    await show("https://example.com", go);
+    await act(() => input().focus());
+    await type("@tabs missing");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(root.querySelector('[role="status"]')?.textContent).toBe("No matching tabs");
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    expect(go).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("@tabs missing");
+  });
+
+  it("dismisses a no-matches status before Escape leaves the editable tab search", async () => {
+    const go = vi.fn();
+    await show("https://example.com", go);
+    await act(() => input().focus());
+    await type("@tabs missing");
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    const status = () => root.querySelector('[role="status"]')?.textContent;
+    expect(status()).toBe("No matching tabs");
+
+    const escape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
+      key: "Escape", bubbles: true, cancelable: true, repeat,
+    }));
+    await act(() => { escape(); escape(true); });
+    expect(status()).toBeUndefined();
+    expect(document.activeElement).toBe(input());
+    expect(input().value).toBe("@tabs missing");
+    expect(go).not.toHaveBeenCalled();
+
+    await act(() => { escape(); });
+    expect(document.activeElement).not.toBe(input());
+  });
+
+  it.each(["Enter", "ArrowDown", "ArrowUp", "click"])("offers recent visits on focus while preserving the URL for %s", async action => {
+    const onGo = vi.fn();
+    const current = "https://github.com/org/repo49";
+    await show(current, onGo);
+    await act(() => input().focus());
+    expect(shownRows()).toEqual(["Repo 48", "Repo 47", "Repo 46", "Repo 45", "Repo 44", "Repo 43"]);
+    expect(input().value).toBe(current);
+    expect(input().hasAttribute("aria-activedescendant")).toBe(false);
+    const key = (key: string) => input().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await act(() => {
+      if (action === "click") root.querySelector<HTMLElement>('[role="option"]')?.click();
+      else {
+        if (action !== "Enter") key(action);
+        key("Enter");
+      }
+    });
+    expect(onGo).toHaveBeenCalledExactlyOnceWith(action === "Enter" ? current : action === "ArrowUp" ? visits[43]?.url : visits[48]?.url);
+  });
+
+  it("does not reopen recent visits when Escape dismisses the initial list", async () => {
+    await show("https://example.com/");
+    await act(() => input().focus());
+    expect(shownRows().length).toBeGreaterThan(0);
+    await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    expect(shownRows()).toEqual([]);
+    expect(document.activeElement).toBe(input());
+    await type("repo");
+    expect(shownRows().length).toBeGreaterThan(0);
+  });
+
   it("searches a burst of keystrokes at its first and last key, and ends on what was typed", async () => {
     await show("https://example.com/path");
     await act(async () => { input().focus(); });

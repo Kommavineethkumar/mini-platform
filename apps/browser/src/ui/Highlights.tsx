@@ -14,7 +14,7 @@ import type { Block } from "../core/reader";
 import { citedHighlightsOf } from "../core/kinCited";
 import { hostOf } from "../core/url";
 import {
-  forgetHighlight, forgetPageHighlights, highlight, highlightStore, setHighlightColor, setHighlightNote, type HighlightPage,
+  forgetHighlight, forgetPageHighlights, highlight, HighlightNoteConflict, highlightStore, refreshHighlights, setHighlightColor, setHighlightNote, type HighlightPage,
 } from "../highlights";
 import { copyText } from "../clipboard";
 import { quietToast } from "../live";
@@ -163,19 +163,21 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): unknown; onCancel(): void; label?: string; save?: string }) {
+export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const retired = useRef(false);
   const attempt = useRef(0);
-  const [saving, setSaving] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const conflict = useRef(false);
+  const [working, setWorking] = useState<false | "save" | "reload">(false);
+  const [saveFailed, setSaveFailed] = useState<false | "storage" | "conflict" | "refresh">(false);
   useLayoutEffect(() => () => { attempt.current++; }, [editing]);
   useEffect(() => {
     composing.current = false;
+    conflict.current = false;
     retired.current = !editing;
-    setSaving(false); setSaveFailed(false);
+    setWorking(false); setSaveFailed(false);
     if (editing) { setText(note ?? ""); box.current?.focus(); }
   }, [editing]);
   const submit = async () => {
@@ -183,22 +185,31 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
     retired.current = true;
     const current = ++attempt.current;
     const value = box.current.value;
-    setSaving(true); setSaveFailed(false);
-    let failed = false;
-    try { failed = await onSave(value) === false; } catch { failed = true; }
-    if (current !== attempt.current || !failed) return;
+    setWorking("save"); setSaveFailed(false);
+    let failure: "storage" | "conflict" = "storage";
+    try { if (await onSave(value)) return; }
+    catch (error) { if (error instanceof HighlightNoteConflict) failure = "conflict"; }
+    if (current !== attempt.current) return;
+    conflict.current ||= failure === "conflict";
     retired.current = false;
-    setSaving(false); setSaveFailed(true);
+    setWorking(false); setSaveFailed(failure);
   };
-  const cancelEdit = () => {
+  const cancelEdit = async () => {
     if (retired.current) return;
     retired.current = true;
-    onCancel();
+    if (!conflict.current) { onCancel(); return; }
+    const current = ++attempt.current;
+    setWorking("reload");
+    const reloaded = await refreshHighlights().catch(() => false);
+    if (current !== attempt.current) return;
+    if (reloaded) { onCancel(); return; }
+    retired.current = false;
+    setWorking(false); setSaveFailed("refresh");
   };
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
-      <textarea ref={box} aria-label={label} readOnly={saving} maxLength={LIMITS.note} rows={3} value={text}
+      <textarea ref={box} aria-label={label} readOnly={!!working} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
         onCompositionStart={() => { composing.current = true; }}
@@ -213,12 +224,15 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
           }
           e.preventDefault();
           if (cancel) e.stopPropagation();
-          if (!e.repeat) { if (cancel) cancelEdit(); else submit(); }
+          if (!e.repeat) { if (cancel) void cancelEdit(); else submit(); }
         }} />
       <div class="hl-note-acts">
-        {saveFailed && <span role="alert">Couldn’t save this note. Your text is still here.</span>}
-        <Button size="sm" disabled={saving} onClick={cancelEdit}>Cancel</Button>
-        <Button size="sm" kind="primary" disabled={saving} onClick={() => void submit()}>{saving ? "Saving…" : save}</Button>
+        {saveFailed && <span role="alert">{saveFailed === "conflict"
+          ? "This note changed in another view. Copy your draft before reopening the note."
+          : saveFailed === "refresh" ? "Couldn’t reload the saved note. Your draft is still here. Try Cancel again."
+          : "Couldn’t save this note. Your text is still here."}</span>}
+        <Button size="sm" disabled={!!working} onClick={() => void cancelEdit()}>{working === "reload" ? "Reloading…" : "Cancel"}</Button>
+        <Button size="sm" kind="primary" disabled={!!working} onClick={() => void submit()}>{working === "save" ? "Saving…" : save}</Button>
       </div>
     </div>
   );
@@ -300,12 +314,13 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, paintEditing] = useState<{ id: string } | null>(null);
+  const [editing, paintEditing] = useState<{ id: string; original?: string } | null>(null);
   const activeEdit = useRef<typeof editing>(null);
   const setEditing = (id: string | null) => {
-    activeEdit.current = id === null ? null : { id };
+    activeEdit.current = id === null ? null : { id, original: items.find((h) => h.id === id)?.note };
     paintEditing(activeEdit.current);
   };
+  useEffect(() => { if (editing && !items.some((h) => h.id === editing.id)) setEditing(null); }, [items, editing]);
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
   const hintId = useId();
   const store = highlightStore.value;
@@ -347,7 +362,7 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   const fail = (e: unknown) => quietToast((e as Error).message);
   const saveNote = async (review: typeof editing, text: string) => {
     if (!review || activeEdit.current !== review || !visible.current || workspace !== mini.context?.workspace) return false;
-    const saved = await setHighlightNote(page, review.id, text);
+    const saved = await setHighlightNote(page, review.id, text, review.original);
     if (saved && activeEdit.current === review && visible.current) setEditing(null);
     return saved;
   };

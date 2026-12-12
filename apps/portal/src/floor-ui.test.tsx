@@ -7,6 +7,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Overview } from "./sections/Overview";
 import { Home } from "./sections/Home";
+import { publishLive } from "./live";
 import { ConfirmHost, ToastHost } from "./kitx";
 import { forgetGlanceView } from "./sections/Floor";
 import { SessionProvider, useBoot, useSession } from "./session";
@@ -35,6 +36,10 @@ vi.mock("./host", async (orig) => {
           state.calls.push({ method, path });
           if (method !== "GET") return {};
           const p = path.split("?")[0];
+          if (p === "/orgs/acme/notifications") {
+            const title = `New mention ${state.calls.filter((c) => c.path === p).length}`;
+            return { notifications: [{ kind: "message", id: "m1", sender: "Dana", title, body: "Hello", readAt: null, conversationId: "c", messageId: "m" }] };
+          }
           if (p === "/me") return { user: { id: "u1", name: "Priya Nair" }, orgs: [{ id: "acme", name: "Acme", role: state.role, workspaces: [{ id: "ws_platform", name: "Platform", role: "member", projects: [] }] }] };
           if (p === "/orgs/acme/workspaces") return { workspaces: [{ id: "ws_platform", name: "Platform" }, { id: "ws_design", name: "Design" }] };
           if (p === "/orgs/acme/people") return { people: [{ userId: "u1", name: "Priya Nair", teams: [{ workspaceId: "ws_platform", name: "Platform", lead: true }] }, { userId: "u2", name: "Dana Lee", teams: [{ workspaceId: "ws_design", name: "Design" }] }] };
@@ -139,6 +144,25 @@ describe("on Overview, for an admin", () => {
 });
 
 describe("on Home, for everyone else", () => {
+  it("reads notifications once for What needs me and Mentions inbox on mount and each task flush", async () => {
+    state.role = "member";
+    render(h(Harness, { section: "home" }), root);
+    await flush();
+    const check = (count: number) => {
+      expect(gets().filter((p) => p === "/orgs/acme/notifications")).toHaveLength(count);
+      const title = `New mention ${count}`;
+      expect(root.querySelector('[data-testid="what-needs-me"]')?.textContent).toContain(title);
+      expect(root.querySelector(".portal-row [aria-label='Unread']")?.parentElement?.textContent).toContain(title);
+    };
+    check(1);
+    act(() => {
+      publishLive(new Set(["tasks"]));
+      window.dispatchEvent(new CustomEvent("mini:portal.invalidate", { detail: { scopes: ["tasks"] } }));
+    });
+    await flush();
+    check(2);
+  });
+
   it("a member sees their own teams, no budgets and no one else's requests, and the Gateway is never read", async () => {
     state.role = "member";
     render(h(Harness, { section: "home" }), root);

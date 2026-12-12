@@ -22,7 +22,8 @@ body { overflow: hidden; background: var(--ground); }
 @media (prefers-reduced-motion: reduce) { .tb-dot.busy { animation: none; } }
 
 /* Compact tab strip (when shell sidebar is hidden) */
-.br-strip { height: 32px; flex: none; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); background: var(--side); border-bottom: 1px solid var(--hair); overflow-x: auto; scrollbar-width: none; }
+.br-tabs-row { height: 32px; flex: none; display: flex; align-items: center; padding-right: var(--sp-15); background: var(--side); border-bottom: 1px solid var(--hair); }
+.br-strip { height: 100%; min-width: 0; display: flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); overflow-x: auto; scrollbar-width: none; scroll-padding-inline: var(--sp-15); }
 .br-strip::-webkit-scrollbar { display: none; }
 .br-chip { height: 24px; max-width: 190px; min-width: 72px; display: inline-flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-1) 0 var(--sp-2); border: 0; border-radius: var(--c-chip-r, var(--r-sm)); background: transparent; font-size: var(--fs-sm); flex: none; color: var(--muted); position: relative; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .br-chip:hover { background: var(--hover); color: var(--ink); }
@@ -101,6 +102,32 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* Page viewport: edge-to-edge */
 .br-card { position: relative; flex: 1; min-height: 0; min-width: 0; margin: 0; border-radius: 0; border: 0; box-shadow: none; background: var(--ground); overflow: hidden; display: flex; flex-direction: column; }
 .br-card.native { background: transparent; }
+/* Reserve real space for the preview controls above the native page surface. */
+.br-card.br-peek {
+  margin: clamp(4px, 2vh, 22px) clamp(5px, 5vw, 90px);
+  border: 1px solid var(--hair2);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  box-shadow: var(--pop-shadow);
+}
+.br-peek-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-height: 44px;
+  padding: 0 var(--sp-2);
+  gap: var(--sp-2);
+  background: var(--raised);
+  border-bottom: 1px solid var(--hair);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.br-peek-bar button { flex: none; min-height: 28px; min-width: 28px; }
+.br-peek-host { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 420px) {
+  .br-card.br-peek { margin: 4px; }
+  .br-peek-bar { gap: var(--sp-1); padding: 0 var(--sp-1); }
+  .br-peek-bar strong { display: none; }
+}
 .br-page { position: relative; flex: 1; min-height: 0; min-width: 0; }
 /* The agent's frame: a crisp ring in a 3px gutter around the page. The page (a native view too) is inset into the gutter,
    so the ring is never drawn over the page's own edges and never hidden under a native view. */
@@ -116,10 +143,19 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 /* A still of the native page while one of the Browser's pop-ups is open over it (pages.ts occludeOwnPage). */
 .page-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; user-select: none; z-index: 3; }
 .br-page iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
-.loadbar { position: absolute; left: 0; right: 0; top: 0; height: 2px; z-index: 5; opacity: 0; transition: opacity 240ms ease; pointer-events: none; }
-.loadbar.on { opacity: 1; }
-.loadbar span { display: block; height: 100%; background: var(--progress); border-radius: 0 var(--r-2xs) var(--r-2xs) 0; transition: width 200ms ease-out; }
-@media (prefers-reduced-motion: reduce) { .loadbar span, .loadbar { transition: none; } }
+/* Native webviews cover DOM overlays. Reserve the same strip above the measured page during and after navigation. */
+.loadbar { flex: none; height: 2px; overflow: hidden; pointer-events: none; }
+.loadbar[aria-hidden="false"] { background: var(--progress-wash); }
+.loadbar span { display: block; height: 100%; background: var(--progress); border-radius: 0 var(--r-2xs) var(--r-2xs) 0; transition: width 150ms ease-out; }
+/* WebKit supplies start and finish only. Ease forward once and hold until the document completes. */
+.loadbar .pending { transform-origin: left; transform: scaleX(.24); animation: page-loading 8s cubic-bezier(.1,.65,.25,1) both; }
+.loadbar .complete { opacity: 0; animation: page-complete 220ms ease-out; }
+@keyframes page-loading { from { transform: scaleX(.06); } to { transform: scaleX(.88); } }
+@keyframes page-complete { from { opacity: 1; } to { opacity: 0; } }
+:root[data-motion="reduced"] .loadbar > * { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .loadbar > * { animation: none; transition: none; }
+}
 
 .page-note { display: flex; align-items: center; justify-content: center; }
 /* Pre-mended: the three-part card over the page area (PageNotes.tsx FailedNote), scrolled when the pane is short. */

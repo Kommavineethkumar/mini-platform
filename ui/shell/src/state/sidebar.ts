@@ -1,7 +1,7 @@
 // The core sidebar's state: entries published by apps (`shell.sidebar`, GET /api/v1/sidebar), the layout the person
 // picked (per window, with the core setting `sidebar.layout` as the default), folded sections and the chosen pile.
 // Pure layout logic lives in sidebarModel.ts.
-import { computed, effect, signal } from "@preact/signals";
+import { batch, computed, effect, signal } from "@preact/signals";
 import { redactSidebarEntry, sidebarRowsPrivate, type MiniEvent } from "@mini/types";
 import { api, req } from "../api/client";
 import { audienceContext } from "./audience";
@@ -9,6 +9,7 @@ import { glanceRow } from "./glanceSafe";
 import { glanceAudience } from "./glanceSafeStore";
 import { activeWorkspaceId, appById, apps, boot, eventTaps, focused, readSetting, sessions } from "./store";
 import { isLayout, keyOf, type SbEntry, type SidebarLayout } from "./sidebarModel";
+import { horizontalTabApps } from "./toolbar";
 import { DEFAULT_ROW_SHOW, parseRowShow, sameRowShow, type RowProp, type RowShow } from "./rowFacts";
 import { visibleInterval } from "./visibleInterval";
 import { labClosedTabs, labKin } from "./labSignals";
@@ -111,23 +112,36 @@ export const sidebarEntries = signal<SbEntry[]>([]);
 export const sidebarLoaded = signal(false);
 /** Optimistic changes until the app republishes: hidden (closed) entries and snooze times. */
 const hidden = signal<ReadonlySet<string>>(new Set());
+// An unrelated app can publish while the Browser is still processing a close.
+const closing = new Map<string, ReturnType<typeof setTimeout>>();
 const snoozed = signal<Record<string, number>>({});
 
 let seq = 0;
 export async function refreshSidebar() {
   const my = ++seq;
+  const workspace = activeWorkspaceId.peek();
   // A pack preview draws fixtures and asks the host for nothing (api/client.ts): there is nothing to load, and nothing to warn about.
   if (PREVIEW) { sidebarLoaded.value = true; return; }
   try {
     const body = await req<{ entries?: SbEntry[] }>("GET", "/api/v1/sidebar?context=current");
-    if (my !== seq) return;
-    sidebarEntries.value = Array.isArray(body.entries) ? body.entries : [];
-    hidden.value = new Set();
-    snoozed.value = {};
+    if (my !== seq || workspace !== activeWorkspaceId.peek()) return;
+    const next = Array.isArray(body.entries) ? body.entries : [];
+    if (closing.size) {
+      const present = new Set(next.map(keyOf));
+      for (const [key, timeout] of closing) if (!present.has(key)) {
+        clearTimeout(timeout);
+        closing.delete(key);
+      }
+    }
+    batch(() => {
+      sidebarEntries.value = next;
+      if (hidden.peek().size) hidden.value = new Set(closing.keys());
+      if (Object.keys(snoozed.peek()).length) snoozed.value = {};
+    });
   } catch (e) {
     if (my === seq) console.warn("[mini] could not load sidebar entries", e);
   } finally {
-    if (my === seq) sidebarLoaded.value = true;
+    if (my === seq && workspace === activeWorkspaceId.peek()) sidebarLoaded.value = true;
   }
 }
 
@@ -140,6 +154,8 @@ let seeded: { workspace: string; at: number } | null = null;
  */
 export function seedSidebar(body: { entries?: unknown }, workspace: string) {
   ++seq; // a read already in flight is older than this
+  for (const timeout of closing.values()) clearTimeout(timeout);
+  closing.clear();
   sidebarEntries.value = Array.isArray(body.entries) ? (body.entries as SbEntry[]) : [];
   hidden.value = new Set();
   snoozed.value = {};
@@ -194,10 +210,16 @@ const published = computed<SbEntry[]>(() => {
   return out;
 });
 /**
- * The live list every layout draws. Today's closed tabs (`closed:` rows, flows TAB-33 and TAB-11) are not on it: they are
+ * The open entries used for activity, permissions and commands. Today's closed tabs (`closed:` rows, flows TAB-33 and TAB-11) are not on it: they are
  * in `closedRows`, for the Earlier fold and the time ribbon, so no lens, count, Tidy or other reader takes one for an open tab.
  */
-export const entries = computed<SbEntry[]>(() => published.value.filter((e) => !isClosedRow(e)));
+export const entries = computed<SbEntry[]>(() => published.value.filter(e => !isClosedRow(e)));
+
+/** Changing tab placement must never look like a tab closing to activity or permission tracking. */
+export const sidebarLayoutEntries = computed(() => {
+  const horizontal = horizontalTabApps.value;
+  return horizontal.size ? entries.value.filter(e => e.kind !== "tab" || !horizontal.has(e.appId)) : entries.value;
+});
 /**
  * Today's closed tabs as the Browser published them, after the same privacy step as the live list. Empty while the
  * "Closed tabs in the sidebar" lab is off (labs.closedtabs, the default): then no layout lists them, the ribbon counts none
@@ -210,7 +232,19 @@ export function kinOnlyRow(e: SbEntry): boolean {
   return e.id.startsWith("found:") && !!e.from?.length && e.from.every((l) => l.rel === "found" || l.rel === "made");
 }
 
-export function hideOptimistically(e: SbEntry) { hidden.value = new Set([...hidden.value, keyOf(e)]); }
+export function hideOptimistically(e: SbEntry) {
+  const key = keyOf(e);
+  hidden.value = new Set([...hidden.value, key]);
+  if (e.kind !== "tab") return;
+  clearTimeout(closing.get(key));
+  // Let a rejected or lost close become visible again even without a host event.
+  closing.set(key, setTimeout(() => {
+    closing.delete(key);
+    const next = new Set(hidden.peek());
+    next.delete(key);
+    hidden.value = next;
+  }, 1500));
+}
 export function snoozeOptimistically(e: SbEntry, until: number) { snoozed.value = { ...snoozed.value, [keyOf(e)]: until }; }
 export const isSynthetic = (e: SbEntry) => e.id.startsWith("pty:") && !sidebarEntries.value.some((x) => x.appId === e.appId && x.id === e.id);
 
@@ -230,7 +264,7 @@ function readLenses(): Record<string, Lens> {
 export const lensByApp = signal<Record<string, Lens>>(readLenses());
 /** The lens for an app: the person's choice, else what its entries suggest. Reads signals, so a component using it follows both. */
 export function lensFor(appId: string | null | undefined): Lens {
-  return lensByApp.value[lensKey(appId)] ?? defaultLens(appId, entries.value);
+  return lensByApp.value[lensKey(appId)] ?? (appId && horizontalTabApps.value.has(appId) ? "day" : defaultLens(appId, sidebarLayoutEntries.value));
 }
 /** True while the lens is the app's own default ("auto"): the person has not picked one for it. */
 export const lensIsAuto = (appId: string | null | undefined) => lensByApp.value[lensKey(appId)] === undefined;
@@ -271,8 +305,22 @@ export const appName = (appId: string) => appById.value.get(appId)?.manifest.nam
 // ---------------------------------------------------------------- wiring
 
 let wired = false;
-let timer: ReturnType<typeof setTimeout> | undefined;
-const soon = (ms = 120) => { clearTimeout(timer); timer = setTimeout(() => void refreshSidebar(), ms); };
+let reading = false;
+let pending = false;
+// Coalesce one event burst, then allow at most one trailing read during a slow request.
+function soon() {
+  if (pending) return;
+  pending = true;
+  if (reading) return;
+  reading = true;
+  setTimeout(async () => {
+    do {
+      pending = false;
+      await refreshSidebar();
+    } while (pending);
+    reading = false;
+  }, 0);
+}
 
 /** Start listening (called once by the Sidebar component). */
 export function wireSidebar() {
@@ -283,11 +331,11 @@ export function wireSidebar() {
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "sidebar.changed") {
       const ws = typeof ev.workspace === "string" ? ev.workspace : undefined;
-      if (!ws || ws === activeWorkspaceId.value) soon(80);
+      if (!ws || ws === activeWorkspaceId.value) soon();
     } else if (ev.type === "settings.changed") {
       const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
       if (!keys.length || keys.includes("sidebar.layout") || keys.includes("sidebar.detachedScope") || keys.includes("sidebar.rowShow")) void readDefault();
-    } else if (ev.type === "events.lagged") soon(0);
+    } else if (ev.type === "events.lagged") soon();
   });
   // Refetch when the workspace or the set of apps changes (and once the shell is ready).
   effect(() => {
@@ -297,7 +345,7 @@ export function wireSidebar() {
     chosenPile.value = store.get<string | null>(local, pileKey(), null);
     chosenSite.value = store.get<string | null>(session, siteKey(), null);
     // The first load may have brought this workspace's entries with it (`seedSidebar`); every later run reads them.
-    if (!takeSeed(workspace)) soon(0);
+    if (!takeSeed(workspace)) soon();
   });
   void readDefault();
   // Both clocks pause while the window is hidden. The first catches up as soon as it is shown, so an entry whose snooze

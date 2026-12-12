@@ -48,8 +48,8 @@ export function coalesce(run: () => Promise<unknown>): () => Promise<void> {
 
 /** The workspace whose board holds a task the network shows: the bot that worked it, or the bot a link handed it to. */
 export function taskWorkspace(data: NetworkData, taskId: string): string | null {
-  const bot = data.bots.find((b) => b.recent.some((t) => t.taskId === taskId))
-    ?? data.bots.find((b) => data.links.some((l) => l.latest?.taskId === taskId && l.to === b.address));
+  const bot = data.bots.find((b) => b.workspaceId && b.recent.some((t) => t.taskId === taskId))
+    ?? data.bots.find((b) => b.workspaceId && data.links.some((l) => l.latest?.taskId === taskId && l.to === b.address));
   return bot?.workspaceId ?? null;
 }
 

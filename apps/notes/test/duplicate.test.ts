@@ -53,6 +53,20 @@ describe("a duplicate for Passing paper", () => {
     expect(none.deps.create).not.toHaveBeenCalled();
   });
 
+  it("does not create a copy if Notes becomes read-only while the draft saves", async () => {
+    let finish!: (value: { id: string; text: string }) => void;
+    const opening = new Promise<{ id: string; text: string }>(resolve => { finish = resolve; });
+    const fixture = setup({ open: () => opening });
+    let current = fixture.deps;
+    const dup = makeNotesDuplicate(() => current);
+    const copying = dup.duplicate({ params: null });
+    current = { ...current, refusal: () => "This note is view only." };
+    finish({ id: "n_1", text: "# Queue notes" });
+    expect(await copying).toBeNull();
+    expect(fixture.deps.create).not.toHaveBeenCalled();
+    expect(dup.made.size).toBe(0);
+  });
+
   it("deletes the copy to Trash on discard only while it is unchanged", async () => {
     const { dup, notes, deps } = setup();
     const a = await dup.duplicate({ params: null });

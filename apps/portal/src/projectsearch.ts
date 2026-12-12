@@ -87,7 +87,9 @@ function normResult(r: any, project: ProjectSearch["project"]): SearchResult | n
 /** `GET /projects/{p}/search` as the app uses it. Malformed rows and rows for another project are dropped. */
 export function normSearch(raw: any, projectId: string): ProjectSearch {
   const p = raw?.project ?? {};
-  const project = { id: str(p.id) || bare(projectId), name: str(p.name), workspaceId: str(p.workspaceId), workspaceName: str(p.workspaceName) };
+  const id = str(p.id);
+  if (id && bare(id) !== bare(projectId)) throw new Error("Portal returned search results for a different project.");
+  const project = { id: id || bare(projectId), name: str(p.name), workspaceId: str(p.workspaceId), workspaceName: str(p.workspaceName) };
   const results = (Array.isArray(raw?.results) ? raw.results : []).map((r: any) => normResult(r, project)).filter((r: SearchResult | null): r is SearchResult => !!r);
   return { project, query: str(raw?.query), results, total: Math.max(num(raw?.total), results.length), truncated: raw?.truncated === true };
 }

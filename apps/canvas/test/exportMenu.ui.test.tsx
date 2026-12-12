@@ -27,9 +27,9 @@ const palette: Palette = {
 };
 
 /** A canvas whose 2D context records what is drawn on it. */
-function fakeCanvas() {
+function fakeCanvas(encode?: (cb: (blob: Blob | null) => void) => void) {
   const calls: { op: string; args: unknown[] }[] = [];
-  const el = { width: 0, height: 0, toBlob: (cb: (b: Blob | null) => void, type: string) => cb(new Blob(["png"], { type })), getContext: (): unknown => g };
+  const el = { width: 0, height: 0, toBlob: (cb: (b: Blob | null) => void, type: string) => encode ? encode(cb) : cb(new Blob(["png"], { type })), getContext: (): unknown => g };
   let baseline: unknown = "alphabetic";
   const g = new Proxy({ canvas: el } as Record<string, unknown>, {
     get(t, k: string) {
@@ -44,14 +44,14 @@ function fakeCanvas() {
 }
 
 /** Stand-ins for the 2D canvas, the blob link and the clipboard; what was drawn, downloaded and copied. */
-function world() {
+function world(encode?: (cb: (blob: Blob | null) => void) => void) {
   const canvases: ReturnType<typeof fakeCanvas>[] = [];
   const downloads: { name: string; blob: Blob }[] = [];
   const copied: unknown[] = [];
   const create = document.createElement.bind(document);
   vi.spyOn(document, "createElement").mockImplementation(((tag: string, o?: ElementCreationOptions) => {
     if (tag !== "canvas") return create(tag, o);
-    const c = fakeCanvas();
+    const c = fakeCanvas(encode);
     canvases.push(c);
     return c.el as unknown as HTMLElement;
   }) as typeof document.createElement);
@@ -271,6 +271,27 @@ describe("downloading", () => {
     await act(() => { fresh.click(); fresh.click(); });
     await settle();
     expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg"]);
+  });
+
+  it("does not download the old Canvas PNG after its board view closes", async () => {
+    const queued: ((blob: Blob | null) => void)[] = [];
+    const w = world(complete => queued.push(complete));
+    const old = mount(board(), [id(3)]);
+    await click(button());
+    await click(item("Download PNG"));
+    const finishOld = found(queued.shift(), "the old PNG encode");
+    const fresh = mount(board(), []);
+    await click(button());
+    await click(item("Download PNG"));
+    const finishFresh = found(queued.shift(), "the fresh PNG encode");
+    finishOld(new Blob(["old picture"], { type: "image/png" }));
+    await settle();
+    expect(w.downloads).toEqual([]);
+    expect(old.say).not.toHaveBeenCalled();
+    finishFresh(new Blob(["fresh picture"], { type: "image/png" }));
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-board.png"]);
+    expect(fresh.say).toHaveBeenCalledExactlyOnceWith("PNG downloaded.", true);
   });
 
   it("a frame's file is named after the frame, and a see-through picture has no ground", async () => {

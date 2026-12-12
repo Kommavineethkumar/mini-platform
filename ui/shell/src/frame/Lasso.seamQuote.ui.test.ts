@@ -22,7 +22,7 @@ vi.mock("../state/seamQuote", async (orig) => {
 
 import { Lasso } from "./Lasso";
 import { labSeams, resetLabsForTest } from "../state/labs";
-import { closeLasso, lassoPrefs, openLassoWith } from "../state/lasso";
+import { closeLasso, lassoPrefs, lassoSelection, openLassoWith, setLassoSelection } from "../state/lasso";
 import { DEFAULT_PREFS } from "../state/lassoActions";
 import { publishSeamLayout } from "../state/seamQuote";
 import { clearSeams, seamLog } from "../state/seamsSession";
@@ -44,6 +44,25 @@ const open = () => {
   act(() => render(h(Lasso, {}), root));
 };
 const quoteRow = () => [...document.querySelectorAll<HTMLElement>("[data-quote]")];
+
+it("keeps browser text selected without a panel until an explicit action on the same text", () => {
+  vi.useFakeTimers();
+  try {
+    const selection = { app: B, appName: "Browser", kind: "text" as const, text: "selected words", rect: { x: 0, y: 0, w: 10, h: 10 } };
+    act(() => setLassoSelection(selection));
+    act(() => render(h(Lasso, {}), root));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(document.querySelector(".ls")).toBeNull();
+    expect(lassoSelection.value).toEqual(selection);
+    act(() => openLassoWith(selection));
+    expect(document.querySelector(".ls")).not.toBeNull();
+    act(() => setLassoSelection({ ...selection, text: "new selection" }));
+    expect(document.querySelector(".ls")).toBeNull();
+    act(() => setLassoSelection({ ...selection, app: N, appName: "Notes" }));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(document.querySelector(".ls")).not.toBeNull();
+  } finally { vi.useRealTimers(); }
+});
 
 it("offers no quote with the lab off", () => {
   open();

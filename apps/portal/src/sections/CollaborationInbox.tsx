@@ -1,3 +1,4 @@
+import type { ComponentChildren, ComponentType, RenderableProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import {
@@ -16,20 +17,29 @@ import { isAssignedPlanNotice, notifications, openAssignedPlanNotice, readNotifi
 import { externalReviewWords } from "../externalReview";
 import { useLive, useSession, type Session } from "../session";
 import { bare } from "../util";
-import { Async, toast, useResource } from "../kitx";
+import { Async, toast, useResource, type Resource } from "../kitx";
 import { FILTER_LABEL, KIND_PILL, applyFilter, filterCounts, inboxKind, mentionToast, newMentions, visibleFilters, type InboxFilter } from "../inboxFilter";
 import { openBoard } from "./Projects";
 import { BlockedEscalation } from "./BlockedEscalation";
 
-export function CollaborationInbox() {
+export type InboxLayoutProps = { inbox: Resource<OrgNotification[]>; section: ComponentChildren };
+type InboxProps = { layout?: ComponentType<InboxLayoutProps> | undefined };
+
+/** Home renders its summary and inbox from one account-scoped notification read. */
+export function CollaborationInbox({ layout }: RenderableProps<InboxProps>) {
   const s = useSession();
   const org = bare(s.org.id);
-  // Never keep a previous account's rows mounted while this account is loading.
-  return <ScopedInbox key={JSON.stringify([s.account, org])} s={s} org={org} />;
+  // A reused account may now belong to a different person; retire the previous inbox while loading.
+  return <ScopedInbox key={JSON.stringify([s.account, org, s.me.user.id])} s={s} org={org} layout={layout} />;
 }
 
-function ScopedInbox({ s, org }: { s: Session; org: string }) {
+function ScopedInbox({ s, org, layout: Layout }: InboxProps & { s: Session; org: string }) {
   const rows = useResource(() => notifications(s.account, org), [], false, []);
+  const section = <InboxRows s={s} org={org} rows={rows} />;
+  return Layout ? <Layout inbox={rows} section={section} /> : section;
+}
+
+function InboxRows({ s, org, rows }: { s: Session; org: string; rows: Resource<OrgNotification[]> }) {
   const [readError, setReadError] = useState("");
   const [room, setRoom] = useState<CollabRoom<unknown, unknown> | null>(null);
   const state = useCollabRoom(room);

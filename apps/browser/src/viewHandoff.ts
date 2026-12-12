@@ -117,6 +117,11 @@ async function applyViewParams(params: Record<string, unknown>, opts: HandoffMet
   if (typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url) && validSelector(params.popElement)) {
     return applyElementPop(params.url, params.popElement, opts);
   }
+  // Open beside requests an independent start page even when another pane owns the active tab.
+  if (params.fresh === true && params.tabId === undefined && params.url === undefined) {
+    if (!opts.resume) await openTab("mini://newtab");
+    return;
+  }
   if (params.fresh === true && typeof params.tabId !== "string" && typeof params.url === "string" && isWebUrl(params.url)) {
     return applyFresh(params.url, opts);
   }

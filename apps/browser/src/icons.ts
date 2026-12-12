@@ -1,9 +1,9 @@
 // Site icons (favicons) the pages gave, kept small and by host, for the sidebar and the tab strip.
 import { signal } from "@preact/signals";
-import { faviconScript } from "./core/scripts";
+import { faviconScript, takeFaviconScript } from "./core/scripts";
 import { validIcon } from "./core/icon";
 import { KV } from "./core/types";
-import { hostOf } from "./core/url";
+import { hostOf, isWebUrl } from "./core/url";
 import { mini } from "./mini";
 
 export const MAX_ICONS = 150;
@@ -27,18 +27,28 @@ export function learnIcon(host: string, dataUrl: string) {
   save();
 }
 
-/** Result of `faviconScript` -> a data URL, or null. */
-export function iconFromScript(r: { data?: string; mime?: string; b64?: string } | null | undefined): string | null {
-  if (!r) return null;
-  const u = r.data ?? (r.mime && r.b64 ? `data:${r.mime};base64,${r.b64}` : null);
-  return validIcon(u) ? u : null;
-}
-
-/** Ask the page for its icon (once per host per session unless it has none yet). */
-const asked = new Set<string>();
-export async function fetchIcon(url: string, evalPage: (script: string) => Promise<any>) {
+// Coalesce simultaneous loads without blacklisting a host after a network error or a navigation.
+const pending = new Set<string>();
+export async function fetchIcon(url: string, evalPage: (script: string) => Promise<unknown>) {
   const host = hostOf(url);
-  if (!host || asked.has(host) || siteIcons.value[host]) return;
-  asked.add(host);
-  try { const u = iconFromScript(await evalPage(faviconScript)); if (u) learnIcon(host, u); } catch { /* cross-origin frame or blocked: the letter tile stays */ }
+  if (!isWebUrl(url) || !host || pending.has(host) || siteIcons.value[host]) return;
+  pending.add(host);
+  // A disappearing native view can also lose the bridge reply.
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 4000); });
+  const evaluate = (script: string) => Promise.race([evalPage(script), deadline]);
+  try {
+    const key = `__miniIcon_${crypto.randomUUID()}`;
+    const origin = new URL(url).origin;
+    if (await evaluate(faviconScript(key, origin)) !== true) return;
+    const read = takeFaviconScript(key, origin);
+    for (const delay of [80, 200, 500, 1000, 1400]) {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      const data = await evaluate(read);
+      if (data === "pending") continue;
+      if (validIcon(data)) learnIcon(host, data);
+      break;
+    }
+  } catch { /* A closed or blocked page keeps its letter tile. */ }
+  finally { clearTimeout(timer); pending.delete(host); }
 }

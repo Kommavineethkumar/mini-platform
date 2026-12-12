@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, ErrorNote, Field } from "@mini/kit";
 import { announce } from "../../state/announce";
-import { entries } from "../../state/sidebar";
+import { entries, sidebarLayoutEntries } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import {
@@ -48,7 +48,7 @@ export async function makeStack(tabs: readonly SbEntry[], name: string): Promise
 }
 
 function MakeStackDialog({ ask }: { ask: MakeStackAsk }) {
-  const list = entries.value;
+  const list = sidebarLayoutEntries.value;
   const choices = useMemo(() => stackChoices(list, ask), [list, ask]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(ask.picked));
   const chosen = choices.filter((e) => picked.has(keyOf(e)));

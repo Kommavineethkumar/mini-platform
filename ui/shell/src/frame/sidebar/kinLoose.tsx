@@ -4,8 +4,9 @@
 // nothing). "Stack them" is the person's own press: the tabs go into one new Browser stack (kinStack.ts `stackTabs`, tab ids
 // only), with a toast that offers Undo for ten seconds. "Not now" hides that offer for this session, with a toast that offers
 // Undo for ten seconds too (`notNowLoose`, `undoNotNowLoose`): Undo takes back that Not now only, and the toast names no tab
-// or thread. Nothing goes to the Browser and nothing is stored. The palette offers the first set too, in any layout
-// (`looseOfferNow`, frame/roomsCommands.ts `rooms.kinLoose`). With Kin off: nothing.
+// or thread. Nothing goes to the Browser and nothing is stored. The palette offers the same sets too, one row each in the
+// tray's order, in any layout (`looseOffersNow`, `looseOfferLabels`, frame/roomsCommands.ts `kinLoosePaletteCommands`).
+// With Kin off: nothing.
 import { signal } from "@preact/signals";
 import { Icon } from "@mini/kit";
 import { announce } from "../../state/announce";
@@ -13,7 +14,7 @@ import { kinTidyLines, looseThreadWords, looseThreads, type LooseThread } from "
 import { labKin } from "../../state/labs";
 import { kinGraph } from "../../state/rooms";
 import { kinShown, rooms, toggleKin } from "../../state/roomsStore";
-import { entries, now } from "../../state/sidebar";
+import { entries, now, sidebarLayoutEntries } from "../../state/sidebar";
 import { keyOf, pilesOf, present, type SbEntry } from "../../state/sidebarModel";
 import { toast } from "../../state/store";
 import { STACK_UNDO_MS, stackTabs } from "./kinStack";
@@ -34,15 +35,28 @@ export const kinTidyHint = (loose: readonly SbEntry[]): string[] => kinTidyLines
 export const looseOfferLabel = (t: LooseThread) => `Stack ${looseThreadWords(t)}`;
 
 /**
- * The palette's "Stack 3 tabs from the … thread" (frame/roomsCommands.ts `rooms.kinLoose`): the set the loose tray lists
- * first, among the loose tabs of the sidebar's list, unless the person said Not now to it this session. Null with Kin off.
+ * The palette's "Stack 3 tabs from the … thread" rows (frame/roomsCommands.ts `kinLoosePaletteCommands`): the sets the loose
+ * tray lists, in its order, among the loose tabs of the sidebar's list, less those the person said Not now to this session.
+ * At most `LOOSE_THREADS_MAX`, so a fourth set is not offered. None with Kin off.
  */
-export function looseOfferNow(): LooseThread | null {
-  if (!labKin.value) return null;
-  const { loose } = pilesOf(present(entries.value, now.value));
-  if (loose.length < 2) return null;
+export function looseOffersNow(): LooseThread[] {
+  if (!labKin.value) return [];
+  const { loose } = pilesOf(present(sidebarLayoutEntries.value, now.value));
+  if (loose.length < 2) return [];
   const hidden = looseNotNow.value;
-  return looseThreads(loose, kinGraph(entries.value, rooms.value)).find((t) => !hidden.has(t.id)) ?? null;
+  return looseThreads(loose, kinGraph(entries.value, rooms.value)).filter((t) => !hidden.has(t.id));
+}
+
+/**
+ * The offers' words, one per set, told apart when two would read the same: first by the tabs the set gathers, named as the
+ * tray's own line names them ("Stack 2 tabs from one thread: Ring buffers, Durable queues"; a set's tabs are never private),
+ * then, for sets whose tabs read the same too, by a number in the order given ("… (2)").
+ */
+export function looseOfferLabels(threads: readonly LooseThread[]): string[] {
+  const told = (words: readonly string[], fix: (w: string, i: number) => string) =>
+    words.map((w, i) => (words.filter((x) => x === w).length > 1 ? fix(w, i) : w));
+  const named = told(threads.map(looseOfferLabel), (w, i) => `${w}: ${(threads[i]?.tabs ?? []).map((x) => x.title).join(", ")}`);
+  return told(named, (w, i) => `${w} (${named.slice(0, i + 1).filter((x) => x === w).length})`);
 }
 
 /**

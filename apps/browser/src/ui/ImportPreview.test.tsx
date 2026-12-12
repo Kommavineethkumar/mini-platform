@@ -39,6 +39,28 @@ const must = <T,>(v: T | undefined | null, what = "value"): T => {
   return v;
 };
 
+describe("bookmark files with quoted delimiters", () => {
+  it("keeps the URL, title, folder and following link when quoted attributes contain >", () => {
+    const file = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><p>
+        <DT><H3 DESCRIPTION="score > 5">Reports</H3>
+        <DL><p>
+          <DT><A HREF="https://example.test/?score=>5">Matching reports</A>
+          <DT><A INFO='score > 10' HREF="https://example.test/daily">Daily reports</A>
+        </DL><p>
+        <DT><A HREF=https://example.test/other>Other reports</A>
+      </DL><p>`;
+    const parsed = parseBookmarkHtml(file);
+    expect(parsed.items.map(({ title, url, folder }) => [title, url, folder])).toEqual([
+      ["Matching reports", "https://example.test/?score=%3E5", "Reports"],
+      ["Daily reports", "https://example.test/daily", "Reports"],
+      ["Other reports", "https://example.test/other", null],
+    ]);
+    expect(parsed.folders).toEqual(["Reports"]);
+    expect(parsed.skipped.unsafe).toBe(0);
+  });
+});
+
 describe("importFolderTree", () => {
   it("is the file's folders in order, containers included, with new bookmarks counted here and below", () => {
     const t = importFolderTree(all());

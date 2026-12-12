@@ -56,6 +56,7 @@ export interface ToolbarInput {
   /** The shell carries this view's bar (and tab strip): reported back so the shell can tell whether it was heard. */
   hosted: boolean;
   hostedTabs: boolean;
+  tabStrip?: ToolbarState["tabStrip"];
   /** Look again (Labs) is what Reload does on this page (src/lookAgain.ts `hasKeptReading`): the band says so in Reload's place. */
   lookAgain?: boolean;
   /** Look again (Labs) found changes the person has not looked at (src/lookAgain.ts `noteFor`): the chip's sentence, how many, and
@@ -69,7 +70,7 @@ export interface ToolbarInput {
   extHole?: { label: string; filled?: string };
   /** Flow BRW-31: a sign-in field has focus on this page (src/loginOffer.ts): the band shows "Use saved login" for the site. */
   loginOffer?: { host: string };
-  /** The tab's identity (core/identity.ts `labelOf`): shown in the band before the person navigates. Absent = not drawn. */
+  /** The tab's identity (core/identity.ts `labelOf`): non-personal profiles stay visible by default. Absent = not drawn. */
   identity?: { label: string; detail: string; kind: string };
   /** Gravity (Labs) is on and this tab offers a place step (core/pagePlace.ts `toolbarPlaceStep`): the pin button's words, and
    *  whether the tab is pinned at its place (drawn pressed). Absent: no pin button. */
@@ -87,16 +88,18 @@ const PAGE_ACTIONS: [string, string, string][] = [
 
 export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
   const pct = Math.round(i.zoom * 100);
-  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "menu" };
+  const downloads: ToolbarItem = { id: "downloads", name: "Downloads", title: i.downloadsBusy ? "Downloads, one in progress" : "Downloads", icon: "download", default: "band" };
   if (i.downloadsBusy) downloads.dot = "busy"; else if (i.downloadsUnseen) downloads.dot = "new";
   const list: ToolbarItem[] = [
-    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
-    ...(i.place && i.web && i.place.label.trim() ? [{ id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: "band", active: i.place.active } as ToolbarItem] : []),
+    ...(i.identity ? [{ id: "identity", name: "Profile", title: `Profile: ${i.identity.label}`.slice(0, 120), icon: ({ personal: "user", project: "folder", agent: "agent", private: "eyeoff" } as Record<string, string>)[i.identity.kind] ?? "user", default: i.identity.kind === "personal" ? "menu" : "band", text: i.identity.label.slice(0, 16), shortcut: "Mod+Alt+P" } as ToolbarItem] : []),
+    { id: "menu:newTab", name: "New tab", title: "New tab", icon: "plus", default: "menu", shortcut: "Mod+T" },
+    { id: "closeTab", name: "Close tab", title: "Close tab", icon: "x", default: "menu", shortcut: "Mod+W", disabled: i.tabId === null },
+    ...(i.place && i.web && i.place.label.trim() ? [{ id: PLACE_ITEM, name: "Pin this place", title: i.place.label.slice(0, 120), icon: "pin", default: i.place.active ? "band" : "menu", active: i.place.active } as ToolbarItem] : []),
     { id: "bookmark", name: "Bookmark", title: i.bookmarked ? "Edit bookmark" : "Bookmark this page", icon: "star", default: "band", active: i.bookmarked, disabled: !i.web, shortcut: "Mod+D" },
-    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
+    downloads,
+    { id: "reader", name: "Reader mode", title: i.reader === "off" ? "Reader mode" : "Leave reader mode", icon: "reader", default: i.reader === "off" ? "menu" : "band", active: i.reader !== "off", disabled: !i.web, shortcut: "Mod+Shift+R" },
     { id: "readerSettings", name: "Reader settings", title: "Reader settings", icon: "reader", default: "band", text: "Reader", live: i.reader === "ready" },
     { id: "zoom", name: "Zoom", title: `Zoom ${pct} percent. Reset zoom`, icon: "search", default: "band", text: `${pct}%`, live: i.web && i.zoom !== 1 },
-    downloads,
     { id: "engine", name: "Engine options", title: "Engine options", icon: "cpu", default: "menu", text: i.engineName.slice(0, 16) },
     ...(i.loginOffer ? [{ id: LOGIN_OFFER_ITEM, name: "Saved login", title: `Fill a saved login for ${i.loginOffer.host} from Vault`.slice(0, 120), icon: "key", default: "band", text: "Use saved login" } as ToolbarItem] : []),
     ...(i.extHole ? [{ id: EXT_HOLE_ITEM, name: "Extension hole", title: i.extHole.label.slice(0, 120), icon: "puzzle", default: "band", text: (i.extHole.filled ?? "Extension").slice(0, 16), ...(i.extHole.filled ? {} : { hollow: true }) } as ToolbarItem] : []),
@@ -106,7 +109,6 @@ export function toolbarItems(i: ToolbarInput): ToolbarItem[] {
 
 export function toolbarMenu(i: ToolbarInput): ToolbarMenuEntry[] {
   const m: ToolbarMenuEntry[] = [
-    { id: "menu:newTab", label: "New tab", icon: "plus", shortcut: "Mod+T" },
     { id: "menu:newPrivate", label: "New private tab", icon: "eyeoff", shortcut: "Mod+Shift+N" },
     { id: "menu:reopen", label: "Reopen closed tab", icon: "history", shortcut: "Mod+Shift+T", disabled: i.closedCount === 0 },
     { id: "s1", kind: "sep" },
@@ -161,6 +163,7 @@ export function toolbarState(i: ToolbarInput): ToolbarState {
   if (i.engineBadge) state.engine = i.engineBadge;
   if (i.hosted) state.hosted = true;
   if (i.hostedTabs) state.hostedTabs = true;
+  if (i.tabStrip) state.tabStrip = i.tabStrip;
   // Only where the Browser's own control would read Look again: a web page, not loading, with a kept earlier reading.
   if (i.lookAgain && i.web && !i.loading) state.reload = { id: LOOK_AGAIN_ITEM, label: LOOK_AGAIN_LABEL, title: LOOK_AGAIN_TITLE, dot: true };
   // The change chip: where the Browser's own bar would show it (a web page with unseen changes), not while the page loads.

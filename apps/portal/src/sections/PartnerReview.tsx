@@ -174,12 +174,12 @@ function PreviewBody({ p }: { p: SharePreview }) {
 // ---------------------------------------------------------------- origin: the sharing record
 
 export function PartnerShares() {
-  const { account, org } = useSession();
-  return <ScopedPartnerShares key={JSON.stringify([account, org.id])} account={account} orgId={org.id} />;
+  const { account, me, org } = useSession();
+  return <ScopedPartnerShares key={JSON.stringify([account, org.id, me.user.id])} account={account} orgId={org.id} />;
 }
 
 function ScopedPartnerShares({ account, orgId }: { account: string; orgId: string }) {
-  const res = useResource(() => api.partnerShares(orgId), [orgId]);
+  const res = useResource(() => api.partnerShares(orgId, account), [orgId, account]);
   const [busy, wrap] = useBusy();
   const reviewing = useRef<AbortController>();
   const live = useRef(false);

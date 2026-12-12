@@ -246,6 +246,7 @@ export class LiveboardEngine {
     const seen: string[] = [];
     try {
       for (const batch of batches) {
+        if (this.closed) break;
         const out = await call(EDITS_ACTION, { task, ...(link ? { link } : {}), edits: batch });
         const list = typeof out === "object" && out !== null ? (out as { seen?: unknown }).seen : undefined;
         const sent = new Set(batch.map((e) => e.id));

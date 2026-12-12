@@ -182,6 +182,7 @@ export function createLasso(deps: LassoDeps): Lasso {
     else deps.report(sel);
   };
   const clear = () => {
+    epoch++; // A pending read must not revive the selection after hide, resume or teardown.
     if (timer !== null) { cancel(timer); timer = null; }
     emit(null);
   };

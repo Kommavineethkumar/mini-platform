@@ -19,8 +19,9 @@ import {
 } from "./lanes";
 import { peekLanes, peekName, type PeekItem, type RoomPeek } from "./lanesPeek";
 import { addMember, isPrivate, refKey, roomOfEntry, roomRows, type Room } from "./rooms";
-import { currentRoom, enterRoom, roomEntries, roomsState, setRoomsState, updateRoom } from "./roomsStore";
+import { currentRoom, enterRoom, roomEntries, roomLayoutEntries, roomsState, setRoomsState, updateRoom } from "./roomsStore";
 import { appName } from "./sidebar";
+import { horizontalTabApps } from "./toolbar";
 import { keyOf, pilesOf, type SbEntry } from "./sidebarModel";
 import { tabAdoptParams } from "./tabDrop";
 import { paneItemFor } from "./pair";
@@ -37,7 +38,7 @@ export const showsLanes = (r: Room | null | undefined): boolean => !!r && labLan
 export const currentLanes = computed<{ room: Room; groups: LaneGroup[] } | null>(() => {
   const room = currentRoom.value;
   if (!room || !showsLanes(room)) return null;
-  const live = roomEntries.value;
+  const live = roomLayoutEntries.value;
   return { room, groups: sortIntoLanes(lanesFor(room), roomRows(room, live, pilesOf(live, appName).piles)) };
 });
 
@@ -275,7 +276,7 @@ export const peekedLanes = computed<{ room: Room; peek: RoomPeek } | null>(() =>
   const room = roomsState.value.rooms.find((r) => r.id === id);
   if (!room || room.id === currentRoom.value?.id) return null;
   const live = roomEntries.value;
-  return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles) };
+  return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles, horizontalTabApps.value) };
 });
 // Turning the lab off puts everything back; entering the room shown (or deleting it) closes it.
 effect(() => {

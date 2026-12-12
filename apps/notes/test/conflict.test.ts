@@ -41,6 +41,11 @@ describe("detect", () => {
 });
 
 describe("resolve", () => {
+  it("counts JSON-escaped text when both versions cannot fit a shared entry", () => {
+    const mine = "\\".repeat(18_000), theirs = "\\".repeat(18_001);
+    expect(resolve("both", mine, theirs).ok).toBe(false);
+    expect(resolve("mine", mine, theirs)).toEqual({ ok: true, text: mine });
+  });
   it("keeps mine, theirs, or both (theirs below mine, divided)", () => {
     expect(resolve("mine", "a", "b")).toEqual({ ok: true, text: "a" });
     expect(resolve("theirs", "a", "b")).toEqual({ ok: true, text: "b" });

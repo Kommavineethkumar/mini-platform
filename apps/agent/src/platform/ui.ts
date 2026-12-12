@@ -39,6 +39,7 @@ function backOff(signal?: AbortSignal): Promise<void> {
 export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
   const { mini } = o;
   const workspace = mini.context?.workspace;
+  const account = mini.context?.account;
   const host = o.hostUrl.replace(/\/+$/, "");
   const runs = new Map<string, Run>();
   const platform: AgentPlatform = {
@@ -102,6 +103,18 @@ export function createUiPlatform(o: UiPlatformOptions): AgentPlatform {
       return { id: saved.id, name: saved.name };
     },
     askBudget: (q, signal) => o.onBudget(q, signal),
+    promptLabels(scope) {
+      try {
+        const s = mini.collab?.scope();
+        const active = mini.context;
+        if (!s || !workspace || workspace !== scope.workspace || workspace !== s.workspaceId || workspace !== active.workspace
+          || account !== active.account || s.account !== account || s.orgId !== active.org
+          || s.projectId !== scope.project || s.projectId !== active.project) return;
+        // The shell may use the account email as its display name when no name is set.
+        const name = s.kind !== "personal" && s.self?.id ? s.self.name : undefined;
+        return { workspace: s.label.workspace, project: s.label.project, person: name?.includes("@") ? undefined : name };
+      } catch { return undefined; } // A host without collaboration labels can still run the chat.
+    },
     async listTools() {
       try {
         return asActions(await mini.cap("actions.invoke", "list", {}));

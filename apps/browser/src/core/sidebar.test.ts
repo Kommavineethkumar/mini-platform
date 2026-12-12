@@ -55,6 +55,19 @@ describe("entries", () => {
     expect(out.some((e) => e.id === "t519")).toBe(true); // newest kept
   });
 
+  it("keeps the selected row and Peek's parent when pinned tabs fill the sidebar", () => {
+    let s = emptyTabs();
+    for (let i = 0; i < MAX_ENTRIES; i++) s = open(s, `pin${i}`, { pinned: true }, i);
+    s = open(s, "current", { parentId: "pin0" }, 1000);
+    const expected = s.tabs.slice(1).map(t => t.id);
+    for (const view of [s, open(s, "preview", { peek: true, parentId: "current" }, 1100)]) {
+      const rows = buildEntries(view, { now: 1200, activeId: view.activeId });
+      expect(rows.filter(e => e.state?.active).map(e => e.id)).toEqual(["current"]);
+      expect(rows.map(e => e.id)).toEqual(expected);
+      expect(rows.find(e => e.id === "current")?.parentId).toBeUndefined();
+    }
+  });
+
   it("keeps thumbnails inside a size budget", () => {
     let s = emptyTabs();
     for (let i = 0; i < 30; i++) s = open(s, `t${i}`, { activate: false }, i);
@@ -90,6 +103,18 @@ describe("diffing against what the host holds", () => {
     expect(d2.upsert.map((e) => e.id)).toEqual(["a"]);
     expect(d2.remove).toEqual(["b"]);
     expect(diffEntries(d2.json, buildEntries(s, { now: 1 })).upsert).toEqual([]);
+  });
+
+  it("compares favicons outside the JSON body across a full sidebar and sends only changed rows", () => {
+    const icon = `data:image/png;base64,${"A".repeat(8000)}`;
+    const rows = Array.from({ length: MAX_ENTRIES }, (_, i) => ({ id: String(i), kind: "tab" as const, title: "Docs", icon }));
+    const first = diffEntries(new Map(), rows);
+    expect([...first.json.values()].every(row => !row.body.includes("base64"))).toBe(true);
+    expect(diffEntries(first.json, rows).upsert).toEqual([]);
+    rows[20].icon = "data:image/png;base64,BBBB";
+    expect(diffEntries(first.json, rows).upsert).toEqual([rows[20]]);
+    const cleared = rows.map((row, i) => i === 20 ? { ...row, icon: undefined } : row);
+    expect(diffEntries(first.json, cleared).upsert).toEqual([cleared[20]]);
   });
 
   it("keeps the thumbnail out of the serialised body and still sends an entry whose thumbnail changed", () => {

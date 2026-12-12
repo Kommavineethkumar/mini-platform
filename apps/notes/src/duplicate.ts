@@ -52,7 +52,8 @@ export function makeNotesDuplicate(depsNow: () => DuplicateDeps) {
       const deps = depsNow();
       if (deps.refusal()) return null;
       const open = await deps.open();
-      if (!open) return null;
+      // Opening can wait for the draft to save. A view can lose the ability to copy in that time.
+      if (!open || depsNow().refusal()) return null;
       const text = copyText(open.text);
       const { id } = await deps.create(text, open.id);
       made.set(id, text);

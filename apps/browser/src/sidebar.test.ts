@@ -69,7 +69,7 @@ it("does not reopen a different visit after a sidebar site-rule save", async () 
 });
 
 describe("publishing tabs as shell.sidebar entries", () => {
-  it("the first publish replaces everything (set); later ones send only what changed (upsert / remove)", async () => {
+  it("publishes a mixed update and close in one snapshot without an intermediate duplicate row", async () => {
     await open("a"); await open("b");
     await B.publishNow();
     expect(sidebarCalls()).toHaveLength(1);
@@ -82,9 +82,22 @@ describe("publishing tabs as shell.sidebar entries", () => {
     await S.dispatch({ type: "update", id: "a", patch: { title: "Renamed" } }, { type: "close", id: "b" });
     await B.publishNow();
     const rest = sidebarCalls().slice(1);
-    expect(rest.map((c) => c.op)).toEqual(["upsert", "remove"]);
+    expect(rest.map((c) => c.op)).toEqual(["set"]);
     expect(rest[0]!.args.entries.map((e: any) => [e.id, e.title])).toEqual([["a", "Renamed"]]);
-    expect(rest[1]!.args.ids).toEqual(["b"]);
+  });
+
+  it("closes a middle tab in one frame, preserving the order of surviving tabs", async () => {
+    await open("a"); await open("b"); await open("c");
+    await B.publishNow();
+    vi.useFakeTimers();
+    const stop = B.startSidebarPublisher();
+    try {
+      await S.dispatch({ type: "close", id: "b" });
+      await vi.advanceTimersByTimeAsync(16);
+      const changes = sidebarCalls().slice(1);
+      expect(changes.map(c => c.op)).toEqual(["set"]);
+      expect(changes[0]?.args.entries.map((e: { id: string; order: number }) => [e.id, e.order])).toEqual([["a", 0], ["c", 1]]);
+    } finally { stop(); vi.useRealTimers(); }
   });
 
   it("carries loading, audible, the real favicon and the thumbnail", async () => {
@@ -99,6 +112,15 @@ describe("publishing tabs as shell.sidebar entries", () => {
     const b = entries.find((e) => e.id === "b"), a = entries.find((e) => e.id === "a");
     expect(b).toMatchObject({ icon: "data:image/png;base64,AAAA", state: { active: true, loading: true, audible: true } });
     expect(a.thumbnail).toBe("data:image/jpeg;base64,/9j/xx");
+  });
+
+  it("resyncs the next workspace when an old publish finishes after invalidation", async () => {
+    const { mini } = await import("./mini");
+    await open("a");
+    vi.mocked(mini.cap).mockImplementationOnce(async () => { B.resetPublished(); });
+    await B.publishNow();
+    await B.publishNow();
+    expect(sidebarCalls()).toMatchObject([{ op: "set" }]);
   });
 
   it("a host without shell.sidebar does not break the Browser: it backs off and later resyncs in full", async () => {
@@ -422,7 +444,7 @@ describe("today's closed tabs in the sidebar (TAB-33, TAB-11), with the lab on",
     store.set("browser.closed", [{ url: "https://a.example/", title: "Title a", closedAt: Date.now() - 10 }]);
     await S.dispatch({ type: "close", id: "a" });
     await B.publishNow();
-    const up = sidebarCalls().filter((c) => c.op === "upsert").flatMap((c) => c.args.entries);
+    const up = sidebarCalls().at(-1)?.args.entries;
     expect(up.some((e: Pub) => e.id.startsWith("closed:") && e.title === "Title a")).toBe(true);
   });
 });

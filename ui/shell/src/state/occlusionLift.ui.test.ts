@@ -34,6 +34,34 @@ describe("measureOverlays", () => {
     expect(r.keyboard).toBe(false);
   });
 
+  it("keeps the page live under Lasso, the activity island and the floating sidebar on lift-capable desktops", () => {
+    const release = ["lasso", "island", "sidebar-sheet"].map(occlude);
+    try {
+      expect(liftable.value).toBe(true);
+      const boxes = ["ls", "island-card", "sidebar sheet"].map((cls, i) => el(cls, { x: i * 100, y: 0, w: 90, h: 80 }));
+      expect(measureOverlays(document, null).rects.map(r => r.x)).toEqual([0, 100, 200]);
+      expect(measureOverlays(document, boxes[0] ?? null)).toMatchObject({ modal: false, keyboard: true });
+      for (const cls of ["isl-scrim", "sb-scrim"]) {
+        const scrim = el(cls, { x: 0, y: 0, w: 800, h: 600 });
+        expect(measureOverlays(document, null)).toMatchObject({ modal: true, keyboard: true });
+        scrim.remove();
+      }
+    } finally { for (const drop of release) drop(); }
+  });
+
+  it("remeasures during a slide and stops for an idle or continuously animating surface", () => {
+    const sheet = el("sidebar sheet", { x: 0, y: 8, w: 220, h: 600 });
+    let iterations = 1;
+    let next = 0;
+    const schedule = () => { next++; };
+    Object.defineProperty(sheet, "getAnimations", { value: () => [{ playState: "running", effect: { getTiming: () => ({ iterations }) } }] });
+    measureOverlays(document, null, schedule);
+    expect(next).toBe(1);
+    iterations = Infinity;
+    measureOverlays(document, null, schedule);
+    expect(next).toBe(1);
+  });
+
   it("a visible backdrop makes it modal, which also takes the keyboard", () => {
     el("mini-scrim", { x: 0, y: 0, w: 800, h: 600 });
     el("mini-dialog", { x: 200, y: 100, w: 400, h: 300 });

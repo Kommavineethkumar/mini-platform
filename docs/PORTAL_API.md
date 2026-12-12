@@ -470,7 +470,19 @@ For each new event, the host:
 
 `portal.event`, `portal.invalidate`, `portal.resync` and `portal.rate_limited` go to the shell over the host's event stream, and to the installed first-party apps that follow the org (Team Board `dev.mini.teamboard`, Portal `dev.mini.portal`, Dashboard `dev.mini.dashboard`) as a copy tagged with that app's id, because an app token only receives events tagged with its own id. The shell, which sees every event, should use the copy that has no `app_id`. They are **not** on the third-party event allowlist (`mini_contract::events_allowlist`), because they say who did what in a team. `portal.resync` carries no team data, so every enabled app gets a tagged copy: any app may hold a shared collab room.
 
+### Shared room deletion and recreation
+
+Room revisions restart at 1 after deletion. A revision alone cannot identify a document. Full and incremental reads of an existing room return an opaque `roomGeneration` alongside `head`. Successful writes and live room updates carry the same value. Compare it only within one account, scope, app and room. Existing rooms keep the marker `legacy` until deletion.
+
+On deletion the Portal publishes one replayable `collab.ops` event with `{"deleted":true,"head":0}` to the room's audience after commit. Discard the old cursor and reload the full document. Do the same if a later incremental read reports a different generation, even when the revision matches.
+
+When the SDK receives the deletion, it discards acknowledged writes saved for restore and cancels pending recovery of those writes. User drafts remain separate. If a client misses the deletion entirely and the room still has no replacement, an empty backup alone cannot tell the client whether the room was intentionally deleted.
+
+When available, keep the generation with each edit, including offline edits. Send it as `roomGeneration` on each `set`, `del` or `arr` operation. A missing or replaced room rejects a guarded operation with `room_replaced` without creating a room or advancing the revision. Other operations in the batch can still succeed. The SDK retains rejected drafts for review. Older clients that omit the field retain their previous behavior and cannot detect these stale writes.
+
 ### Restore and resend
+
+The SDK excludes acknowledged writes from a different known room generation during recovery. Backups predating the room and older servers may lack generation information.
 
 After a cold restore, the portal no longer has anything written after the backup, even writes it had acknowledged. The hosts that made those writes recover what they can:
 

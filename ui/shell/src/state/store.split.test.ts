@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // A view whose default slot is the full page must not collapse a split the person chose (state/store.ts `openView`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { apps, closeView, focusedId, layout, openView, setMode, slotsOf, winW, withPane } from "./store";
+import { apps, closeView, focusedId, layout, openBeside, openView, setMode, slotsOf, winW, withPane } from "./store";
 import { columns, type ShellLayout, type ViewItem } from "./layout";
 import { appSlotsOf, arrangeOptions } from "./launcherArrange";
 import { arrangeApp } from "./launcher";
@@ -21,6 +21,38 @@ beforeEach(() => {
   layout.value = { mode: 1, items: [] } as ShellLayout; focusedId.value = null;
 });
 afterEach(() => { for (const i of [...layout.value.items]) closeView(i.id); apps.value = []; layout.value = { mode: 1, items: [] }; focusedId.value = null; vi.unstubAllGlobals(); });
+
+describe("Open beside", () => {
+  it("gives the new Browser pane a fresh tab without replaying a tab transfer", () => {
+    const appId = "dev.mini.browser";
+    apps.value = [...apps.value, app(appId, ["pane", "full-page"], "full-page")];
+    const params = { tabId: "tab", adoptFrom: "other-pane", moveTab: true };
+    const id = openView({ appId, params });
+    if (!id) throw new Error("Expected an open pane");
+    openBeside(id);
+    expect(columns(layout.value).map((c) => c.params)).toEqual([params, { fresh: true }]);
+    expect(columns(layout.value)[0]?.id).toBe(id);
+  });
+
+  it("opens an independent Browser tab from an empty column and respects explicit link requests", () => {
+    const appId = "dev.mini.browser";
+    apps.value = [...apps.value, app(appId, ["pane", "full-page"], "full-page")];
+    openView({ appId });
+    setMode(3);
+    openView({ appId, slot: "pane", placement: "replace", column: 1, newInstance: true });
+    const params = { fresh: true, url: "https://example.org/" };
+    openView({ appId, slot: "pane", placement: "replace", column: 2, newInstance: true, params });
+    expect(columns(layout.value).map((c) => c.params)).toEqual([undefined, { fresh: true }, params]);
+  });
+
+  it("preserves the document when opening other apps beside", () => {
+    const params = { document: "one" };
+    const id = openView({ appId: "notes", params });
+    if (!id) throw new Error("Expected an open pane");
+    openBeside(id);
+    expect(columns(layout.value).map((c) => c.params)).toEqual([params, params]);
+  });
+});
 
 describe("withPane", () => {
   it("lets every full-page view be a column, and leaves other slot lists alone", () => {

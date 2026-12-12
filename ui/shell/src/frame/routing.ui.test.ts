@@ -82,14 +82,18 @@ it("refuses a shown reply when the handling pane disappeared during delivery", a
 });
 
 describe("multiple Browser panes", () => {
-  it("delivers Close Tab and the native New Tab command once each to the focused pane", async () => {
+  it("delivers Close Tab and native Browser commands once each to the focused pane", async () => {
     focusedId.value = "b";
     runCommand("closeView");
     await runNativeAppMenuCommand("browser.newTab", []);
+    await runNativeAppMenuCommand("browser.history", []);
+    await runNativeAppMenuCommand("browser.downloads", []);
     expect(registrations[0]!.ctx.win.postMessage).not.toHaveBeenCalled();
     expect(vi.mocked(registrations[1]!.ctx.win.postMessage).mock.calls).toEqual([
       [{ mini: 1, type: "command", name: "browser.closeTab", args: {} }, "*"],
       [{ mini: 1, type: "command", name: "browser.newTab", args: {} }, "*"],
+      [{ mini: 1, type: "command", name: "browser.history", args: {} }, "*"],
+      [{ mini: 1, type: "command", name: "browser.downloads", args: {} }, "*"],
     ]);
   });
   it("ignores a stale Browser menu command after focus moves to another app", async () => {

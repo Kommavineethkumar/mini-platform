@@ -56,6 +56,8 @@ it("releases four blocked slots after grace and fences late completions", async 
       const control = new ChildControl(h.p.store); control.bind(`run-${i}`); controls.push(control);
       lifetime.own(() => control.cancel()); bind(`run-${i}`); return blocked;
     });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(controls).toHaveLength(4);
     const settled = h.jobs.settle(true);
     await vi.advanceTimersByTimeAsync(31_000); await settled;
     expect(controls.every((control) => control.signal.aborted)).toBe(true);

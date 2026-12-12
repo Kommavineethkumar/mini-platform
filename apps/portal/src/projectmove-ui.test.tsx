@@ -163,3 +163,23 @@ it("does not import a superseded project file even before the new selection rend
   expect(button("Import")?.disabled).toBe(false);
   expect(mock.importProject).not.toHaveBeenCalled();
 });
+
+it("requires a fresh destination when the selected workspace is removed during import review", async () => {
+  await mount();
+  await pick(async () => bundle("Reviewed project"));
+  await vi.waitFor(() => expect(button("Import").disabled).toBe(false));
+  const previousImport = button("Import");
+  await act(() => {
+    render(<ImportProjectDialog org="target-org" workspaces={workspaces.filter(w => w.id !== "target-ws")} onClose={() => {}} />, root);
+    previousImport.click();
+  });
+  expect(mock.importProject).not.toHaveBeenCalled();
+  expect(button("Import").disabled).toBe(true);
+  expect(document.body.textContent).toContain("Choose an available workspace to continue.");
+
+  mock.importProject.mockRejectedValue(new Error("Fixture stops after recording the import."));
+  const destination = must(document.querySelector<HTMLSelectElement>('[role="dialog"] select'), "destination");
+  await act(() => { destination.value = "neighbor-ws"; destination.dispatchEvent(new Event("change", { bubbles: true })); });
+  await act(() => button("Import").click());
+  expect(mock.importProject.mock.calls.map(([workspace]) => workspace)).toEqual(["neighbor-ws"]);
+});

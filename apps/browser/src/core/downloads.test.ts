@@ -37,3 +37,15 @@ it("names the tab a PDF was downloaded in when opening it in Reader (Kin), never
   expect(downloadOpenData({ ...d, private: true })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
   expect(downloadOpenData({ ...d, tabId: undefined })).toEqual({ path: "/w/paper.pdf", mime: "application/pdf" });
 });
+
+it("does not associate a WebKit completion at a different known path with a pending copy of the same URL", () => {
+  let id = 0;
+  const ctx = { now: 1, id: () => `fixture-${++id}`, wvId: "webkit" };
+  const url = "https://files.example/report.pdf";
+  const running = applyDownload([], { state: "started", url, path: "/Downloads/report.pdf" }, ctx);
+  const rows = applyDownload(running, { state: "completed", url, path: "/Downloads/report-copy.pdf" }, ctx);
+  expect(rows.map(d => [d.id, d.path, d.state])).toEqual([
+    ["fixture-2", "/Downloads/report-copy.pdf", "completed"],
+    ["fixture-1", "/Downloads/report.pdf", "started"],
+  ]);
+});

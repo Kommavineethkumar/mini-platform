@@ -95,6 +95,15 @@
 
 /* favourites (Arc): pinned entries, then apps */
 .sb-pins { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-1); padding-bottom: var(--sp-15); }
+/* Cap the launcher at one scrollable row when the list is for tabs. Pins stay keyboard reachable. */
+.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins {
+  display: flex; overflow-x: auto; align-items: center; padding: var(--sp-1) var(--sp-05);
+  scroll-snap-type: x proximity;
+}
+/* A universal descendant after :has() makes Chromium restyle the entire list on tab changes. */
+.sidebar:is(.l-browser, .l-thread:has(.th-list[data-lens="tabs"])) .sb-pins > :where(.sb-pin, .sb-pinw, .app-wrap) {
+  flex: 0 0 max(36px, var(--hit, 28px)); scroll-snap-align: start;
+}
 .sb-pin { position: relative; min-height: max(40px, var(--hit, 28px)); border: 0; padding: 0; border-radius: var(--r-lg); background: var(--sb-fill); display: grid; place-items: center; color: var(--sb-label); width: auto; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease); }
 .sb-pin:hover { background: var(--sb-fill2); }
 .sb-pin:active { transform: scale(var(--press-scale)); }
@@ -141,7 +150,7 @@
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-item.needs .sb-fw::after { animation: none; opacity: .6; } }
 .sb-item.dim .t, .sb-r.dim .t { color: var(--sb-label2); }
 .sb-item.dim .sb-fw { opacity: .8; }
-.sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; }
+.sb-right { display: flex; align-items: center; gap: var(--sp-15); flex: none; visibility: var(--sb-meta-visibility, inherit); }
 .sb-meta { color: var(--sb-label3); font-size: calc(11.5px * var(--text-scale, 1)); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
@@ -149,10 +158,17 @@
 /* Drawn only for the pointer and for keyboard focus (after a press on the row they would stay up until focus moved on), but always
    there: display: none made them unfocusable while the row was not focused, so Shift+Tab from the next row skipped Snooze and Close,
    and Tab itself lost them for the instant between leaving the row's button and arriving. Unseen, they take no press. */
-.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: 0; pointer-events: none; }
-.sb-item:hover .sb-hov, .sb-item:has(:focus-visible) .sb-hov { opacity: 1; pointer-events: auto; }
-.sb-item:has(.sb-hov > button):hover .sb-right, .sb-item:has(.sb-hov > button):has(:focus-visible) .sb-right { visibility: hidden; }
+/* Resolve :has() on the row itself so a selection change doesn't restyle every action and badge. */
+.sb-item:hover, .sb-item:has(:focus-visible) { --sb-actions-opacity: 1; --sb-actions-pointer: auto; }
+.sb-hov { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); display: flex; gap: 0; opacity: var(--sb-actions-opacity, 0); pointer-events: var(--sb-actions-pointer, none); }
+.sb-item[data-kind="tab"]:is(:hover, :focus-within) .sb-right { display: none; }
+.sb-item:has(.sb-hov > button):is(:hover, :has(:focus-visible)) { --sb-meta-visibility: hidden; }
 .sb-x { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); border: 0; background: transparent; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--sb-label2); padding: 0; }
+/* Keep actions in the row flow so long titles cannot run under the close target. */
+.sb-item[data-kind="tab"]:is(.sel, :hover, :focus-within) .sb-hov {
+  position: static; transform: none; opacity: 1; pointer-events: auto; padding-right: var(--sp-05);
+}
+.sb-item[data-kind="tab"] .sb-x { width: max(28px, var(--hit-sm, 24px)); height: max(28px, var(--hit-sm, 24px)); }
 .sb-x:hover { background: var(--sb-fill2); color: var(--sb-label); }
 .sb-fw { position: relative; flex: none; display: block; color: var(--sb-label); }
 .sb-fw > img, .sb-fw > svg, .sb-fw > span { display: block; width: 100%; height: 100%; border-radius: var(--r-xs); object-fit: contain; }
@@ -278,7 +294,7 @@
 .sidebar.sheet { position: fixed; left: 8px; top: 8px; bottom: 8px; width: 252px; border-radius: var(--c-dlg-r, var(--r-2xl)); background: linear-gradient(var(--sb-tint, transparent), var(--sb-tint, transparent)), color-mix(in srgb, var(--sb-ring) 70%, var(--pop)); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--c-pop-sh, var(--pop-shadow)); z-index: 45; animation: sb-in var(--dur-layout) var(--ease); }
 /* The slide-over sheet hides what is beneath it: the collapsed rail's icons and status ("This Mac / connecting…") must
    not read through it as a faded second column, so the rail's contents step out while a sheet is shown. */
-.shell:has(> .sidebar.sheet) > .sidebar.rail > * { visibility: hidden; }
+.sidebar.rail[data-covered] > * { visibility: hidden; }
 @keyframes sb-in { from { opacity: 0; transform: translateX(-16px) } to { opacity: 1; transform: none } }
 .sidebar.sheet[data-edge="right"] { left: auto; right: calc(8px + var(--safe-right, 0px)); animation-name: sb-in-end; }
 @keyframes sb-in-end { from { opacity: 0; transform: translateX(16px) } to { opacity: 1; transform: none } }
@@ -532,7 +548,6 @@ html:root[data-motion="reduced"][data-pack-narrow="sheet"] .sidebar.sheet { anim
 /* In the 68px rail each line truncates on one line and the full status is the badge's tooltip (EnvironmentMenu.tsx). */
 .sb-env.rail { max-width: 100%; box-sizing: border-box; }
 .sb-env.rail .sb-env-line { max-width: 100%; }
-/* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .sb-env.rail .sb-env-line > * { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-env-name { font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .sb-env-state { flex: none; }

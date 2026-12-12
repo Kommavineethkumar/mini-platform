@@ -210,6 +210,35 @@ describe("running a task", () => {
     expect(x.held.get(key)).toEqual(cached);
   });
 
+  it("keeps the only local copy when a teammate's earlier task snapshot arrives during handoff", async () => {
+    const x = host(wt({ trust: "trusted" }), {}, false);
+    const move = x.portal.move;
+    x.portal.move = async (id, m) => {
+      if (m.wait === "result") expect(await heldReport(x.h.kv, x.task)).toBeUndefined();
+      return move(id, m);
+    };
+    await runTask(x.h, "t1", "h1");
+    expect(await heldReport(x.h.kv, x.task)).toMatchObject({ runId: "run_1", text: "Sorted: 3 items." });
+  });
+
+  it("a delayed completion only clears its own report after a teammate requeues the task", async () => {
+    const x = host(wt({ trust: "trusted" }), {}, false);
+    await runTask(x.h, "t1", "h1");
+    const move = x.portal.move;
+    x.portal.move = async (id, m) => {
+      const committed = await move(id, m);
+      if (m.to === "done") {
+        x.task.work = { state: "claimed", wait: null, host: "h2", claimedAt: 2, error: null };
+        x.h.run = async () => ({ runId: "run_2", status: "done", text: "Sorted: 3 items." });
+        await runTask(x.h, "t1", "h2");
+      }
+      return committed;
+    };
+    expect(await postHeld(x.h, "t1", "h1", "First review")).toMatchObject({ outcome: "done", runId: "run_1" });
+    expect(x.comments.map(c => c.body)).toEqual(["First review"]);
+    expect(await heldReport(x.h.kv, x.task)).toMatchObject({ runId: "run_2" });
+  });
+
   it("keeps a newer held report when the old decline confirmation arrives late", async () => {
     const x = host(wt({ trust: "trusted" }));
     await runTask(x.h, "t1", "h1");

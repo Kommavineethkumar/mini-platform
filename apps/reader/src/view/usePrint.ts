@@ -57,7 +57,7 @@ export function usePrint(input: PrintInput): PrintJob {
 
   const start = useCallback((pages: number[]) => {
     const { doc, rotation, print = printPages } = latest.current;
-    if (running.current || !doc) return;
+    if (!mounted.current || running.current || !doc) return;
     const job: Running = { stopped: false };
     running.current = job;
     const live = () => running.current === job && mounted.current;

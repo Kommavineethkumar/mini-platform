@@ -692,7 +692,7 @@ export interface KinGraph {
 /** The app part of a `keyOf` key. */
 const appOfKey = (key: string): string => key.slice(0, Math.max(0, key.indexOf("\u001f")));
 
-export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): KinGraph {
+export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[], hidden?: ReadonlySet<string>): KinGraph {
   const byKey = new Map(entries.map((e) => [keyOf(e), e] as const));
   const refs = new Map<string, EntryRef>();
   for (const r of rooms) {
@@ -704,8 +704,10 @@ export function kinGraph(entries: readonly SbEntry[], rooms: readonly Room[]): K
   type Edge = { child: string; parent: string; rel: KinRel; at: number };
   const edges = new Map<string, Edge>();
   const add = (child: string, links: readonly KinLink[]) => {
+    if (hidden?.has(child)) return;
     for (const k of links) {
       const parent = keyOf(k.from);
+      if (hidden?.has(parent)) continue;
       const id = `${child}|${parent}|${k.rel}`;
       if (parent !== child && !edges.has(id)) edges.set(id, { child, parent, rel: k.rel, at: k.at });
     }

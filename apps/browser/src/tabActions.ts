@@ -8,7 +8,8 @@ import { INTERNAL_SCHEME, isInternal } from "./core/url";
 import { copyText } from "./clipboard";
 import { mini, openBrowserView, viewInstance } from "./mini";
 import { readBeforeClose } from "./lookAgain";
-import { closePage, hidePageNow, navigate, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
+import { canPlace } from "./core/ownership";
+import { closePage, hidePageNow, navigate, owners, restoreScrollOnLoad, scrollOf, sleepTab } from "./pages";
 import { dispatch, homeUrl, tabs, uid } from "./state";
 import { occlude } from "./shell";
 import { useEffect } from "preact/hooks";
@@ -37,6 +38,23 @@ export async function activate(id: string) {
   await dispatch({ type: "activate", id, now: Date.now() });
 }
 
+/** Keyboard navigation stays in this pane and privacy mode. Sleeping tabs wake on activation. */
+export function switchableTabs() {
+  const { tabs: list, activeId } = tabs.peek();
+  const current = list.find(t => t.id === activeId);
+  const held = owners.peek(), me = viewInstance(), now = Date.now();
+  return list.filter(t => !t.snoozedUntil && !t.agent && !pagesClosing.has(t.id) && (!t.peek || t.id === activeId)
+    && t.private === !!current?.private && canPlace(held, t.id, me, now));
+}
+
+function replacementTab(id: string) {
+  let best: Tab | undefined;
+  for (const t of switchableTabs()) {
+    if (t.id !== id && (!best || t.lastActive > best.lastActive)) best = t;
+  }
+  return best;
+}
+
 // ---------------------------------------------------------------- recently closed tabs (B1b)
 
 /** How many closed tabs can be brought back; the menu item and Shift+Cmd+T follow it. */
@@ -61,7 +79,7 @@ export async function loadClosed() {
 
 /** What to keep of a tab that is about to close, scroll position included. Null for tabs that are never kept. */
 async function closing(t: Tab): Promise<ClosedTab | null> {
-  if (t.private || t.agent) return null;
+  if (t.private || t.agent || t.peek) return null;
   const scroll = await scrollOf(t.id).catch(() => undefined);
   return closedEntry(t, tabs.value.groups, scroll, Date.now());
 }
@@ -75,21 +93,35 @@ const pagesClosing = new Map<string, Promise<void>>();
  */
 export async function closeTab(id: string): Promise<boolean> {
   const t = tabs.value.tabs.find((x) => x.id === id);
-  if (!t) return false;
+  if (!t || pagesClosing.has(id)) return false;
   // Off the screen at once: the scroll position is read from the hidden page, and the close finishes after it.
   hidePageNow(id);
   // Look again (Labs): the page is being left for good; its reading is asked for now and waited for, briefly, before it goes.
   const reading = readBeforeClose(id);
-  const entry = await closing(t);
-  const stored = entry ? closedSerial(async () => {
+  // Reserve the history slot before the scroll read. A same-turn reopen must queue behind this close.
+  const capture = closing(t);
+  const stored = closedSerial(async () => {
+    const entry = await capture;
+    if (!entry) return false;
     // A failed read is not an empty history: keep the already saved entries intact.
     const next = pushClosed(await readStored(), entry);
     await mini.kv.set(KV.closed, next);
     keepClosed(next);
     return entry.tabId === id;
-  }).catch(() => false) : Promise.resolve(false);
-  await dispatch({ type: "close", id });
-  const page = reading.then(() => closePage(id)).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
+  }).catch(() => false);
+  const page = capture.then(async () => {
+    const other = tabs.value.activeId === id ? replacementTab(id) : undefined;
+    const close: TabAction = { type: "close", id };
+    if (other) await dispatch(close, { type: "activate", id: other.id, now: Date.now() });
+    else if (tabs.value.activeId === id && tabs.value.tabs.some(x => x.id !== id && !x.snoozedUntil
+      && !canPlace(owners.peek(), x.id, viewInstance(), Date.now()))) {
+      // The reducer cannot see pane ownership. Never show another pane's page while the local one closes.
+      await dispatch(close, { type: "open", id: uid("t"), url: `${INTERNAL_SCHEME}newtab`,
+        private: t.private, profile: t.profile, now: Date.now() });
+    } else await dispatch(close);
+    await reading;
+    await closePage(id);
+  }).finally(() => { if (pagesClosing.get(id) === page) pagesClosing.delete(id); });
   pagesClosing.set(id, page);
   const [kept] = await Promise.all([stored, page]);
   return kept;
@@ -259,8 +291,11 @@ export async function copyAndToast(text: string, done: string, failed: string, c
 
 export async function splitTab(id: string) {
   openBrowserView({ view: "main", slot: "pane", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });
-  const other = tabs.value.tabs.find((t) => t.id !== id && !t.snoozedUntil);
+  const current = tabs.peek().tabs.find(t => t.id === id);
+  if (!current || tabs.peek().activeId !== id) return;
+  const other = replacementTab(id);
   if (other) await activate(other.id);
+  else await newTab({ private: current.private });
 }
 export function windowTab(id: string) {
   openBrowserView({ view: "main", slot: "window", newInstance: true, params: { tabId: id, adoptFrom: viewInstance(), moveTab: true } });

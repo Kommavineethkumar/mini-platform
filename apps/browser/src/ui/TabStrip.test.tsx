@@ -8,14 +8,15 @@ const tabs = signal<any>({ tabs: [], groups: [] });
 const activeTab = signal<any>(undefined);
 const audible = signal<ReadonlySet<string>>(new Set());
 const muteStatus = signal<Record<string, { muted: boolean; state: "pending" | "failed"; error?: string }>>({});
-const owners = signal<Record<string, unknown>>({});
+const owners = signal<Record<string, { instance: string; at: number }>>({});
+const handleSidebarCommand = vi.fn(async () => {});
 const setTabMuted = vi.fn(async () => {});
 const retryTabMute = vi.fn(async () => {});
 const activate = vi.fn(async () => {});
 const askingLines = signal<Record<string, string>>({});
 vi.mock("../state", () => ({ tabs, activeTab, instanceId: () => "pane-1" }));
 vi.mock("../pages", () => ({ audible, tabMuteStatus: muteStatus, owners, setTabMuted, retryTabMute, engineOfTab: () => undefined }));
-vi.mock("../sidebar", () => ({ handleSidebarCommand: vi.fn(async () => {}) }));
+vi.mock("../sidebar", () => ({ handleSidebarCommand }));
 vi.mock("../tabDrag", () => ({ allowTabDrop: vi.fn(), dropTab: vi.fn(), endTabDrag: vi.fn(), startTabDrag: vi.fn() }));
 vi.mock("../engines/registry", () => ({ engines: signal([]), menuCtx: vi.fn() }));
 vi.mock("../tabActions", () => ({ activate, closeTab: vi.fn(), newTab: vi.fn() }));
@@ -32,7 +33,7 @@ const show = async () => { await act(async () => render(h(TabStrip, {}), root));
 beforeEach(() => {
   root = document.createElement("div"); document.body.append(root);
   tabs.value = { tabs: [], groups: [] }; audible.value = new Set(); muteStatus.value = {}; askingLines.value = {}; activeTab.value = undefined;
-  setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
+  owners.value = {}; handleSidebarCommand.mockClear(); setTabMuted.mockClear(); retryTabMute.mockClear(); activate.mockClear();
 });
 afterEach(() => { render(null, root); root.remove(); });
 
@@ -67,6 +68,23 @@ describe("TabStrip keyboard activation", () => {
     expect(activate).toHaveBeenCalledTimes(1);
     expect(activate).toHaveBeenCalledWith("a");
     expect(document.activeElement).toBe(el);
+  });
+});
+
+describe("TabStrip options", () => {
+  it("retires a menu when its tab moves to another Browser pane", async () => {
+    tabs.value = { tabs: [tab("a"), tab("b")], groups: [] };
+    activeTab.value = tabs.value.tabs[0];
+    await show();
+    await act(() => { chip("b").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); });
+    const menu = () => document.querySelector('[aria-label="Tab options"]');
+    const close = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(el => el.textContent?.trim() === "Close tab");
+    expect(close).toBeDefined();
+    await act(() => { owners.value = { b: { instance: "other-pane", at: Date.now() } }; close!.click(); });
+    expect(handleSidebarCommand).not.toHaveBeenCalled();
+    expect(menu()).toBeNull();
+    await act(() => { owners.value = {}; });
+    expect(menu()).toBeNull();
   });
 });
 
