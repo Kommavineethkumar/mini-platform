@@ -25,6 +25,8 @@ import { TaskProposals } from "./TaskProposals";
 import { proposalPending } from "./proposalPending";
 import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
+import type { PersonalHeld } from "./personal";
+
 const NEW_AGENT = "agent:+new";
 
 export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose, onSaved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask }: {
@@ -45,8 +47,8 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   /** A personal board: start a bot's task that waits for its owner (an app or an agent wrote it). */
   onStartWork?: (t: Task) => void;
   /** A personal board's report waiting for the owner's yes: read, posted as shown (perhaps edited), or turned down. */
-  heldReport?: (t: Task) => Promise<string | undefined>;
-  onPostReport?: (t: Task, text: string) => void;
+  heldReport?: (t: Task) => Promise<PersonalHeld | undefined>;
+  onPostReport?: (t: Task, text: string, reviewed: PersonalHeld) => void;
   onDeclineWork?: (t: Task) => void;
   /** A task was given to a bot: on a personal board, this device's queue runs it. */
   onBotAssigned?: (t: Task) => void;
@@ -81,13 +83,17 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const [members, setMembers] = useState<BotMember[]>([]);
   // a personal board's report that waits for my yes, as it will be posted (I may edit it)
   const [heldText, setHeldText] = useState<string | undefined>(undefined);
+  const [heldReview, setHeldReview] = useState<PersonalHeld>();
   const heldInput = useRef<HTMLTextAreaElement>(null);
   const composingHeld = useRef(false);
   useEffect(() => {
     let live = true;
     composingHeld.current = false;
     setHeldText(undefined);
-    if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => { if (live) setHeldText(h); }).catch(() => {});
+    setHeldReview(undefined);
+    if (heldReport && task.work?.state === "waiting_owner" && task.work.wait === "result") void heldReport(task).then((h) => {
+      if (live) { setHeldReview(h); setHeldText(h?.text); }
+    }).catch(() => {});
     return () => { live = false; };
   }, [task.id, task.work?.state, task.work?.wait]);
   const [agentName, setAgentName] = useState("");
@@ -441,13 +447,13 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
                   <>
                     <label class="k" for="ts-held">Report</label>
                     <div class="stack">
-                      <textarea id="ts-held" ref={heldInput} class="inp notes" rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
+                      <textarea id="ts-held" class="inp notes" ref={heldInput} rows={5} maxLength={4000} value={heldText} onInput={(e) => setHeldText(e.currentTarget.value)}
                         onCompositionStart={() => { composingHeld.current = true; }}
                         onCompositionEnd={e => { composingHeld.current = false; setHeldText(e.currentTarget.value); }} aria-describedby="ts-held-hint" />
                       <span id="ts-held-hint" class="muted">As it will be posted on the task as the bot; you can edit it.</span>
                       {onPostReport && <Button size="sm" kind="primary" disabled={!heldText.trim()} onClick={() => {
                         const text = heldInput.current?.value;
-                        if (!composingHeld.current && text?.trim()) onPostReport(task, text);
+                        if (heldReview && !composingHeld.current && text?.trim()) onPostReport(task, text, heldReview);
                       }}>Post report</Button>}
                     </div>
                   </>

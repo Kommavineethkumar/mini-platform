@@ -61,10 +61,11 @@ it("posts the latest held bot report text from the personal Task Sheet", async (
   const api = boardApi({ request: (async () => ({ members: [], comments: [] })) as PortalClient["request"] },
     { account: "acct", org: "org_1", workspace: "w1" });
   const onPostReport = vi.fn();
+  const reviewed = { text: "Earlier bot report", botTitle: "Scout", at: 1 };
   await act(async () => {
     render(<TaskSheet task={held} data={{ ...data(true), tasks: [held] }} meId="p" api={api} today="2026-12-03" agents={[]}
       onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}}
-      heldReport={async () => "Earlier bot report"} onPostReport={onPostReport} />, root);
+      heldReport={async () => reviewed} onPostReport={onPostReport} />, root);
     await vi.advanceTimersByTimeAsync(0);
   });
   await act(async () => { await vi.advanceTimersByTimeAsync(10); });
@@ -83,7 +84,7 @@ it("posts the latest held bot report text from the personal Task Sheet", async (
     textarea.dispatchEvent(new Event("compositionend", { bubbles: true }));
     post.click();
   });
-  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "確認しました。");
+  expect(onPostReport).toHaveBeenCalledExactlyOnceWith(held, "確認しました。", reviewed);
 });
 
 describe("onTaskChanges", () => {

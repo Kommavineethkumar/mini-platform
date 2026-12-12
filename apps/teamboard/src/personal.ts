@@ -300,6 +300,8 @@ export interface PersonalWork {
    * the board's tasks sees it before the owner lets it go; it survives a restart.
    */
   held(id: string): Promise<PersonalHeld | undefined>;
+  /** Complete the exact report the owner reviewed, including its comment, in one board write. */
+  postHeld(id: string, body: string, reviewed: PersonalHeld): Promise<boolean>;
   /**
    * Keep a run's report under its claim (`h.host`): only while that claim still runs the task, so a driver whose claim another
    * took never replaces the winner's report. False when the claim is gone.
@@ -311,6 +313,8 @@ export interface PersonalWork {
 
 /** A personal task's report that waits for its owner: what the bot wrote, as whom it goes on the task, and the claim that ran it. */
 export interface PersonalHeld { text: string; botTitle: string; at: number; host?: string }
+const sameHeld = (a: PersonalHeld | null | undefined, b: PersonalHeld): boolean =>
+  !!a && a.host === b.host && a.at === b.at && a.botTitle === b.botTitle && a.text === b.text;
 /** The longest report (a comment's length). */
 export const MAX_PERSONAL_REPORT = 4000;
 export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
@@ -344,13 +348,13 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const read = () => loadPersonal(store, ws, clock());
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
-  const change = <T>(fn: (s: PersonalState, now: number) => T): Promise<T> => {
+  const change = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
         const raw = await store.get<PersonalState>(key);
         const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(seedState(ws, clock()));
         const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
-        const out = fn(s, clock());
+        const out = await fn(s, clock());
         const after = JSON.stringify(s);
         if (after === before && validState(raw)) return out;
         if (!atomic) { await store.set(key, s); return out; }
@@ -553,6 +557,33 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       const h = (await store.get<PersonalHeld>(personalHeldKey(ws, id))) ?? undefined;
       return h && typeof h.text === "string" ? h : undefined;
     },
+    postHeld: async (id, body, reviewed) => {
+      const k = personalHeldKey(ws, id);
+      const posted = await change(async (s, now) => {
+        const t = s.tasks.find(x => x.id === id);
+        if (!t || !t.assignee || !myBot(t) || t.work?.state !== "waiting_owner" || t.work.wait !== "result" ||
+          (t.work.host ?? undefined) !== reviewed.host || !sameHeld(await store.get<PersonalHeld>(k), reviewed)) return false;
+        t.work = { state: "done" };
+        t.updatedAt = now;
+        s.seq += 1;
+        const title = reviewed.botTitle.slice(0, 60);
+        s.comments.push({ id: `cmt_${now.toString(36)}${s.seq.toString(36)}`, taskId: id, author: me, via: title, from: t.assignee as BotAddress, fromName: title, body, createdAt: now });
+        t.commentCount += 1;
+        return true;
+      });
+      if (posted) {
+        // A new run may already be starting. Cleanup must not remove its private report.
+        try {
+          const cur = await store.get<PersonalHeld>(k);
+          if (sameHeld(cur, reviewed)) {
+            if (atomic && store.compareExchange) await store.compareExchange(k, cur, undefined);
+            else if (store.delete) await store.delete(k);
+            else await store.set(k, null);
+          }
+        } catch { /* The board already confirms the post; cleanup is best effort. */ }
+      }
+      return posted;
+    },
     hold: async (id, h) => {
       const k = personalHeldKey(ws, id);
       const value = { text: h.text.slice(0, MAX_PERSONAL_REPORT), botTitle: h.botTitle.slice(0, 60), at: h.at, ...(h.host ? { host: h.host } : {}) };
@@ -701,17 +732,10 @@ async function runClaimed(board: { api: BoardApi; work: PersonalWork }, t0: Task
  * The owner lets a personal task's held report go: `text`, what they read (and perhaps edited), is posted as the bot and the
  * work is done. False when no report waits there.
  */
-export async function postPersonalHeld(board: { api: BoardApi; work: PersonalWork }, id: string, text: string): Promise<boolean> {
+export async function postPersonalHeld(board: { work: PersonalWork }, id: string, text: string, reviewed: PersonalHeld): Promise<boolean> {
   const body = text.trim();
   if (!body || body.length > MAX_PERSONAL_REPORT) throw Object.assign(new Error(`A report is 1–${MAX_PERSONAL_REPORT} characters.`), { code: "invalid_input" });
-  const { task: t } = await board.api.task(id);
-  const held = await board.work.held(id);
-  // the report of the run that left it waiting, none other
-  if (!held || t.work?.state !== "waiting_owner" || t.work.wait !== "result" || !myBot(t) || (held.host !== undefined && held.host !== t.work.host)) return false;
-  if (!(await board.work.move(id, "waiting_owner", "done"))) return false;
-  await board.work.report(id, body, t.assignee as BotAddress, held.botTitle);
-  await board.work.dropHeld(id);
-  return true;
+  return board.work.postHeld(id, body, reviewed);
 }
 
 /** The owner turns a personal task's work down: it fails, and a held report is dropped. */
