@@ -253,9 +253,12 @@ function ReviewPane(p: ReviewPanelProps) {
       if (!replyStorage || !scopeCurrent() || visibleKey.current !== key) return;
       const pending: PendingReply = { reviewId, commentId:note.id, revision:note.revision, contentHash:note.contentHash,
         page:note.anchor.page, requestId:crypto.randomUUID(), body, ...(sentDraft ? { savedDraftId:sentDraft.id } : {}) };
-      await replyStorage.begin(pending);
-      if (scopeCurrent()) setPendingReplies(await replyStorage.list());
-      if (!scopeCurrent() || visibleKey.current !== key) return;
+      const pendingReplies = await replyStorage.begin(pending);
+      if (closed.current || !scopeCurrent() || visibleKey.current !== key) {
+        await replyStorage.discardUnsent(pending);
+        return;
+      }
+      setPendingReplies(pendingReplies);
       const result = await client.reply(reviewId, note.id, body, pending.requestId);
       const cites = result?.reply?.cites;
       await replyStorage.confirm(pending, result?.requestId && cites ? {
@@ -336,10 +339,14 @@ function ReviewPane(p: ReviewPanelProps) {
       // Older Portals do not accept request IDs. Never fall back to a second POST if the first was uncertain.
       requestId = fresh.commentReceipts === 1 ? crypto.randomUUID() : undefined;
       await storage.markPending(d.savedId, meta.sha256, { ref, body, passage }, requestId);
+      if (!onDraftPage()) {
+        // The local receipt was prepared but no request started.
+        await storage.restoreUnsent(d.savedId, requestId);
+        return;
+      }
       setDraft();
       if (scopeCurrent() && saved) setStored(rows => rows.map(x => x.id === d.savedId
         ? { ...x, state:"pending", requestId, draft:{ ref, body, passage } } : x));
-      if (!scopeCurrent() || !onDraftPage()) return;
     }
     setReceiptNote(undefined);
     const result = await p.client.comment(d.ref.reviewId, meta, d.ref.page, d.body, d.passage, requestId);
