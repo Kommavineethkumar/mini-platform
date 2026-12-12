@@ -74,8 +74,15 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   }, [account, workspace, task.projectId, meId, task.id]);
   const canEdit = data.can.write;
   const canDelete = canEdit && (task.createdBy.id === meId || data.can.delete);
-  const [title, setTitle] = useState(task.title);
-  const [notes, setNotes] = useState(task.notes);
+  const [title, paintTitle] = useState(task.title);
+  const [notes, paintNotes] = useState(task.notes);
+  const currentText = useRef({ title, notes });
+  const setTitle = (value: string) => { currentText.current.title = value; paintTitle(value); };
+  const setNotes = (value: string | ((previous: string) => string)) => {
+    const next = typeof value === "string" ? value : value(currentText.current.notes);
+    currentText.current.notes = next; paintNotes(next);
+  };
+  const textReviewed = () => currentText.current.title === title && currentText.current.notes === notes;
   const [column, setColumn] = useState(task.column);
   const [workflowRevision] = useState(data.board.reviewWorkflow?.revision);
   const completionAuthority = task.projectId && data.board.reviewWorkflow?.requireExactReview ? "pending" : undefined;
@@ -221,7 +228,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   const invalid = !!moveReason || !title.trim() || (assignee === NEW_AGENT && !agentName.trim()) || cleared.length > 0;
 
   const save = async (force = false) => {
-    if (!sheet.open || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
+    if (!sheet.open || !textReviewed() || currentDiscard.current || !dirty || invalid || savingTask.current || reviewDraft || showProposals) return;
     if (completingReview) {
       if (!unsavedCompletionEdits && doneColumn !== undefined) onReviewCompletion?.(doneColumn);
       return;
@@ -257,7 +264,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
   };
   const close = () => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
-    if (dirty && canEdit) setDiscard(Symbol()); else retire();
+    if ((dirty || !textReviewed()) && canEdit) setDiscard(Symbol()); else retire();
   };
   const cancelDelete = () => {
     if (sendingDelete.current) return;
@@ -387,7 +394,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               <span class="grow" />
               {run}
               <Button disabled={saving} onClick={close}>{dirty ? "Cancel" : "Close"}</Button>
-              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => setReviewDraft({ title: patch.title, notes: patch.notes })}>Review edits</Button>}
+              {canReview && <Button size="sm" disabled={invalid || saving || !!reviewDraft} onClick={() => { if (sheet.open && !currentDiscard.current && textReviewed()) setReviewDraft({ title: patch.title, notes: patch.notes }); }}>Review edits</Button>}
               <Button kind="primary" onClick={() => void save()} disabled={!dirty || invalid || saving || !!reviewDraft || unsavedCompletionEdits || (completingReview && !onReviewCompletion)}>
                 {saving ? "Saving…" : completingReview ? "Review completion" : "Save"}</Button>
             </>
