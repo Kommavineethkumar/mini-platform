@@ -1420,10 +1420,7 @@ pub struct EventHub {
     keepalive_gens: [AtomicU64; KEEPALIVE_PHASES],
     keepalive_started: std::sync::atomic::AtomicBool,
     keepalive_changed: tokio::sync::Notify,
-    planetary: std::sync::OnceLock<Arc<crate::planetary::PlanetaryHub>>,
-    global: std::sync::OnceLock<Arc<crate::global_scale::GlobalHub>>,
-    hyper: std::sync::OnceLock<Arc<crate::hyper_scale::HyperHub>>,
-    tera: std::sync::OnceLock<Arc<crate::tera_scale::TeraHub>>,
+    scale: std::sync::OnceLock<Arc<crate::scale::AdaptiveScaleHub>>,
 }
 
 impl Default for EventHub {
@@ -1449,63 +1446,27 @@ impl EventHub {
             keepalive_gens: std::array::from_fn(|_| AtomicU64::new(0)),
             keepalive_started: std::sync::atomic::AtomicBool::new(false),
             keepalive_changed: tokio::sync::Notify::new(),
-            planetary: std::sync::OnceLock::new(),
-            global: std::sync::OnceLock::new(),
-            hyper: std::sync::OnceLock::new(),
-            tera: std::sync::OnceLock::new(),
+            scale: std::sync::OnceLock::new(),
         }
     }
 
-    /// Attaches a [`crate::planetary::PlanetaryHub`] for hierarchical 1B-user regional fanout.
-    /// Zero overhead when unattached (single relaxed pointer check on publish).
-    pub fn attach_planetary(
+    /// Attaches a unified [`crate::scale::AdaptiveScaleHub`] that automatically adapts from
+    /// 10 users to 1 Trillion users & 1 Billion scopes. Zero cost when unattached (single pointer check).
+    pub fn attach_scale(
         &self,
-        hub: Arc<crate::planetary::PlanetaryHub>,
-    ) -> Result<(), Arc<crate::planetary::PlanetaryHub>> {
-        self.planetary.set(hub)
+        hub: Arc<crate::scale::AdaptiveScaleHub>,
+    ) -> Result<(), Arc<crate::scale::AdaptiveScaleHub>> {
+        self.scale.set(hub)
     }
 
-    pub fn planetary(&self) -> Option<&Arc<crate::planetary::PlanetaryHub>> {
-        self.planetary.get()
+    /// Returns the attached [`crate::scale::AdaptiveScaleHub`], if federation is active.
+    pub fn scale(&self) -> Option<&Arc<crate::scale::AdaptiveScaleHub>> {
+        self.scale.get()
     }
 
-    /// Attaches a [`crate::global_scale::GlobalHub`] for 3-tier 10B-user super-regional fanout.
-    /// Zero overhead when unattached (single relaxed pointer check on publish).
-    pub fn attach_global(
-        &self,
-        hub: Arc<crate::global_scale::GlobalHub>,
-    ) -> Result<(), Arc<crate::global_scale::GlobalHub>> {
-        self.global.set(hub)
-    }
-
-    pub fn global(&self) -> Option<&Arc<crate::global_scale::GlobalHub>> {
-        self.global.get()
-    }
-
-    /// Attaches a [`crate::hyper_scale::HyperHub`] for 4-tier 100B-user hyper-regional fanout.
-    /// Zero overhead when unattached (single relaxed pointer check on publish).
-    pub fn attach_hyper(
-        &self,
-        hub: Arc<crate::hyper_scale::HyperHub>,
-    ) -> Result<(), Arc<crate::hyper_scale::HyperHub>> {
-        self.hyper.set(hub)
-    }
-
-    pub fn hyper(&self) -> Option<&Arc<crate::hyper_scale::HyperHub>> {
-        self.hyper.get()
-    }
-
-    /// Attaches a [`crate::tera_scale::TeraHub`] for 5-tier 1T-user tera-regional fanout.
-    /// Zero overhead when unattached (single relaxed pointer check on publish).
-    pub fn attach_tera(
-        &self,
-        hub: Arc<crate::tera_scale::TeraHub>,
-    ) -> Result<(), Arc<crate::tera_scale::TeraHub>> {
-        self.tera.set(hub)
-    }
-
-    pub fn tera(&self) -> Option<&Arc<crate::tera_scale::TeraHub>> {
-        self.tera.get()
+    /// Lazily initializes and returns the unified [`crate::scale::AdaptiveScaleHub`] on first edge/federation demand.
+    pub fn ensure_scale(&self) -> &Arc<crate::scale::AdaptiveScaleHub> {
+        self.scale.get_or_init(|| Arc::new(crate::scale::AdaptiveScaleHub::new()))
     }
 
     /// Starts the single shared keepalive wheel task for this hub (1 timer task for 1M+ streams).
@@ -1824,166 +1785,46 @@ impl EventHub {
         });
     }
 
-    /// Routes an event into the attached [`crate::planetary::PlanetaryHub`] (zero cost when unattached).
+    /// Routes an event into the attached [`crate::scale::AdaptiveScaleHub`] (zero cost when unattached or in Direct mode).
     #[inline]
-    fn forward_to_planetary(&self, ev: &Event) {
-        let Some(p) = self.planetary.get() else {
+    fn forward_to_scale(&self, ev: &Event) {
+        let Some(s) = self.scale.get() else {
             return;
         };
-        Self::forward_audience_to_planetary(p, ev, &ev.audience);
-    }
-
-    fn forward_audience_to_planetary(p: &crate::planetary::PlanetaryHub, ev: &Event, audience: &Audience) {
-        match audience {
-            Audience::Org => {
-                let frame = ev.to_sse_bytes();
-                p.broadcast_all(ev.seq, &frame);
-            }
-            Audience::Workspace(w) => {
-                let key = format!("{}:ws:{w}", ev.org_id);
-                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Project(pr) => {
-                let key = format!("{}:proj:{pr}", ev.org_id);
-                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Conversation(c) | Audience::Message(c, _) => {
-                let key = format!("{}:conv:{c}", ev.org_id);
-                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::OrgAdmin => {
-                let key = format!("{}:admin", ev.org_id);
-                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::AgentRequest { .. } => {
-                let key = format!("{}:requests", ev.org_id);
-                p.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
-                Self::forward_audience_to_planetary(p, ev, scope);
-            }
+        if s.active_uplink_count() == 0 {
+            return;
         }
+        Self::forward_audience_to_scale(s, ev, &ev.audience);
     }
 
-    /// Routes an event into the attached [`crate::global_scale::GlobalHub`] (zero cost when unattached).
-    #[inline]
-    fn forward_to_global(&self, ev: &Event) {
-        let Some(g) = self.global.get() else {
-            return;
-        };
-        Self::forward_audience_to_global(g, ev, &ev.audience);
-    }
-
-    fn forward_audience_to_global(g: &crate::global_scale::GlobalHub, ev: &Event, audience: &Audience) {
+    fn forward_audience_to_scale(s: &crate::scale::AdaptiveScaleHub, ev: &Event, audience: &Audience) {
         match audience {
             Audience::Org => {
                 let frame = ev.to_sse_bytes();
-                g.broadcast_all(ev.seq, &frame);
+                s.broadcast_all(ev.seq, &frame);
             }
             Audience::Workspace(w) => {
                 let key = format!("{}:ws:{w}", ev.org_id);
-                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
             }
             Audience::Project(pr) => {
                 let key = format!("{}:proj:{pr}", ev.org_id);
-                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
             }
             Audience::Conversation(c) | Audience::Message(c, _) => {
                 let key = format!("{}:conv:{c}", ev.org_id);
-                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
             }
             Audience::OrgAdmin => {
                 let key = format!("{}:admin", ev.org_id);
-                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
             }
             Audience::AgentRequest { .. } => {
                 let key = format!("{}:requests", ev.org_id);
-                g.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
+                s.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
             }
             Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
-                Self::forward_audience_to_global(g, ev, scope);
-            }
-        }
-    }
-
-    /// Routes an event into the attached [`crate::hyper_scale::HyperHub`] (zero cost when unattached).
-    #[inline]
-    fn forward_to_hyper(&self, ev: &Event) {
-        let Some(h) = self.hyper.get() else {
-            return;
-        };
-        Self::forward_audience_to_hyper(h, ev, &ev.audience);
-    }
-
-    fn forward_audience_to_hyper(h: &crate::hyper_scale::HyperHub, ev: &Event, audience: &Audience) {
-        match audience {
-            Audience::Org => {
-                let frame = ev.to_sse_bytes();
-                h.broadcast_all(ev.seq, &frame);
-            }
-            Audience::Workspace(w) => {
-                let key = format!("{}:ws:{w}", ev.org_id);
-                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Project(pr) => {
-                let key = format!("{}:proj:{pr}", ev.org_id);
-                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Conversation(c) | Audience::Message(c, _) => {
-                let key = format!("{}:conv:{c}", ev.org_id);
-                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::OrgAdmin => {
-                let key = format!("{}:admin", ev.org_id);
-                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::AgentRequest { .. } => {
-                let key = format!("{}:requests", ev.org_id);
-                h.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
-                Self::forward_audience_to_hyper(h, ev, scope);
-            }
-        }
-    }
-
-    /// Routes an event into the attached [`crate::tera_scale::TeraHub`] (zero cost when unattached).
-    #[inline]
-    fn forward_to_tera(&self, ev: &Event) {
-        let Some(t) = self.tera.get() else {
-            return;
-        };
-        Self::forward_audience_to_tera(t, ev, &ev.audience);
-    }
-
-    fn forward_audience_to_tera(t: &crate::tera_scale::TeraHub, ev: &Event, audience: &Audience) {
-        match audience {
-            Audience::Org => {
-                let frame = ev.to_sse_bytes();
-                t.broadcast_all(ev.seq, &frame);
-            }
-            Audience::Workspace(w) => {
-                let key = format!("{}:ws:{w}", ev.org_id);
-                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Project(pr) => {
-                let key = format!("{}:proj:{pr}", ev.org_id);
-                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Conversation(c) | Audience::Message(c, _) => {
-                let key = format!("{}:conv:{c}", ev.org_id);
-                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::OrgAdmin => {
-                let key = format!("{}:admin", ev.org_id);
-                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::AgentRequest { .. } => {
-                let key = format!("{}:requests", ev.org_id);
-                t.dispatch_named_scope_lazy(&key, ev.seq, || ev.to_sse_bytes());
-            }
-            Audience::Owner { scope, .. } | Audience::NotOwner { scope, .. } => {
-                Self::forward_audience_to_tera(t, ev, scope);
+                Self::forward_audience_to_scale(s, ev, scope);
             }
         }
     }
@@ -1991,10 +1832,7 @@ impl EventHub {
     /// `collab.presence`: sent to the open streams only. It gets no sequence number and is not kept, so
     /// heartbeats cannot flush the replay buffer.
     pub fn publish_collab_presence(&self, d: CollabDraft) {
-        let has_planetary = self.planetary.get().is_some();
-        let has_global = self.global.get().is_some();
-        let has_hyper = self.hyper.get().is_some();
-        let has_tera = self.tera.get().is_some();
+        let has_scale = self.scale.get().is_some_and(|s| s.active_uplink_count() > 0);
         let live_bus = match self.slot(&d.org_id) {
             OrgSlot::Live(bus) => Some(bus),
             OrgSlot::Pruned(_) => None,
@@ -2009,7 +1847,7 @@ impl EventHub {
         } else {
             (0, false, false)
         };
-        if !has_topics && !has_legacy && !has_planetary && !has_global && !has_hyper && !has_tera {
+        if !has_topics && !has_legacy && !has_scale {
             return;
         }
         let d = d.into_draft("collab.presence");
@@ -2028,17 +1866,8 @@ impl EventHub {
             ephemeral: true,
             sse_frame: std::sync::OnceLock::new(),
         });
-        if has_planetary {
-            self.forward_to_planetary(&ev);
-        }
-        if has_global {
-            self.forward_to_global(&ev);
-        }
-        if has_hyper {
-            self.forward_to_hyper(&ev);
-        }
-        if has_tera {
-            self.forward_to_tera(&ev);
+        if has_scale {
+            self.forward_to_scale(&ev);
         }
         if let Some(bus) = live_bus {
             if has_topics {
@@ -2095,17 +1924,8 @@ impl EventHub {
             }
             ev
         };
-        if self.planetary.get().is_some() {
-            self.forward_to_planetary(&ev);
-        }
-        if self.global.get().is_some() {
-            self.forward_to_global(&ev);
-        }
-        if self.hyper.get().is_some() {
-            self.forward_to_hyper(&ev);
-        }
-        if self.tera.get().is_some() {
-            self.forward_to_tera(&ev);
+        if self.scale.get().is_some() {
+            self.forward_to_scale(&ev);
         }
     }
 
@@ -3826,20 +3646,27 @@ mod tests {
     }
 
     #[test]
-    fn planetary_bridge_forwards_published_and_ephemeral_events() {
-        use crate::planetary::{PlanetaryHub, NUM_REGIONS};
+    fn scale_bridge_auto_adapts_and_forwards_events() {
+        use crate::scale::ScaleTier;
         let hub = EventHub::new();
-        let planetary = Arc::new(PlanetaryHub::new(100_000, 1024));
-        hub.attach_planetary(planetary.clone()).ok().unwrap();
+        // Default small portal: zero federation hub allocated until needed.
+        assert!(hub.scale().is_none());
 
-        let ws_scope = planetary.intern_scope("o:ws:ws_alpha").unwrap();
-        planetary.subscribe_scope_region(ws_scope, 7);
-        planetary.subscribe_scope_region(ws_scope, 200);
+        // Lazily initialize on first edge subscription; starts Direct and promotes automatically on uplink join.
+        let scale = hub.ensure_scale().clone();
+        assert_eq!(scale.tier(), ScaleTier::Direct);
 
-        let conv_scope = planetary.intern_scope("o:conv:c_9").unwrap();
-        planetary.subscribe_scope_region(conv_scope, 19);
+        let ws_scope = scale.intern_scope("o:ws:ws_alpha");
+        scale.subscribe_scope_uplink(ws_scope, 7);
+        scale.subscribe_scope_uplink(ws_scope, 200);
+        assert_eq!(scale.tier(), ScaleTier::Edge);
+        assert_eq!(scale.active_uplink_count(), 2);
 
-        // 1. Ephemeral collab.presence routes strictly to regions 7 & 200 (even with 0 local SSE streams).
+        let conv_scope = scale.intern_scope("o:conv:c_9");
+        scale.subscribe_scope_uplink(conv_scope, 19);
+        assert_eq!(scale.active_uplink_count(), 3);
+
+        // 1. Ephemeral collab.presence routes strictly to active uplinks 7 & 200.
         hub.publish_collab_presence(CollabDraft {
             org_id: "o".into(),
             actor_id: "u1".into(),
@@ -3848,12 +3675,12 @@ mod tests {
             target_id: "dev.mini.canvas/main".into(),
             data: json!({"x": 42, "y": 99}),
         });
-        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
-        assert_eq!(planetary.region_channel(200).delivered_count(), 1);
-        assert_eq!(planetary.region_channel(19).delivered_count(), 0);
-        assert_eq!(planetary.region_channel(0).delivered_count(), 0);
+        assert_eq!(scale.uplink(7).unwrap().delivered_count(), 1);
+        assert_eq!(scale.uplink(200).unwrap().delivered_count(), 1);
+        assert_eq!(scale.uplink(19).unwrap().delivered_count(), 0);
+        assert!(scale.uplink(0).is_none(), "unused uplinks allocate zero RAM");
 
-        // 2. Numbered message.created routes strictly to region 19.
+        // 2. Numbered message.created routes strictly to uplink 19.
         hub.publish_message_created(MessageDraft {
             org_id: "o".into(),
             actor_id: "u1".into(),
@@ -3861,15 +3688,14 @@ mod tests {
             seq: 1,
             workspace_id: None,
             project_id: None,
-            data: json!({"body": "hello planetary"}),
+            data: json!({"body": "hello adaptive"}),
         });
-        assert_eq!(planetary.region_channel(19).delivered_count(), 1);
-        assert_eq!(planetary.region_channel(7).delivered_count(), 1);
-        let msg_frames = planetary.region_channel(19).drain_all();
+        assert_eq!(scale.uplink(19).unwrap().delivered_count(), 1);
+        let msg_frames = scale.uplink(19).unwrap().drain_all();
         assert_eq!(msg_frames.len(), 1);
         assert!(msg_frames[0].bytes.starts_with(b"event: message.created"));
 
-        // 3. Org-wide broadcast reaches all 256 Regional Hubs in one pass.
+        // 3. Org-wide broadcast delivers ONLY to the 3 active uplinks (never touches the 253 inactive ones!).
         hub.publish(Draft {
             org_id: "o".into(),
             kind: "org.updated",
@@ -3880,176 +3706,11 @@ mod tests {
             target_id: "o".into(),
             workspace_id: None,
             project_id: None,
-            data: json!({"name": "Acme Global"}),
+            data: json!({"name": "Acme Adaptive"}),
         });
-        let total_delivered: u64 = (0..NUM_REGIONS)
-            .map(|r| planetary.region_channel(r as u8).delivered_count())
-            .sum();
-        assert_eq!(total_delivered, 2 + 1 + NUM_REGIONS as u64);
-    }
-
-    #[test]
-    fn global_bridge_forwards_published_and_ephemeral_events() {
-        use crate::global_scale::{GlobalHub, NUM_SUPER_REGIONS};
-        let hub = EventHub::new();
-        let global = Arc::new(GlobalHub::new(10_000_000_000, 1024));
-        hub.attach_global(global.clone()).ok().unwrap();
-
-        let ws_scope = global.intern_scope("o:ws:ws_earth").unwrap();
-        global.subscribe_scope_super_region(ws_scope, 5);
-        global.subscribe_scope_super_region(ws_scope, 180);
-
-        let conv_scope = global.intern_scope("o:conv:c_global").unwrap();
-        global.subscribe_scope_super_region(conv_scope, 44);
-
-        hub.publish_collab_presence(CollabDraft {
-            org_id: "o".into(),
-            actor_id: "u9999999999".into(),
-            workspace_id: "ws_earth".into(),
-            project_id: None,
-            target_id: "dev.mini.canvas/main".into(),
-            data: json!({"x": 10, "y": 20}),
-        });
-        assert_eq!(global.super_region(5).delivered_count(), 1);
-        assert_eq!(global.super_region(180).delivered_count(), 1);
-        assert_eq!(global.super_region(44).delivered_count(), 0);
-
-        hub.publish_message_created(MessageDraft {
-            org_id: "o".into(),
-            actor_id: "u1".into(),
-            conversation_id: "c_global".into(),
-            seq: 1,
-            workspace_id: None,
-            project_id: None,
-            data: json!({"body": "hello 10B"}),
-        });
-        assert_eq!(global.super_region(44).delivered_count(), 1);
-
-        hub.publish(Draft {
-            org_id: "o".into(),
-            kind: "org.updated",
-            audience: Audience::Org,
-            at: now_ms(),
-            actor_id: Some("u1".into()),
-            target_kind: "org".into(),
-            target_id: "o".into(),
-            workspace_id: None,
-            project_id: None,
-            data: json!({"name": "Acme Earth"}),
-        });
-        let total_delivered: u64 = (0..NUM_SUPER_REGIONS)
-            .map(|r| global.super_region(r as u8).delivered_count())
-            .sum();
-        assert_eq!(total_delivered, 2 + 1 + NUM_SUPER_REGIONS as u64);
-    }
-
-    #[test]
-    fn hyper_bridge_forwards_published_and_ephemeral_events() {
-        use crate::hyper_scale::{HyperHub, NUM_HYPER_REGIONS};
-        let hub = EventHub::new();
-        let hyper = Arc::new(HyperHub::new(100_000_000_000, 1024));
-        hub.attach_hyper(hyper.clone()).ok().unwrap();
-
-        let ws_scope = hyper.intern_scope("o:ws:ws_hyper").unwrap();
-        hyper.subscribe_scope_hyper_region(ws_scope, 9);
-        hyper.subscribe_scope_hyper_region(ws_scope, 211);
-
-        let conv_scope = hyper.intern_scope("o:conv:c_hyper").unwrap();
-        hyper.subscribe_scope_hyper_region(conv_scope, 63);
-
-        hub.publish_collab_presence(CollabDraft {
-            org_id: "o".into(),
-            actor_id: "u99999999999".into(),
-            workspace_id: "ws_hyper".into(),
-            project_id: None,
-            target_id: "dev.mini.canvas/main".into(),
-            data: json!({"x": 7, "y": 8}),
-        });
-        assert_eq!(hyper.hyper_region(9).delivered_count(), 1);
-        assert_eq!(hyper.hyper_region(211).delivered_count(), 1);
-        assert_eq!(hyper.hyper_region(63).delivered_count(), 0);
-
-        hub.publish_message_created(MessageDraft {
-            org_id: "o".into(),
-            actor_id: "u1".into(),
-            conversation_id: "c_hyper".into(),
-            seq: 1,
-            workspace_id: None,
-            project_id: None,
-            data: json!({"body": "hello 100B"}),
-        });
-        assert_eq!(hyper.hyper_region(63).delivered_count(), 1);
-
-        hub.publish(Draft {
-            org_id: "o".into(),
-            kind: "org.updated",
-            audience: Audience::Org,
-            at: now_ms(),
-            actor_id: Some("u1".into()),
-            target_kind: "org".into(),
-            target_id: "o".into(),
-            workspace_id: None,
-            project_id: None,
-            data: json!({"name": "Acme Hyper"}),
-        });
-        let total_delivered: u64 = (0..NUM_HYPER_REGIONS)
-            .map(|r| hyper.hyper_region(r as u8).delivered_count())
-            .sum();
-        assert_eq!(total_delivered, 2 + 1 + NUM_HYPER_REGIONS as u64);
-    }
-
-    #[test]
-    fn tera_bridge_forwards_published_and_ephemeral_events() {
-        use crate::tera_scale::{TeraHub, NUM_TERA_REGIONS};
-        let hub = EventHub::new();
-        let tera = Arc::new(TeraHub::new(1_000_000_000_000, 1024));
-        hub.attach_tera(tera.clone()).ok().unwrap();
-
-        let ws_scope = tera.intern_scope("o:ws:ws_tera").unwrap();
-        tera.subscribe_scope_tera_region(ws_scope, 11);
-        tera.subscribe_scope_tera_region(ws_scope, 222);
-
-        let conv_scope = tera.intern_scope("o:conv:c_tera").unwrap();
-        tera.subscribe_scope_tera_region(conv_scope, 77);
-
-        hub.publish_collab_presence(CollabDraft {
-            org_id: "o".into(),
-            actor_id: "u999999999999".into(),
-            workspace_id: "ws_tera".into(),
-            project_id: None,
-            target_id: "dev.mini.canvas/main".into(),
-            data: json!({"x": 1, "y": 2}),
-        });
-        assert_eq!(tera.tera_region(11).delivered_count(), 1);
-        assert_eq!(tera.tera_region(222).delivered_count(), 1);
-        assert_eq!(tera.tera_region(77).delivered_count(), 0);
-
-        hub.publish_message_created(MessageDraft {
-            org_id: "o".into(),
-            actor_id: "u1".into(),
-            conversation_id: "c_tera".into(),
-            seq: 1,
-            workspace_id: None,
-            project_id: None,
-            data: json!({"body": "hello 1T"}),
-        });
-        assert_eq!(tera.tera_region(77).delivered_count(), 1);
-
-        hub.publish(Draft {
-            org_id: "o".into(),
-            kind: "org.updated",
-            audience: Audience::Org,
-            at: now_ms(),
-            actor_id: Some("u1".into()),
-            target_kind: "org".into(),
-            target_id: "o".into(),
-            workspace_id: None,
-            project_id: None,
-            data: json!({"name": "Acme Tera"}),
-        });
-        let total_delivered: u64 = (0..NUM_TERA_REGIONS)
-            .map(|r| tera.tera_region(r as u8).delivered_count())
-            .sum();
-        assert_eq!(total_delivered, 2 + 1 + NUM_TERA_REGIONS as u64);
+        assert_eq!(scale.uplink(7).unwrap().delivered_count(), 2);
+        assert_eq!(scale.uplink(200).unwrap().delivered_count(), 2);
+        assert_eq!(scale.uplink(19).unwrap().delivered_count(), 2);
+        assert!(scale.uplink(0).is_none());
     }
 }
