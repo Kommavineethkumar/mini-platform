@@ -402,7 +402,7 @@ it.each([
   expect(fx.request.mock.calls.map(call => call[1])).toEqual(["GET"]);
 });
 
-it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires its old confirmation", async action => {
+it.each(["cancel", "edit", "back"] as const)("keeps the delivery private when %s retires its old confirmation", async action => {
   const reviewBinding = "a".repeat(64), artifactDigest = "b".repeat(64);
   const deliverableId = "dlv_fixture", workOrderId = "order";
   const submissions: unknown[] = [];
@@ -422,10 +422,14 @@ it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires
     throw new Error("Unexpected delivery route");
   });
   setAccount("provider");
-  await act(async () => render(h(DeliverySubmission, {
-    account: "provider", person: "fixture", workspace: "support", order: workOrderId, onClose: vi.fn(),
-  }), root));
-  await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  const onClose = vi.fn();
+  const reopen = async () => {
+    await act(async () => render(h(DeliverySubmission, {
+      account: "provider", person: "fixture", workspace: "support", order: workOrderId, onClose,
+    }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Report draft"));
+  };
+  await reopen();
   const fill = (label: string, value: string) => {
     const field = need([...root.querySelectorAll("label")].find(l => l.textContent?.trim() === label)?.querySelector("input"), label);
     field.value = value;
@@ -439,15 +443,21 @@ it.each(["cancel", "edit"] as const)("keeps the delivery private when %s retires
   const clickReady = () => vi.waitFor(() => expect(find("Preview delivery report").disabled).toBe(false));
   await act(async () => {
     if (action === "cancel") find("Cancel report submission").click();
+    else if (action === "back") find("Back to timeline").click();
     else fill("Report title", "Edited report");
     stale.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
   });
-  await clickReady();
   expect(submissions).toEqual([]);
   expect(fx.kv.compareExchange).not.toHaveBeenCalled();
   expect(fx.receipts.size).toBe(0);
 
-  await act(() => fill("Report title", "Freshly reviewed report"));
+  if (action === "back") {
+    expect(onClose).toHaveBeenCalledOnce();
+    await act(() => render(null, root));
+    await reopen();
+  } else await clickReady();
+  await act(() => { fill("Report title", "Freshly reviewed report"); fill("Section 1 heading", "Findings"); });
   await click("Preview delivery report");
   expect(root.querySelector('[aria-label="Exact submission preview"]')?.textContent).toContain("Freshly reviewed report");
   await click("Submit reviewed report");
