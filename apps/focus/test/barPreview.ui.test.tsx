@@ -67,6 +67,7 @@ it("outlines the running block and says a cancel records nothing, without stoppi
   expect(drawn?.label).toBe("“Pricing copy” would end now and record nothing: 10 minutes focused would not count");
   expect(root.querySelector(".stage-card.timer")?.classList.contains("dry-mark")).toBe(true);
   expect(strip()?.textContent).toContain("Finishing early keeps them instead.");
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can bring it back, if its time has not run out.");
   expect(strip()?.querySelector("button, a, input")).toBeNull();
   const refused = await ask("focus.session.start.v1", {});
   expect(refused?.label).toBe("Focus would refuse this: “Pricing copy” is already running");
@@ -81,4 +82,29 @@ it("draws nothing for an action it does not dry-run, and lets go of the bar when
   act(() => render(null, root));
   expect(bar.off).toHaveBeenCalled();
   expect(bar.handler).toBeNull();
+});
+
+it("draws bringing back the block just cancelled, with its time left and that Undo can cancel it again, calling nothing", async () => {
+  const startedAt = new Date(Date.now() - 10 * 60_000).toISOString(), endsAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  const completedAt = new Date(Date.now() - 60_000).toISOString();
+  await mount({ status: "idle", remainingSeconds: 0, progress: 0, todayCount: 0, session: { title: "Pricing copy", status: "cancelled", durationMin: 25, startedAt, endsAt, completedAt } });
+  const before = mocks.calls.length;
+  const drawn = await ask("focus.session.restore.v1");
+  expect(drawn?.label).toMatch(/^“Pricing copy” would come back with 15 minutes left, ending at /);
+  expect(strip()?.textContent).toContain("“Pricing copy” would come back. Nothing has run yet.");
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toBe("For 10 minutes, Undo in the bar can cancel it again.");
+  expect(strip()?.querySelector("button, a, input")).toBeNull();
+  await act(async () => { drawn?.end(); });
+  expect(strip()).toBeNull();
+  expect(mocks.calls.length).toBe(before);
+});
+
+it("says finishing can't be undone, and refuses bringing back when nothing was cancelled", async () => {
+  const startedAt = new Date(Date.now() - 10 * 60_000).toISOString(), endsAt = new Date(Date.now() + 15 * 60_000).toISOString();
+  await mount({ status: "active", remainingSeconds: 15 * 60, progress: 0.4, todayCount: 0, session: { title: "Pricing copy", status: "active", durationMin: 25, startedAt, endsAt } });
+  await ask("focus.session.complete.v1");
+  expect(strip()?.querySelector(".bar-dry-undo")?.textContent).toMatch(/^Undo in the bar can't take this back/);
+  const refused = await ask("focus.session.restore.v1");
+  expect(refused?.label).toBe("Focus would refuse this: another block is running");
+  expect(strip()?.querySelector(".bar-dry-undo")).toBeNull();
 });

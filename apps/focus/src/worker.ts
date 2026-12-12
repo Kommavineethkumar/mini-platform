@@ -1,8 +1,9 @@
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { restoreProblem, stateBefore, undoCancel, undoPause, undoRestore, undoResume, undoStart } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
+type Actions = Record<"focus.session.start.v1" | "focus.session.status.v1" | "focus.session.pause.v1" | "focus.session.resume.v1" | "focus.session.complete.v1" | "focus.session.cancel.v1" | "focus.session.restore.v1" | "focus.session.alarm.v1" | "focus.session.digest.v1" | "focus.digest.list.v1" | "focus.presets.list.v1" | "focus.presets.save.v1" | "focus.widget.active.v1", Action>;
 type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; linkedNoteId?: string; category?: string; startedAt: string; endsAt: string; durationMin: number; status: "active" | "paused" | "completed" | "cancelled"; remainingMs?: number; completedAt?: string; notifiedAt?: string };
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
@@ -116,7 +117,33 @@ async function update(i: Input,c: WorkerCtx, op: "pause"|"resume"|"complete"|"ca
  if (op === "resume") await arm(c,next); else await disarm(c);
  // The island line says where the timer stands, so Mini can follow it (Labs › Focus dims the world reads these exact words).
  await c.cap("notify","island",op === "pause" ? {state:"working",text:"Focus · paused"} : op === "resume" ? {state:"working",text:`Focus · ${Math.max(1,Math.ceil(ms/60000))}m left`} : {state:"rest",text:""}).catch(()=>{});
- return {session:next};
+ // One undo from the bar (undo.ts): the shell keeps it only for a change the person ran from the bar, and runs it only on a press.
+ const ws = c.context.workspace;
+ const undo = op === "pause" ? undoPause(next, ws) : op === "resume" ? undoResume(next, ws) : undoCancel(next, s.status, ws);
+ return {session:next, undo};
+}
+/** Bring back the block just cancelled, as it was: only that block (no other started since), within 10 minutes of the
+ *  cancel, and a running one only while its time has not run out. The undo of a cancel run from the bar. */
+async function restore(i: Input, c: WorkerCtx) {
+ guard(i,c);
+ const target = { ...i, expectedWorkspace: c.context.workspace };
+ const s = await get<Session>(c,"focus.session");
+ if (!s || s.status !== "cancelled") throw Object.assign(new Error("There is no cancelled focus block to bring back."), { code: "conflict" });
+ if (i.expectedTimer !== undefined) {
+  const e = i.expectedTimer as Partial<Session> | null;
+  if (!e || typeof e !== "object" || e.startedAt !== s.startedAt || e.endsAt !== s.endsAt || e.status !== "cancelled" || e.remainingMs !== s.remainingMs) {
+   throw Object.assign(new Error("The focus block changed since, so it was left as it is."), { code: "conflict" });
+  }
+ }
+ const was = stateBefore(i.status, s);
+ const problem = restoreProblem(was, Date.parse(s.completedAt ?? ""), Date.parse(s.endsAt), s.remainingMs, Date.now());
+ if (problem) throw Object.assign(new Error(problem), { code: "conflict" });
+ const { completedAt: _gone, ...rest } = s;
+ const next: Session = was === "paused" ? { ...rest, status: "paused" } : { ...rest, status: "active", remainingMs: undefined };
+ await replaceSession(c, target, s, next, "The focus block changed since, so it was left as it is.");
+ if (was === "active") await arm(c,next);
+ await c.cap("notify","island",was === "paused" ? {state:"working",text:"Focus · paused"} : {state:"working",text:`Focus · ${Math.max(1,Math.ceil(remaining(next)/60000))}m left`}).catch(()=>{});
+ return { session: next, undo: undoRestore(next, c.context.workspace) };
 }
 async function alarm(i: Input, c: WorkerCtx) {
  const s=await get<Session>(c,"focus.session");
@@ -174,12 +201,13 @@ async function replaceSession(c: WorkerCtx, i: Input, expected: Session | undefi
 }
 
 export default defineWorker<Actions>({
- async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session}; },
+ async "focus.session.start.v1"(i,c) { guard(i,c); const target = { ...i, expectedWorkspace: c.context.workspace }; const minutes=i.minutes === undefined ? 25 : i.minutes; if(typeof minutes !== "number" || !Number.isInteger(minutes) || minutes<15 || minutes>180) throw new Error("Minutes must be between 15 and 180"); const current=await status(c); if(current.status !== "idle") throw Object.assign(new Error("A focus block is already active"),{code:"conflict"}); const now=Date.now(); const session:Session={title:typeof i.title === "string" ? i.title : "", ...(typeof i.linkedHourId === "string" && i.linkedHourId ? {linkedHourId:i.linkedHourId}:{}), ...(typeof i.linkedTaskId === "string" && i.linkedTaskId ? {linkedTaskId:i.linkedTaskId}:{}), ...(typeof i.linkedNoteId === "string" && i.linkedNoteId ? {linkedNoteId:i.linkedNoteId}:{}), ...(typeof i.category === "string" ? {category:i.category}:{}),startedAt:new Date(now).toISOString(),endsAt:new Date(now+minutes*60000).toISOString(),durationMin:minutes,status:"active"}; await replaceSession(c,target,current.session,session,"A focus block is already active"); await arm(c,session); await c.cap("notify","island",{state:"working",text:`Focus · ${minutes}m left`}).catch(()=>{}); return {session, undo: undoStart(session, c.context.workspace)}; },
  async "focus.session.status.v1"(_i,c) { return status(c); },
  async "focus.session.pause.v1"(i,c) { return update(i,c,"pause"); },
  async "focus.session.resume.v1"(i,c) { return update(i,c,"resume"); },
  async "focus.session.complete.v1"(i,c) { return update(i,c,"complete"); },
  async "focus.session.cancel.v1"(i,c) { return update(i,c,"cancel"); },
+ async "focus.session.restore.v1"(i,c) { return restore(i,c); },
  async "focus.session.alarm.v1"(i,c) { return alarm(i,c); },
  async "focus.session.digest.v1"(i,c) { return digest(i,c); },
  async "focus.digest.list.v1"(i,c) { return digestList(i,c); },

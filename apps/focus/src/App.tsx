@@ -9,7 +9,7 @@ const WORKSPACE_CHANGED = "Workspace changed; reopen Focus.";
 const errorText = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 type Preset = { title: string; minutes: number };
 type Digest = { id: string; title: string; category?: string; completedAt: string; focusedMin: number; summary: string };
-type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number }; lastDigest?: Digest };
+type Status = { status: string; remainingSeconds: number; progress: number; todayCount: number; session?: { title: string; linkedHourId?: string; status: string; durationMin?: number; startedAt?: string; endsAt?: string; remainingMs?: number; completedAt?: string }; lastDigest?: Digest };
 
 /** What the shell's title band shows for the current timer state. */
 export function focusTitle(state: Status | undefined): string {
@@ -17,6 +17,14 @@ export function focusTitle(state: Status | undefined): string {
   if (state?.status === "paused") return `${state.session?.title || "Focus block"} · Paused`;
   if (state?.session?.status === "completed") return "Block complete";
   return "Start a block";
+}
+
+/** The block the timer last read as cancelled, as the bar's dry run of bringing it back needs it, or null. */
+export function cancelledOf(s: Status["session"]): { title: string; endsAt: number; remainingMs?: number; cancelledAt: number } | null {
+  if (s?.status !== "cancelled" || !s.endsAt || !s.completedAt) return null;
+  const endsAt = Date.parse(s.endsAt), cancelledAt = Date.parse(s.completedAt);
+  if (!Number.isFinite(endsAt) || !Number.isFinite(cancelledAt)) return null;
+  return { title: s.title, endsAt, cancelledAt, ...(typeof s.remainingMs === "number" ? { remainingMs: s.remainingMs } : {}) };
 }
 
 /** `m:ss` with tabular minutes; hours fold into minutes so a 90-minute block reads 90:00. */
@@ -340,6 +348,7 @@ export function App() {
       todayCount: today,
       presets,
       workspace: workspace.current,
+      cancelled: cancelledOf(state?.session),
       now,
       timeOf: timeOfDay,
     };
