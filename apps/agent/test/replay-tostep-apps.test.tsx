@@ -185,10 +185,8 @@ describe("Replay: rewind to here through the apps", () => {
     await click(inPanel("Rewind files to here"));
     await settleUntil(() => !!inPanel("Rewind 1 file, take back 1 step"));
     const box = must(panel()?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "box");
-    await act(async () => { box.click(); await Promise.resolve(); });
-    await settleUntil(() => !!inPanel("Rewind 1 file"));
-    expect(inPanel("Rewind 1 file")?.textContent?.trim()).toBe("Rewind 1 file");
-    await click(inPanel("Rewind 1 file"));
+    const rewind = must(inPanel("Rewind 1 file, take back 1 step"), "rewind");
+    await act(() => { box.click(); rewind.click(); });
     await settleUntil(() => !!panel()?.textContent?.includes("Rewound: src/a.ts."));
     expect(notes.get("n_plan")).toBe("live");
     expect(writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
@@ -200,6 +198,15 @@ describe("Replay: rewind to here through the apps", () => {
     await settleUntil(() => !!inPanel("Take back 1 step"));
     expect(panel()?.textContent).toContain("src/a.ts: stays as it is.");
     expect(panel()?.textContent).not.toContain("No file a later step changed can go back.");
+    const appOnly = must(inPanel("Take back 1 step"), "app-only confirmation");
+    const appOnlyBox = must(panel()?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "app-only checkbox");
+    await act(() => { appOnlyBox.click(); appOnly.click(); });
+    await settleUntil(() => !inPanel("Take back 1 step"));
+    expect(notes.get("n_plan")).toBe("live");
+    expect(writes.map(([a]) => a)).toEqual(["editor.write.v1"]);
+    expect(inPanel("Close")).toBeTruthy();
+    await click(appOnlyBox);
+    await settleUntil(() => !!inPanel("Take back 1 step"));
     await click(inPanel("Take back 1 step"));
     await settleUntil(() => !!panel()?.textContent?.includes("taken back through its app"));
     expect(panel()?.textContent).toContain("1 file stayed as it was. 1 step taken back through its app.");

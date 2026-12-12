@@ -106,8 +106,14 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
   const [phase, setPhase] = useState<Phase>({ at: "idle" });
   const [error, setError] = useState("");
   /** Later steps to take back through their apps: all ticked after the check; untick one to leave it. */
-  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
-  const pick = (id: string, on: boolean) => setPicked((k) => { const n = new Set(k); if (on) n.add(id); else n.delete(id); return n; });
+  const [picked, showPicked] = useState<ReadonlySet<string>>(() => new Set());
+  const selected = useRef(picked);
+  const setPicked = (next: ReadonlySet<string>) => { selected.current = next; showPicked(next); };
+  const pick = (id: string, on: boolean) => {
+    const next = new Set(selected.current);
+    if (on) next.add(id); else next.delete(id);
+    setPicked(next);
+  };
   const opener = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLFieldSetElement>(null);
   const focusIn = (box: HTMLElement | null, text: string) => {
@@ -141,11 +147,12 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
       setError(`Mini could not check this rewind: ${errText(e)}`);
     }
   };
-  const chosen = (apps: AppTakeBackCheck | undefined) => (apps?.ready ?? []).filter((a) => picked.has(a.id)).map((a) => a.id);
+  const chosen = (apps: AppTakeBackCheck | undefined, ids = picked) => (apps?.ready ?? []).filter((a) => ids.has(a.id)).map((a) => a.id);
   const confirm = async () => {
     if (phase.at !== "checked") return;
     const back = { ...phase, at: "checked" as const };
-    const ids = chosen(phase.apps);
+    const ids = chosen(phase.apps, selected.current);
+    if (!ids.length && !going(phase.plan)) return;
     setError("");
     setPhase({ ...phase, at: "doing" });
     try {
