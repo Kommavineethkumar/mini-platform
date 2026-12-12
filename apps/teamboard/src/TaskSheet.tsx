@@ -607,7 +607,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         id={task.id} tools={api.proposals} writable={canEdit} receiptStore={mergeReceipt}
         onClose={() => setShowProposals(false)} onApplied={(saved) => { setShowProposals(false); onSaved(saved); onClose(); }} />}
       {reviewDraft && canEdit && <ReviewedTaskEdits key={task.id} api={api} base={baseTask} draft={reviewDraft}
-        onClose={() => setReviewDraft(undefined)} onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
+        onClose={() => setReviewDraft(undefined)}
+        onFinishWithoutEdits={() => { setReviewDraft(undefined); retire(); }}
+        onSaved={(saved) => { setReviewDraft(undefined); onSaved(saved); onClose(); }} />}
       {held && (
         <BlockedMoveDialog title={task.title} columnName={data.board.columns.find((c) => c.id === column)?.name ?? column} blockers={held}
           onCancel={() => setHeld(null)} onConfirm={canForce(data.can) && !forceRefused ? () => void save(true) : undefined} />

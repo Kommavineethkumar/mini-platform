@@ -9,8 +9,8 @@ type TextFields = Pick<Task, Field>;
 type Draft = Partial<TextFields>;
 type Decisions = Partial<Record<Field, "latest" | "mine">>;
 
-export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
-  api: BoardApi; base: Task; draft: Draft; onClose: () => void; onSaved: (task: Task) => void;
+export function ReviewedTaskEdits({ api, base, draft, onClose, onFinishWithoutEdits, onSaved }: {
+  api: BoardApi; base: Task; draft: Draft; onClose: () => void; onFinishWithoutEdits: () => void; onSaved: (task: Task) => void;
 }) {
   const active = useRef(false);
   const busy = useRef(false);
@@ -77,6 +77,15 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
   };
   const displayed = resolve(decisions);
   const canApply = !!latest && !displayed.unresolved && Object.keys(displayed.patch).length > 0;
+  const canFinishWithoutEdits = !!latest && !displayed.unresolved && !canApply;
+  const finishWithoutEdits = () => {
+    if (!active.current || busy.current || !latest || activeReview.current !== latest) return;
+    const { patch, unresolved } = resolve(currentDecisions.current);
+    if (unresolved || Object.keys(patch).length) return;
+    active.current = false;
+    activeReview.current = undefined;
+    onFinishWithoutEdits();
+  };
   const apply = async () => {
     if (!active.current || busy.current || !latest || activeReview.current !== latest) return;
     const { patch, unresolved } = resolve(currentDecisions.current);
@@ -105,6 +114,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
     sub="Compare your draft with what teammates saved. Nothing changes until you apply it."
     footer={<>
       <Button onClick={close} disabled={saving}>Back to editing</Button>
+      {canFinishWithoutEdits && <Button onClick={finishWithoutEdits}>Keep saved task and close</Button>}
       {!latest && !loading && <Button onClick={() => void load()} disabled={saving}>Load latest task</Button>}
       <Button kind="primary" disabled={!canApply || loading || saving} onClick={() => void apply()}>{saving ? "Applying…" : "Apply reviewed edits"}</Button>
     </>}>
@@ -127,7 +137,7 @@ export function ReviewedTaskEdits({ api, base, draft, onClose, onSaved }: {
         </> : r.proposed === undefined && r.current !== r.original ? <p>Teammate edit stays.</p> : null}
       </fieldset>;
     })}
-    {latest && !displayed.unresolved && !canApply && <p role="status">There are no remaining edits to apply.</p>}
+    {canFinishWithoutEdits && <p role="status">There are no remaining edits to apply.</p>}
   </Dialog>;
 }
 
