@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "b6f5fffbb39fece7c86aae9b802c757ee98886d945fdfcadb9884217bd239a90",
-    "size": 1296509,
+    "sha256": "fcd4b2e90c1293fda40824128528baca85afa744dd1576a4f802a2e8c2c7c223",
+    "size": 1296494,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -4759,8 +4759,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "b5167b893b49fe3a8e5d0ebae4e556070cb451c038d3e6d5c4961a0a893de371",
-    "size": 538014,
+    "sha256": "f376478522dc5be80cf3651cad9b5e7aa301064fbbced191a70826595f2bcab7",
+    "size": 538158,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -7374,8 +7374,8 @@
   {
     "packageId": "dev.mini.builder",
     "version": "1.1.0",
-    "sha256": "c34157e383dafeff53e8cbec36f002b037bf4a95c378576116277dc197ee17b8",
-    "size": 316791,
+    "sha256": "4bec368a572a56359698435230b9fb5080188e87879b035baa66b6df2dfca579",
+    "size": 316882,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.builder",
@@ -7677,8 +7677,8 @@
   {
     "packageId": "dev.mini.canvas",
     "version": "0.3.0",
-    "sha256": "4bd58b034bba818bf5b229ea5fbb30a7c7cf39a8b3397e0b7912d58baab5958d",
-    "size": 310074,
+    "sha256": "ae51c7c70e026dbfc2ba82097bb2037e7f7dd64784176c2c703e353cc614d8cc",
+    "size": 310154,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.canvas",
@@ -8226,8 +8226,8 @@
   {
     "packageId": "dev.mini.capital",
     "version": "0.1.0",
-    "sha256": "8883d3550219c27c3dfde1958fd3f112b583a76e25ea929601e1e442aaa68169",
-    "size": 139057,
+    "sha256": "ff9b305310919838ea57b21f5bc97069c6b75ee8084dafc175d53701da0a8fde",
+    "size": 139143,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.capital",
@@ -9056,8 +9056,8 @@
   {
     "packageId": "dev.mini.checkin",
     "version": "0.1.0",
-    "sha256": "b27cf5941a464d51ef61228c9195d69da68821550f86f11c41135febb3552e29",
-    "size": 144816,
+    "sha256": "f512795d7983347578dac3817c0d50acf93aa861d53d41320c2f191758af2af9",
+    "size": 144899,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.checkin",
@@ -9432,8 +9432,8 @@
   {
     "packageId": "dev.mini.creative",
     "version": "0.1.0",
-    "sha256": "96bf1c8127fe8a8b8d5415ac506a04784c7fa45167d6df26ca156963e07c5826",
-    "size": 148471,
+    "sha256": "1e3cac750ced52001ca573807d514a025314b131da5246167f6c6fdaef72cdb0",
+    "size": 148552,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.creative",
@@ -9486,8 +9486,8 @@
   {
     "packageId": "dev.mini.dashboard",
     "version": "1.3.0",
-    "sha256": "e3dcf5a77489cfb37372d2be30baa140b1f6db5dd86f8475ec75d4093a8bdbd6",
-    "size": 231557,
+    "sha256": "d01c2f7c5e5d7d4d5a4d981d28a6159adf08a4657e4eba1fa0d9834f561bf593",
+    "size": 231664,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.dashboard",
@@ -9868,8 +9868,8 @@
   {
     "packageId": "dev.mini.editor",
     "version": "1.1.0",
-    "sha256": "1c16352d56eb61ebf61aed1657ed0d59f047abeba70ed0da6d3da8008c8b07b8",
-    "size": 448171,
+    "sha256": "0512c49dbd82c1ac72e9ee345f7b9437d487d5ed001ca08455face57ee34b066",
+    "size": 448259,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.editor",
@@ -10384,8 +10384,8 @@
   {
     "packageId": "dev.mini.engine.chromium",
     "version": "0.2.0",
-    "sha256": "ed35a392dbf2c102dd340ab06ae775bcf04e9fc2d64bdfd1f7c57fae8348a2d3",
-    "size": 118845,
+    "sha256": "9107becedab14b9182d81983efd6bb5f66862cd06d3331f3ed3e9e7879e0d6c5",
+    "size": 118925,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.engine.chromium",
@@ -10477,8 +10477,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "85cc5b78953b6ea7ac9ea079e71713f77cc9e8db26f99cf8724c860012a2e9b2",
-    "size": 162162,
+    "sha256": "ac972874995dccbe1991d1ccde70064d928437a1172527e06253b0a906d6c78e",
+    "size": 162234,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
@@ -11046,8 +11046,8 @@
   {
     "packageId": "dev.mini.focus",
     "version": "0.1.0",
-    "sha256": "161ac72826003ad50fc79469ed6dbf7664835f95dbb9ab25ebff73c2d7bd9b8a",
-    "size": 127136,
+    "sha256": "9d615f7180787431f8b7c98929bfb46857dc3ba4604afeae93bc8f3d7b5e859a",
+    "size": 127222,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.focus",
@@ -11512,8 +11512,8 @@
   {
     "packageId": "dev.mini.island",
     "version": "1.0.0",
-    "sha256": "15caac4b78c79eb7e8784e42fc5c2a2b242419bb7b2a342082ab33ffeabd0a57",
-    "size": 138230,
+    "sha256": "9c343606fc11d7eff0e5cf74390047e2d96104d9b9afa1d4517187143db00343",
+    "size": 138316,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.island",
@@ -11596,14 +11596,14 @@
   },
   {
     "packageId": "dev.mini.moldable",
-    "version": "0.2.0",
-    "sha256": "1f80c4550b894a7f556d37345730d05d2954f7624574273a9d85735186ab1aa0",
-    "size": 228200,
+    "version": "0.3.0",
+    "sha256": "cae74f77c5f18b80205cfc142900518b308ab0371dd92c1dec59f5d119c3f5a7",
+    "size": 228413,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.moldable",
       "name": "Moldable",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -12232,8 +12232,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "066449d55dd393c84aa89df2fff261f0636db11955d95ef7ea81ba2b92ed6dfe",
-    "size": 284972,
+    "sha256": "807d0fc09a373a2195126dc28f6b5d332d7580d6891da1f0bc6cc434313c45e5",
+    "size": 290742,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -13102,7 +13102,7 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule",
           "actions": [
             "*.kept.list.v1",
             "*.kept.about.v1",
@@ -13112,7 +13112,8 @@
             "recipes.note.runs.v1",
             "moldable.notebook.run.v1",
             "moldable.notebook.stop.v1",
-            "moldable.notebook.runs.v1"
+            "moldable.notebook.runs.v1",
+            "recipes.note.schedule.v1"
           ]
         }
       ],
@@ -13159,14 +13160,14 @@
   },
   {
     "packageId": "dev.mini.portal",
-    "version": "0.3.0",
-    "sha256": "2b7c4b9bd7479fa7e2f6691acc629503037ba27a6c8e87b5151c566f72e54e25",
-    "size": 568068,
+    "version": "0.4.0",
+    "sha256": "f0c487359bf3f3718c70cb2a764fc5f31ce63874820e334a98935c8ffeeb5d32",
+    "size": 568072,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
       "name": "Portal",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -13631,14 +13632,14 @@
   },
   {
     "packageId": "dev.mini.reader",
-    "version": "1.1.0",
-    "sha256": "07d88087ab517789bd631784043b229b46c4718ca9c16f1c1f1cdc085f7f6d96",
-    "size": 732020,
+    "version": "1.2.0",
+    "sha256": "df646782266fb7090c2ae5737240b1a06b8f9081aab9bbb1e126ea31780894e4",
+    "size": 732110,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
       "name": "Reader",
-      "version": "1.1.0",
+      "version": "1.2.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -14331,14 +14332,14 @@
   },
   {
     "packageId": "dev.mini.recipes",
-    "version": "1.3.2",
-    "sha256": "0e075e123e6d94e1d73cecf83deb97314a0f213677f31d8331825e8611d1b379",
-    "size": 189193,
+    "version": "1.4.0",
+    "sha256": "c5e2cb88f59b44f85a4a376df100060f857d37d08f8fe7c0ab42a9f7571aed98",
+    "size": 191571,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.recipes",
       "name": "Recipes",
-      "version": "1.3.2",
+      "version": "1.4.0",
       "publisher": {
         "id": "mini",
         "name": "Mini"
@@ -15300,7 +15301,7 @@
         {
           "id": "recipes.note.runs.v1",
           "title": "A recipe note's runs",
-          "description": "The last runs of a recipe note, newest first, as Recipes kept them. Only for the person, from Notes or Recipes.",
+          "description": "The last runs of a recipe note, newest first, as Recipes kept them, and the note's schedule if it has one (never the note's text). Only for the person, from Notes or Recipes.",
           "input": {
             "type": "object",
             "properties": {
@@ -15320,6 +15321,12 @@
                 "items": {
                   "type": "object"
                 }
+              },
+              "schedule": {
+                "type": [
+                  "object",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -15327,6 +15334,62 @@
             ]
           },
           "sideEffect": "none",
+          "handler": "worker"
+        },
+        {
+          "id": "recipes.note.schedule.v1",
+          "title": "Schedule a recipe note",
+          "description": "Runs a recipe note on a schedule (every day, weekdays, some days at a time, or every 1 to 24 hours), changes it, or stops it (stop: true). What runs is a copy of the note's text as given now: later edits run only when it is scheduled again. It runs under the note's mode, with the Agent part in the background, and skips steps that ask first. One schedule per note. Only for the person, from Notes or Recipes.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "noteId": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "description": "The note's text now: the copy that runs"
+              },
+              "schedule": {
+                "type": "object",
+                "description": "{kind: daily|weekdays|days|hours, at?: \"HH:MM\", days?: [0-6], every?: 1-24}"
+              },
+              "inputs": {
+                "type": "object",
+                "description": "Input values by name"
+              },
+              "tzOffsetMinutes": {
+                "type": "integer",
+                "description": "Minutes east of UTC"
+              },
+              "timeZone": {
+                "type": "string",
+                "description": "IANA zone for a daily, weekday or days schedule"
+              },
+              "stop": {
+                "type": "boolean",
+                "description": "Stop the note's schedule"
+              }
+            },
+            "required": [
+              "noteId"
+            ]
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "schedule": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "schedule"
+            ]
+          },
+          "sideEffect": "local",
           "handler": "worker"
         },
         {
@@ -15518,8 +15581,8 @@
   {
     "packageId": "dev.mini.remote",
     "version": "1.0.0",
-    "sha256": "0bcdb276f6a33e803d271e4280f29aeedf4aace791104e93f06673727e02e09d",
-    "size": 276838,
+    "sha256": "da38544cb51db13fe358aead62bdc11942e8fdb784a6316643ebf493e05f7e32",
+    "size": 276925,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.remote",
@@ -15849,8 +15912,8 @@
   {
     "packageId": "dev.mini.schedule",
     "version": "0.1.0",
-    "sha256": "621be1d09f70a0f0599b07b2e135e64739e88bfcb674d227bd3ec3c33ba961ed",
-    "size": 161398,
+    "sha256": "fabf51c5839209204fcf5987f5e31c2ab272206c9e9ac98b8a6281be1f8a16f7",
+    "size": 161480,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.schedule",
@@ -15999,8 +16062,8 @@
   {
     "packageId": "dev.mini.sysmon",
     "version": "1.1.1",
-    "sha256": "d417fd2627256cc1e4447540e2b64f1aa290e6a558ebd8eb222a4d47c9c0bc53",
-    "size": 185770,
+    "sha256": "c89b70c6b628e46c3ce7cffc21c8ea98174123e0bb054401042c14a0c10d4947",
+    "size": 185864,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.sysmon",
@@ -16370,8 +16433,8 @@
   {
     "packageId": "dev.mini.teamboard",
     "version": "1.1.1",
-    "sha256": "d2e19d8cbc6f72f142a511f62634e58674392d32ab375173252257df64a0a152",
-    "size": 274662,
+    "sha256": "f720ca479d4304333268635babed8da2886fccfe565d3a2796a339c47011efb2",
+    "size": 274790,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.teamboard",
@@ -17129,8 +17192,8 @@
   {
     "packageId": "dev.mini.terminal",
     "version": "1.4.0",
-    "sha256": "fd5d6fe28fbb6f2fc8001836b5424909ac7a3faaa503fc8c0d92abe098316ff2",
-    "size": 352238,
+    "sha256": "0792c9269868594ac18e779ed52682fb0fa7954d487dea342e7b01979cf20bcf",
+    "size": 352353,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.terminal",
@@ -18042,8 +18105,8 @@
   {
     "packageId": "dev.mini.vault",
     "version": "1.1.0",
-    "sha256": "b9784e59d355e1d48d8c3086855812445692226183cc268267a40061c5258b92",
-    "size": 129472,
+    "sha256": "8c8cc74e530f885bc2858ff4a8872f2ac1f23e18c6c24eba039aac6db45f3525",
+    "size": 129576,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.vault",
@@ -18155,8 +18218,8 @@
   {
     "packageId": "dev.mini.voice",
     "version": "2.1.0",
-    "sha256": "5fa1f405197c364ff25f7e64c18577b6484a431fc8280713306c60cb6e02d55c",
-    "size": 171204,
+    "sha256": "97e50ef4065e9dcbbe2857f188fca6c1f4333c1ae32de81de73375919f9c624b",
+    "size": 171285,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.voice",
