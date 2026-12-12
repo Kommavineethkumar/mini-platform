@@ -174,6 +174,60 @@ describe("the tab a capture from the sheet came from (worker)", () => {
   });
 });
 
+describe("what other senders hand over (Highlights, an Agent answer, Voice)", () => {
+  const AGENT = "dev.mini.agent";
+  it("keeps quoted highlights as they are, only with a selection to keep", () => {
+    const md = "> a passage\n\nmy thought";
+    const c = parseCapture(direct({ url: URL_A, title: "Ring", selection: md, quoted: true, prefer: "clip" }))!;
+    expect(c.quoted).toBe(true);
+    expect(createInput(c, "clip", "").text).toBe(`Ring\n\n${md}`);
+    expect(appendBlock(c, "clip", "")).toBe(`${md}\n\n> — Source: [Ring](${URL_A})`);
+    // Not quoted: the selection is quoted by Notes, as before. `quoted` with nothing chosen is nothing.
+    expect(createInput(parseCapture(direct({ url: URL_A, title: "Ring", selection: md }))!, "clip", "").text).toBe("Ring\n\n> > a passage\n>\n> my thought");
+    expect(parseCapture(direct({ url: URL_A, quoted: true }))).not.toHaveProperty("quoted");
+    expect(parseCapture(direct({ url: URL_A, selection: "x", quoted: "yes" }))).not.toHaveProperty("quoted");
+  });
+
+  it("takes only the kinds a sender may ask for", () => {
+    const voice = parseCapture(direct({ title: "Said to Voice", text: "the words", kind: "transcript", app: "Voice", prefer: "page" }))!;
+    expect(voice).toMatchObject({ kind: "transcript", prefer: "page" });
+    expect(kindFor(voice, "page")).toBe("transcript");
+    expect(createInput(voice, "page", "")).toMatchObject({ kind: "transcript", text: "Said to Voice\n\nthe words", app: "Voice" });
+    const shared = parseCapture({ intent: "share.text", data: { text: "w", kind: "transcript" }, from: "dev.mini.voice" })!;
+    expect(shared.kind).toBe("transcript");
+    expect(sourceLine(shared)).toBe("From Voice");
+    for (const bad of ["recipe", "notebook", "bookmark", "note", 3, null]) expect(parseCapture(direct({ text: "w", kind: bad }))).not.toHaveProperty("kind");
+    // A bookmark is a bookmark, whatever was asked.
+    expect(kindFor(parseCapture(direct({ url: URL_A, text: "w", kind: "transcript" }))!, "bookmark")).toBe("bookmark");
+  });
+
+  it("cites the sender's own entry (an Agent chat) only as Mini stamped it, and never Notes' own", () => {
+    const c = parseCapture(direct({ title: "Chat", text: "answer", app: "Agent" }, { kinFrom: { id: "conv_1", appId: AGENT } }))!;
+    expect(c).toMatchObject({ cites: { appId: AGENT, id: "conv_1" }, fromApp: AGENT });
+    expect(c).not.toHaveProperty("kin");
+    expect(createInput(c, "page", "")).toMatchObject({ aboutChat: { id: "conv_1", appId: AGENT } });
+    expect(createInput(c, "page", "")).not.toHaveProperty("kinSource");
+    // An intent's entry comes with the host's `from`.
+    expect(parseCapture({ intent: "share.text", data: { text: "w", kinFrom: "conv_2" }, from: AGENT })).toMatchObject({ cites: { appId: AGENT, id: "conv_2" } });
+    // A bare id, Notes' own entry or a bad id names nothing.
+    for (const kinFrom of ["conv_1", { id: "n_1", appId: "dev.mini.notes" }, { id: "", appId: AGENT }, { id: "a\nb", appId: AGENT }]) {
+      expect(parseCapture(direct({ text: "w" }, { kinFrom }))).not.toHaveProperty("cites");
+    }
+    // The Browser's tab stays the tab (`kin`), never a cited chat.
+    expect(parseCapture(direct({ url: URL_A, selection: "q" }, { kinFrom: { id: "t7", appId: BROWSER } }))).not.toHaveProperty("cites");
+  });
+
+  it("a note saved from an Agent answer is found by Kept about this for that chat", async () => {
+    const f = fakeCtx();
+    f.ctx.actor = { kind: "app", appId: "dev.mini.notes" } as WorkerCtx["actor"];
+    const c = parseCapture(direct({ title: "Ring chat", text: "Use a ring buffer.", app: "Agent" }, { kinFrom: { id: "conv_1", appId: AGENT } }))!;
+    const made = await worker["notes.create.v1"](createInput(c, "page", "", undefined) as never, f.ctx);
+    expect(made.note.source).toEqual({ appId: AGENT, id: "conv_1" });
+    const found = await worker["notes.about.v1"]({ chatId: "conv_1" } as never, f.ctx) as { sections: { id: string; notes: { id: string }[] }[] };
+    expect(found.sections.flatMap((s) => s.notes.map((n) => n.id))).toContain(made.id);
+  });
+});
+
 describe("Mine: the worker actions", () => {
   const c = parseCapture(direct({ url: URL_A, title: "Ring buffers", selection: "a quote", app: "Browser" }))!;
   /** The real worker behind `mini.call`, as Notes' own view reaches it. */

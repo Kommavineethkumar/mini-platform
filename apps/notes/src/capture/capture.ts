@@ -6,14 +6,18 @@
 //     { intent: "share.url",  data: { url, title?, excerpt? }, from }
 //     { intent: "share.text", data: { text, title?, url?, sourceTitle?, app? }, from }
 //   Direct (`mini.ui.openView({ app: "dev.mini.notes", view: "capture", params })`, the Browser's "Save page to Notes"):
-//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer? }, kinFrom?, kinPage? }
-//   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page.)
+//     { capture: { url?, title?, selection?, text?, textCut?, app?, prefer?, quoted?, kind? }, kinFrom?, kinPage? }
+//   (`text` is the page's text; `textCut: true` says the sender read only the start of a longer page; `quoted: true` says
+//   the selection is already Markdown quotes (the Browser's highlights) and is kept as it is; `kind` asks for a kind of note
+//   Notes would not guess, one of `SENDER_KINDS`.)
+//   A sender's own entry in `kinFrom` (an Agent chat, by its sidebar id, as Mini's shell stamped it) is cited by the note,
+//   the way a note jotted in "Kept about this" cites it, so that panel finds it under "Notes that cite it".
 //
 // Everything here is untrusted text from another app: only the fields named above are read, each is cut to a length,
 // control characters are dropped and anything malformed is left out rather than thrown. Nothing is saved by reading it:
 // the sheet shows what arrived and the person presses Save.
 import { kinCitedPage, kinSourceOf } from "@mini/types";
-import { MAX_TEXT, provenanceLine, safeUrl, type NoteKind, type NoteSource, type UndoHint } from "../core";
+import { APP_ID, MAX_TEXT, provenanceLine, safeUrl, type NoteKind, type NoteSource, type UndoHint } from "../core";
 
 export const MAX_TITLE = 300;
 export const MAX_SELECTION = 20_000;
@@ -24,6 +28,9 @@ const MAX_APP = 40;
 
 /** The one app whose capture may name the tab it came from (Kin `cites`), as in the worker's `captureSource`. */
 export const CAPTURE_SOURCE_APP = "dev.mini.browser";
+
+/** The kinds a sender may ask for (`capture.kind`): what Notes cannot tell from the payload. Anything else is ignored. */
+export const SENDER_KINDS: readonly NoteKind[] = ["clip", "transcript"];
 
 /** What can be kept: the chosen text as a quote, the title and address only, or the page's text. */
 export type CaptureMode = "clip" | "bookmark" | "page";
@@ -48,6 +55,12 @@ export interface Capture {
   kin?: NoteSource;
   /** The mode the sender suggests, when the payload supports it. */
   prefer?: CaptureMode;
+  /** The selection is already Markdown quotes (with thoughts between them): kept as it is, not quoted again. */
+  quoted?: true;
+  /** The kind the sender asked for, one of `SENDER_KINDS`. */
+  kind?: NoteKind;
+  /** The sender's own entry it came from (an Agent chat), as Mini stamped it: the new note cites it. Never the Browser's. */
+  cites?: NoteSource;
 }
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
@@ -68,13 +81,14 @@ export const hostOf = (url: string | undefined): string => (url ? (url.replace(/
 export function parseCapture(params: unknown): Capture | null {
   const p = rec(params);
   if (!p) return null;
-  let url: string | undefined, title = "", selection = "", pageText = "", pageCut = false, app = "", fromApp: string | undefined, prefer: unknown, page: unknown;
+  let url: string | undefined, title = "", selection = "", pageText = "", pageCut = false, app = "", fromApp: string | undefined, prefer: unknown, page: unknown, quoted = false, asked: unknown;
   const data = rec(p.data), flat = rec(p.capture);
   if (typeof p.intent === "string" && data) {
     url = webUrl(data.url);
     fromApp = appId(p.from);
     app = oneLine(data.app, MAX_APP);
     page = data.kinPage;
+    asked = data.kind;
     if (p.intent === "share.url") {
       title = oneLine(data.title, MAX_TITLE);
       // A shared page's excerpt is a passage of it, not the page: it is offered as a clip.
@@ -92,6 +106,8 @@ export function parseCapture(params: unknown): Capture | null {
     pageCut = flat.textCut === true || (typeof flat.text === "string" && flat.text.length > MAX_PAGE_TEXT);
     app = oneLine(flat.app, MAX_APP);
     prefer = flat.prefer;
+    quoted = flat.quoted === true;
+    asked = flat.kind;
     page = p.kinPage;
   } else return null;
   if (!selection.trim()) selection = "";
@@ -99,13 +115,21 @@ export function parseCapture(params: unknown): Capture | null {
   if (!url && !selection && !pageText) return null;
   // Kin: the shell (openView) or the host (an intent) says who sent it; the data never does.
   const link = kinSourceOf(p);
-  let kin: NoteSource | undefined;
+  let kin: NoteSource | undefined, cites: NoteSource | undefined;
   if (link?.appId === CAPTURE_SOURCE_APP) {
     const cited = kinCitedPage(page);
     kin = cited ? { appId: link.appId, id: link.id, page: cited } : { appId: link.appId, id: link.id };
     fromApp ??= link.appId;
+  } else if (link?.appId && link.appId !== APP_ID) {
+    // Another app's own entry (an Agent chat): ids only, and the app is the one Mini stamped, never the data.
+    cites = { appId: link.appId, id: link.id };
+    fromApp ??= link.appId;
   }
-  const c: Capture = { title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}) };
+  const kind = SENDER_KINDS.includes(asked as NoteKind) ? (asked as NoteKind) : undefined;
+  const c: Capture = {
+    title, selection, pageText, ...(pageText && pageCut ? { pageCut: true as const } : {}), ...(url ? { url } : {}), ...(app ? { app } : {}), ...(fromApp ? { fromApp } : {}), ...(kin ? { kin } : {}),
+    ...(cites ? { cites } : {}), ...(quoted && selection ? { quoted: true as const } : {}), ...(kind ? { kind } : {}),
+  };
   const modes = captureModes(c);
   return modes.includes(prefer as CaptureMode) ? { ...c, prefer: prefer as CaptureMode } : c;
 }
@@ -121,13 +145,16 @@ export function defaultMode(c: Capture): CaptureMode {
   return c.prefer && modes.includes(c.prefer) ? c.prefer : (modes.find((m) => m === "clip") ?? modes.find((m) => m === "page") ?? modes[0] ?? "bookmark");
 }
 
-/** What a choice is saved as: a bookmark is a bookmark; a clip and a whole page are clips when they name a web address, and plain notes when they do not. */
+/**
+ * What a choice is saved as: a bookmark is a bookmark; otherwise the kind the sender asked for (a transcript), else a clip
+ * when it names a web address and a plain note when it does not.
+ */
 export function kindFor(c: Capture, mode: CaptureMode): NoteKind {
-  return mode === "bookmark" ? "bookmark" : c.url ? "clip" : "note";
+  return mode === "bookmark" ? "bookmark" : c.kind ?? (c.url ? "clip" : "note");
 }
 
 const KNOWN_APPS: Record<string, string> = {
-  "dev.mini.browser": "the Browser", "dev.mini.reader": "the Reader", "dev.mini.editor": "the Editor", "dev.mini.agent": "the Agent", "dev.mini.terminal": "the Terminal",
+  "dev.mini.browser": "the Browser", "dev.mini.reader": "the Reader", "dev.mini.editor": "the Editor", "dev.mini.agent": "the Agent", "dev.mini.terminal": "the Terminal", "dev.mini.voice": "Voice",
 };
 /** The app as the citation names it ("via Browser"). */
 export const appLabel = (c: Capture): string => c.app || (c.fromApp && KNOWN_APPS[c.fromApp] ? KNOWN_APPS[c.fromApp]!.replace(/^the /, "") : "");
@@ -145,7 +172,7 @@ const citation = (c: Capture) => ({ url: c.url, title: c.title, app: appLabel(c)
 
 /** What is kept of the capture itself for a choice: the quote, the page's text, or nothing more than its source. */
 function kept(c: Capture, mode: CaptureMode): string {
-  return mode === "clip" ? quote(c.selection) : mode === "page" ? c.pageText.trim() : "";
+  return mode === "clip" ? (c.quoted ? c.selection.trim() : quote(c.selection)) : mode === "page" ? c.pageText.trim() : "";
 }
 
 /** The first line of a new note: the page's title, else its site. */
@@ -164,6 +191,8 @@ export function createInput(c: Capture, mode: CaptureMode, line: string, expecte
     ...(expectedWorkspace ? { expectedWorkspace } : {}),
     // Kin: Notes' own view passes on the tab Mini said the Browser sent; the worker keeps it only from Notes itself (relay.ts).
     ...(c.kin ? { kinSource: c.kin } : {}),
+    // Another app's entry (an Agent chat) is cited the way "Kept about this" cites it: `aboutChat`, kept only from Notes itself.
+    ...(c.cites && !c.kin ? { aboutChat: { id: c.cites.id, appId: c.cites.appId } } : {}),
   };
 }
 

@@ -221,6 +221,25 @@ describe("what the panel is about", () => {
     expect(host.querySelector(".about-card")).toBeNull();
   });
 
+  it("with nothing in front of it, takes a pasted web address to look up, and only a web address", async () => {
+    sdk.params = undefined;
+    sources.lookupAbout.mockImplementation(only([]));
+    await mount();
+    const input = must(host.querySelector<HTMLInputElement>(".about-paste input"));
+    const submit = must(host.querySelector<HTMLButtonElement>('.about-paste button[type="submit"]'));
+    expect(submit.disabled).toBe(true);
+    const put = async (v: string) => { await act(async () => { input.value = v; input.dispatchEvent(new Event("input", { bubbles: true })); }); await tick(); };
+    await put("file:///etc/passwd");
+    await click(submit);
+    expect(host.textContent).toContain("That is not a web address. Paste one that starts with https://.");
+    expect(sources.lookupAbout).not.toHaveBeenCalled();
+    await put(`  ${README}  `);
+    await click(must(host.querySelector<HTMLButtonElement>('.about-paste button[type="submit"]')));
+    expect(subjectAsked()).toMatchObject({ kind: "page", url: README });
+    expect(host.querySelector(".about-paste")).toBeNull();
+    expect(host.querySelector(".about-card")).toBeTruthy();
+  });
+
   it("is a document by its name, with its path and page", async () => {
     sdk.params = { path: "/home/ada/papers/ring.pdf", page: 3 };
     sources.lookupAbout.mockImplementation(only([]));

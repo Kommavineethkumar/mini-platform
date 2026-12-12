@@ -15,9 +15,25 @@ import "./capture.css";
 type Place = "mine" | "team";
 type Phase = "form" | "saving" | "saved" | "cancelled";
 
-const MODE_LABEL: Record<CaptureMode, string> = { clip: "Clip", bookmark: "Bookmark", page: "Whole page" };
-const MODE_SUB: Record<CaptureMode, string> = { clip: "The text you chose, as a quote", bookmark: "The title and address only", page: "The text of the page" };
 const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "character" : "characters"}`;
+
+/** What a choice is called on the sheet, by what was sent: a page's text, an answer's, a transcript. */
+export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: string } {
+  if (m === "bookmark") return { label: "Bookmark", sub: "The title and address only" };
+  if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : "The text you chose, as a quote" };
+  if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
+  return c.kind === "transcript" ? { label: "Transcript", sub: "What was said, as text" } : { label: "All of it", sub: "The whole text, as it was sent" };
+}
+
+/** The line under the form that says what is kept beside the text. */
+export function sourceWords(c: Capture): string {
+  if (c.url) return "The page address and title are kept as the source. Private tabs cannot be saved.";
+  if (c.cites) return "A link back to where this came from is kept with a new note.";
+  return "";
+}
+
+/** Ask the shell to close the sheet (an older shell ignores it, and the sheet says what to do instead). */
+const closeSheet = () => { try { mini.ui.close?.(); } catch { /* not hosted */ } };
 
 export function CaptureView() {
   // Each hand-off is its own sheet: a new one starts from its own defaults, with nothing left over from the one before.
@@ -143,8 +159,9 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
           {error && <div class="capture-error" role="alert">{error}</div>}
           <div class="capture-actions">
-            {canOpen && <Button kind="primary" onClick={() => mini.ui.openView({ view: "main", params: { noteId: r.id } })}>Open note</Button>}
+            {canOpen && <Button kind="primary" onClick={() => { mini.ui.openView({ view: "main", params: { noteId: r.id } }); closeSheet(); }}>Open note</Button>}
             {r.undo && <Button onClick={() => void undo()} disabled={undoing}>Undo</Button>}
+            <Button kind={canOpen ? "ghost" : "primary"} onClick={closeSheet}>Done</Button>
           </div>
         </div>
       </div>
@@ -176,7 +193,7 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
 
       <fieldset class="capture-group" disabled={saving}>
         <legend>Save as</legend>
-        {modes.map((m) => <Radio key={m} name="capture-mode" checked={mode === m} onChange={() => setMode(m)} label={MODE_LABEL[m]} sub={m === "page" && capture.pageCut ? `The first ${count(capture.pageText.length)} of the page` : MODE_SUB[m]} />)}
+        {modes.map((m) => { const w = modeWords(capture, m); return <Radio key={m} name="capture-mode" checked={mode === m} onChange={() => setMode(m)} label={w.label} sub={w.sub} />; })}
         {preview.text
           ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
           : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url}</span></div>}
@@ -199,11 +216,11 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
         {existing && <NotePicker key={place} store={store} value={target} onPick={setTarget} disabled={saving} />}
       </fieldset>
 
-      <p class="muted capture-sm capture-fine">The page address and title are kept as the source. Private tabs cannot be saved.</p>
+      {sourceWords(capture) && <p class="muted capture-sm capture-fine">{sourceWords(capture)}</p>}
       {error && <div class="capture-error" role="alert">{error}</div>}
 
       <footer class="capture-actions">
-        <Button onClick={() => setPhase("cancelled")} disabled={saving}>Cancel</Button>
+        <Button onClick={() => { setPhase("cancelled"); closeSheet(); }} disabled={saving}>Cancel</Button>
         <Button kind="primary" onClick={() => void save()} disabled={!canSave} title={`Save (${formatShortcut("Mod+Enter")})`}>{saving ? <><Spinner /> Saving</> : "Save"}</Button>
       </footer>
     </div>
