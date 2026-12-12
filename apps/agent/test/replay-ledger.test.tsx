@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Replay (labs, app setting `labsReplay`): the Trust ledger opens Replay at a rewound run (CRITIQUE: "drag across ticks to
 // open those runs in Replay"). The ledger names only a run; the Agent finds its chat, opens Replay's scrubber at the run's
-// turn with the world view at its last tool step, names the branch a rewind set aside the run in (never switching to it),
+// turn with the world view at its last tool step, lays out the branch a rewind set aside the run in (never switching to it),
 // and says why when it can't. Nothing is written, rewound or switched.
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -143,7 +143,7 @@ describe("Replay from the ledger: the pure half", () => {
     const rewound = chat();
     const res = branchFromItem(rewound, "m2", { label: "Rewound" });
     expect(res.ok).toBe(true);
-    expect(placeOfRun(rewound, r2)).toEqual({ kind: "branch", label: "Main" });
+    expect(placeOfRun(rewound, r2)).toEqual({ kind: "branch", id: "main", label: "Main" });
     expect(placeOfRun(rewound, must(all.get("r1")))).toEqual({ kind: "turn", turn: 1, step: "r1:w0" });
     expect(RUN_WORDS.branch("Main")).not.toMatch(/[—–]/);
   });
@@ -185,7 +185,7 @@ describe("Replay from the ledger: the Agent opens there", () => {
     expect(await c.openReplayRun({ replay: { runId: "r3", stepId: "w2" } })).toBe(false);
   });
 
-  it("names the branch a rewind set aside the run in, and stays on the branch on screen", async () => {
+  it("lays out the branch a rewind set aside the run in, and stays on the branch on screen", async () => {
     const rewound = chat();
     expect(branchFromItem(rewound, "m2", { label: "Rewound" }).ok).toBe(true);
     const active = rewound.activeBranchId;
@@ -193,7 +193,11 @@ describe("Replay from the ledger: the Agent opens there", () => {
     await show(c);
     await act(async () => { await c.openReplayRun(ledger("r2")); });
     expect(c.state.conv?.id).toBe("conv_1");
-    expect(c.state.error).toBe("That run is in the branch “Main”, which a rewind set aside. Switch to it in the branch bar above the chat to see it in Replay.");
+    // The branch is shown read only where it stands (test/replay-peek.test.tsx); switching waits for a press.
+    expect(c.state.error).toBeUndefined();
+    expect(c.state.replayPeek).toMatchObject({ convId: "conv_1", branchId: "main", runId: "r2" });
+    await settleUntil(() => !!root.querySelector(".ag-replay-peek"));
+    expect(root.querySelector(".ag-replay-peek h3")?.textContent).toBe("The branch “Main”, set aside");
     expect(c.state.conv?.activeBranchId).toBe(active);
     expect(root.querySelector(".ag-replay-scrub")).toBeNull();
   });

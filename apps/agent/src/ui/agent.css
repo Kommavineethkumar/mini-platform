@@ -1037,6 +1037,20 @@ button.todo-strip:hover { background: var(--hover); }
 .ag-rewind li .mini-check, .ag-replay-side li .mini-check { flex: 1; min-width: 0; align-items: center; }
 .ag-rewind li .mini-check > span:last-child, .ag-replay-side li .mini-check > span:last-child { flex: 1; min-width: 0; }
 .ag-rewind-conflict { display: flex; align-items: flex-start; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--danger-wash); color: var(--danger-ink); }
+/* Replay (labs): a branch a rewind set aside, laid out read only above the chat (ui/ReplayBranchPeek.tsx). */
+.ag-replay-peek { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); background: var(--raised); font-size: var(--fs-sm); outline: none; }
+.ag-replay-peek-line { margin: 0; }
+.ag-replay-peek-head { display: flex; align-items: center; gap: var(--sp-15); color: var(--agent-ink); }
+.ag-replay-peek-title { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.ag-replay-peek-turns { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); max-height: 280px; overflow: auto; }
+.ag-replay-peek-turnrow { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-lg); background: var(--wash); }
+.ag-replay-peek-turnrow.is-focused { background: var(--agent-wash); }
+.ag-replay-peek-turn { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-replay-peek-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); }
+.ag-replay-peek-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.ag-replay-peek-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; }
+.ag-replay-peek-files { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: var(--fs-meta); color: var(--muted); }
+.ag-replay-peek-actions { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 /* AGT-22: the checkpoint picker under the header (ui/Checkpoints.tsx). */
 .ag-cp { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-bottom: var(--bw) solid var(--hair); font-size: var(--fs-sm); max-height: 60vh; overflow: auto; }
 .ag-cp-head, .ag-cp-name, .ag-cp-undo, .ag-cp-row, .ag-cp-mark { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }

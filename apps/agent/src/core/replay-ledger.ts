@@ -5,8 +5,8 @@
 // ledger opens the Agent with view params `{ replay: { runId, from: "ledger" } }`.
 //
 // The Agent finds that run's chat and where the run stands in it: a turn of the thread on screen (Replay opens at that
-// turn, the world view at the run's last tool step), a branch a rewind set aside (it says which, and never switches to it
-// on its own), or nowhere any more. Opening only looks: a rewind still needs Replay's own two presses. Pure apart from
+// turn, the world view at the run's last tool step), a branch a rewind set aside (Replay lays that branch out read only,
+// core/replay-peek.ts, and switches to it only on the person's press), or nowhere any more. Opening only looks: a rewind still needs Replay's own two presses. Pure apart from
 // `topRun`, which reads runs through what it is given and never throws.
 import { replayTurns } from "./replay";
 import type { Conversation, Run } from "./types";
@@ -58,7 +58,7 @@ export type RunPlace =
   /** A turn of the thread on screen; `step` is the world view's id for the run's last tool step, when it had one. */
   | { kind: "turn"; turn: number; step?: string }
   /** A branch kept aside (a rewind's "Rewound" leaves the full thread in the branch it came from). */
-  | { kind: "branch"; label: string }
+  | { kind: "branch"; id: string; label: string }
   | { kind: "gone" };
 
 /** Where `run` stands in `conv`: a turn of its thread, a branch kept aside, or neither. Pure: reads only. */
@@ -70,7 +70,7 @@ export function placeOfRun(conv: Conversation, run: Run): RunPlace {
   }
   for (const b of conv.branches ?? []) {
     if (b.id === conv.activeBranchId) continue;
-    if (b.items.some((it) => it.kind === "run" && it.runId === run.id)) return { kind: "branch", label: b.label.replace(/\s+/g, " ").trim().slice(0, 80) || "another branch" };
+    if (b.items.some((it) => it.kind === "run" && it.runId === run.id)) return { kind: "branch", id: b.id, label: b.label.replace(/\s+/g, " ").trim().slice(0, 80) || "another branch" };
   }
   return { kind: "gone" };
 }
