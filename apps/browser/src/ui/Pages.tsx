@@ -454,6 +454,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   const [selectedFolder, setFolder] = useState("all");
   const [name, paintName] = useState("");
   const folderDraft = useRef({ name: "" });
+  const folderComposing = useRef(false);
   const setName = (next: string) => {
     folderDraft.current = { name: next };
     paintName(next);
@@ -523,7 +524,7 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
   );
   const addFolder = async () => {
     const requested = folderDraft.current;
-    if (folderWrite.current || !requested.name.trim()) return;
+    if (folderWrite.current || folderComposing.current || !requested.name.trim()) return;
     folderWrite.current = true;
     setCreating(true);
     setFolderProblem("");
@@ -587,7 +588,8 @@ export function BookmarksPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: 
               <IconButton icon="trash" label={`Delete folder ${f.name}`} size={13} disabled={creating || deletingFolder} onClick={() => void removeFolder(f.id)} />
             </div>
           ))}
-          <div style={{ marginTop: "var(--sp-2)" }}>
+          <div style={{ marginTop: "var(--sp-2)" }}
+            onCompositionStart={() => { folderComposing.current = true; }} onCompositionEnd={() => { folderComposing.current = false; }}>
             <Field value={name} onInput={setName} placeholder="New folder" disabled={creating}
               onEnter={() => void addFolder()} trailing={<IconButton icon="plus" label="Add folder" disabled={creating || deletingFolder || !name.trim()} onClick={() => void addFolder()} />} />
             {creating && <p role="status">Saving folder…</p>}
