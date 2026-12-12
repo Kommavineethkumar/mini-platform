@@ -15222,3 +15222,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** For a still-running Agent whose first draw could not reach Canvas, offer to open the intended board without sending automatically.
 
 **Verification:** 98 focused Agent tests and full TypeScript; no native or live provider.
+
+## Prompt 1756: Confirm a current backup before restoring Canvas history
+
+**Status:** Verified on main (dc677df92). Not deployed.
+
+**Prompt:** Never restore a shared Canvas to an older state if the recovery snapshot is only queued or otherwise unavailable.
+
+**Verification:** 99 focused Canvas tests including two synthetic teammates, plus full TypeScript.
+
+## Prompt 1757: Keep Board Settings drafts when permissions change
+
+**Status:** Verified on main (386f8d2c0). Not deployed.
+
+**Prompt:** Prevent Save against a scope that disappeared. Preserve the draft until the user chooses an allowed scope.
+
+**Verification:** 22 Team Board tests and full TypeScript.
+
+## Prompt 1758: Keep Reader progress when reopening before save completes
+
+**Status:** Verified on main (34d1f13f1). Not deployed.
+
+**Prompt:** Prefer the pending page and rotation for the same file and workspace, while honoring any explicit new page link.
+
+**Verification:** 84 Reader tests and full TypeScript.
+
+## Prompt 1759: Show confirmed Portal request outcomes in My Requests
+
+**Status:** Verified on main (2acd13265). Not deployed.
+
+**Prompt:** Reflect the exact request and workspace receipt in the list and waiting count; keep unconfirmed rows Pending.
+
+**Verification:** 23 mocked tests and focused Portal TypeScript.
+
+## Prompt 1760: Keep Browser History Undo available after a lost response
+
+**Status:** Verified on main (49f22cf31). Not deployed.
+
+**Prompt:** Let the user retry the exact restore without duplicating a history entry.
+
+**Verification:** 84 focused tests, one opt-in skipped, Browser TypeScript.
