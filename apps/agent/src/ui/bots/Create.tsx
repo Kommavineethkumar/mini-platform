@@ -3,7 +3,7 @@
 // the person's typing and a drafted description all write to one form state (`draft.ts`); nothing is saved until
 // "Create bot". A description can draft the fields and the instructions can be written with one model call each; a
 // call that fails says so in one sentence and leaves the form as it was.
-import { BotAvatar, Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, useFieldId } from "@mini/kit";
+import { Button, Dialog, Radio, Segmented, Select, Sheet, Tabs, useFieldId } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { DESCRIPTION_MAX, type DraftedBot } from "../../core/bot-drafting";
 import { BOT_LIMITS } from "../../core/bot-limits";
@@ -206,7 +206,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 <div ref={templates} class="bot-create-templates" role="radiogroup" aria-label="Start from" onKeyDown={onTemplateKey}>
                   {BOT_TEMPLATES.map((t) => (
                     <button key={t.id} type="button" role="radio" aria-checked={d.template === t.id} tabIndex={d.template === t.id ? 0 : -1} data-template={t.id} class="bot-create-template" onClick={() => pick(t.id)}>
-                      <BotAvatar seed={templateSeed(t.id)} size="md" />
+                      <BotLookFace look={{ seed: templateSeed(t.id) }} title={t.title} size="md" />
                       <span class="bot-create-template-text">
                         <b>{t.title}</b>
                         <span>{t.tagline}</span>

@@ -1,7 +1,7 @@
 // The Bots page: every bot as a card (its avatar in the state it is in now, its name, its line, what it is doing in
 // words and the last thing it said), the ones that need the person first; a card opens that bot's chat. Under the
 // cards, the templates a new bot can start from. With no bot yet it says what a bot is, and offers to make one.
-import { BotAvatar, Button, Empty, Skeleton } from "@mini/kit";
+import { Button, Empty, Skeleton } from "@mini/kit";
 import { useEffect, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import { BotFace } from "../BotFace";
@@ -86,7 +86,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
           <div class="bots-template-grid">
             {TEMPLATES.map((t) => (
               <button key={t.id} type="button" class="bots-template" data-template={t.id} aria-haspopup="dialog" onClick={() => onNew(t.id)}>
-                <BotAvatar seed={templateSeed(t.id)} size="md" />
+                <BotLookFace look={{ seed: templateSeed(t.id) }} title={t.title} size="md" />
                 <span class="bots-template-text">
                   <b>{t.title}</b>
                   <span>{t.tagline}</span>
