@@ -166,6 +166,29 @@ describe("Checkpoints rewind", () => {
     expect(rewindItems(CPS, null, 5_000)[0]!.summary).toBe("README.md · 5 B");
   });
 
+  it("does not call an unreadable checkpoint list empty and retries without creating a checkpoint", async () => {
+    apiMocks.checkpoints.mockRejectedValueOnce(new Error("Temporary checkpoint read failure")).mockResolvedValueOnce({ checkpoints: CPS });
+    const reads = apiMocks.checkpoints.mock.calls.length;
+    const creates = apiMocks.createCheckpoint.mock.calls.length;
+    await mount();
+    await act(() => host.querySelector<HTMLButtonElement>('[aria-label="Open checkpoints"]')?.click());
+    await vi.waitFor(() => expect(host.textContent).toContain("Temporary checkpoint read failure"));
+    expect(host.textContent).not.toContain("No checkpoints yet");
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry checkpoints");
+    expect(retry).toBeDefined();
+    sdkMocks.currentWorkspace = "fixture-two";
+    try {
+      await act(() => retry?.click());
+      expect(apiMocks.checkpoints.mock.calls.length).toBe(reads + 1);
+    } finally {
+      sdkMocks.currentWorkspace = "fixture-one";
+    }
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(host.querySelector(".checkpoint-list")?.textContent).toContain("Before write"));
+    expect(apiMocks.checkpoints.mock.calls.slice(reads)).toEqual([["README.md"], ["README.md"]]);
+    expect(apiMocks.createCheckpoint.mock.calls.length).toBe(creates);
+  });
+
   it("steps through checkpoints with the scrubber, shows each diff, and restores the inspected one", async () => {
     apiMocks.checkpoints.mockResolvedValue({ checkpoints: CPS });
     await mount();

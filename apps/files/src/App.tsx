@@ -153,6 +153,9 @@ export function App() {
   const creatingCheckpoint = useRef(false);
   const [checkpointCreating, setCheckpointCreating] = useState(false);
   const [checkpointRows, setCheckpointRows] = useState<Checkpoint[]>([]);
+  const [checkpointList, setCheckpointList] = useState<"loading" | "ready" | {
+    error: string; file?: string; workspace?: string; request: number; preview: number;
+  }>("loading");
   const [diffText, setDiffText] = useState("");
   const [inspectId, setInspectId] = useState<string>(CURRENT_ID);
   const [restoreTarget, paintRestoreTarget] = useState<RestoreChoice | null>(null);
@@ -308,6 +311,9 @@ export function App() {
   }, [showingNoFolder, loadFolder, openFirstFile]);
   const loadCheckpointList = useCallback(async (filePath?: string, relevant: () => boolean = () => true) => {
     const request = ++checkpointListRequest.current;
+    const workspace = mini.context?.workspace, preview = previewRequest.current;
+    const current = () => mounted.current && request === checkpointListRequest.current && workspace === mini.context?.workspace && relevant();
+    setCheckpointList("loading");
     diffRequest.current++;
     restoreComparison.current = null;
     setCheckpointRows([]);
@@ -315,9 +321,9 @@ export function App() {
     setInspectId(CURRENT_ID);
     try {
       const result = await api.checkpoints(filePath);
-      if (request === checkpointListRequest.current && relevant()) setCheckpointRows(result.checkpoints);
+      if (current()) { setCheckpointRows(result.checkpoints); setCheckpointList("ready"); }
     } catch (e) {
-      if (request === checkpointListRequest.current && relevant()) setError(explain(e));
+      if (current()) setCheckpointList({ error: explain(e), file: filePath, workspace, request, preview });
     }
   }, []);
   const closeCheckpoints = () => {
@@ -336,6 +342,7 @@ export function App() {
     catch (e) { setError(explain(e)); }
     if (initialFile) { void loadFolder(parent(initialFile)); void openFile(initialFile); }
     else void loadFolder("").then(openFirstFile);
+    if (initial?.checkpoints) void loadCheckpointList(initialFile || undefined);
     void api.recent().then((r) => setRecent((r.items ?? []).map((i: any) => i.id))).catch(() => {});
     void api.bookmarks().then((r) => setBookmarks(r.bookmarks)).catch(() => {});
     const ro = new ResizeObserver(([entry]) => {
@@ -852,7 +859,16 @@ export function App() {
     {nameDialog && <Dialog title={nameDialog.mode === "copy" ? "Save a copy" : nameDialog.mode === "create" ? "New file" : `Rename ${nameDialog.target.split("/").at(-1)}`} sub={nameDialog.mode === "copy" ? "Create a separate file in the same folder. Your current edit stays open." : nameDialog.mode === "create" ? `Created in ${nameDialog.target || "the workspace root"}.` : "Enter a new name; it stays in the same folder."} onClose={closeNameDialog} footer={<><Button disabled={namePending} onClick={closeNameDialog}>Cancel</Button><Button kind="primary" disabled={namePending} onClick={() => void submitName()}>{nameDialog.mode === "copy" ? "Create copy" : nameDialog.mode === "create" ? "Create file" : "Rename"}</Button></>}><input class="name-input" aria-label="Name" value={nameValue} ref={nameRef} readOnly={namePending} onCompositionStart={() => { composingName.current = true; }} onCompositionEnd={(e) => { composingName.current = false; if (!submittingName.current) setNameValue(e.currentTarget.value); }} onInput={(e) => { if (!submittingName.current) { setNameValue(e.currentTarget.value); setNameError(""); } }} onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) void submitName(); } }} />{namePending && <p class="muted" role="status">Waiting for Files to confirm…</p>}{nameError && <div class="error-note" role="alert"><Icon name="warn" size={13} />{nameError}</div>}</Dialog>}
     {checkpointOpen && <Sheet title="Checkpoints / Rewind" sub={selection ? basename(selection) : "Workspace snapshots"} onClose={closeCheckpoints} footer={selection ? <Button kind="primary" icon="plus" disabled={checkpointCreating} onClick={() => void createCheckpoint()}>Create checkpoint</Button> : undefined}>
       {timeline.length > 0 && <div class="rewind-wrap"><RewindScrubber items={timeline} value={inspectId} onChange={(id) => void inspectCheckpoint(id)} onRestore={askRestore} label={selection ? `Checkpoints of ${basename(selection)}` : "Workspace checkpoints"} restoreLabel="Restore" /></div>}
-      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{!checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      <div class="checkpoint-list">{checkpointRows.map((cp) => <article key={cp.id} class={`checkpoint-card${inspectId === cp.id ? " inspected" : ""}`}><button class="checkpoint-main" aria-pressed={inspectId === cp.id} onClick={() => void inspectCheckpoint(cp.id)}><Icon name="history"/><span><strong>{cp.label}</strong><small>{cp.path} · {formatBytes(cp.size)} · {new Date(cp.createdAt).toLocaleString()}</small></span></button><Button size="sm" onClick={() => askRestore(cp.id)}>Restore</Button></article>)}{checkpointList === "ready" && !checkpointRows.length && <div class="empty-list"><span class="empty-icon" aria-hidden="true"><Icon name="history" size={20}/></span><strong>No checkpoints yet</strong><span>Create one before changing a file. Files also checkpoints automatically before writes.</span></div>}</div>
+      {checkpointList === "loading" && <p role="status">Reading checkpoints…</p>}
+      {typeof checkpointList === "object" && <div class="error-note">
+        <p role="alert">{checkpointList.error}</p>
+        <Button size="sm" onClick={() => {
+          const { file, request, workspace, preview } = checkpointList;
+          if (mounted.current && request === checkpointListRequest.current && workspace === mini.context?.workspace &&
+              (!file || preview === previewRequest.current)) void loadCheckpointList(file);
+        }}>Retry checkpoints</Button>
+      </div>}
       {diffText && <section class="diff-panel" aria-label="Checkpoint difference"><strong>Checkpoint comparison</strong><pre>{diffText}</pre></section>}
     </Sheet>}
     {dryRun && <BarDryRunView run={dryRun} />}
