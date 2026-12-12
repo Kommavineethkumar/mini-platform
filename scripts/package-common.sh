@@ -97,7 +97,7 @@ build_ui() {
     corepack enable pnpm
   fi
   log "JavaScript dependencies"
-  (cd "$ROOT" && pnpm install --frozen-lockfile)
+  (cd "$ROOT" && pnpm install --frozen-lockfile --prefer-offline)
   log "SDK, UI kit, shell and apps"
   (cd "$ROOT" && pnpm build)
 }
