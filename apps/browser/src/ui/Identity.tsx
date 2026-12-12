@@ -53,13 +53,21 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
 export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab | undefined; x: number; y: number; onClose: () => void; onAdd: () => void; onClear: (key: string) => void }) {
   const id = tab ? identityOf(tab) : newTabIdentity.value;
   const l = labelOf(id, profiles.value);
-  const chose = async (to: Identity) => {
+  const live = useRef(true);
+  useLayoutEffect(() => () => { live.current = false; }, []);
+  const close = () => {
+    if (!live.current) return false;
+    live.current = false;
     onClose();
+    return true;
+  };
+  const chose = async (to: Identity) => {
+    if (!close()) return;
     const r = await chooseNewTabIdentity(to);
     quietToast(r.others ? `New tabs open in ${r.label}. ${r.others} open ${r.others === 1 ? "tab stays" : "tabs stay"} in ${r.others === 1 ? "its" : "their"} own profile.` : `New tabs open in ${r.label}.`);
   };
   return (
-    <Popup label="Profile" x={x} y={y} width={300} onClose={onClose}>
+    <Popup label="Profile" x={x} y={y} width={300} onClose={close}>
       <div class="sec-title">{tab ? "This tab" : "New tab"}: {l.label}</div>
       <div class="id-detail muted">{l.detail}</div>
       <MenuSep />
@@ -67,9 +75,9 @@ export function IdentityPanel({ tab, x, y, onClose, onAdd, onClear }: { tab: Tab
       <ProfilePicker onChose={(c) => void chose(c)} />
       {!projectsSupported.value && <div class="id-detail muted">This computer cannot keep project profiles apart, so they are not offered.</div>}
       <MenuSep />
-      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { onClose(); void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
-      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { onClose(); onAdd(); }}>Add a profile for a project…</MenuItem>}
-      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { onClose(); onClear(id.key); }}>Clear this project profile…</MenuItem>}
+      {tab && id.kind !== "agent" && id.kind !== "private" && <MenuItem icon="plus" onClick={() => { if (close()) void openIn("mini://newtab", id, { after: tab.id }); }}>New tab in {l.label}</MenuItem>}
+      {projectsSupported.value && <MenuItem icon="folder" onClick={() => { if (close()) onAdd(); }}>Add a profile for a project…</MenuItem>}
+      {id.kind === "project" && !l.missing && <MenuItem icon="trash" danger onClick={() => { if (close()) onClear(id.key); }}>Clear this project profile…</MenuItem>}
     </Popup>
   );
 }
