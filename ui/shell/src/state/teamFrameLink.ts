@@ -29,7 +29,9 @@ export interface TeamFrameLocation {
 function readPayload(payload: string): TeamFrameLocation | null {
   const m = PAYLOAD.exec(payload);
   if (!m) return null;
-  return { portalFingerprint: m[1]!, orgId: m[2]!, workspaceId: m[3]!, projectId: m[4]!, frameId: m[5]! };
+  const [, portalFingerprint, orgId, workspaceId, projectId, frameId] = m;
+  if (!portalFingerprint || !orgId || !workspaceId || !projectId || !frameId) return null;
+  return { portalFingerprint, orgId, workspaceId, projectId, frameId };
 }
 
 export function encodeTeamFrameLink(target: TeamFrameLocation): string | null {

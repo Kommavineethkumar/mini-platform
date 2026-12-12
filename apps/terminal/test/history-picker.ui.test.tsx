@@ -69,7 +69,7 @@ it("waits for composition to finish before inserting a history match", async () 
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
   const draft = root.querySelector<HTMLElement>('[role="option"]');
-  if (!draft || draft.textContent !== "fixture 仮") throw new Error("Missing candidate for unfinished text");
+  if (draft?.textContent !== "fixture 仮") throw new Error("Missing candidate for unfinished text");
   await act(() => { draft.click(); enter(); });
   expect(pick).not.toHaveBeenCalled();
   await act(() => {

@@ -35,16 +35,16 @@ describe("version 1 Canvas team frame locator", () => {
     ["the legacy main view", wire.replace("team-frame", "main")],
     ["another view", wire.replace("team-frame", "another-view")],
     ["an unknown version", wire.replace("share=v1.", "share=v2.")],
-    ["a reordered query", wire.replace("view=team-frame&share=", "share=") + "&view=team-frame"],
-    ["an extra action", shortWire + "&action=open"],
-    ["an extra legacy go", shortWire + "&go=frame:1"],
-    ["an extra board", shortWire + "&board=copy-1"],
-    ["a duplicate field", shortWire + "&share=v1.a"],
-    ["a fragment", shortWire + "#frame"],
+    ["a reordered query", `${wire.replace("view=team-frame&share=", "share=")}&view=team-frame`],
+    ["an extra action", `${shortWire}&action=open`],
+    ["an extra legacy go", `${shortWire}&go=frame:1`],
+    ["an extra board", `${shortWire}&board=copy-1`],
+    ["a duplicate field", `${shortWire}&share=v1.a`],
+    ["a fragment", `${shortWire}#frame`],
     ["percent encoding", wire.replace(":123", "%3A123")],
-    ["a leading space", " " + wire],
-    ["a final newline", shortWire + "\n"],
-    ["a final NUL", shortWire + "\u0000"],
+    ["a leading space", ` ${wire}`],
+    ["a final newline", `${shortWire}\n`],
+    ["a final NUL", `${shortWire}\u0000`],
     ["a link without the envelope", `mini://open?app=${TEAM_FRAME_APP}&view=${TEAM_FRAME_VIEW}&go=frame:1`],
     ["two frames", wire.replace(example.frameId, "a:1,b:1")],
     ["unbounded input", "a".repeat(TEAM_FRAME_LINK_MAX_LENGTH + 1)],
@@ -84,6 +84,7 @@ describe("version 1 Canvas team frame locator", () => {
 
   it("leaves the exact legacy link with a local copy and context untouched", () => {
     const former = encodeLink(["frame:3" as ShapeId], "copy-1", { workspace: "acct_123/ws_456", project: "prj_789" });
+    if (!former) throw new Error("Legacy Canvas link could not be encoded");
     expect(former).toBe("mini://open?app=dev.mini.canvas&view=main&go=frame:3&board=copy-1&ws=acct_123/ws_456&prj=prj_789");
     expect(decodeTeamFrameLink(former)).toBeNull();
     expect(parseOpenLink(former, installed(true), "outside")).toMatchObject({ ok: true, viewId: "main", params: { go: "frame:3", board: "copy-1", ws: "acct_123/ws_456", prj: "prj_789" } });

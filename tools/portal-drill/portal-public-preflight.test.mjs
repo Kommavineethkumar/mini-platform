@@ -17,7 +17,7 @@ const good = {
 
 test("uses only three known read-only paths on the exact HTTPS origin and port", async () => {
   const requested = [];
-  const results = await checkPublicRoutes(origin + "/", (url, init) => {
+  const results = await checkPublicRoutes(`${origin}/`, (url, init) => {
     requested.push({ url: url.href, init });
     return good[url.pathname]();
   });
@@ -33,8 +33,8 @@ test("uses only three known read-only paths on the exact HTTPS origin and port",
 test("refuses plain HTTP, credentials, arbitrary paths and normalized path tricks before any requests", async () => {
   const rejectNetwork = () => assert.fail("must not call fetch");
   for (const input of ["http://portal.test", "https://user:pass@portal.test", "https://@portal.test",
-    origin + "/invite/a", origin + "/team/..", origin + "?", origin + "#", origin + "\\",
-    " " + origin, "portal.test", "https://portal.test:99999"]) {
+    `${origin}/invite/a`, `${origin}/team/..`, `${origin}?`, `${origin}#`, `${origin}\\`,
+    ` ${origin}`, "portal.test", "https://portal.test:99999"]) {
     await assert.rejects(checkPublicRoutes(input, rejectNetwork), /credential-free HTTPS origin/);
   }
 });
