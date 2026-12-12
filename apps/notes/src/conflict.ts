@@ -4,6 +4,7 @@
 // The version signal is the room entry's `seq` (the portal numbers every write). `base` is what this person last saw in
 // sync: its `seq` and text, plus `saved`, the text this device last sent (its own echo must never count as a teammate's).
 // An entry from before versions (no `seq`) is compared by text alone, which errs on the side of showing a conflict.
+import { NOTE_ENTRY_BYTES } from "./collab";
 import { MAX_TEXT } from "./core";
 
 export interface Base { seq?: number; text: string; saved?: string }
@@ -49,7 +50,11 @@ export function resolve(choice: Choice, mine: string, theirs: string): Resolutio
   if (choice === "mine") return { ok: true, text: mine };
   if (choice === "theirs") return { ok: true, text: theirs };
   const text = mine === theirs ? mine : `${mine}${DIVIDER}${theirs}`;
-  if (text.length > MAX_TEXT) return { ok: false, reason: "Both versions together are too long for one note. Keep one of them." };
+  // The shared room limits the serialized note, not its character count. If the text alone
+  // fills that budget, there is no room left for the note's metadata.
+  if (text.length > MAX_TEXT || new TextEncoder().encode(JSON.stringify(text)).length >= NOTE_ENTRY_BYTES) {
+    return { ok: false, reason: "Both versions together are too long for one note. Keep one of them." };
+  }
   return { ok: true, text };
 }
 
