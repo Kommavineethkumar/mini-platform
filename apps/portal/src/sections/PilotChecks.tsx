@@ -10,7 +10,7 @@ const WORKFLOWS = new Map([
 ]);
 const isVersion = (value: string) => /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(value);
 type Draft = {
-  rollout: StagedRollout; revision: number; capability: string;
+  review: symbol; rollout: StagedRollout; revision: number; capability: string;
   status: "" | "supported" | "unsupported"; result: "" | "passed" | "failed"; version: string; note: string;
 };
 
@@ -54,7 +54,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const resetProbe = () => { probeId.current++; probing.current = false; setProbe(undefined); };
   useEffect(() => mini.on?.("context", resetProbe), []);
   const checkPortal = async () => {
-    if (!canReview() || !draft || !draftCurrent || sending.current || probing.current) return;
+    if (!canReview() || !draft || currentDraft.current?.review !== draft.review || !draftCurrent || sending.current || probing.current) return;
     const id = ++probeId.current;
     probing.current = true;
     setProbe("checking");
@@ -74,7 +74,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const submit = async () => {
     const exact = currentDraft.current;
     if (composing.current || !canReview() || sending.current || !draft || !exact || needsRefresh || !draftCurrent
-      || exact.rollout !== draft.rollout || exact.revision !== draft.revision
+      || exact.review !== draft.review || exact.rollout !== draft.rollout || exact.revision !== draft.revision
       || !exact.result || !exact.status || !isVersion(exact.version.trim())) return;
     sending.current = true;
     setBusy(true); setNotice("");
@@ -120,7 +120,7 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
             <p>{label} · {p.check?.portalObservation?.status ?? "Not checked"}</p>
             {p.canReport === true && <Button size="sm" disabled={!fresh || busy} onClick={() => {
               if (!canReview() || sending.current || !r.portalRequirement) return;
-              resetProbe(); compose(false); lockDraft(false); setNotice(""); setDraft({ rollout: r, revision: p.check?.revision ?? 0,
+              resetProbe(); compose(false); lockDraft(false); setNotice(""); setDraft({ review: Symbol(), rollout: r, revision: p.check?.revision ?? 0,
                 capability: r.portalRequirement, result: "", status: "", version: "", note: "" });
             }}>Start pilot check</Button>}
           </li>)}

@@ -422,6 +422,28 @@ it("reports the pilot observation and note just entered before the form repaints
   await vi.waitFor(() => expect(root.textContent).toContain("Pilot check saved."));
 });
 
+it.each([false, true])("does not probe from a replaced pilot draft, even for the same rollout (%s)", async same => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  fx.request.mockImplementation(async (_account, _method, route) => route === "/me"
+    ? { user: { id: "tester" }, orgs: [{ id: "org-1", workspaces: [{ id: "fixture-ws" }] }], workshopPublication: 1 }
+    : { rollouts: ["canvasWorkshopPublicationV1", "browserPacketRevisionsV1"].map((capability, i) => ({
+      id: "rollout-" + i, orgId: "org-1", subject: { id: "fixture.app-" + i }, toVersion: "2.0.0",
+      portalRequirement: capability, pilots: [{ workspaceId: "fixture-ws", canReport: true, check: { revision: 3 } }],
+    })) });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  const starters = () => [...root.querySelectorAll("button")].filter(b => b.textContent === "Start pilot check");
+  await vi.waitFor(() => expect(starters()).toHaveLength(2));
+  await act(() => starters()[0]?.click());
+  const obsolete = button("Check connected Portal");
+  await act(() => { starters()[same ? 0 : 1]?.click(); obsolete.click(); });
+  const calls = () => fx.request.mock.calls.filter(([, , route]) => route === "/me").length;
+  expect(calls()).toBe(0);
+  await act(async () => button("Check connected Portal").click());
+  expect(calls()).toBe(1);
+  await vi.waitFor(() => expect(root.querySelector('[role="status"]')?.textContent).toContain(same ? "advertises this workflow" : "did not advertise"));
+});
+
 it("checks capability read-only and distinguishes no advertisement from an unverifiable workspace", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   let scope = "fixture-ws", offline = false, late: Promise<unknown> | undefined;
