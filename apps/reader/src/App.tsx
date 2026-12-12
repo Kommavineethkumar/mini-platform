@@ -142,6 +142,8 @@ export function App() {
   const hideTimer = useRef<ReturnType<typeof setTimeout>>();
   const blockTarget = useRef<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout>>();
+  const initialPrefEdits = useRef<Partial<Prefs> | null>({});
+  const pendingPrefEdits = useRef<Partial<Prefs>>({});
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
@@ -236,11 +238,19 @@ export function App() {
   /** Changes compose against the latest value (not the last render), so a held key or a fast double press never drops a step. */
   const change = useCallback((patch: Partial<Prefs> | ((p: Prefs) => Partial<Prefs>)) => {
     const base = prefsRef.current;
-    const next = cleanPrefs(typeof patch === "function" ? patch(base) : patch, base);
+    const edits = typeof patch === "function" ? patch(base) : patch;
+    const next = cleanPrefs(edits, base);
+    const delta = Object.fromEntries((Object.keys(edits) as Array<keyof Prefs>).map(key => [key, next[key]]));
     prefsRef.current = next;
     setPrefs(next);
+    if (initialPrefEdits.current) Object.assign(initialPrefEdits.current, delta);
+    Object.assign(pendingPrefEdits.current, delta);
     clearTimeout(saveTimer.current);
-    saveTimer.current = setTimeout(() => { void api.savePrefs(next).catch(() => {}); }, 400);
+    saveTimer.current = setTimeout(() => {
+      const toSave = pendingPrefEdits.current;
+      pendingPrefEdits.current = {};
+      void api.savePrefs(toSave).catch(() => {});
+    }, 400);
   }, []);
 
   // ---- chrome that gets out of the way while reading --------------------------------------------------------
@@ -275,7 +285,15 @@ export function App() {
   // the shell sends it, only with the lab on; the answer is read from the PDF open here and nothing changes.
   useEffect(() => mini.handle(SEAM_CITE, (input: unknown) => readerCite(input, docRefs.current, activeContext(), sameWorkspace, session.state)), []);
   useEffect(() => {
-    void api.prefs().then((r) => setPrefs(cleanPrefs(r.prefs))).catch(() => {});
+    let live = true;
+    void api.prefs().then(({ prefs: stored }) => {
+      if (!live) return;
+      // Restore untouched settings without replacing preferences the person just changed.
+      const next = cleanPrefs(initialPrefEdits.current, cleanPrefs(stored));
+      initialPrefEdits.current = null;
+      prefsRef.current = next;
+      setPrefs(next);
+    }).catch(() => { if (live) initialPrefEdits.current = null; });
     const loadRecent = (context: ReturnType<typeof activeContext>) => {
       const request = { context };
       recentRequest.current = request;
@@ -320,7 +338,7 @@ export function App() {
     if (initial) openParams({ intent: initial.intent, data: initial.data, from: initial.from });
     const offIntent = mini.on("intent", (d) => openParams({ intent: d.intent, data: d.data, from: d.from }));
     const offCmd = mini.on("command", ({ name, args }) => { if (name === "view.params") openParams(args); });
-    return () => { pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
+    return () => { live = false; pendingReview.current = null; recentRequest.current = null; offTheme(); offContext(); ro.disconnect(); offIntent(); offCmd(); };
   }, []);
 
   // ---- the agent's actions ---------------------------------------------------------------------------------

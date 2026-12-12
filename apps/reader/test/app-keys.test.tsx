@@ -16,7 +16,8 @@ import { buildModel } from "../src/reading/model";
 const h = vi.hoisted(() => ({
   sessions: [] as ReaderSession[],
   lifecycle: undefined as ((info: LifecycleInfo) => void) | undefined,
-  saved: [] as Prefs[],
+  saved: [] as Partial<Prefs>[],
+  finishPrefs: undefined as ((result: { prefs: Prefs }) => void) | undefined,
   /** Every `scrollToPage` the page view was sent, in order. */
   jumps: [] as number[],
   /** The point on the page each of those jumps carried. */
@@ -65,9 +66,9 @@ vi.mock("../src/api", async (importOriginal) => {
     ...m,
     api: {
       ...m.api,
-      prefs: () => new Promise(() => {}), // never answers: DEFAULT_PREFS stay, nothing re-renders under the test
+      prefs: () => new Promise(resolve => { h.finishPrefs = resolve; }),
       library: () => new Promise(() => {}),
-      savePrefs: async (p: Prefs) => { h.saved.push(p); return { prefs: p }; },
+      savePrefs: async (p: Partial<Prefs>) => { h.saved.push(p); return { prefs: p }; },
       saveProgress: async () => ({}),
     },
   };
@@ -140,6 +141,21 @@ it("flushes reading progress when the Shell parks the view or the document hides
   }
 });
 
+it.each([false, true])("keeps an early Reader shortcut and unrelated saved preferences (after save=%s)", async afterSave => {
+  await pressAll("r");
+  expect(view()).toBe("reflow");
+  if (afterSave) await settle();
+  const finish = h.finishPrefs;
+  if (!finish) throw new Error("missing pending Reader preferences");
+  await act(async () => {
+    finish({ prefs: { ...DEFAULT_PREFS, view: "page", mode: "sepia", zoom: 2 } });
+  });
+  expect(view()).toBe("reflow");
+  expect(host.querySelector(".reader")?.getAttribute("data-reading")).toBe("sepia");
+  if (!afterSave) await settle();
+  expect(h.saved.at(-1)).toEqual({ view: "reflow" });
+});
+
 describe("App keys act on the state the previous key left", () => {
   it("r pressed twice with no render in between ends in the starting view", async () => {
     expect(view()).toBe("page");
@@ -171,7 +187,7 @@ describe("App keys act on the state the previous key left", () => {
     await pressAll("r", "+");
     await settle();
     expect(view()).toBe("reflow");
-    expect(h.saved.at(-1)).toMatchObject({ view: "reflow", zoom: DEFAULT_PREFS.zoom, fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
+    expect(h.saved.at(-1)).toEqual({ view: "reflow", fontPx: DEFAULT_PREFS.fontPx + FONT_STEP });
   });
 
   it("Escape right after s closes the sidebar s opened", async () => {
@@ -227,7 +243,7 @@ describe("the hand tool shortcut", () => {
   it("plain h does not touch the tool", async () => {
     await pressAll("h");
     await settle();
-    expect(h.saved.at(-1)).toMatchObject({ hdr: true, tool: "select" });
+    expect(h.saved.at(-1)).toEqual({ hdr: true });
   });
 });
 
