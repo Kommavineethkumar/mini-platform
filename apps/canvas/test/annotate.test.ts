@@ -6,6 +6,7 @@ import {
   readQueue, removeIds, shapeLabel, storedQueue, target, targetPhrase, toggle, type Annotation, type Target,
 } from "../src/annotate";
 import type { ShapeId } from "../src/model";
+import { MAX_ATTACHMENT_TEXT, MAX_PREFILL, parseLaunch } from "../../agent/src/core/launch";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -110,6 +111,22 @@ describe("hand-offs to the Agent", () => {
     expect(l.params.attachments[0]?.text).toContain('1. Text "Event heading"');
     expect(l.params.attachments[0]?.text).toContain('2. Rectangle "Rectangle"');
     expect(launchQueued(q.slice(0, 1)).params.attachments[0]?.title).toBe("Canvas · 1 shape");
+  });
+
+  it("keeps every full queued comment after crossing the Agent's prompt limit", () => {
+    let queue: Annotation[] = [];
+    const comments = Array.from({ length: MAX_QUEUE }, (_, i) => {
+      const end = ` comment ${i + 1} ends here`;
+      return `${"x".repeat(MAX_ANNOTATION - end.length)}${end}`;
+    });
+    comments.forEach((comment, i) => { queue = add(queue, heading, comment, `q${i + 1}`, i + 1); });
+    const launch = parseLaunch(launchQueued(queue).params);
+    expect(launch.send).toBe(true);
+    expect(launch.prefill.length).toBeLessThanOrEqual(MAX_PREFILL);
+    const rest = must(launch.attachments.find(a => a.label === "Canvas · remaining comments" && a.kind === "text"));
+    expect("text" in rest && rest.text.length).toBeLessThanOrEqual(MAX_ATTACHMENT_TEXT);
+    const delivered = [launch.prefill, "text" in rest ? rest.text : ""].join("\n");
+    comments.forEach((comment, i) => expect(delivered).toContain(`${i + 1}. About the "Event heading" text: ${comment}`));
   });
 });
 

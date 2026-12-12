@@ -93,8 +93,8 @@ const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
  */
 export interface AgentLaunch {
   app: "dev.mini.agent"; view: "panel"; slot: "sidebar-panel";
-  /** The shapes' details first, then the picture when there is one. */
-  params: { source: "canvas"; attachments: [TextAttachment] | [TextAttachment, ImageAttachment]; prompt?: string; send?: true };
+  /** The shapes' details first, then the picture and overflow comments when present. */
+  params: { source: "canvas"; attachments: [TextAttachment, ...(TextAttachment | ImageAttachment)[]]; prompt?: string; send?: true };
 }
 
 const attachment = (title: string, text: string): TextAttachment => ({ kind: "text", title: clip(title, MAX_TITLE), text: text.slice(0, MAX_ATTACHMENT) });
@@ -138,15 +138,34 @@ export function launchChat(t: Target, comment: string, picture?: Picture | null)
  */
 export function launchQueued(items: readonly Pick<Annotation, "text" | "label" | "kind" | "rect" | "shape" | "shapeText" | "frame">[], picture?: Picture | null): AgentLaunch {
   const ts = items.map((a) => ({ t: { shape: a.shape, label: a.label, kind: a.kind, rect: a.rect, ...(a.shapeText ? { text: a.shapeText } : {}), ...(a.frame ? { frame: a.frame } : {}) }, text: a.text.trim() }));
-  const prompt = ["Comments on my canvas:", ...ts.map(({ t, text }, i) => `${i + 1}. ${sentence(`about ${targetPhrase(t)}`)}: ${text}`)].join("\n").slice(0, MAX_PROMPT);
+  const lines = ts.map(({ t, text }, i) => `${i + 1}. ${sentence(`about ${targetPhrase(t)}`)}: ${text}`);
+  const header = "Comments on my canvas:";
+  let prompt = [header, ...lines].join("\n");
+  let remaining: TextAttachment | undefined;
+  if (prompt.length > MAX_PROMPT) {
+    const more = "\nRead the rest of the numbered comments in the Canvas · remaining comments attachment.";
+    let fit = 0;
+    prompt = header;
+    while (fit < lines.length && prompt.length + 1 + lines[fit]!.length + more.length <= MAX_PROMPT) {
+      prompt += `\n${lines[fit++]}`;
+    }
+    prompt += more;
+    // A bounded Canvas queue fits the remainder in one attachment once the prompt has taken the first whole comments.
+    remaining = attachment("Canvas · remaining comments", lines.slice(fit).join("\n"));
+  }
   const details = ts.map(({ t }, i) => `${i + 1}. ${shapeDetails(t).replace(/\n/g, "\n   ")}`).join("\n");
   const n = ts.length;
   const image = pictureAttachment(`Canvas picture · ${n} ${n === 1 ? "shape" : "shapes"}`, picture);
+  const attachments: AgentLaunch["params"]["attachments"] = withPicture(
+    attachment(`Canvas · ${n} ${n === 1 ? "shape" : "shapes"}`, `The shapes these comments are about, in order:\n\n${details}`),
+    image, n === 1 ? PICTURE_ONE : PICTURE_MANY,
+  );
+  if (remaining) attachments.push(remaining);
   return {
     ...AGENT,
     params: {
       prompt, send: true, source: "canvas",
-      attachments: withPicture(attachment(`Canvas · ${n} ${n === 1 ? "shape" : "shapes"}`, `The shapes these comments are about, in order:\n\n${details}`), image, n === 1 ? PICTURE_ONE : PICTURE_MANY),
+      attachments,
     },
   };
 }
