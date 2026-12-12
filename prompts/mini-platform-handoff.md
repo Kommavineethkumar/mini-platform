@@ -17262,3 +17262,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Bind the open menu to its original workspace. Switching by keyboard or click closes the menu; only deliberately reopening targets the new workspace.
 
 **Verification:** 7470e0f67; reproduced the retargeted menu, 34 mock tests and scoped strict Portal TypeScript passed. No live agent operations.
+
+## Prompt 2010: Reader Reflow Find distinguishes shown results from total matches
+
+**Status:** Verified on main (f224b265a). Not deployed.
+
+**Prompt:** When Results caps navigation at 200, label the navigable count as shown while keeping the full hit count in the sidebar.
+
+**Verification:** f224b265a; reproduced the misleading denominator, 68 focused tests and Reader TypeScript passed again on the updated shared Kit. No real document or native run.
