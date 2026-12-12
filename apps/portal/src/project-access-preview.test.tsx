@@ -4,6 +4,7 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { ProjectAccess } from "./sections/ProjectAccess";
 import type { AccessChange, AccessPreview, ProjectAccess as Access } from "./types";
+import { PortalError } from "./host";
 
 const fx = vi.hoisted(() => ({
   list: vi.fn<() => Promise<Access>>(),
@@ -17,7 +18,7 @@ vi.mock("./portal", async original => ({
 vi.mock("./kitx", async original => ({ ...(await original<object>()), confirmDialog: fx.confirm }));
 
 it("does not apply a Project Access preview after its parent dialog is canceled", async () => {
-  fx.apply.mockReset().mockRejectedValue(new Error("Synthetic apply refused"));
+  fx.apply.mockReset().mockRejectedValue(new PortalError("unavailable", "Synthetic apply connection failed", 503));
   fx.confirm.mockReset();
   const person = { id: "fixture-person", name: "Reviewer", email: "reviewer@example.test" };
   const change: AccessChange = { kind: "removeProjectMember", userId: person.id };
@@ -63,6 +64,14 @@ it("does not apply a Project Access preview after its parent dialog is canceled"
     await prepare();
     await act(() => { button("Apply change…").click(); });
     expect(fx.apply).toHaveBeenCalledExactlyOnceWith("fixture-project", change, "fixture-review");
+    expect(root.textContent).not.toContain("changed and verified");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Portal did not confirm the access change"));
+    expect(button("Apply change…").disabled).toBe(true);
+    await act(() => { button("Apply change…").click(); });
+    expect(fx.apply).toHaveBeenCalledTimes(1);
+    await act(() => { button("Preview change").click(); });
+    await vi.waitFor(() => expect(button("Apply change…").disabled).toBe(false));
+    expect(fx.apply).toHaveBeenCalledTimes(1);
   } finally {
     finish(false);
     await act(() => render(null, root));

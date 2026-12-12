@@ -145,7 +145,14 @@ function ChangeDialog({ projectId, access, person, onClose, onApplied }: { proje
         } catch (e) {
           if (!valid()) return false;
           if (isStalePreview(e)) return true;
-          toast(toPortalError(e).message, "error");
+          const error = toPortalError(e);
+          if (error.status === 0 || error.status === 408 || error.status >= 500) {
+            currentPreview.current = undefined;
+            setPreview(null);
+            setError("Portal did not confirm the access change. Preview current access before deciding again.");
+            return false;
+          }
+          toast(error.message, "error");
           return false;
         }
       });
