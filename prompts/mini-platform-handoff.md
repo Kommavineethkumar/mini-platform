@@ -17307,6 +17307,8 @@ Save a revised assigned plan only from the exact text and preview the person las
 
 **Status:** Proposed. Not implemented.
 
+**Prerequisite:** Portal currently records a wall-clock timestamp on milestone saves but does not compare the reviewed version before updating. Add a server-enforced comparison and a typed stale-version response before enabling the review flow for shared milestones. Keep the review flow off on older Portals that cannot enforce it. Use the existing keyboard-friendly task conflict dialog as the UI precedent; choosing only the latest values should be a no-op.
+
 **Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
 
 **Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
