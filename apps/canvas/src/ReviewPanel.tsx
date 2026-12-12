@@ -186,6 +186,12 @@ function TextEdit(p: { value: string; disabled: boolean; onCommit(text: string):
         onInput={(e) => setText((e.currentTarget as HTMLTextAreaElement).value)}
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || p.disabled || composing.current || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          e.currentTarget.value = p.value;
+          setText(p.value);
+        }}
         onBlur={(e) => {
           if (p.disabled || composing.current) return;
           const now = (e.currentTarget as HTMLTextAreaElement).value;
