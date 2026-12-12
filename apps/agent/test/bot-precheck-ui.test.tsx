@@ -164,7 +164,7 @@ describe("check first, in Bot Studio", () => {
     const { data, id, procs } = await setup();
     await click("Add a check");
     await type("test -f old.fixture");
-    const input = row()?.querySelector<HTMLInputElement>('[aria-label="Check command: Hourly"]')!;
+    const input = must(row()?.querySelector<HTMLInputElement>('[aria-label="Check command: Hourly"]'));
     await act(() => {
       input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
       input.value = "test -f partial.fixture";
