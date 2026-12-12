@@ -11,8 +11,7 @@ import { AgentSession } from "../src/core/loop";
 import { Controller } from "../src/ui/controller";
 import { LEASE_MS, UNSENT_KEY, UnsentStore, type UnsentContent } from "../src/ui/unsent";
 
-function stub(opts: { models?: boolean } = {}) {
-  const kv = new Map<string, unknown>();
+function stub(opts: { models?: boolean } = {}, kv = new Map<string, unknown>()) {
   const listeners = new Map<string, Set<(v: any) => void>>();
   const requests: CompleteRequest[] = [];
   const mini = {
@@ -55,8 +54,8 @@ function stub(opts: { models?: boolean } = {}) {
 }
 
 /** A view that has not loaded its chats yet. */
-function fresh(opts?: { models?: boolean }) {
-  const s = stub(opts);
+function fresh(opts?: { models?: boolean }, data?: Map<string, unknown>) {
+  const s = stub(opts,data);
   const c = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "main", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
   return { c, ...s };
 }
@@ -2863,6 +2862,201 @@ describe("Sending before the model list arrives", () => {
       await c.loadModels();
       expect(c.state.model).toBe("fixture-b::second");
     } finally { await c.dispose(); }
+  });
+
+  it.each(["available","removed"])("keeps the chosen model of a queued draft when the composer later changes providers (%s)", async (route) => {
+    const { c, mini, requests, data } = fresh();
+    const stream = mini.capStream;
+    mini.model.models = async () => [
+      { id:"first",provider:"fixture-a",default:true,contextWindow:32000 },
+      { id:"second",provider:"fixture-b",default:false,contextWindow:128000 },
+    ];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release=resolve; });
+    mini.capStream = async function* (cap,op,req) {
+      const original = stream(cap,op,req);
+      for await (const ev of original) {
+        if (requests.length === 1) await held;
+        yield ev;
+      }
+    };
+    try {
+      await c.load({ openLast:false });
+      c.setModel("fixture-a::first");
+      await c.send("First running message");
+      await dispatched(requests,1);
+      const chat = c.state.conv?.id;
+      c.saveDraft(chat,"Queued with provider A");
+      const attachment = { kind:"file" as const,label:"Fixture note",text:"Private queued attachment" };
+      c.set({ attachments:[attachment] });
+      expect(await c.send("Queued with provider A",{ fromDraft:true,how:"queue" })).toBe(true);
+      expect(c.session.snapshot.queue[0]?.reviewedModelRoute).toBe("fixture-a::first");
+      expect(data.get(UNSENT_KEY)).toEqual(expect.arrayContaining([
+        expect.objectContaining({ text:"Queued with provider A", reviewedModelRoute:"fixture-a::first" }),
+      ]));
+      c.setModel("fixture-b::second");
+      if (route === "removed") {
+        mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true,contextWindow:128000 }];
+        await c.loadModels();
+      }
+      release();
+      await c.session.idle();
+      if (route === "available") {
+        expect(requests).toHaveLength(2);
+        expect(lastUser(requests[1]!)).toContain("Queued with provider A");
+        expect(requests[1]?.provider).toBe("fixture-a");
+        // The actual completion request uses the pinned model's output cap, not the open picker's window.
+        expect(requests[0]?.maxTokens).toBe(4096);
+        expect(requests[1]?.maxTokens).toBe(4096);
+        await c.send("A new message uses the current model");
+        await c.session.idle();
+        expect(requests[2]).toMatchObject({ provider:"fixture-b", maxTokens:8192 });
+      } else {
+        expect(requests).toHaveLength(1);
+        const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
+        await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment], reviewedModelRoute:"fixture-a::first" }));
+        // A new Controller reads the durable value, not shared view state or the first controller's queued object.
+        const reopened = fresh();
+        try {
+          for (const [key,value] of data) reopened.data.set(key,structuredClone(value));
+          reopened.mini.model.models = mini.model.models;
+          await reopened.c.load({ openLast:false });
+          const saved = reopened.c.state.recovered.find(r => r.id === kept()!.id);
+          expect(saved).toMatchObject({ kind:"failed", reviewedModelRoute:"fixture-a::first", attachments:[attachment] });
+          expect(reopened.requests).toEqual([]);
+          await reopened.c.restoreRecovered(saved!.id);
+          expect(reopened.c.state.prefill?.text).toBe("Queued with provider A");
+          expect(reopened.c.state.attachments).toEqual([attachment]);
+          expect(reopened.requests).toEqual([]);
+          expect(await reopened.c.send("Queued with provider A",{ fromDraft:true })).toBe(false);
+          await reopened.c.session.idle();
+          expect(reopened.requests).toEqual([]);
+          reopened.c.chooseRecoveredDraftModel("fixture-b::second", reopened.c.state.recoveredDraftModel);
+          expect(await reopened.c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
+          await reopened.c.session.idle();
+          expect(reopened.requests).toEqual([expect.objectContaining({ provider:"fixture-b", maxTokens:8192 })]);
+        } finally { await reopened.c.dispose(); }
+        await c.restoreRecovered(kept()!.id);
+        expect(c.state.prefill?.text).toBe("Queued with provider A");
+        expect(c.state.attachments).toEqual([attachment]);
+        expect(requests).toHaveLength(1);
+        c.chooseRecoveredDraftModel("fixture-b::second", c.state.recoveredDraftModel);
+        expect(await c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
+        await c.session.idle();
+        expect(requests).toHaveLength(2);
+        expect(requests[1]?.provider).toBe("fixture-b");
+      }
+    } finally { release(); await c.session.idle(); await c.dispose(); }
+  });
+
+  it("keeps a restored text-only draft private to the claiming view and guarded after it closes", async () => {
+    const owner = fresh();
+    const peer = fresh(undefined,owner.data);
+    const successor = fresh(undefined,owner.data);
+    try {
+      for (const v of [owner,peer,successor]) v.mini.model.models = async () => [{ id:"new",provider:"fixture-b",default:true }];
+      await owner.c.load({ openLast:false });
+      await owner.c.send("Start a conversation");
+      await owner.c.session.idle();
+      const chat = owner.c.state.conv!.id;
+      const recovered = { id:"protected-queued", kind:"failed", fromConv:chat, at:Date.now(), text:"Private restored words",
+        attachments:[], reviewedModelRoute:"fixture-a::old" };
+      owner.data.set(UNSENT_KEY,[recovered]);
+      await owner.c.refreshUnsent();
+      await owner.c.restoreRecovered(recovered.id);
+      await owner.c.flushDrafts();
+      expect(await owner.c.draftOf(chat)).toBe(recovered.text);
+      expect(await owner.c.send(recovered.text,{ fromDraft:true })).toBe(false);
+      await peer.c.load({ openLast:false });
+      await peer.c.open(chat);
+      expect(await peer.c.draftOf(chat)).toBe("");
+      expect(peer.c.state.recoveredDraftModel).toBeUndefined();
+      await owner.c.dispose();
+      await successor.c.load({ openLast:false });
+      await successor.c.open(chat);
+      expect(await successor.c.draftOf(chat)).toBe(recovered.text);
+      expect(successor.c.state.recoveredDraftModel?.original).toBe(recovered.reviewedModelRoute);
+      expect(await successor.c.send(recovered.text,{ fromDraft:true })).toBe(false);
+      successor.c.chooseRecoveredDraftModel("fixture-b::new",successor.c.state.recoveredDraftModel);
+      expect(await successor.c.send(recovered.text,{ fromDraft:true })).toBe(true);
+      await successor.c.session.idle();
+      expect(successor.requests.map(r => r.provider)).toEqual(["fixture-b"]);
+      expect(successor.c.state.recoveredDraftModel).toBeUndefined();
+      expect(peer.requests).toEqual([]);
+    } finally {
+      for (const v of [owner,peer,successor]) { await v.c.session.idle(); await v.c.dispose(); }
+    }
+  });
+
+  it.each(["available","removed"])("pins an ordinary explicit Send through the durable reservation (%s)", async (route) => {
+    const { c, mini, requests } = fresh();
+    mini.model.models = async () => [
+      { id:"same",provider:"first",default:true,contextWindow:32000 },
+      { id:"same",provider:"second",default:false,contextWindow:128000 },
+    ];
+    let resume!: () => void, arrived!: () => void;
+    const gate = new Promise<void>(resolve => { resume=resolve; });
+    const waiting = new Promise<void>(resolve => { arrived=resolve; });
+    const cap = mini.cap;
+    let held = false;
+    mini.cap = async (service,op,arg) => {
+      if (!held && service === "storage.kv" && op === "compareExchange" && arg.key === UNSENT_KEY &&
+          Array.isArray(arg.replacement.value) && arg.replacement.value.some((r: { text?: string; kind?: string }) => r.kind === "sending" && r.text === "Private direct draft")) {
+        held = true;
+        arrived();
+        await gate;
+      }
+      return cap(service,op,arg);
+    };
+    let pending: Promise<boolean | void> | undefined;
+    try {
+      await c.load({ openLast:false });
+      c.setModel("first::same");
+      c.saveDraft(undefined,"Private direct draft");
+      pending = c.send("Private direct draft",{ fromDraft:true });
+      await waiting;
+      c.setModel("second::same");
+      if (route === "removed") {
+        mini.model.models = async () => [{ id:"same",provider:"second",default:true,contextWindow:128000 }];
+        await c.loadModels();
+      }
+      resume();
+      await pending;
+      await c.session.idle();
+      if (route === "available") {
+        expect(requests).toEqual([expect.objectContaining({ provider:"first", model:"same", maxTokens:4096 })]);
+      } else {
+        expect(requests).toEqual([]);
+        await vi.waitFor(() => expect(c.state.recovered).toEqual(expect.arrayContaining([
+          expect.objectContaining({ text:"Private direct draft", reviewedModelRoute:"first::same", kind:"failed" }),
+        ])));
+      }
+    } finally { resume(); await pending; await c.session.idle(); await c.dispose(); }
+  });
+
+  it.each([false,true])("forgets the restored model only after the person empties the entire composer (attachment=%s)", async (withAttachment) => {
+    const { c,mini,data,requests } = fresh();
+    try {
+      mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+      const attachments = withAttachment ? [{ kind:"file",label:"Original note",text:"Private words" }] : [];
+      data.set(UNSENT_KEY,[{ id:"kept-original", kind:"failed", at:1, text:"Original recovered message", attachments,
+        reviewedModelRoute:"fixture-a::first" }]);
+      await c.load({ openLast:false });
+      await c.restoreRecovered("kept-original");
+      expect(c.state.recoveredDraftModel?.original).toBe("fixture-a::first");
+      c.saveDraft(undefined,"");
+      if (withAttachment) {
+        expect(c.state.recoveredDraftModel?.original).toBe("fixture-a::first");
+        c.detach(0);
+      }
+      expect(c.state.recoveredDraftModel).toBeUndefined();
+      await c.flushDrafts();
+      expect(JSON.stringify(data.get(UNSENT_KEY) ?? [])).not.toContain("kept-original");
+      c.saveDraft(undefined,"Unrelated new draft");
+      expect(await c.send("Unrelated new draft",{ fromDraft:true })).toBe(true);
+      await c.session.idle();
+      expect(requests.map(r => r.provider)).toEqual(["fixture-b"]);
+    } finally { await c.session.idle(); await c.dispose(); }
   });
 
   it("still says so when the list arrives empty", async () => {

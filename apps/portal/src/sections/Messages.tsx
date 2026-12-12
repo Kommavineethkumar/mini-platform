@@ -47,6 +47,12 @@ function when(at: number, now = Date.now()): string {
 
 const KIND_ICON: Record<ConversationKind, string> = { channel: "users", dm: "user", mail: "mail" };
 
+function throughReadMark(c: MailItem, reader: Address, seq: number): MailItem {
+  return { ...c, mine: c.mine.map(m => m.address === reader && m.readSeq < seq
+    ? { ...m, readSeq: seq, unread: Math.max(0, c.head - seq) }
+    : m) };
+}
+
 // ---------------------------------------------------------------- the section
 
 export function Messages() {
@@ -87,43 +93,68 @@ export function Messages() {
   }, [directory, extraNames, me]);
   const learn = useCallback((more: Names | undefined) => { if (more && Object.keys(more).length) setExtraNames((n) => ({ ...n, ...more })); }, []);
 
+  const listRead = useRef(0);
+  const confirmedReads = useMemo(() => new Map<string, number>(), [msgs, me]);
   const load = useCallback(async () => {
+    const read = ++listRead.current;
     try {
       const [list, mail] = await Promise.all([msgs.conversations(), msgs.mail.inbox().catch(() => [] as MailItem[])]);
+      if (read !== listRead.current) return;
       const last = new Map(mail.map((m) => [m.id, m.last]));
-      setConvs(list.map((c) => ({ ...c, last: (c as MailItem).last ?? last.get(c.id) })).sort(byRecent));
+      setConvs(list.map(c => {
+        const row = { ...c, last: (c as MailItem).last ?? last.get(c.id) };
+        const ack = confirmedReads.get(c.id);
+        if (ack === undefined) return row;
+        // Do not redo the badge after a lagging read. Once a list has caught up, its member row is authoritative.
+        if (readSeqOf(c, me) >= ack) { confirmedReads.delete(c.id); return row; }
+        return throughReadMark(row, me, ack);
+      }).sort(byRecent));
       setState("ready");
       setError("");
-    } catch (e) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
-  }, [msgs]);
-  useEffect(() => { setState("loading"); void load(); }, [load]);
+    } catch (e) {
+      if (read === listRead.current) { setError(explain(e)); setState((x) => (x === "ready" ? x : "error")); }
+    }
+  }, [msgs, me, confirmedReads]);
+  useEffect(() => {
+    setState("loading"); void load();
+    return () => { listRead.current++; };
+  }, [load]);
 
   // The last line of each channel and DM, fetched again only when its head moves.
   const [previews, setPreviews] = useState<Record<string, ChatMessage | undefined>>({});
   const fetched = useRef(new Map<string, number>());
+  const previewReads = useMemo(() => new Map<string, Promise<ChatMessage | undefined>>(), [msgs]);
   useEffect(() => {
     let live = true;
     const todo = convs.filter((c) => c.kind !== "mail" && c.head > 0 && fetched.current.get(c.id) !== c.head).slice(0, PREVIEWS);
     void (async () => {
       for (let i = 0; i < todo.length && live; i += 4) {
-        const batch: Record<string, ChatMessage> = {};
-        let count = 0;
         await Promise.all(todo.slice(i, i + 4).map(async (c) => {
-          fetched.current.set(c.id, c.head);
-          const h = msgs.open(c.id);
+          // A refresh of the list may leave this conversation's head unchanged. Keep one read for that exact head.
+          const key = JSON.stringify([c.id, c.head]);
+          let read = previewReads.get(key);
+          if (!read) {
+            read = (async () => {
+              const h = msgs.open(c.id);
+              try {
+                const page = await h.history(Math.max(0, c.head - 1), 1);
+                return page.find(m => !m.pending && m.seq === c.head);
+              } finally { h.close(); }
+            })().finally(() => previewReads.delete(key));
+            previewReads.set(key, read);
+          }
           try {
-            const page = (await h.history(Math.max(0, c.head - 1), 1)).filter((m) => !m.pending);
-            if (live && page.length) {
-              batch[c.id] = page[page.length - 1]!;
-              count++;
+            const message = await read;
+            if (live && message) {
+              fetched.current.set(c.id, c.head);
+              setPreviews((before) => ({ ...before, [c.id]: message }));
             }
-          } catch { fetched.current.delete(c.id); } finally { h.close(); }
+          } catch { /* A later list refresh may retry; an old request must not clear the current preview. */ }
         }));
-        if (live && count > 0) setPreviews((p) => ({ ...p, ...batch }));
       }
     })();
     return () => { live = false; };
-  }, [convs, msgs]);
+  }, [convs, msgs, previewReads]);
 
   const [openId, setOpenId] = useState<string | null>(s.nav.params.conversation || null);
   const [focus, setFocus] = useState<string | null>(s.nav.params.message || null);
@@ -137,7 +168,12 @@ export function Messages() {
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
-    const soon = () => { if (timer) clearTimeout(timer); timer = setTimeout(() => { timer = null; void load(); }, 400); };
+    const soon = () => {
+      // A live change is newer than any snapshot already in flight, even before the debounced read begins.
+      listRead.current++;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => { timer = null; void load(); }, 400);
+    };
     const ours = (e: any) => (!e?.account || e.account === s.account) && bare(e?.orgId) === org;
     const offs: (() => void)[] = [];
     try {
@@ -161,8 +197,10 @@ export function Messages() {
   }, [s.account, org, load]);
 
   const markedRead = useCallback((id: string, seq: number) => {
-    setConvs((list) => list.map((c) => (c.id !== id ? c : { ...c, mine: c.mine.map((x) => (x.address === me ? { ...x, readSeq: Math.max(x.readSeq, seq), unread: Math.max(0, c.head - Math.max(x.readSeq, seq)) } : x)) })));
-  }, [me]);
+    const through = Math.max(confirmedReads.get(id) ?? 0, seq);
+    confirmedReads.set(id, through);
+    setConvs(list => list.map(c => c.id === id ? throughReadMark(c, me, through) : c));
+  }, [me, confirmedReads]);
 
   const [kind, setKind] = useState<KindFilter>("all");
   const [q, setQ] = useState("");

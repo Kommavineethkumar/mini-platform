@@ -405,6 +405,10 @@ export class Controller {
    * (`imageLoss`) until the person dismisses it or sends the draft: a reload does not make it disappear.
    */
   private imageLoss = new Map<string, number>();
+  private reviewedDrafts = new Map<string, { original: string; chosen?: string; text?: string }>();
+  private rememberRecoveredModel(rec: RecoveredDraft) {
+    if (rec.reviewedModelRoute) this.reviewedDrafts.set(rec.id, { original: rec.reviewedModelRoute, text: rec.text });
+  }
   /** Stain (labs): the presses and the addresses of clean sends, kept in the Agent's own host storage (ui/stainStorage.ts). */
   private readonly stainKeptStore: KeptStainList<StainKeptEntry>;
   private readonly stainSentStore: KeptStainList<StainSentEntry>;
@@ -563,7 +567,7 @@ export class Controller {
   }
 
   /** What each new run starts with: the composer's choices (clamped/pinned by Bot Studio settings on a bot chat) and the app's settings. */
-  private runOptions(conversationId?: string) {
+  private runOptions(conversationId?: string, reviewedModelRoute?: string) {
     const conv = conversationId
       ? (this.state.conv?.id === conversationId ? this.state.conv : this.state.convs.find((c) => c.id === conversationId))
       : this.state.conv;
@@ -590,7 +594,9 @@ export class Controller {
       fanoutConcurrency: cfg.fanoutConcurrency,
       maxSteps: this.maxSteps(),
       thinking: this.state.thinking,
-      contextWindow: windowFor(this.state.models, pm.provider, pm.model),
+      contextWindow: reviewedModelRoute
+        ? this.state.models.find(m => modelKey(m) === reviewedModelRoute)?.contextWindow
+        : windowFor(this.state.models, pm.provider, pm.model),
       costBudgetUsd: cfg.costBudgetUsd,
       modelPrices: cfg.modelPrices,
       tokenBudget: cfg.tokenBudget,
@@ -650,7 +656,7 @@ export class Controller {
   private makeSession(conversationId?: string): AgentSession {
     const sess: AgentSession = new AgentSession(
       this.platform,
-      () => this.runOptions(conversationId),
+      (reviewedModelRoute) => this.runOptions(conversationId, reviewedModelRoute),
       conversationId,
       (st) => this.onSession(sess, st),
       this.slots,
@@ -797,7 +803,10 @@ export class Controller {
     if ("failedSend" in patch) this.failedSendGen++;
     this.state = { ...this.state, ...patch };
     const loss = this.imageLoss.size ? this.imageLoss.get(this.shownRec() ?? "") : undefined;
-    if (loss !== this.state.imageLoss) this.state = { ...this.state, imageLoss: loss };
+    const review = this.reviewedDrafts.get(this.shownRec() ?? "");
+    if (loss !== this.state.imageLoss || review !== this.state.recoveredDraftModel) {
+      this.state = { ...this.state, imageLoss: loss, recoveredDraftModel: review };
+    }
     for (const l of this.listeners) l();
     // The list changed: a bot in it may have a picture this view has not read yet (nothing is read when none has).
     if ("convs" in patch && !this.disposed) this.loadBotPictures();
@@ -1253,7 +1262,9 @@ export class Controller {
   }
 
   detach(i: number) {
+    if (!this.state.attachments[i]) return;
     this.set({ attachments: this.state.attachments.filter((_, j) => j !== i) });
+    this.retireEmptyRecoveredDraft(this.openId());
   }
 
   /**
@@ -1574,7 +1585,13 @@ export class Controller {
       this.note("Unsent attachments kept for this chat by another view were not mixed into its current ones: they are kept under Unsent messages.");
       return;
     }
+    if (rec.reviewedModelRoute && (cur !== "" || this.draftRevs.get(id) !== rev)) {
+      this.unsent.release(rec.id, { kind: "draft", text: rec.text, attachments: rec.attachments, fromConv: id,
+        reviewedModelRoute: rec.reviewedModelRoute, lostImages: rec.lostImages });
+      return;
+    }
     this.chatRecs.set(id, kept.id);
+    this.rememberRecoveredModel(rec);
     // Image chips whose data storage could not keep are not put back (they would send nothing): the loss is said with
     // the composer until dismissed or sent, and stays saved with the record.
     const { attachments, lostImages } = usable(rec);
@@ -1583,8 +1600,11 @@ export class Controller {
       if (this.openId() === id) this.set({ attachments });
       else this.chipsOf.set(id, attachments);
     } else if (lostImages) this.set({});
+    if (rec.reviewedModelRoute && words && this.openId() === id) {
+      this.set({ prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } });
+    }
     if (rec.kind === "sending") this.note("Attachments kept for this chat were on their way in a message that may already have been sent: check the chat before sending them again.");
-    if (words) {
+    if (words && !rec.reviewedModelRoute) {
       // Its words go into the chat's draft only if it has none of its own and nothing was typed there meanwhile. Words
       // that differ from the chat's draft are kept, whole, as a message of their own for this chat, in the same write
       // that takes them out of this record: never overwritten, never lost.
@@ -1614,7 +1634,7 @@ export class Controller {
   private goneUnsent(convIds: string[]) {
     for (const id of convIds) {
       const rec = this.chatRecs.get(id);
-      if (rec) this.imageLoss.delete(rec);
+      if (rec) { this.imageLoss.delete(rec); this.reviewedDrafts.delete(rec); }
       this.chatRecs.delete(id);
       this.bindText.delete(id);
       this.chipsOf.delete(id);
@@ -2299,12 +2319,16 @@ export class Controller {
   draftOf(convId: string | undefined): Promise<string> {
     convId = this.draftKey(convId);
     if (!convId) return Promise.resolve(this.newChatDraft);
+    const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
+    if (review) return Promise.resolve(review.text ?? "");
     return this.pendingDrafts.has(convId) ? Promise.resolve(this.pendingDrafts.get(convId)!) : this.store.getDraft(convId).catch(() => "");
   }
 
   /** Keep the composer's text for a chat so it is there when you come back (saved a moment after you stop typing). */
   saveDraft(convId: string | undefined, text: string) {
-    this.writeDraft(this.draftKey(convId), text);
+    const chat = this.draftKey(convId);
+    this.writeDraft(chat, text);
+    if (!text.trim()) this.retireEmptyRecoveredDraft(chat);
   }
 
   /** `saveDraft` for exactly that chat (`undefined`: the new-chat slot), whatever composer is on screen. */
@@ -2313,6 +2337,13 @@ export class Controller {
     if (!convId) {
       this.newChatDraft = text;
       // The new chat's words are kept in storage too (`slotRec`), a moment after typing stops.
+      void this.unsent.schedule(SLOT_SAVE_MS);
+      return;
+    }
+    const review = this.reviewedDrafts.get(this.chatRecs.get(convId) ?? "");
+    if (review) {
+      // The claim owns both words and their model review. Never put a duplicate, unguarded copy in the shared chat draft.
+      review.text = text;
       void this.unsent.schedule(SLOT_SAVE_MS);
       return;
     }
@@ -2374,26 +2405,31 @@ export class Controller {
   private ownedUnsent(): Map<string, UnsentContent> {
     const out = new Map<string, UnsentContent>();
     const has = (text: string, chips: ContextAttachment[]) => !!text.trim() || chips.length > 0;
+    const recovery = (rec: string) => {
+      const route = this.reviewedDrafts.get(rec)?.original;
+      return route ? { reviewedModelRoute: route } : {};
+    };
     const lost = (rec: string) => { const n = this.imageLoss.get(rec); return n ? { lostImages: n } : {}; };
     const slotChips = this.chipsFor(undefined);
     if (!this.slotRec && has(this.newChatDraft, slotChips)) this.slotRec = this.newKeptId();
-    if (this.slotRec) out.set(this.slotRec, { kind: "draft", text: this.newChatDraft, attachments: slotChips, ...lost(this.slotRec) });
+    if (this.slotRec) out.set(this.slotRec, { kind: "draft", text: this.newChatDraft, attachments: slotChips, ...lost(this.slotRec), ...recovery(this.slotRec) });
     const open = this.openId();
     const chats = new Set<string>([...this.chatRecs.keys(), ...this.bindText.keys(), ...[...this.chipsOf.keys()].filter((k): k is string => !!k), ...(open ? [open] : [])]);
     for (const id of chats) {
       const chips = this.chipsFor(id);
       // Words not yet in the chat's stored draft: the latest of them (an edit made since is newer than the bound words).
-      const text = this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)!.text : "";
+      const review = this.reviewedDrafts.get(this.chatRecs.get(id) ?? "");
+      const text = review?.text ?? (this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)!.text : "");
       let rec = this.chatRecs.get(id);
       if (!rec && has(text, chips)) this.chatRecs.set(id, (rec = this.newKeptId()));
-      if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec) });
+      if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec), ...recovery(rec) });
     }
     for (const held of this.heldDrafts.values()) {
       if (!held.recId && has(held.text, held.chips)) held.recId = this.newKeptId();
-      if (held.recId) out.set(held.recId, { kind: "draft", text: held.text, attachments: held.chips, ...lost(held.recId) });
+      if (held.recId) out.set(held.recId, { kind: "draft", text: held.text, attachments: held.chips, ...lost(held.recId), ...recovery(held.recId) });
     }
-    for (const list of this.failedFirst.values()) for (const r of list) out.set(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
-    for (const list of this.pendingSends.values()) for (const { rec } of list) out.set(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+    for (const list of this.failedFirst.values()) for (const r of list) out.set(r.id, { kind: "failed", text: r.text, attachments: r.attachments, reviewedModelRoute: r.reviewedModelRoute });
+    for (const list of this.pendingSends.values()) for (const { rec } of list) out.set(rec.id, { kind: "sending", text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
     return out;
   }
 
@@ -2407,10 +2443,13 @@ export class Controller {
     let gone = 0;
     for (const { id, changed } of records) {
       const loss = this.imageLoss.get(id);
+      const review = this.reviewedDrafts.get(id);
+      this.reviewedDrafts.delete(id);
       this.imageLoss.delete(id);
       const renew = () => {
         const n = this.newKeptId();
         if (loss) this.imageLoss.set(n, loss);
+        if (review) this.reviewedDrafts.set(n, { original: review.original, text: review.text });
         return n;
       };
       if (changed) kept++;
@@ -2432,7 +2471,7 @@ export class Controller {
         else {
           this.chatRecs.delete(chat);
           this.bindText.delete(chat);
-          if (this.openId() === chat) this.set({ attachments: [] });
+          if (this.openId() === chat) this.set({ attachments: [], ...(review ? { draftReset: { convId: chat, n: ++this.draftResetSeq, rev: this.draftRevs.get(chat) } } : {}) });
           else this.chipsOf.delete(chat);
         }
         continue;
@@ -2466,10 +2505,24 @@ export class Controller {
     return open ? this.chatRecs.get(open) : this.slotRec;
   }
 
+  /** A user-cleared draft cannot carry its model choice into the next message. */
+  private retireEmptyRecoveredDraft(chat: string | undefined) {
+    const rec = chat ? this.chatRecs.get(chat) : this.slotRec;
+    const review = rec && this.reviewedDrafts.get(rec);
+    if (!rec || !review || this.chipsFor(chat).length || this.imageLoss.get(rec)) return;
+    if ((chat ? review.text : this.newChatDraft)?.trim()) return;
+    if (chat) this.chatRecs.delete(chat);
+    else this.slotRec = undefined;
+    this.dropRec(rec);
+    this.set({});
+    void this.unsent.schedule(0);
+  }
+
   /** The person read the notice about images an unsent draft lost: it goes, here and from the saved copy. */
   dismissImageLoss() {
     const rec = this.shownRec();
     if (!rec || !this.imageLoss.delete(rec)) return;
+    this.retireEmptyRecoveredDraft(this.openId());
     this.set({});
     void this.unsent.schedule(0);
   }
@@ -2554,7 +2607,8 @@ export class Controller {
     // Something typed, attached or opened while storage answered wins: the message is let go again, whole, for this chat.
     const rev = this.draftRevs.get(convId);
     if (await busy() || this.draftRevs.get(convId) !== rev) {
-      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, fromConv: convId,
+        reviewedModelRoute: rec.reviewedModelRoute, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
       refuse();
       return;
     }
@@ -2562,9 +2616,10 @@ export class Controller {
     const old = this.chatRecs.get(convId);
     if (old && old !== rec.id) this.dropRec(old);
     this.chatRecs.set(convId, rec.id);
+    this.rememberRecoveredModel(rec);
     const { attachments, lostImages } = usable(rec);
     if (lostImages) this.imageLoss.set(rec.id, lostImages);
-    if (rec.text.trim()) this.storeBoundText(convId, rec.text);
+    if (rec.text.trim() && !rec.reviewedModelRoute) this.storeBoundText(convId, rec.text);
     this.set({ attachments, ...(rec.text.trim() ? { prefill: { text: rec.text, n: (this.state.prefill?.n ?? 0) + 1 } } : {}) });
     if (rec.kind === "sending") this.note("This message may already have been sent: check the chat before sending it again.");
     void this.unsent.schedule(0);
@@ -2618,8 +2673,9 @@ export class Controller {
     // loss is shown with the composer, and saved with the record, until it is dismissed or the draft is sent.
     const { attachments, lostImages } = usable(rec);
     // Something typed, attached or opened while storage answered wins: the message is let go again, whole.
-    if (this.state.conv || !this.putInNewChat({ text: rec.text, chips: attachments, recId: rec.id, lostImages })) {
-      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
+    if (this.state.conv || !this.putInNewChat({ text: rec.text, chips: attachments, recId: rec.id, lostImages, reviewedRecord: rec })) {
+      this.unsent.release(rec.id, { kind: rec.kind, text: rec.text, attachments: rec.attachments,
+        reviewedModelRoute: rec.reviewedModelRoute, ...(rec.lostImages ? { lostImages: rec.lostImages } : {}) });
       if (!auto) this.set({ error: "Empty the new chat's composer and remove its attachments before restoring a kept message." });
     } else if (rec.kind === "sending") this.note("This message may already have been sent: check your chats before sending it again.");
   }
@@ -2628,7 +2684,7 @@ export class Controller {
   private async keepFailedFirst(sess: AgentSession, q: Queued) {
     // Its saved copy so far (`pendingSends`) becomes the failed one: the same record, so there is never a moment without.
     const was = this.takePending(sess, q.id);
-    const rec: RecoveredDraft = { id: was?.id ?? this.newKeptId(), kind: "failed", text: q.text, attachments: q.attachments ?? [], at: was?.at ?? Date.now() };
+    const rec: RecoveredDraft = { id: was?.id ?? this.newKeptId(), kind: "failed", text: q.text, attachments: q.attachments ?? [], at: was?.at ?? Date.now(), reviewedModelRoute: q.reviewedModelRoute };
     this.failedFirst.set(sess, [...(this.failedFirst.get(sess) ?? []), rec]);
     await this.unsent.flush();
   }
@@ -2647,7 +2703,7 @@ export class Controller {
     const queued = st.queue;
     for (const q of queued) sess.remove(q.id);
     // Each queued message is let go under the record it was saved with since it was sent (`pendingSends`).
-    for (const q of queued) this.unsent.release(this.takePending(sess, q.id)?.id ?? this.newKeptId(), { kind: "failed", text: q.text, attachments: q.attachments ?? [] });
+    for (const q of queued) this.unsent.release(this.takePending(sess, q.id)?.id ?? this.newKeptId(), { kind: "failed", text: q.text, attachments: q.attachments ?? [], reviewedModelRoute: q.reviewedModelRoute });
     // What is left was sent to steer it: never taken, it came back queued (released just above); taken by the failed run
     // (`uncertain`) or still being admitted (`steered`), it may have gone into a turn whose chat was never saved, or its
     // admission may still land. With no chat to hold it, each is let go of whole as possibly sent (`sending`, which keeps
@@ -2665,8 +2721,8 @@ export class Controller {
     this.heldDrafts.delete(sess);
     let kept = held ? this.releaseHeld(held) : false;
     const [first, ...later] = failed;
-    const back = own && !!first && this.putInNewChat({ text: first.text, chips: first.attachments, recId: first.id });
-    for (const r of back ? later : failed) this.unsent.release(r.id, { kind: "failed", text: r.text, attachments: r.attachments });
+    const back = own && !!first && this.putInNewChat({ text: first.text, chips: first.attachments, recId: first.id, reviewedRecord: first });
+    for (const r of back ? later : failed) this.unsent.release(r.id, { kind: "failed", text: r.text, attachments: r.attachments, reviewedModelRoute: r.reviewedModelRoute });
     kept ||= !back || later.length > 0 || queued.length > 0;
     const why = st.error ?? "The message could not be sent.";
     const what = (kept ? "Its new chat was not created; the unsent message was kept under Unsent messages." : "Its new chat was not created, so the message is back in the composer.")
@@ -2678,6 +2734,7 @@ export class Controller {
   /** A record this view owns is done with (its message sent, discarded or moved into another record). */
   private dropRec(id: string) {
     this.imageLoss.delete(id);
+    this.reviewedDrafts.delete(id);
     this.unsent.drop(id);
   }
 
@@ -2686,7 +2743,7 @@ export class Controller {
    * (`pendingSends`) from the moment it leaves its composer, with the chat it goes to once there is one (`fromConv`).
    */
   private keepPending(sess: AgentSession, q: Queued, id: string, chat: string | undefined) {
-    const rec: RecoveredDraft = { id, kind: "sending", text: q.text, attachments: q.attachments ?? [], at: Date.now(), ...(chat ? { fromConv: chat } : {}) };
+    const rec: RecoveredDraft = { id, kind: "sending", text: q.text, attachments: q.attachments ?? [], at: Date.now(), reviewedModelRoute: q.reviewedModelRoute, ...(chat ? { fromConv: chat } : {}) };
     this.pendingSends.set(sess, [...(this.pendingSends.get(sess) ?? []), { qid: q.id, rec }]);
   }
 
@@ -2772,6 +2829,13 @@ export class Controller {
   async send(text: string, opts: SendOptions = {}): Promise<boolean | void> {
     const t = text.trim();
     if (!t) return;
+    const recoveryId = !opts.attachments || opts.fromDraft ? this.shownRec() : undefined;
+    const recovery = recoveryId ? this.reviewedDrafts.get(recoveryId) : undefined;
+    if (recovery && !opts.fromDraft) {
+      this.note("Send the recovered message from its own composer after reviewing the model.");
+      return false;
+    }
+    if (recovery) opts = { ...opts, literal: true };
     if (!this.openId() && this.preparingProjectDraft && this.preparingProjectDraft === this.draftSession) {
       this.note("Wait for the project chat to be ready before sending.");
       return false;
@@ -2818,8 +2882,15 @@ export class Controller {
     const convId = conv?.id;
     const explicit = this.pickedModel;
     const delegatesToBot = (opts.attachments ?? this.state.attachments).some(a => a.kind === "bot" && a.refId && a.refId !== convId);
-    const reviewedModel = explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot &&
-      !(opts.how === "steer" && sess.snapshot.running) ? explicit : undefined;
+    const recoveredRoute = recovery && (recovery.chosen ?? recovery.original);
+    if (recoveredRoute && (!this.modelRouteAvailable(recoveredRoute) || conv?.bot || delegatesToBot)) {
+      this.set({ error: conv?.bot || delegatesToBot
+        ? "Remove the bot hand-off before sending this recovered message with its reviewed model."
+        : "Choose an available model before sending this recovered message." });
+      return false;
+    }
+    const steering = (opts.how ?? readSettings(this.mini.settings).followUp) === "steer" && sess.snapshot.running && !sess.snapshot.waiting;
+    const reviewedModel = !recovery && explicit && this.state.model === explicit && !conv?.bot && !delegatesToBot && !steering ? explicit : undefined;
     if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
       this.set({ error: "Your chosen model is unavailable. Choose a model before sending again." });
       return false;
@@ -2841,7 +2912,8 @@ export class Controller {
     const fromSlot = !convId && !this.binding;
     if (fromSlot) this.starting.set(sess, (this.starting.get(sess) ?? 0) + 1);
     try {
-      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel);
+      const out = await this.deliver(text, t, opts, sess, conv, draftRev, fenced, sendMode, reviewedModel,
+        recoveredRoute && recoveryId ? { id: recoveryId, route: recoveredRoute } : undefined);
       if (out && draftRec && this.imageLoss.delete(draftRec)) {
         this.set({});
         void this.unsent.schedule(0);
@@ -2858,13 +2930,16 @@ export class Controller {
   }
 
   /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
-  private reviewedModelCurrent(key: string): boolean {
+  private modelRouteAvailable(key: string): boolean {
     const model = this.state.models.find(m => modelKey(m) === key);
-    return this.state.model === key && this.pickedModel === key && !!model &&
-      !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+    return !!model && !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
   }
 
-  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string): Promise<boolean | void> {
+  private reviewedModelCurrent(key: string): boolean {
+    return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
+  }
+
+  private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string, recovery?: { id: string; route: string }): Promise<boolean | void> {
     const convId = conv?.id;
     const own = opts.attachments;
     let attachments = own ?? this.state.attachments;
@@ -2902,6 +2977,12 @@ export class Controller {
         }
       }
     }
+    const currentReview = recovery && this.reviewedDrafts.get(recovery.id);
+    if (recovery && (this.shownRec() !== recovery.id || (currentReview?.chosen ?? currentReview?.original) !== recovery.route ||
+        !this.modelRouteAvailable(recovery.route))) {
+      this.note("The recovered draft or chosen model changed before the message was ready. It was not sent.");
+      return false;
+    }
     if (reviewedModel && !this.reviewedModelCurrent(reviewedModel)) {
       this.note("The chosen model changed or became unavailable while the message was prepared. It was not sent.");
       return false;
@@ -2926,7 +3007,9 @@ export class Controller {
     // so a crash from here on leaves it to restore. Nothing here trusts a lease or a clock: the session admits the attempt
     // (`commit`) right before the message joins a run, and a view that lost it meanwhile (suspended, stale) never sends it.
     // A bot's message needs no attempt: its journal is its durable copy, and its run delivers only what is still there.
-    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}) };
+    const pinnedModel = recovery?.route ?? reviewedModel;
+    const attempt = journalId ? undefined : { id: this.newKeptId(), ...(convId ?? this.chatOf(sess) ? { fromConv: convId ?? this.chatOf(sess) } : {}),
+      ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) };
     const r = await this.unsent.reserve(fenced, { text: t, attachments, attempt });
     // Closed while it was reserved, or after (before this continuation ran): `dispose` already released the composer's
     // draft whole, with these words and chips, and the store drops the attempt (`UnsentStore.close`, `reserve`). Sending
@@ -2942,7 +3025,7 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const admit = r.attempt ? this.admitter(sess, r.attempt) : journalId ? this.botAdmitter(journalId) : undefined;
+    const admit = r.attempt ? this.admitter(sess, r.attempt, pinnedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
@@ -2952,7 +3035,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(pinnedModel ? { reviewedModelRoute: pinnedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -2967,9 +3050,14 @@ export class Controller {
     const shown = to ? this.openId() === to : !this.state.conv && sess === this.draftSession;
     // The typed text went out: its saved draft goes too, wherever it is now, unless it was edited since.
     if (opts.fromDraft) {
-      if (held) { if (held.rev === draftRev) held.text = ""; }
-      else if ((to || sess === this.draftSession) && this.draftRevs.get(to) === draftRev) {
+      if (held) {
+        if (held.rev === draftRev) {
+          held.text = "";
+          if (recovery) this.reviewedDrafts.delete(recovery.id);
+        }
+      } else if ((to || sess === this.draftSession) && this.draftRevs.get(to) === draftRev) {
         this.writeDraft(to, "");
+        if (recovery) this.reviewedDrafts.delete(recovery.id);
         // Shown, its composer may be a newer one than the one it was typed in (the chat its new chat became), holding
         // the words that went out: it empties too.
         // It carries the version the clear made: the composer applies it only if no edit came after (`draftRevision`),
@@ -3002,15 +3090,27 @@ export class Controller {
    * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
    * it is not sent and is let go of, kept under Unsent messages.
    */
-  private admitter(sess: AgentSession, id: string): Admit {
+  private admitter(sess: AgentSession, id: string, pinnedModel?: string): Admit {
     return async () => {
+      if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
       const r = await this.unsent.commit(id);
-      if (r === "ok") { this.letGo.delete(id); return true; }
+      if (r === "ok") {
+        this.letGo.delete(id);
+        if (pinnedModel && this.modelsLoading) await this.waitForModelCatalog();
+        if (pinnedModel && (this.disposed || !this.modelRouteAvailable(pinnedModel))) {
+          const rec = this.takePending(sess, id);
+          if (rec) this.unsent.release(rec.id, { kind:"failed", text:rec.text, attachments:rec.attachments, reviewedModelRoute:rec.reviewedModelRoute,
+            ...(rec.fromConv ? { fromConv:rec.fromConv } : {}) });
+          if (!this.disposed) this.note("A message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
+          return false;
+        }
+        return true;
+      }
       const rec = this.takePending(sess, id);
       if (this.letGo.delete(id)) this.note("A message sent to steer a run that had already ended was not sent: it is kept under Unsent messages.");
       else if (r === "lost") this.note("A message was not sent: another view took it over or discarded it while it waited to go out.");
       else {
-        if (rec) this.unsent.release(rec.id, { kind: "failed", text: rec.text, attachments: rec.attachments, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
+        if (rec) this.unsent.release(rec.id, { kind: "failed", text: rec.text, attachments: rec.attachments, reviewedModelRoute: rec.reviewedModelRoute, ...(rec.fromConv ? { fromConv: rec.fromConv } : {}) });
         this.note("A message was not sent: storage could not confirm that no other view took it over. It is kept under Unsent messages.");
       }
       void this.unsent.schedule(0);
@@ -3050,7 +3150,9 @@ export class Controller {
     // Its record goes with it, into the new chat or out to be offered: one copy at every moment, never none.
     if (this.putInNewChat({ text: held.text, chips: held.chips, recId: held.recId })) return false;
     if (held.recId) this.imageLoss.delete(held.recId);
-    this.unsent.release(id, { kind: "draft", text: held.text, attachments: held.chips, ...(loss ? { lostImages: loss } : {}) });
+    const route = this.reviewedDrafts.get(id)?.original;
+    this.reviewedDrafts.delete(id);
+    this.unsent.release(id, { kind: "draft", text: held.text, attachments: held.chips, reviewedModelRoute: route, ...(loss ? { lostImages: loss } : {}) });
     return true;
   }
 
@@ -3066,13 +3168,14 @@ export class Controller {
    * Put a held draft, text and chips together, into the new-chat slot, only if that slot is entirely empty and its new
    * chat has not started (else its words would move into that chat when it is saved). True if it was put there.
    */
-  private putInNewChat(d: Pick<HeldDraft, "text" | "chips" | "recId"> & { lostImages?: number }): boolean {
+  private putInNewChat(d: Pick<HeldDraft, "text" | "chips" | "recId"> & { lostImages?: number; reviewedRecord?: RecoveredDraft }): boolean {
     if (!this.newChatEmpty()) return false;
     // Its saved copy becomes the new chat's (an empty slot's old record, if any, has nothing worth keeping).
     if (d.recId && d.recId !== this.slotRec) {
       if (this.slotRec) this.dropRec(this.slotRec);
       this.slotRec = d.recId;
     }
+    if (d.reviewedRecord) this.rememberRecoveredModel(d.reviewedRecord);
     if (d.recId && d.lostImages) this.imageLoss.set(d.recId, d.lostImages);
     const shown = !this.state.conv;
     const text = d.text.trim() ? d.text : undefined;
@@ -7077,6 +7180,13 @@ export class Controller {
     this.pickedModel = model || undefined;
     this.set({ model });
   }
+  chooseRecoveredDraftModel(model: string, shown: UiState["recoveredDraftModel"]) {
+    const id = this.shownRec();
+    const cur = id ? this.reviewedDrafts.get(id) : undefined;
+    if (!id || !cur || cur !== shown || !this.modelRouteAvailable(model)) return;
+    this.reviewedDrafts.set(id, { ...cur, chosen: model });
+    this.set({ error: undefined });
+  }
   setResearch(research: boolean) {
     this.set({ research });
   }
@@ -7558,7 +7668,9 @@ export class Controller {
     // was held when the person started another new chat. A typed message that went out was already cleared by `send`.
     const unsent = wasDraft ? this.takeNewChatDraft() : this.heldDrafts.get(sess);
     this.heldDrafts.delete(sess);
-    if (unsent?.text.trim()) {
+    const restored = unsent?.recId ? this.reviewedDrafts.get(unsent.recId) : undefined;
+    if (restored) restored.text = unsent?.text ?? "";
+    if (unsent?.text.trim() && !restored) {
       this.writeDraft(id, unsent.text);
       // The same text at the same version: a typed send still on its way (a skill being read) clears it there (`send`).
       if (unsent.rev !== undefined) this.draftRevs.set(id, unsent.rev);
@@ -7571,7 +7683,7 @@ export class Controller {
       if (this.chatRecs.has(id)) this.dropRec(recId);
       else this.chatRecs.set(id, recId);
     }
-    if (unsent?.text.trim()) this.storeBoundText(id, unsent.text);
+    if (unsent?.text.trim() && !restored) this.storeBoundText(id, unsent.text);
     // Messages still on their way in it (queued behind its first, or steering) are that chat's: a view that dies before
     // they are saved leaves them offered for that chat, not as messages of no chat.
     for (const p of this.pendingSends.get(sess) ?? []) p.rec = { ...p.rec, fromConv: id };

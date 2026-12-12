@@ -339,18 +339,58 @@ describe("hero starters go through the composer's own submission", () => {
 });
 
 describe("an unsent message whose outcome is unknown", () => {
-  const show = async (rec: Record<string, unknown>) => {
+  const show = async (rec: Record<string, unknown>, catalog: Record<string, unknown> = {}) => {
     const c = {
       followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
       loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {}, send: async () => true,
       discardRecovered: vi.fn(async () => {}), restoreRecovered: vi.fn(async () => {}),
     };
-    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec] };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [], modelsLoaded: false, attachments: [], mode: "ask", thinking: "off", convs: [], recovered: [rec], ...catalog };
     await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
     const button = (label: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === label);
     return { c, button };
   };
   const base = { id: "kept_1", kind: "sending", text: "Ship it", attachments: [], at: 1, dispatch: 5 };
+
+  it("does not confuse a same-name replacement or unreadable catalog with the original queued route", async () => {
+    const rec = { ...base, kind:"failed", dispatch:undefined, reviewedModelRoute:"first::same" };
+    const text = () => root.querySelector('[aria-label="Unsent messages"]')!.textContent;
+    await show(rec, { models: [{ id:"same", provider:"second" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelProviders:[{ id:"first", available:false }], modelsLoaded:true });
+    expect(text()).toContain("That model is unavailable.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true, modelsError:"fixture catalog failure" });
+    expect(text()).toContain("Model availability could not be checked.");
+    expect(text()).not.toContain("That model is unavailable.");
+    await show(rec);
+    expect(text()).toContain("Checking whether that model is available.");
+    await show(rec, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).toContain("Originally queued with first::same. That model is available.");
+    await show(base, { models: [{ id:"same", provider:"first" }], modelsLoaded:true });
+    expect(text()).not.toContain("Originally queued with");
+  });
+
+  it("chooses a replacement on the recovered draft without changing the ordinary model", async () => {
+    const review = { original:"first::old" };
+    const c = {
+      followUpDefault: () => "queue", todoItems: () => [], attachSources: () => [], contextMeter: () => null,
+      loadSkills: async () => {}, draftOf: async () => "", saveDraft: () => {},
+      setModel: vi.fn(), chooseRecoveredDraftModel: vi.fn(), send: vi.fn(),
+    };
+    const s = { session: { running: false, queue: [] }, skills: [], models: [{ id:"new", provider:"second", name:"Replacement" }],
+      model:"second::new", modelsLoaded:true, attachments: [], mode:"ask", thinking:"off", convs:[], recovered:[],
+      recoveredDraftModel: review };
+    await act(async () => { render(<Composer c={c as never} s={s as never} />, root); });
+    const pick = root.querySelector<HTMLButtonElement>('button[aria-label^="Model: first::old"]');
+    expect(pick?.textContent).toContain("unavailable");
+    await act(() => pick!.click());
+    const replacement = [...root.querySelectorAll("button")].find(b => b.textContent?.includes("Replacement"));
+    expect(replacement).toBeTruthy();
+    await act(() => replacement!.click());
+    expect(c.chooseRecoveredDraftModel).toHaveBeenCalledWith("second::new",review);
+    expect(c.setModel).not.toHaveBeenCalled();
+    expect(c.send).not.toHaveBeenCalled();
+  });
 
   it("left by a view that let it go: the person resolves it with a plain choice", async () => {
     const { c, button } = await show(base);
