@@ -108,7 +108,10 @@ export function MemoryInspector({ c, conv, running, rev = 0, onChanged }: { c: C
               setNote({ ok: false, text: "This memory key changed or is no longer available. Review it before deleting." });
               return;
             }
-            await act(() => deleteBotMemory(c, conv.id, k), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
+            await act(() => deleteBotMemory(c, conv.id, k, asking.entry).catch((error: unknown) => {
+              setRetry((n) => n + 1);
+              throw error;
+            }), `Deleted “${k}”.`, () => { if (editing === k) setEditing(undefined); });
           }}
         />
       )}

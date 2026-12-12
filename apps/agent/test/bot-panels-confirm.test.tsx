@@ -87,7 +87,7 @@ describe("deleting a memory key", () => {
     mocked.deleteBotMemory.mockResolvedValue({ v: 2, keys: {}, updatedAt: 3 });
     await click(byLabel("Delete memory key: x"));
     await click(byText("Delete key"));
-    expect(mocked.deleteBotMemory).toHaveBeenCalledExactlyOnceWith(C, "b1", "x");
+    expect(mocked.deleteBotMemory).toHaveBeenCalledExactlyOnceWith(C, "b1", "x", JSON.stringify(current.keys.x));
   });
 
   it("deletes only after the dangerous button is pressed", async () => {
@@ -95,9 +95,45 @@ describe("deleting a memory key", () => {
     await open();
     await click(byText("Delete key"));
     await tick();
-    expect(mocked.deleteBotMemory).toHaveBeenCalledWith(C, "b1", "x");
+    expect(mocked.deleteBotMemory).toHaveBeenCalledWith(C, "b1", "x", JSON.stringify(memDoc.keys.x));
     expect(dialog()).toBeNull();
   });
+});
+
+it("keeps newer stored memory when a deletion review was opened on the old entry", async () => {
+  const { deleteBotMemory } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const current = { ...memDoc, keys: { x: { value: "Replacement", updatedAt: 2 } }, updatedAt: 2 };
+  let stored = memDoc;
+  let locked = false;
+  const set = vi.fn(async (key: string, value: typeof memDoc) => {
+    expect(locked).toBe(true);
+    if (key === "bot-mem:b1") stored = value;
+  });
+  const c = { state: { sessions: {} }, store: { kv: {
+    get: async (key: string) => key === "bot-mem:b1" ? stored : undefined, set,
+  }, withBotLock: async (id: string, fn: () => Promise<unknown>) => {
+    expect(id).toBe("b1");
+    stored = current;
+    locked = true;
+    try { return await fn(); } finally { locked = false; }
+  } } } as unknown as Controller;
+  await expect(deleteBotMemory(c, "b1", "x", JSON.stringify(memDoc.keys.x))).rejects.toThrow("changed");
+  expect(set).not.toHaveBeenCalled();
+  expect(stored).toEqual(current);
+  await deleteBotMemory(c, "b1", "x", JSON.stringify(current.keys.x));
+  expect(stored.keys).toEqual({});
+});
+
+it("can still delete an unchanged legacy memory value that has no saved timestamp", async () => {
+  const { deleteBotMemory, readBotMemory } = await vi.importActual<typeof actions>("../src/ui/bots/actions");
+  const values = new Map<string, unknown>([["bot-state:b1", '{"x":"Legacy fixture"}']]);
+  const c = { state: { sessions: {} }, store: { kv: {
+    get: async (key: string) => values.get(key),
+    set: async (key: string, value: unknown) => { values.set(key, value); },
+  }, withBotLock: async (_id: string, fn: () => Promise<unknown>) => fn() } } as unknown as Controller;
+  const review = await readBotMemory(c, "b1");
+  expect(review.keys.x?.value).toBe("Legacy fixture");
+  expect((await deleteBotMemory(c, "b1", "x", JSON.stringify(review.keys.x))).keys).toEqual({});
 });
 
 describe("deleting a test case", () => {
