@@ -32,6 +32,7 @@ import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun, type KeptSource } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
+import { useBarFill } from "./barFill";
 import { readKept, sweepKept, undoKey } from "./undo";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
@@ -1461,6 +1462,8 @@ export function App() {
     saved: (p) => saved.current.get(p)?.toString(), buffer: textOf,
   }), undefined, keptSource);
   const dryTab = dryTabMark(dryRun);
+  // The bar knows the pane: the bar's form filled in with the file in front (barFill.ts).
+  useBarFill(() => ({ tabs: tabsRef.current, active: activeRef.current }));
 
   useEffect(() => {
     try { mini.ui?.setTitle?.(tab ? `${tab.name}${tab.dirty ? " •" : ""}` : "Editor", tab ? `Editor · ${tab.draft ? tab.name : tab.path}` : undefined); } catch { /* not hosted */ }
