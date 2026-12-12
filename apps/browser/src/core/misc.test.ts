@@ -60,6 +60,14 @@ describe("page ownership between Browser views", () => {
     expect(next.c).toBeUndefined(); // stale
     expect(next.d).toBeUndefined(); // tab closed
   });
+  it("does not renew a closed tab still in the local page teardown list", () => {
+    const now = 10_000;
+    const o = { gone: { instance: "A", at: now - 10, wvId: "old-page" }, open: { instance: "A", at: now - 10 } };
+    const next = heartbeat(o, ["gone", "open", "pending-gone"], "A", now, new Set(["open"]));
+    expect(next.open).toEqual({ instance: "A", at: now });
+    expect(next.gone).toBeUndefined();
+    expect(next["pending-gone"]).toBeUndefined();
+  });
   it("tells which of my tabs another view took", () => {
     const o = { a: { instance: "B", at: 9000 }, b: { instance: "A", at: 9000 } };
     expect(lostTabs(o, ["a", "b"], "A", 10_000)).toEqual(["a"]);

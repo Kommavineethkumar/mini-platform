@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { Properties, type PropertiesProps } from "../src/Properties";
-import type { DocProperties } from "../src/view/docinfo";
+import { docProperties, type DocProperties } from "../src/view/docinfo";
 
 const host = document.createElement("div");
 document.body.append(host);
@@ -69,6 +69,16 @@ describe("Properties sheet", () => {
     expect(time.getAttribute("datetime")).toBe("2024-02-29T05:00:00.000Z");
     expect(time.textContent).toBe(created.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }));
     expect(value("Modified")).toBe("—");
+  });
+
+  it("does not invent a date or time for partial PDF metadata", async () => {
+    await show({ properties: docProperties({ CreationDate: "D:2024", ModDate: "D:20240301" }) });
+    expect(value("Created")).toBe("2024");
+    expect(value("Modified")).toBe(new Date("2024-03-01").toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" }));
+    expect([...host.querySelectorAll("dl time")].map((el) => el.getAttribute("datetime"))).toEqual(["2024-03-01"]);
+    await show({ properties: docProperties({ CreationDate: "D:202403+14'00'" }) });
+    expect(value("Created")).toBe(new Date("2024-03-01").toLocaleDateString(undefined, { month: "short", year: "numeric", timeZone: "UTC" }));
+    expect(host.querySelector("dl time")?.getAttribute("datetime")).toBe("2024-03");
   });
 
   it("gives the page size in millimetres with its paper name and orientation, or the orientation alone", async () => {

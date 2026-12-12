@@ -64,8 +64,11 @@ export function askEdges(view: ViewBox, chips: readonly ChipBox[], lines: Readon
  * scrolls left. Zero when it already is.
  */
 export function revealDelta(view: ViewBox, chip: Pick<ChipBox, "left" | "right">, pad: number): number {
-  if (chip.left < view.left + pad) return chip.left - view.left - pad;
-  if (chip.right > view.right - pad) return chip.right - view.right + pad;
+  // Prefer the edge that is actually clipped. In a narrow strip, make room for the whole chip before padding.
+  const inset = Math.max(0, Math.min(pad, (view.right - view.left) - (chip.right - chip.left)));
+  const side = outSide(view, chip);
+  if (side === "left" || (!side && chip.left < view.left + inset)) return chip.left - view.left - inset;
+  if (side === "right" || (!side && chip.right > view.right - inset)) return chip.right - view.right + inset;
   return 0;
 }
 

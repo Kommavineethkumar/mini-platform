@@ -1,3 +1,7 @@
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { CommandMenu } from "../src/CommandMenu";
 // The pure parts of getting around a board: the command registry and its fuzzy search, recents and context
 // filtering (commands.ts, boardCommands.ts), the slide deck (slides.ts), links (links.ts) and fitting (fit.ts).
 import { describe, expect, it, vi } from "vitest";
@@ -344,4 +348,41 @@ describe("fitting", () => {
     expect(worldBounds({ bounds: () => { throw new Error("no box"); } }, id("a1:1"))).toBeNull();
     expect(worldBounds({ bounds: () => undefined }, id("a1:1"))).toBeNull();
   });
+});
+
+it("keeps the keyboard-highlighted command when a teammate adds an earlier row", async () => {
+  const alpha = cmd("alpha", "Alpha"), beta = cmd("beta", "Beta"), newFrame = cmd("frame", "A new teammate frame");
+  const onRun = vi.fn();
+  const el = document.body.appendChild(document.createElement("div"));
+  const show = (commands: readonly Command[]) =>
+    act(() => { render(h(CommandMenu<CommandContext>, { commands, recents: [], onRun, onClose: () => {} }), el); });
+  const key = (key: string) => act(() => {
+    need(el.querySelector("input")).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  });
+  const selected = () => el.querySelector('[aria-selected="true"]')?.textContent;
+
+  try {
+    await show([alpha, beta]);
+    await key("ArrowDown");
+    expect(selected()).toBe("Beta");
+
+    await show([newFrame, alpha, beta]);
+    expect(selected()).toBe("Beta");
+    await key("Enter");
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(beta);
+    onRun.mockClear();
+
+    await show([newFrame, alpha]);
+    expect(selected()).toBeUndefined();
+    expect(need(el.querySelector("input")).hasAttribute("aria-activedescendant")).toBe(false);
+    await key("Enter");
+    expect(onRun).not.toHaveBeenCalled();
+    await key("ArrowDown");
+    expect(selected()).toBe("A new teammate frame");
+    await key("Enter");
+    expect(onRun).toHaveBeenCalledExactlyOnceWith(newFrame);
+  } finally {
+    render(null, el);
+    el.remove();
+  }
 });

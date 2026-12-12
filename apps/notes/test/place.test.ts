@@ -66,6 +66,32 @@ describe("heading anchors (place.ts)", () => {
     expect(spotNote(r, s)).toBe("");
   });
 
+  it("follows a uniquely moved passage even when its previous heading is still present", () => {
+    const passage = "Keep the whole passage here so that the saved words can find their way back.";
+    const original = `# First section
+${passage}
+
+# New section
+`;
+    const moved = `# First section
+Different paragraph.
+
+# New section
+${passage}
+
+# End
+`;
+    const selected = "saved words";
+    const start = original.indexOf(selected);
+    const spot = spotAt(original, start, start + selected.length);
+    const result = resolveSpot(moved, spot);
+    expect(result).toMatchObject({ found: "near", pos: moved.indexOf(selected), heading: { text: "New section" } });
+    expect(moved.slice(result.pos, result.end)).toBe(selected);
+    expect(spotNote(result, spot)).not.toContain("is gone");
+    const duplicate = moved + passage + "\n\n";
+    expect(resolveSpot(duplicate, spot)).toMatchObject({ found: "heading", heading: { text: "First section" } });
+  });
+
   it("falls back to the heading when the words under it are gone", () => {
     const s = spotAt(NOTE, at(NOTE, "Writers never"));
     const edited = NOTE.replace("A ring buffer drops the oldest entry when full.\nWriters never block.", "Rewritten from scratch.");
@@ -82,7 +108,7 @@ describe("heading anchors (place.ts)", () => {
     expect(r.found).toBe("near");
     expect(renamed.slice(r.pos).startsWith("Fsync every")).toBe(true);
     expect(r.heading?.text).toBe("Write-ahead log");
-    expect(spotNote(r, s)).toBe("The heading “Durable queues” is gone, so the note opens where your words are now.");
+    expect(spotNote(r, s)).toBe("The saved words moved from “Durable queues”, so the note opens where they are now.");
     const gone = NOTE.replace("## Durable queues\nFsync every batch of 64 entries.\n", "");
     const g = resolveSpot(gone, s);
     expect(g).toEqual({ pos: 0, end: 0, found: "moved" });

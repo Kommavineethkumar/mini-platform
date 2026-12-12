@@ -57,6 +57,7 @@ import {
 import { clearMarks, showMarks, stepMarks, unseenGapsOf } from "../lookAgainMarks";
 import { dismissLookAgain, reloadOrLookAgain } from "../lookAgainReload";
 import type { Tab } from "../core/types";
+import { tabs } from "../state";
 
 /** Most changes listed in the panel; the rest are counted. */
 export const MAX_SHOWN = 40;
@@ -374,7 +375,14 @@ export function LookAgainPanel({ tab, now = Date.now }: { tab: PageTab; now?: ()
   const markable = hasMarkable(note.entries);
   const steppable = canStep(note);
   const current = marks && !marks.busy && !marks.problem && !marks.quiet ? (gapOf(marks)?.entry ?? marks.passages[marks.index]?.entry) : undefined;
-  const close = () => { closeChanges(); setTimeout(() => chipOf()?.focus(), 0); };
+  const close = () => {
+    const chip = chipOf();
+    closeChanges();
+    setTimeout(() => {
+      if (changePanel.peek() || tabs.peek().activeId !== tab.id || document.activeElement !== document.body) return;
+      if (chip?.isConnected) chip.focus({ preventScroll: true });
+    }, 0);
+  };
   const site = siteOf(tab.url);
   const never = async () => {
     try {

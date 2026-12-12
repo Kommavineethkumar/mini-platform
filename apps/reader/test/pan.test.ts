@@ -1,4 +1,10 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { describe, expect, it, vi } from "vitest";
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import type { PdfDocument } from "../src/pdf";
+import { PageScroller } from "../src/view/PageScroller";
+import { RenderQueue } from "../src/view/renderQueue";
 import { DRAG_SLOP, panMove, panStart, shouldPan, TURN_REST_MS, wheelTurn, type WheelTurn } from "../src/view/pan";
 
 /** Feeds `wheelTurn` a run of events and returns what each one did. */
@@ -87,3 +93,36 @@ describe("shouldPan", () => {
     expect(shouldPan("select", { button: 1, pointerType: "touch" })).toBe(false);
   });
 });
+
+it.each([{ deltaX: 40, deltaY: 1 }, { deltaY: 40, shiftKey: true }])(
+  "lets horizontal wheel gestures pan instead of turning the page at the lower edge", async gesture => {
+    const pane = document.createElement("div");
+    document.body.append(pane);
+    Object.defineProperties(pane, { clientWidth: { value: 400 }, clientHeight: { value: 500 }, scrollHeight: { value: 700 } });
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const doc = { numPages: 2, getPage: () => new Promise(() => {}) } as unknown as PdfDocument;
+    const onPage = vi.fn();
+    try {
+      await act(() => {
+        render(h(PageScroller, { doc, view: { page: 1, pages: 2, fit: "actual", zoom: 1, rotation: 0, scroll: "page", spread: "none", tool: "select", presenting: false },
+          labels: null, gen: 1, queue: new RenderQueue(), onPage, onZoom() {}, onShownZoom() {}, onLink() {}, handle() {} }), pane);
+      });
+      pane.scrollTop = 200;
+      onPage.mockClear();
+      const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...gesture });
+      // happy-dom does not preserve the modifier in WheelEvent's initializer.
+      if (gesture.shiftKey) Object.defineProperty(wheel, "shiftKey", { value: true });
+      await act(() => { pane.dispatchEvent(wheel); });
+      expect(wheel.defaultPrevented).toBe(false);
+      expect(onPage).not.toHaveBeenCalled();
+      const vertical = new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 40 });
+      await act(() => { pane.dispatchEvent(vertical); });
+      expect(vertical.defaultPrevented).toBe(true);
+      expect(onPage).toHaveBeenCalledWith(2);
+    } finally {
+      render(null, pane);
+      pane.remove();
+      vi.unstubAllGlobals();
+    }
+  },
+);

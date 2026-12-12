@@ -21,6 +21,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const pendingDevices = useRef(new Set<string>());
   const [pending, setPending] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
+  const canAct = () => manage && !scope.signal.aborted && api.getAccount() === s.account;
   const all = res.data ?? [];
   const latest = useRef(all);
   latest.current = all;
@@ -34,7 +35,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
     ? <Button size="sm" kind="ghost" label={`See the audit entry for ${d.name}`} onClick={() => s.go("audit", { action: "device", target: d.id, range: "all" })}>See audit</Button> : null;
 
   const withDeviceAction = async (d: Device, action: () => Promise<unknown>) => {
-    if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
+    if (!canAct() || pendingDevices.current.has(d.id)) return;
     const current = latest.current.find(row => row.id === d.id);
     if (!current || current.status !== d.status || current.name !== d.name || current.userId !== d.userId || owner(current) !== owner(d)) {
       toast("This device changed. Review its current status before trying again.", "error");
@@ -51,7 +52,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const approve = (d: Device) => withDeviceAction(d, () =>
     run({ done: `${d.name} approved`, signal: scope.signal }, () => api.approveDevice(org, d.id), refresh));
   const revoke = async (d: Device) => {
-    if (scope.signal.aborted || !manage || pendingDevices.current.has(d.id)) return;
+    if (!canAct() || pendingDevices.current.has(d.id)) return;
     const deny = d.status === "pending";
     if (!(await confirmDialog({
       title: `${deny ? "Deny" : "Revoke"} ${d.name}?`,

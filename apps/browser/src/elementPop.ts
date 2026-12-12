@@ -226,9 +226,10 @@ export async function pickElement(tabId: string, opts: { tip?: string; timeoutMs
       try { reply = parsePickReply(await evalIn(tabId, PICK_POLL_SCRIPT)); } catch { return { state: "cancelled" }; } // the page went away
       if (reply.state === "picking") continue;
       if (reply.state === "cancelled") return { state: "cancelled" };
-      // The address as it is now (the person may have moved within the site since the tab record was written).
-      const url = tabs.peek().tabs.find((t) => t.id === tabId)?.url ?? tab.url;
-      return { state: "picked", selector: reply.selector, url };
+      // The reply can arrive after the tab closed. Do not reopen the old address from a stale pick.
+      const current = tabs.peek().tabs.find((t) => t.id === tabId);
+      if (!current || current.private || current.agent || !isWebUrl(current.url)) return { state: "cancelled" };
+      return { state: "picked", selector: reply.selector, url: current.url };
     }
     await evalIn(tabId, PICK_CANCEL_SCRIPT).catch(() => {});
     return { state: "cancelled" };

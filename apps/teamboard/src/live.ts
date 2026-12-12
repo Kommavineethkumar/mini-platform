@@ -56,6 +56,7 @@ export function liveHit(e: LiveEvent, s: LiveScope): boolean {
 export const POLL_LIVE_MS = 30_000;
 export const POLL_PLAIN_MS = 10_000;
 const COALESCE_MS = 200;
+const MAX_COALESCE_MS = 1_000;
 
 /**
  * Calls `onChange` (once per burst) when the host reports a change this view cares about. Returns whether the subscription is up,
@@ -70,11 +71,19 @@ export function useLiveSync(opts: { enabled: boolean; scope: LiveScope; onChange
   useEffect(() => {
     if (!opts.enabled) { setLive(false); return; }
     let timer = 0;
+    let burstStarted: number | undefined;
     const hit = (ev: unknown) => {
       if (document.visibilityState !== "visible") return;
       if (!liveHit(ev as LiveEvent, scopeRef.current)) return;
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => cb.current(), COALESCE_MS);
+      const now = Date.now();
+      burstStarted ??= now;
+      // Continuous team traffic must not keep postponing this board's refresh.
+      const delay = Math.max(0, Math.min(COALESCE_MS, burstStarted + MAX_COALESCE_MS - now));
+      timer = window.setTimeout(() => {
+        burstStarted = undefined;
+        cb.current();
+      }, delay);
     };
     const offs: (() => void)[] = [];
     try {
