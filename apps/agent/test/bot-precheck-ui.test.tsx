@@ -4,7 +4,7 @@
 // a check that keeps failing is called out.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRECHECK_LIMITS, botPrecheckKey, botPrecheckLastKey } from "../src/core/bot-precheck";
 import type { BotTrigger } from "../src/core/types";
 import { BotStudioModal } from "../src/ui/BotStudio";
@@ -105,6 +105,23 @@ describe("check first, in Bot Studio", () => {
     expect(button("Add a check")?.disabled).toBe(false);
     expect(row("On deploy")).toBeNull();
     expect(document.querySelectorAll('section[aria-label^="Check first:"]')).toHaveLength(1);
+  });
+
+  it("retries a failed check read without running a check or changing its saved value", async () => {
+    const { c, data, id, procs } = await setup((kv, bot) => {
+      kv.set(botPrecheckKey(bot), { trg_hourly: { command: "test -f harmless.fixture", timeoutSec: 10, setAt: 1 } });
+    });
+    const read = vi.spyOn(c, "getBotPrechecks").mockRejectedValueOnce(new Error("Check settings not reachable."));
+    await act(() => render(<TriggerPrecheck c={c} botId={id} triggerId={SCHEDULE.id} label="Hourly" saved />, root));
+    await vi.waitFor(() => expect(row()?.textContent).toContain("Check settings not reachable."));
+    expect(row()?.textContent).not.toContain("off");
+    expect(button("Add a check")?.disabled).toBe(true);
+    await click("Retry reading check");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(button("Edit check")?.disabled).toBe(false);
+    expect(row()?.querySelector("code")?.textContent).toBe("test -f harmless.fixture");
+    expect(data.get(botPrecheckKey(id))).toMatchObject({ trg_hourly: { command: "test -f harmless.fixture", setAt: 1 } });
+    expect(procs).toEqual([]);
   });
 
   it("saves a command at once and shows it; Remove takes it out of storage", async () => {

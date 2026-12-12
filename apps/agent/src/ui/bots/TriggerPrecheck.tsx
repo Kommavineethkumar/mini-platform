@@ -22,6 +22,7 @@ function checkedAt(ms: number): string {
 export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Controller; botId: string; triggerId: string; label: string; saved: boolean }) {
   const [loaded, setLoaded] = useState<{ check?: BotPrecheck; last?: PrecheckLast } | undefined>();
   const [reads, setReads] = useState(0);
+  const [read, setRead] = useState<"loading" | "ready" | { error: string }>("loading");
   const [review, setReview] = useState<symbol | null>(null);
   const liveReview = useRef<symbol | null>(null);
   const inFlight = useRef(false);
@@ -37,15 +38,22 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
   useEffect(() => {
     if (!supported) return;
     let live = true;
+    setRead("loading");
     void c.getBotPrechecks(botId).then(
-      (v) => { if (live) setLoaded({ check: v.checks[triggerId], last: v.last[triggerId] }); },
-      (e) => { if (live) setError(errText(e)); },
+      (v) => {
+        if (!live) return;
+        setLoaded({ check: v.checks[triggerId], last: v.last[triggerId] });
+        setRead("ready");
+      },
+      (e) => { if (live) setRead({ error: errText(e) }); },
     );
     return () => { live = false; };
-  }, [botId, triggerId, reads, supported]);
+  }, [c, botId, triggerId, saved, reads, supported]);
   useLayoutEffect(() => {
     setReview(null);
     setBusy(undefined);
+    setLoaded(undefined);
+    setRead("loading");
     return () => {
       liveReview.current = null;
       inFlight.current = false;
@@ -57,7 +65,7 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
   const last = currentLast(check, loaded?.last);
   const draft = { command, timeoutSec: seconds ?? PRECHECK_LIMITS.defaultTimeoutSec };
   const open = () => {
-    if (!saved || !loaded || liveReview.current) return;
+    if (!saved || read !== "ready" || liveReview.current) return;
     setCommand(check?.command ?? "");
     setSeconds(check?.timeoutSec ?? PRECHECK_LIMITS.defaultTimeoutSec);
     draftNo.current += 1;
@@ -74,7 +82,7 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
     setReview(null);
   };
   const begin = (kind: "save" | "test") => {
-    if (!saved || !active() || inFlight.current) return false;
+    if (!saved || read !== "ready" || !active() || inFlight.current) return false;
     inFlight.current = true;
     setBusy(kind);
     return true;
@@ -119,9 +127,13 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
     <section class="bsx-check" aria-label={`Check first: ${label}`}>
       <div class="bsx-check-line">
         <span class="lbl">Check first</span>
-        {check ? <code class="bsx-check-cmd" title={check.command}>{check.command}</code> : <span class="muted">{loaded ? "off" : error ? "could not be read" : "…"}</span>}
-        {!review && <Button size="sm" kind="ghost" disabled={!saved || !loaded} onClick={open}>{check ? "Edit check" : "Add a check"}</Button>}
+        {check ? <code class="bsx-check-cmd" title={check.command}>{check.command}</code> : <span class="muted">{read === "ready" ? "off" : typeof read === "object" ? "could not be read" : "…"}</span>}
+        {!review && <Button size="sm" kind="ghost" disabled={!saved || read !== "ready"} onClick={open}>{check ? "Edit check" : "Add a check"}</Button>}
       </div>
+      {typeof read === "object" && <div role="alert" class="bs-error">
+        {check ? "Showing the last loaded check. " : ""}{read.error}
+        <Button size="sm" kind="ghost" onClick={() => setReads(n => n + 1)}>Retry reading check</Button>
+      </div>}
       {!saved && <div class="muted">Save the schedule first.</div>}
       {check && <div class="muted" role="status">{precheckLine(last, checkedAt, check)}</div>}
       {last && last.failures >= WARN_AFTER_FAILURES && (
@@ -139,9 +151,9 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
             If the check itself fails or times out, the bot does not run and this says so. The command runs as you, without asking: do not point it at a script this bot can edit.
           </div>
           <div class="bs-row">
-            <Button size="sm" kind="primary" disabled={!!busy || !command.trim()} onClick={() => void write(draft)}>Save check</Button>
-            <Button size="sm" disabled={!!busy || !command.trim()} onClick={() => void test()}>{busy === "test" ? "Running…" : "Run check now"}</Button>
-            {check && <Button size="sm" kind="ghost" disabled={!!busy} onClick={() => void write(undefined)}>Remove check</Button>}
+            <Button size="sm" kind="primary" disabled={!!busy || read !== "ready" || !command.trim()} onClick={() => void write(draft)}>Save check</Button>
+            <Button size="sm" disabled={!!busy || read !== "ready" || !command.trim()} onClick={() => void test()}>{busy === "test" ? "Running…" : "Run check now"}</Button>
+            {check && <Button size="sm" kind="ghost" disabled={!!busy || read !== "ready"} onClick={() => void write(undefined)}>Remove check</Button>}
             <Button size="sm" kind="ghost" disabled={!!busy} onClick={cancel}>Cancel</Button>
           </div>
           {tried && <div role="status" class={tried.outcome === "failed" ? "bs-error" : "muted"}>{precheckOutcomeWords(tried)}</div>}
