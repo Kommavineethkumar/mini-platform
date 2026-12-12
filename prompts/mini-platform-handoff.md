@@ -16022,3 +16022,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Update only the chosen site with bounded conflict retries on supported storage so simultaneous changes no longer overwrite each other.
 
 **Verification:** 151 Browser tests and TypeScript passed. Native Browser was not launched.
+
+## Prompt 1856: Block dependent Agent tasks after unconfirmed changes
+
+**Status:** Verified on main (2e6421199). Not deployed.
+
+**Prompt:** A completed model reply does not prove a denied or unconfirmed write. Keep the task outcome unknown and do not start dependents or retry automatically.
+
+**Verification:** 71 focused Agent tests and TypeScript passed, including two actual scripted-agent cases in disposable repositories.
+
+## Prompt 1857: Do not apply a delayed Look Again reload to a different workspace
+
+**Status:** Verified on main (35655d753). Not deployed.
+
+**Prompt:** Confirm the original account, workspace, project and tab before delivering a reload after asynchronous lookup.
+
+**Verification:** 70 focused Browser tests and TypeScript passed.
+
+## Prompt 1858: Keep valid replacement characters editable in Files
+
+**Status:** Verified on main (6cf44b362). Not deployed.
+
+**Prompt:** Do not mark valid text binary just because it contains a literal replacement character. Preserve unreadable-file fallback for malformed UTF-8.
+
+**Verification:** 122 Files tests and TypeScript passed.
+
+## Prompt 1859: Keep Notes personal copies in the workspace that opened them
+
+**Status:** Verified on main (2b53373d0). Not deployed.
+
+**Prompt:** When someone moves to another workspace during a personal-copy load, close the old result and leave their new workspace view unchanged.
+
+**Verification:** 64 Notes tests and TypeScript passed; four opt-ins skipped. No real shared copies created.
+
+## Prompt 1860: Check an existing Portal’s public invite routes without creating test users
+
+**Status:** Planned. No live deployment checked.
+
+**Prompt:** Add an operator-run preflight for the operator’s own Portal. Check only the documented health endpoint and known public invitation asset routes on a single explicitly supplied HTTPS origin. Validate the expected response shape and content type, not just HTTP 200. Use normal certificate validation, refuse redirects, and do not send credentials, test tokens, or write requests. Report API and invite-asset health separately, with a clear next step if their reverse-proxy routes disagree. Do not label this an enrollment test.
+
+**Acceptance:** Mock or use an isolated fixture for healthy, API-only proxy, wrong content type, wrong route, redirect, certificate failure and nondefault port. Confirm no accounts, invites, workspaces or project data are created. The runbook must say that member enrollment and first app launch require a separate test.
