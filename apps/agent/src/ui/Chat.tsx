@@ -829,7 +829,7 @@ export function Chat({ c }: { c: Controller }) {
                       onRevisePlan: (_r, feedback) => void c.revisePlan(feedback).catch(fail),
                       onApplyFix: (_r, prompt) => void c.applyReviewFix(prompt).catch(fail),
                     } : {})}
-                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
+                    {...(v2 ? { menu: (_r: Run, reply: string) => <MessageMenu c={c} itemId={it.id} text={reply} what="answer" notes={{ id: conv.id, title: conv.title }} {...(forkBlock(s, conv) ? { forkBlocked: forkBlock(s, conv) } : {})} /> } : {})} />
                     {v2 && rewindable(conv, it.runId) && <Rewind c={c} cp={rewindable(conv, it.runId)!} locked={!!s.sessions[conv.id]?.running} />}
                   </div>
                 ) : (

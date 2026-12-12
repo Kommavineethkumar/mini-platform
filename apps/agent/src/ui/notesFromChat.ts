@@ -21,3 +21,44 @@ export function openNotesFromChat(c: Pick<Controller, "mini">, cv: { id: string;
     // outside the shell
   }
 }
+
+// ---------------------------------------------------------------- "Save to Notes" (an answer's ⋯ menu, a Research report)
+// Notes' "Save to Notes" sheet opens with the answer (or the part of it the person selected), and nothing is saved until the
+// person presses Save there; they choose what is kept and which note it goes to. The chat goes along by its sidebar row id in
+// `kinFrom`, which Mini's shell stamps with the Agent's id, so the note cites this chat and "Notes from this chat" (the panel
+// above) finds it under "Notes that cite it". Only the chat's id and title, and the text the person chose to keep, go along.
+
+export const SAVE_TO_NOTES_LABEL = "Save to Notes";
+/** The most of an answer the sheet keeps as text (apps/notes/src/capture/capture.ts MAX_PAGE_TEXT). */
+export const SAVE_TEXT_MAX = 100_000;
+/** The most of a selection the sheet keeps (apps/notes/src/capture/capture.ts MAX_SELECTION). */
+export const SAVE_SELECTION_MAX = 20_000;
+
+/** The sheet to open for an answer: the whole text, the selection when there is one, and the chat it came from. Pure. */
+export function saveToNotesView(chat: { id: string; title: string }, text: string, selection?: string) {
+  const sel = (selection ?? "").trim().slice(0, SAVE_SELECTION_MAX);
+  const capture = {
+    title: chat.title.replace(/\s+/g, " ").trim().slice(0, 200) || "Agent chat",
+    text: text.trim().slice(0, SAVE_TEXT_MAX), ...(text.trim().length > SAVE_TEXT_MAX ? { textCut: true } : {}),
+    ...(sel ? { selection: sel } : {}), app: "Agent", prefer: sel ? "clip" : "page",
+  };
+  return { app: NOTES_APP, view: "capture", slot: "pane", params: { capture, kinFrom: chat.id } } as const;
+}
+
+/** Open the sheet. False when there is nothing to keep or no shell to ask. */
+export function openSaveToNotes(c: Pick<Controller, "mini">, chat: { id: string; title: string }, text: string, selection?: string): boolean {
+  if (!text.trim() && !selection?.trim()) return false;
+  try {
+    c.mini.ui.openView(saveToNotesView(chat, text, selection) as never);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The text selected inside `within` (an answer), or "" when the selection is elsewhere or empty. */
+export function selectionIn(within: Element | null | undefined, sel: Selection | null = within?.ownerDocument?.getSelection() ?? null): string {
+  if (!within || !sel || sel.rangeCount === 0 || sel.isCollapsed) return "";
+  const range = sel.getRangeAt(0);
+  return within.contains(range.commonAncestorContainer) ? sel.toString().trim() : "";
+}
