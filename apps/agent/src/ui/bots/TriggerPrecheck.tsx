@@ -169,8 +169,8 @@ export function TriggerPrecheck({ c, botId, triggerId, label, saved }: { c: Cont
           </label>
           <div><NumberField label="Give up after (seconds)" min={1} max={PRECHECK_LIMITS.maxTimeoutSec} step={1} steppers={false} value={seconds} onInput={(v) => { latest.current.seconds = v; draftNo.current++; setSeconds(v); setTried(undefined); }} /></div>
           <div class="muted">
-            Runs in your workspace folder before each scheduled run. Exit 0: the bot runs. Any other exit: nothing to do, and no tokens are spent.
-            If the check itself fails or times out, the bot does not run and this says so. The command runs as you, without asking: do not point it at a script this bot can edit.
+            Runs in your workspace folder before each scheduled run. Exit 0: the bot runs. Exit 1–125: skip this run, and no tokens are spent.
+            Other exit codes, signals and timeouts are reported as failures. The bot does not run. The command runs as you, without asking: do not point it at a script this bot can edit.
           </div>
           <div class="bs-row">
             <Button size="sm" kind="primary" disabled={!!busy || composing || read !== "ready" || !command.trim()} onClick={() => void write()}>Save check</Button>

@@ -128,6 +128,8 @@ describe("check first, in Bot Studio", () => {
     const { data, id } = await setup();
     await click("Add a check");
     expect(row()?.textContent).toContain("no tokens are spent");
+    expect(row()?.textContent).toContain("Exit 1–125: skip this run");
+    expect(row()?.textContent).toContain("Other exit codes, signals and timeouts are reported as failures.");
     await type("  test -f go.flag ");
     await click("Save check");
     expect(data.get(botPrecheckKey(id))).toEqual({ trg_hourly: { command: "test -f go.flag", timeoutSec: 10, setAt: expect.any(Number) } });
