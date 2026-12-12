@@ -2,7 +2,7 @@
 // Everything the browser or the host provides comes in through `Platform`, so the whole flow runs under vitest with fakes.
 // What the person sees (the island's orb and words, or Voice's own view) is somebody else's job: this class only holds the session
 // and says what changed (`subscribe`, `levelSink`); see session/provider.ts.
-import { explainMic, explainSend, explainTranscribe, NO_SPEECH, SETUP, TOO_SHORT } from "./core/errors";
+import { explainMic, explainSend, explainTranscribe, isMicTaken, MIC_TAKEN, NO_SPEECH, SETUP, TOO_SHORT } from "./core/errors";
 import { agentLaunch, cleanTranscript, findNewRun, matchBotTarget, SAY, type AgentLaunch, type BotTarget, type RunInfo } from "./core/handoff";
 import { MAX_RECORD_MS, MIN_SPEECH_MS, SILENCE_RMS } from "./core/level";
 import { chooseEngine, type Choice, type SpeechProvider } from "./core/providers";
@@ -390,8 +390,34 @@ export class VoiceController {
       await this.deliver(text, mine);
     } catch (e) {
       try { rec?.cancel(); } catch { /* already released */ } // a recording that would not stop must not keep the microphone
-      if (mine === this.session) this.fail(e instanceof Failure ? e.error : explainTranscribe(e));
+      if (mine === this.session) this.fail(e instanceof Failure ? e.error : isMicTaken(e) ? MIC_TAKEN : explainTranscribe(e));
     }
+  }
+
+  /**
+   * What it can touch (Labs): the person took Voice's microphone away on Mini's map (`access.changed`, sent only with that
+   * switch on). Whatever was being heard is thrown away, never transcribed or sent, and an open session that was listening,
+   * starting to or waiting to shows why, with Allow Microphone, which only opens the Library. A reply being thought about or
+   * spoken carries on: it needs no microphone.
+   */
+  micTaken() {
+    if (!this.open) return;
+    const ph = this.s.phase;
+    if (ph !== "listening" && ph !== "ready" && ph !== "starting" && !this.starting) return;
+    this.touch();
+    this.session++;
+    this.cancelWait?.(); this.cancelWait = null;
+    this.starting = false;
+    this.gate.discard();
+    this.fail(MIC_TAKEN);
+  }
+
+  /** The microphone was put back: a face that said it was missing goes back to ready. It does not start listening. */
+  micBack() {
+    if (this.s.phase !== "error" || this.s.error?.kind !== "mic_grant") return;
+    this.touch();
+    this.grantOpened = false;
+    this.dispatch({ type: "ready" });
   }
 
   private async onWebDone(mine: number, r: { text: string; error?: VoiceError }) {
