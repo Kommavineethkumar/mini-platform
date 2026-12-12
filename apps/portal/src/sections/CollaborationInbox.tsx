@@ -29,8 +29,8 @@ type InboxProps = { layout?: ComponentType<InboxLayoutProps> | undefined };
 export function CollaborationInbox({ layout }: RenderableProps<InboxProps>) {
   const s = useSession();
   const org = bare(s.org.id);
-  // Never keep a previous account's rows mounted while this account is loading.
-  return <ScopedInbox key={JSON.stringify([s.account, org])} s={s} org={org} layout={layout} />;
+  // A reused account may now belong to a different person; retire the previous inbox while loading.
+  return <ScopedInbox key={JSON.stringify([s.account, org, s.me.user.id])} s={s} org={org} layout={layout} />;
 }
 
 function ScopedInbox({ s, org, layout: Layout }: InboxProps & { s: Session; org: string }) {
