@@ -227,6 +227,43 @@ describe("Tag a bot on the board, in Comments", () => {
     expect(el.textContent).not.toContain("This thread is no longer open for replies.");
   });
 
+  it.each(["board", "account"])("reopens a blank bot attachment form after switching %s", async changed => {
+    const first = fakeRoom([]);
+    const destination = changed === "board" ? { ...first, scope: { ...first.scope, key: "next-board" } } : first;
+    const owner = changed === "account" ? { id: "usr_next", name: "Next" } : ME;
+    const critic = { id: "critic", title: "Critic" };
+    const add = vi.fn(async () => null);
+    const v = view({ mine: [critic], add });
+    const el = document.createElement("div");
+    host = el;
+    document.body.append(el);
+    function show(room: FeedbackRoom, me: typeof ME) {
+      render(<FeedbackPanel room={room} state={{ entries: [], arrangement: {}, peers: [], readOnly: false, status: "live" } as unknown as FeedbackProps["state"]}
+        error={null} views={[]} focus={FRAME} frameName={() => "Frame 1"} frameExists={() => true} framesReady me={me} composeRequest={0}
+        onShow={() => {}} onClose={() => {}} tagBots={v} />, el);
+    }
+    const button = (label: string) => must([...el.querySelectorAll("button")].find(b => b.textContent === label));
+    const form = () => el.querySelector<HTMLFormElement>("form.fb-bots-add");
+    const submit = (node: HTMLFormElement) => node.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    const purpose = (node: HTMLFormElement) => must(node.querySelector("input"));
+    const enter = (node: HTMLFormElement, text: string) => {
+      const input = purpose(node); input.value = text; input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    await act(() => show(first, ME));
+    await act(() => button("Add a bot").click());
+    const old = must(form());
+    await act(() => enter(old, "Draft for the previous context"));
+    await act(() => show(destination as FeedbackRoom, owner));
+    expect(form()).toBeNull();
+    await act(() => { submit(old); });
+    expect(add).not.toHaveBeenCalled();
+    await act(() => button("Add a bot").click());
+    const fresh = must(form());
+    expect(purpose(fresh).value).toBe("");
+    await act(async () => { enter(fresh, "Only for this context"); submit(fresh); });
+    expect(add).toHaveBeenCalledExactlyOnceWith(critic, "Only for this context");
+  });
+
   it("blocks old bot add and remove controls after closing Comments", async () => {
     const crit = { id: "bot_crit", title: "Critic" };
     const add = vi.fn(async () => null);
