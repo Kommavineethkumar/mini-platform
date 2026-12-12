@@ -5,9 +5,9 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false }));
+const fx = vi.hoisted(() => ({ trees: [] as unknown[], fail: false, account: "acme", treeReads: 0, readEntry: vi.fn() }));
 vi.mock("./session", () => ({
-  useSession: () => ({ account: "acme", org: { id: "org-1", name: "Halcyon Works" }, role: "member", isOperator: false }),
+  useSession: () => ({ account: fx.account, org: { id: "org-1", name: "Halcyon Works" }, role: "member", isOperator: false }),
 }));
 vi.mock("./host", async (orig) => ({
   ...(await orig<typeof import("./host")>()),
@@ -15,19 +15,21 @@ vi.mock("./host", async (orig) => ({
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
+  knowledgeEntry: (...args: unknown[]) => fx.readEntry(...args),
   knowledgeTree: async () => {
+    fx.treeReads++;
     if (fx.fail) throw { code: "unreachable", message: "Mini cannot reach the portal right now." };
     return fx.trees.length > 1 ? fx.trees.shift() : fx.trees[0];
   },
 }));
 import { Knowledge } from "./sections/Knowledge";
-import { normTree } from "./knowledge";
+import { normEntry, normTree } from "./knowledge";
 
 const entry = (path: string, updatedAt: number) => ({ path, title: path, kind: "note", share: "portal", state: "reviewed", author: "", updatedAt });
 const tree = (entries: unknown[]) => normTree({ connected: true, path: "", folders: [], entries, stamp: { commit: "abc", syncedAt: Date.now() - 60_000 } });
 
 const root = document.createElement("div");
-beforeEach(() => { fx.fail = false; document.body.append(root); });
+beforeEach(() => { fx.fail = false; fx.account = "acme"; fx.treeReads = 0; fx.readEntry.mockReset(); document.body.append(root); });
 afterEach(() => { render(null, root); root.remove(); });
 const settle = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const refresh = () => {
@@ -57,3 +59,37 @@ it("says nothing about changes when the refresh fails", async () => {
   await settle();
   expect(root.textContent).not.toContain("Refreshed just now");
 });
+
+it("retires the old Knowledge entry on switching accounts in the same organisation", async () => {
+  const oldPath = "org/old-account-note.md";
+  const newPath = "org/current-account-note.md";
+  const oldCopy = (text: string) => ({
+    entry: normEntry({ entry: { ...entry(oldPath, 1), text } }),
+    stamp: { commit: "synthetic", syncedAt: Date.now() },
+  });
+  let finish!: (v: ReturnType<typeof oldCopy>) => void;
+  fx.trees = [tree([entry(oldPath, 1)])];
+  fx.readEntry.mockResolvedValueOnce(oldCopy("Old account reviewed body."))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(() => render(h(Knowledge, null), root));
+  await settle();
+  const note = [...root.querySelectorAll("button")].find(b => b.textContent?.includes(oldPath));
+  if (!note) throw new Error("Missing old account note fixture");
+  await act(() => note.click());
+  await settle();
+  expect(root.textContent).toContain("Old account reviewed body.");
+  await act(() => refresh().click());
+  await settle();
+  expect(fx.readEntry).toHaveBeenCalledTimes(2);
+  fx.trees = [tree([entry(newPath, 1)])];
+  fx.account = "replacement";
+  await act(() => {
+    render(h(Knowledge, null), root);
+    expect(root.textContent).not.toContain("Old account reviewed body.");
+  });
+  await act(() => finish(oldCopy("Late old account body.")));
+  await settle();
+  expect(root.textContent).not.toContain("Late old account body.");
+  expect(root.textContent).toContain(newPath);
+  expect(fx.readEntry.mock.calls).toEqual([["org-1", oldPath], ["org-1", oldPath]]);
+}, 5000);

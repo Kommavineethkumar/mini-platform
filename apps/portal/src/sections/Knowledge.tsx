@@ -16,7 +16,12 @@ const FAULT_TEXT = "This folder's access file could not be read. Only organisati
 const NOT_CONNECTED = "Your organisation has not connected a knowledge repository yet.";
 
 export function Knowledge() {
-  const s = useSession();
+  const session = useSession();
+  const scope = JSON.stringify([session.account, session.portalOrigin ?? session.portalHost, session.org.id, session.role, session.isOperator]);
+  return <ScopedKnowledge key={scope} session={session} />;
+}
+
+function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession> }) {
   const org = bare(s.org.id);
   const manage = isAdminRole(s.role) || s.isOperator;
   const now = useNow();
