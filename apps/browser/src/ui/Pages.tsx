@@ -160,13 +160,9 @@ export function ImportBookmarksButton({ size = "sm", kind }: { size?: "" | "sm";
     }
   };
   const doImport = async (imp: BookmarkImport) => {
-    try {
-      let added = 0, foldersAdded = 0;
-      await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
-      setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
-    } catch {
-      setStatus("Couldn't import that file");
-    }
+    let added = 0, foldersAdded = 0;
+    await mutateBookmarks((s) => { const r = mergeBookmarkImport(s, imp, uid); added = r.added; foldersAdded = r.foldersAdded; return r.state; });
+    setStatus(importSummary(added, foldersAdded, imp.skipped.duplicate + imp.items.length - added, imp.skipped.overCap));
     showPreview(null);
   };
   return (

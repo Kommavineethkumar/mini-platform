@@ -619,10 +619,44 @@ it("does not overwrite saved bookmarks from the cached list when storage cannot 
     const file = new File([CHROME], "bookmarks.html");
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await vi.waitFor(() => expect(dlgBtn("Import")).toBeTruthy());
+    const recipes = must([...must(preview(), "the preview").querySelectorAll<HTMLLabelElement>(".imp-tree label")]
+      .find(l => l.textContent?.startsWith("Recipes"))?.querySelector("input"), "the Recipes box");
+    await act(() => recipes.click());
     await importNow();
-    await vi.waitFor(() => expect(btn("Import bookmarks…")?.disabled).toBe(false));
+    await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm the bookmark import"));
     expect(store.get(key)).toEqual(saved);
-    expect(q(".imp-status")?.textContent).toBe("Couldn't import that file");
+    expect(recipes.checked).toBe(false);
+    expect(btn("Import bookmarks…")?.disabled).toBe(true);
+    spy.mockRestore();
+    await importNow();
+    expect(preview()).toBeNull();
+    expect(S.bookmarks.value.items.map(b => b.title)).toEqual(["Another pane saved this", "GitHub", "Linear & Co", "Deep link"]);
+  } finally { spy.mockRestore(); }
+});
+
+it("does not duplicate bookmark writes when the import saved but its reply was lost", async () => {
+  await mount();
+  const key = "browser.bookmarks";
+  const write = mini.kv.set.bind(mini.kv);
+  let attempts = 0;
+  const spy = vi.spyOn(mini.kv, "set").mockImplementation(async (k, value) => {
+    await write(k, value);
+    if (k === key && ++attempts === 1) throw new Error("The bookmark save reply was lost.");
+  });
+  try {
+    const input = q<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File([CHROME], "bookmarks.html")], configurable: true });
+    await act(() => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await importNow();
+    await vi.waitFor(() => expect(preview()?.querySelector('[role="alert"]')?.textContent).toContain("Couldn’t confirm"));
+    const saved = JSON.stringify(store.get(key));
+    expect(JSON.parse(saved).items).toHaveLength(4);
+    await importNow();
+    expect(preview()).toBeNull();
+    expect(attempts).toBe(1);
+    expect(JSON.stringify(store.get(key))).toBe(saved);
+    expect(q(".imp-status")?.textContent).toContain("already here");
   } finally { spy.mockRestore(); }
 });
 
