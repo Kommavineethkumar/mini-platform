@@ -1537,3 +1537,28 @@ it("keeps unsaved task notes through Portal resync while a teammate's task chang
     expect(must(tasks.find(t => t.id === "decoy"), "same-title control").notes).toBe("");
   } finally { release(); }
 });
+
+it("preserves an unsaved task draft when following a blocker until discard is confirmed", async () => {
+  tasks[2] = mk("t3", "Ship pricing page", "todo", 1, { blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }] });
+  await mount();
+  await act(() => must(host.querySelector<HTMLElement>('[data-task="t3"]'), "blocked card").click());
+  const notes = await vi.waitFor(() => must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "task notes"));
+  const sheet = must(notes.closest('[role="dialog"]'), "task sheet");
+  const link = must(sheet.querySelector<HTMLButtonElement>("button.dep-open"), "blocker link");
+  await act(() => {
+    notes.value = "Draft for the blocked task";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+    link.click();
+  });
+  expect(notes.isConnected).toBe(true);
+  const staleDiscard = must(button("Discard", sheet), "discard for blocker navigation");
+  await act(() => { must(button("Keep editing", sheet)).click(); staleDiscard.click(); });
+  expect(notes.isConnected).toBe(true);
+  expect(notes.value).toBe("Draft for the blocked task");
+  await act(() => link.click());
+  await act(() => must(button("Discard", sheet)).click());
+  await vi.waitFor(() => {
+    expect(document.querySelector<HTMLInputElement>('input[aria-label="Task title"]')?.value).toBe("Fix login redirect");
+  });
+  expect(sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH")).toEqual([]);
+});

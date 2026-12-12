@@ -141,9 +141,9 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     setDeletion(undefined);
     return () => { deleteRequest.current++; sendingDelete.current = false; };
   }, [deleteScope, api]);
-  const [discard, renderDiscard] = useState<symbol>();
+  const [discard, renderDiscard] = useState<{ then: () => void }>();
   const currentDiscard = useRef<typeof discard>();
-  const setDiscard = (review?: symbol) => { currentDiscard.current = review; renderDiscard(review); };
+  const setDiscard = (review?: typeof discard) => { currentDiscard.current = review; renderDiscard(review); };
   const [showProposals, setShowProposals] = useState(false);
   const [reviewDraft, setReviewDraft] = useState<Pick<TaskPatch, "title" | "notes">>();
   useEffect(() => { if (!canEdit) setReviewDraft(undefined); }, [canEdit]);
@@ -276,10 +276,16 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
     } catch (e) { if (sheet.open) setError(approvalError(e, step)); }
     finally { decisionInFlight.current = false; if (sheet.open) setDeciding(false); }
   };
-  const close = () => {
+  const requestLeave = (then: () => void) => {
     if (!sheet.open || savingTask.current || reviewDraft || showProposals || currentDiscard.current) return;
-    if ((dirty || !draftReviewed()) && canEdit) setDiscard(Symbol()); else retire();
+    if ((dirty || !draftReviewed()) && canEdit) setDiscard({ then }); else then();
   };
+  const close = () => requestLeave(retire);
+  const openBlocker = (id: string) => requestLeave(() => {
+    if (!sheet.open || !onOpenTask) return;
+    sheet.open = false;
+    onOpenTask(id);
+  });
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -411,7 +417,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
         footer={
           discard ? (
             <><span class="grow muted">Discard your changes?</span><Button onClick={() => { if (currentDiscard.current === discard) setDiscard(); }}>Keep editing</Button><Button kind="danger"
-              onClick={() => { if (currentDiscard.current === discard) retire(); }}>Discard</Button></>
+              onClick={() => { if (currentDiscard.current === discard) discard.then(); }}>Discard</Button></>
           ) : canEdit ? (
             <>
               {canDelete && <Button kind="danger" icon="trash" disabled={saving || !!deletionHere} onClick={() => void beginDelete()}>Delete</Button>}
@@ -465,7 +471,7 @@ export function TaskSheet({ presenceRoom = null, linked = null, deleteNote = "",
               people={data.people} defaultReviewer={data.board.reviewWorkflow?.reviewerId} manage={data.can.levels?.project === true}
               controls={api.reviewCoverage} readTask={api.readTaskReview} receiptStore={coverageReceipt} writable={canEdit && !dirty && !saving} />
           )}
-          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask } : {})} />
+          <DependencyPicker task={task} tasks={data.tasks} api={api} canEdit={canEdit} onChanged={onSaved} {...(onOpenTask ? { onOpenTask: openBlocker } : {})} />
           <div class="kv">
             <label for="ts-col">Status</label>
             <select id="ts-col" class="inp" value={column} disabled={!canEdit || saving} onChange={(e) => editDraft(() => setColumn(e.currentTarget.value))}>
