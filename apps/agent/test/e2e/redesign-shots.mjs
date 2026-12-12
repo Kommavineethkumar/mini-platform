@@ -6,7 +6,7 @@
 // to a bot), so no key. Nothing is added to the pages: they are pictured as built.
 //
 //   MINI_HOST_BIN=/path/to/mini node apps/agent/test/e2e/redesign-shots.mjs
-//   env: SHOTS=docs/design/agent-redesign-shots (where the pictures go)   SCENES=chat,panel,ask,bots,night (default all)
+//   env: SHOTS=docs/design/agent-redesign-shots (where the pictures go)   SCENES=chat,panel,ask,subwait,bots,night (default all)
 //        CHROME=<path>
 //
 // Needs the built Agent, Notes and Recipes (`pnpm build`). Each picture is `<scene>-<step>-<size>-<light|dark>.png`;
@@ -27,7 +27,7 @@ const { chromium } = createRequire(`${root}/package.json`)("playwright-core");
 const bin = process.env.MINI_HOST_BIN || process.env.MINI_E2E_BINARY || resolve(root, "target/debug/mini");
 const SHOTS = resolve(process.env.SHOTS || join(root, "docs/design/agent-redesign-shots"));
 mkdirSync(SHOTS, { recursive: true });
-const SCENES = new Set((process.env.SCENES || "chat,panel,ask,bots,night").split(","));
+const SCENES = new Set((process.env.SCENES || "chat,panel,ask,subwait,bots,night").split(","));
 const SIZES = { wide: { width: 1280, height: 860 }, narrow: { width: 360, height: 780 }, panel: { width: 440, height: 820 } };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -106,7 +106,17 @@ function plan(body) {
     return { hold: "bot", text: "Two things changed: the release checklist gained a changelog step, and there is a copy of it that can go." };
   }
 
+  // ---- a sub-agent that changes something, so it has to wait for the person
+  if (/File exactly one note with this text/.test(user)) {
+    if (n === 0 && find(/^notes__create/)) return { text: "Filing it now.", tools: [[find(/^notes__create/), { text: "call the plumber" }]] };
+    return { text: /denied/i.test(textOf(msgs.at(-1)?.content)) ? "The note was not filed: the request was denied." : "Filed the note **call the plumber**." };
+  }
+
   // ---- the person's prompts
+  if (/Ask a helper to file a reminder/.test(user)) {
+    if (n === 0 && has("delegate")) return { text: "A helper will file it.", tools: [["delegate", { task: "File exactly one note with this text: call the plumber. Then say that it is filed.", role: "worker" }]] };
+    return { text: "The helper filed the reminder in **Notes**." };
+  }
   if (/Have Scout read the release notes/.test(user)) {
     if (n === 0 && has("delegate") && scoutId) return { text: "Scout knows the release notes best, so I will hand it over.", tools: [["delegate", { task: "Read the release notes and list what changed. Keep it to two lines.", botId: scoutId }]] };
     return { text: scoutId ? "Scout read them: the release checklist gained a changelog step, and its copy can be removed." : "(No bot id was found, so nothing was handed over.)" };
@@ -535,9 +545,42 @@ try {
     await step("handoff narrow: the waiting panel opens", async () => { await n.f.locator(".pn-handoff").waitFor({ timeout: 20000 }); await sleep(800); });
     await n.shot("3-request");
     approving = true;
-    await step("handoff narrow: allowed, the run finishes", async () => { await n.f.getByText("Saved it as a new note").first().waitFor({ timeout: 40000 }); await sleep(1200); });
+    await step("handoff narrow: allowed, the run finishes", async () => { await n.f.getByText(/Saved it as a new note|Interrupted after/).first().waitFor({ timeout: 40000 }); await sleep(1200); });
     await n.shot("4-request-allowed");
     await n.close();
+  }
+
+  // ---------------------------------------------------------------- a sub-agent that waits on the person
+  if (SCENES.has("subwait")) {
+    approving = false;
+    const t = await open("subwait", "main", "wide");
+    await step("subwait: the chat opens", async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(600); });
+    await step("subwait: a sub-agent needs approval", async () => {
+      await t.f.getByRole("button", { name: "New chat", exact: true }).first().click({ timeout: 3000 }).catch(() => {});
+      await t.f.locator("#ag-input").waitFor({ timeout: 8000 });
+      await sleep(400);
+      await send(t, "Ask a helper to file a reminder for me.");
+      await t.f.locator(".ag-strip").waitFor({ timeout: 30000 });
+      for (let i = 0; i < 80; i++) { const r = await api("GET", "/requests?status=pending").catch(() => []); if ((Array.isArray(r) ? r : r?.requests ?? []).length) break; await sleep(250); }
+      await sleep(2500);
+    });
+    await t.shot("1-chat");
+    await step("subwait: the Agents tab", async () => { await openAgents(t); });
+    await t.shot("2-agents-list");
+    await step("subwait: the waiting sub-agent opened", async () => {
+      await t.f.locator(".ag-agent-row .ag-agent-open").first().click({ timeout: 8000 });
+      await t.f.locator(".ag-agent-detail").waitFor({ timeout: 8000 });
+      await sleep(800);
+    });
+    await t.shot("3-agent-detail");
+    const p = await open("subwait", "panel", "panel");
+    await step("subwait: the same chat in the panel", async () => { await p.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(1500); });
+    await p.shot("4-panel");
+    await p.close();
+    approving = true;
+    await step("subwait: allowed, the run finishes", async () => { await t.f.getByText(/The helper filed the reminder/).first().waitFor({ timeout: 40000 }); await sleep(1200); });
+    await t.shot("5-allowed");
+    await t.close();
   }
 
   // ---------------------------------------------------------------- the Bots page (the Fleet list)

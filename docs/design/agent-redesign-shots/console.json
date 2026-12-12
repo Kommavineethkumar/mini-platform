@@ -16,20 +16,20 @@
     "handoff-chat-wide": [],
     "handoff-chat-narrow": [],
     "handoff-narrow": [],
+    "subwait-wide": [],
+    "subwait-panel": [],
     "bots-wide": [],
     "bots-narrow": [],
     "bots-panel": [],
     "nightcrew-wide": [],
     "nightcrew-narrow": []
   },
-  "problems": [
-    "handoff narrow: allowed, the run finishes: TimeoutError: locator.waitFor: Timeout 40000ms exceeded."
-  ],
+  "problems": [],
   "notes": [
     "chat wide, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
     "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t num\",\"pressable\":true}",
     "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
-    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxklub4ran5h40\",\"agents\":\"1\",\"agentRun\":\"run_mxkluzcs923mpq\"},\"mini\":1,\"type\":\"openView\"}"
+    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxkmz55docllvk\",\"agents\":\"1\",\"agentRun\":\"run_mxkmztd4pif3tm\"},\"mini\":1,\"type\":\"openView\"}"
   ],
-  "modelCalls": 39
+  "modelCalls": 43
 }
