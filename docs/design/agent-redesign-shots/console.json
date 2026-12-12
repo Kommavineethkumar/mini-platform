@@ -22,17 +22,12 @@
     "nightcrew-narrow": []
   },
   "problems": [
-    "chat: the Agents tab while they work: TimeoutError: locator.click: Timeout 8000ms exceeded.",
-    "chat: one going sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
-    "chat: back to the list: TimeoutError: locator.click: Timeout 5000ms exceeded.",
-    "chat: a finished sub-agent opened: TimeoutError: locator.click: Timeout 8000ms exceeded.",
-    "chat: the failed sub-agent opened: TimeoutError: locator.click: Timeout 5000ms exceeded.",
-    "panel: the activity line opened mid-run: TimeoutError: locator.click: Timeout 5000ms exceeded.",
-    "panel: the activity line closed: TimeoutError: locator.click: Timeout 5000ms exceeded.",
-    "handoff: answered: TimeoutError: locator.waitFor: Timeout 30000ms exceeded.",
-    "handoff chat wide: the waiting chat opens: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.",
-    "handoff chat narrow: the waiting chat opens: TimeoutError: locator.waitFor: Timeout 20000ms exceeded.",
     "handoff narrow: allowed, the run finishes: TimeoutError: locator.waitFor: Timeout 40000ms exceeded."
   ],
-  "modelCalls": 28
+  "notes": [
+    "chat wide, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
+    "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t\",\"pressable\":true}",
+    "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}"
+  ],
+  "modelCalls": 32
 }

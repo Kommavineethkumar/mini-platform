@@ -228,7 +228,9 @@ try {
     return `<!doctype html><body style="margin:0"><iframe id="f" style="display:block;border:0;width:100vw;height:100vh" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=${view}&instance=test"></iframe><script>window.opened=[];addEventListener("message",(e)=>{const m=e.data;if(m?.mini===1&&m.type==="hello")e.source.postMessage({...${JSON.stringify(init)},re:m.id},"*");if(m?.mini===1&&m.type==="openView")window.opened.push(m)})</script>`;
   };
 
-  browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox"] });
+  // Both the flag and the page's own factor, as in agent.e2e.mjs: with the page's factor alone, presses inside the
+  // sandboxed frame land at half their coordinates once a run is live.
+  browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--force-device-scale-factor=2"] });
 
   /** One page on one view at one size; `shot(step)` takes it in light and dark. */
   // As built, the chat's thread does not scroll inside its pane: `.ag-thread-pane` (Chat.tsx) has no style, so a
@@ -292,21 +294,10 @@ try {
       const at = b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) : null;
       return JSON.stringify({ sameElementAfter1500ms: el.isConnected, outermostRebuilt: firstGone ? `${firstGone.tagName.toLowerCase()}.${firstGone.className}` : null, underItsMiddle: at ? `${at.tagName.toLowerCase()}.${at.className}` : null, pressable: !!(at && now && (now === at || now.contains(at))) });
     }, selector);
-    if (process.env.DEBUG) log("DEBUG click", what, await t.frame().evaluate(async (sel) => {
-      const el = [...document.querySelectorAll(sel)].pop();
-      const seen = [];
-      const mo = new MutationObserver((ms) => { for (const m of ms) seen.push(`${m.type}:${m.target.nodeName}.${m.target.className ?? ""}:${m.attributeName ?? ""}+${m.addedNodes.length}-${m.removedNodes.length}`); });
-      mo.observe(document.body, { subtree: true, childList: true, attributes: true });
-      el.click();
-      await new Promise((r) => setTimeout(r, 600));
-      mo.disconnect();
-      const now = [...document.querySelectorAll(sel)].pop();
-      return JSON.stringify({ connected: el.isConnected, expanded: now?.getAttribute("aria-expanded"), steps: !!document.querySelector(".pn-act-steps"), inspector: !!document.querySelector(".ag-inspector"), agents: !!document.querySelector(".ag-agents"), seen: seen.slice(0, 25) });
-    }, selector));
     log("steady?", what, r);
     notes.push(`${what}: ${r}`);
   };
-  /** A real pointer press on the middle of the last match. While a run is live Playwright's own click keeps reporting the thread as "intercepting" (the element is steady and is what `elementFromPoint` gives), so the mouse is used directly. */
+  /** A real pointer press on the middle of the last match. */
   const press = async (t, selector) => {
     const b = await t.frame().evaluate((sel) => { const el = [...document.querySelectorAll(sel)].pop(); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, selector);
     if (!b) throw Error(`nothing matches ${selector}`);
