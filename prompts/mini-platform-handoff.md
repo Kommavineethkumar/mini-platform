@@ -16792,3 +16792,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Let Shift+F10 or the Context Menu key open options for the focused tab without activating it. Preserve pointer behavior, ignore repeated keys and composition, and leave nested controls alone.
 
 **Verification:** Both shortcuts failed before the change; 29 focused tests and full Browser TypeScript passed, with TypeScript rechecked after the Agent dependency update. No native testing.
+
+## Prompt 1952: Say when Replay cannot check a chat, and let the user retry
+
+**Status:** Verified on main (e47f383cd). Not deployed.
+
+**Prompt:** Distinguish a failed storage read from a confirmed missing chat. An explicit retry can reopen only the same trace step; do not write state or open anything on failure.
+
+**Verification:** The old Replay misreported a transient failure while correctly reporting a truly missing chat. All 43 Replay tests and full Agent TypeScript passed after the fix.
