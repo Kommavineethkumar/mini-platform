@@ -156,6 +156,17 @@ describe("agent actions on a real PDF", async () => {
     expect(info).toMatchObject({ hasText: false, textlessReason: "scanned-or-image-only" });
   });
 
+  it("distinguishes failed Reader text preparation from a scanned PDF in Agent actions", async () => {
+    const { h, session, state } = fake(null, { textless: false });
+    session.ensureModel = async () => {
+      await Promise.resolve();
+      session.state = { ...state, textFailed: true, textless: true };
+      return null;
+    };
+    await expect(h["reader.info.v1"]({})).resolves.toMatchObject({ hasText: false, textlessReason: "extraction-failed" });
+    await expect(h["reader.search.v1"]({ query: "passage" })).rejects.toThrow(/couldn't prepare the text.*Page view/);
+  });
+
   it("reports password and error states in words an agent can act on", async () => {
     await expect(fake(null, { status: "password" }).h["reader.text.v1"]({})).rejects.toThrow(/password/);
     await expect(fake(null, { status: "error", error: "broken file" }).h["reader.info.v1"]({})).rejects.toThrow(/broken file/);

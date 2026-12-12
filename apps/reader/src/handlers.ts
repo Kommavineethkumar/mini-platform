@@ -66,7 +66,11 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
   async function modelFor(path: unknown) {
     const s = await target(path);
     const model = await modelIn(s);
-    if (!model) throw new Error(`${s.name} has no selectable text; it looks like a scanned image, and the Reader does not run OCR. Ask the person to view it, or use a text-based copy.`);
+    if (!model) {
+      const current = requireDocument(s.generation);
+      if (current.textFailed) throw new Error("Reader couldn't prepare the text for this PDF. The person can still open Page view to read it.");
+      throw new Error(`${current.name} has no selectable text; it looks like a scanned image, and the Reader does not run OCR. Ask the person to view it, or use a text-based copy.`);
+    }
     return { s, model };
   }
   /** Read at answer time, not before waiting for the text: the title is only known once the first headings are (a stale copy
@@ -86,7 +90,9 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
     async "reader.info.v1"(input: { path?: string }) {
       const s = await target(input?.path);
       const model = await modelIn(s);
-      return { ...meta(s), author: s.author || null, page: s.page, view: ui.view(), mode: ui.mode(), hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, chapter: chapterAt(session.state.outline, s.page)?.title ?? null, textlessReason: model ? null : s.textless ? "scanned-or-image-only" : "still-reading" };
+      const current = requireDocument(s.generation);
+      const textlessReason = model ? null : current.textFailed ? "extraction-failed" : current.textless ? "scanned-or-image-only" : "still-reading";
+      return { ...meta(s), author: s.author || null, page: s.page, view: ui.view(), mode: ui.mode(), hasText: !!model, textChars: model?.textLength ?? 0, minutes: model ? readingMinutes(model.textLength) : null, chapter: chapterAt(session.state.outline, s.page)?.title ?? null, textlessReason };
     },
 
     async "reader.outline.v1"(input: { path?: string }) {
