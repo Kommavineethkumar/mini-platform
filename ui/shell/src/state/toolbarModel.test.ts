@@ -14,6 +14,20 @@ const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<Too
 const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
 
 describe("parseToolbarState", () => {
+  it("keeps a capped title and a plain colour; drops anything else", () => {
+    const base = { v: 1, url: "https://a.test/", text: "a.test", security: "secure", items: [], menu: [] };
+    const s = must(parseToolbarState({ ...base, title: `  ${"t".repeat(500)}`, color: "#1a2b3c" }));
+    expect(s.title).toHaveLength(TOOLBAR_LIMITS.text);
+    expect(s.color).toBe("#1a2b3c");
+    expect(must(parseToolbarState({ ...base, color: "rgb(10, 20, 30)" })).color).toBe("rgb(10, 20, 30)");
+    expect(must(parseToolbarState({ ...base, color: "hsl(210 40% 50% / 0.5)" })).color).toBe("hsl(210 40% 50% / 0.5)");
+    for (const bad of ["red", "url(https://x.test/a)", "var(--ink)", "#12", "rgb(0,0,0); x:y", "#".padEnd(TOOLBAR_LIMITS.color + 2, "f"), 7, null]) {
+      expect(must(parseToolbarState({ ...base, color: bad })).color).toBeUndefined();
+    }
+    const none = must(parseToolbarState({ ...base, title: "   " }));
+    expect(none.title).toBeUndefined();
+    expect("color" in none).toBe(false);
+  });
   const ok = { v: 1, url: "https://a.test/x", text: "a.test", security: "secure", web: true, private: false, agent: false, canBack: true, canForward: false, loading: false, tabs: 3, items: [], menu: [] };
 
   it("accepts a well-formed state and keeps only what it knows", () => {
