@@ -552,8 +552,10 @@ export function App() {
     const stage = stageRef.current, pal = palette.current ?? (stage ? readPalette(stage) : null);
     return pal ? boardPicture(store.current, pal, marks) : null;
   };
-  const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
-  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me") : undefined;
+  // Personal copies can share the scope and shape IDs, but not the board's private annotations.
+  const annotateRoom = room && room.name !== CANVAS_ROOM ? room.name : undefined;
+  const annotateKey = room ? queueKey(room.scope.key, room.scope.self?.id ?? "me", annotateRoom) : undefined;
+  const annotateSentKey = room ? sentKey(room.scope.key, room.scope.self?.id ?? "me", annotateRoom) : undefined;
   const pinName = (id: ShapeId) => (frameNo.has(id) ? frameName(id) : shapeName(store.current.doc.get(id)));
   const reviewFrame = onlySelected !== undefined ? frameOf(store.current.doc, store.current.tree, onlySelected) : null;
   /** Select a frame and bring it into view: where a version lives on the board. */

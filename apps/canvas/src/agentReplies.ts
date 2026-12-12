@@ -45,7 +45,8 @@ export interface Sent {
 }
 
 /** Where a board's sends are kept: one key per board (the room's scope) and person, in this workspace's `storage.kv`. */
-export const sentKey = (board: string, person: string) => `canvas-annotate-sent:v1:${JSON.stringify([board, person])}`;
+export const sentKey = (board: string, person: string, copyRoom?: string) =>
+  `canvas-annotate-sent:v1:${JSON.stringify(copyRoom ? [board, person, copyRoom] : [board, person])}`;
 
 const isRecord = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 const STATES: readonly SentState[] = ["finding", "working", "waiting", "answered", "stopped", "unknown"];

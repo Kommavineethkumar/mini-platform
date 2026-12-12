@@ -10,7 +10,7 @@ import { act } from "preact/test-utils";
 import { personalCollabScope, type CollabScope } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({
-  collab: undefined as unknown, kv: undefined as unknown, settings: {} as Record<string, unknown>,
+  params: {} as Record<string, unknown>, collab: undefined as unknown, kv: undefined as unknown, settings: {} as Record<string, unknown>,
   settingsCbs: new Set<(s: unknown) => void>(), openView: vi.fn(), toast: vi.fn(),
   call: undefined as undefined | ((action: string, input: unknown) => Promise<unknown>),
 }));
@@ -18,7 +18,7 @@ vi.mock("@mini/sdk", async (actual) => ({
   ...(await actual<typeof import("@mini/sdk")>()),
   mini: {
     get collab() { return mocks.collab; }, get kv() { return mocks.kv; }, get messages() { return undefined; }, get context() { return { workspace: "ws_1" }; },
-    get settings() { return mocks.settings; }, get call() { return mocks.call; }, view: { params: {} },
+    get settings() { return mocks.settings; }, get call() { return mocks.call; }, view: { get params() { return mocks.params; } },
     on: (event: string, cb: (s: unknown) => void) => {
       if (event !== "settings") return () => {};
       mocks.settingsCbs.add(cb);
@@ -31,8 +31,10 @@ vi.mock("@mini/sdk", async (actual) => ({
 import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCollab } from "@mini/sdk";
 import { App } from "../src/App";
 import { queueKey, type AgentLaunch } from "../src/annotate";
-import { sentKey } from "../src/agentReplies";
-import { validShape, type BoxShape as Shape } from "../src/model";
+import { sentKey, storedSent } from "../src/agentReplies";
+import { CANVAS_ROOM, readRoom, type Coords } from "../src/collab";
+import { makeCanvasDuplicate } from "../src/duplicate";
+import { validShape, type BoxShape as Shape, type Shape as CanvasShape } from "../src/model";
 
 const must = <T,>(v: T | undefined | null, what = "value"): T => {
   if (v == null) throw new Error(`missing ${what}`);
@@ -72,7 +74,7 @@ const HEADING = "abc:1", BOX = "abc:2";
 const host = document.createElement("div");
 document.body.append(host);
 let collab: MiniCollab | undefined, kv: ReturnType<typeof fakeKv>;
-afterEach(() => { render(null, host); mocks.call = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
+afterEach(() => { render(null, host); mocks.params = {}; mocks.call = undefined; mocks.collab = undefined; mocks.kv = undefined; mocks.settings = {}; mocks.settingsCbs.clear(); mocks.openView.mockReset(); mocks.toast.mockReset(); collab = undefined; });
 
 const tick = async (ms = 20) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
 /** A canvas with an "Event heading" text and a rectangle, the Labs switch as given. */
@@ -263,6 +265,63 @@ describe("Comments to the Agent, switched on", () => {
     await press({ key: "Enter", metaKey: true });
     expect(saved()).toEqual(["Previously queued", "New unsent annotation"]);
     expect(mocks.openView).not.toHaveBeenCalled();
+  });
+
+
+  it("keeps annotations and Agent replies on their exact Canvas room when copied shapes share IDs", async () => {
+    await mount(true);
+    await enterComments();
+    await comment(150, 120, "Original-only draft", { metaKey: true });
+
+    const author = SCOPE.self?.id ?? "me";
+    const originalQueue = queueKey(SCOPE.key, author);
+    const originalSent = sentKey(SCOPE.key, author);
+    const savedQueue = copy(kv.store.get(originalQueue));
+    const savedReply = storedSent([{
+      id: "original-sent", items: [{ shape: HEADING, label: "Event heading", text: "Original-only question" }],
+      prompt: "Original-only question", sentAt: Date.now(), state: "answered", runId: "original-run", answer: "Original-only answer",
+    }]);
+    await kv.set(originalSent, savedReply);
+
+    const roomHost = must(collab);
+    const original = await roomHost.room<CanvasShape, Coords>(CANVAS_ROOM, { validate: validShape });
+    const board = "canvas.copy.annotate-fixture";
+    const makeDuplicate = makeCanvasDuplicate(() => ({
+      refusal: () => null, source: () => ({ doc: readRoom(original).doc }),
+      open: name => roomHost.room<CanvasShape, Coords>(name, { validate: validShape, scope: "personal" }),
+    }), () => board);
+    try {
+      expect(await makeDuplicate.duplicate({ params: {} })).toMatchObject({ params: { board } });
+    } finally { original.close(); }
+
+    await act(() => { render(null, host); });
+    mocks.params = { board };
+    await mount(true, true);
+    expect(canvas().getAttribute("aria-label")).toBe("Canvas with 2 shapes");
+    expect.soft(pill()?.textContent).toBeUndefined();
+    expect.soft(host.querySelector(".annot-sent")?.getAttribute("data-shape")).toBeUndefined();
+    await enterComments();
+    await comment(150, 120, "Copy-only draft", { metaKey: true });
+    await comment(450, 150, "Copy-only question", {});
+    expect.soft(pill()?.textContent).toBe("1 annotation");
+    expect.soft([...host.querySelectorAll(".annot-sent")].map(pin => pin.getAttribute("data-shape"))).toEqual([BOX]);
+    expect.soft(kv.store.get(originalQueue)).toEqual(savedQueue);
+    expect.soft(kv.store.get(originalSent)).toEqual(savedReply);
+
+    await act(() => { render(null, host); });
+    await mount(true, true);
+    await click(pill());
+    expect(host.querySelector(".annot-row")?.textContent).toContain("Copy-only draft");
+    await click(host.querySelector(`.annot-sent[data-shape="${BOX}"]`));
+    expect(host.querySelector(".annot-said")?.textContent).toContain("Copy-only question");
+
+    await act(() => { render(null, host); });
+    mocks.params = {};
+    await mount(true, true);
+    await click(pill());
+    expect(host.querySelector(".annot-row")?.textContent).toContain("Original-only draft");
+    await click(host.querySelector(`.annot-sent[data-shape="${HEADING}"]`));
+    expect(host.querySelector(".annot-reply")?.textContent).toBe("Original-only answer");
   });
 
   it("a queued comment's pin follows its shape; once the shape is deleted the pin hides and the tray says so", async () => {
