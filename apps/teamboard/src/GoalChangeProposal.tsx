@@ -144,7 +144,11 @@ export function GoalChangeProposal({ ctx, portfolio, owner, onClose }: { ctx: Ct
       setPending(await readPending());
       throw new Error("Mini could not save a private proposal check. Nothing was submitted.");
     }
-    checkScope();
+    if (!current()) {
+      // No proposal was sent; clear only this view's unused reservation in its original workspace.
+      await mini.kv.compareExchange?.(slot, receipt, undefined, ctx.workspace);
+      return;
+    }
     setPending(receipt); setReview(undefined);
     const v = await client.request<Proposal>("POST", proposals, { draft: reviewed.draft, requestId: receipt.requestId,
       reviewBinding: receipt.binding, expectedProposalRevision: reviewed.preview.latestProposalRevision });
