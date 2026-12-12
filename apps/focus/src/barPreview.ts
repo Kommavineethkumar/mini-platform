@@ -8,6 +8,10 @@
 //
 // Pure: worked out only from what the view already holds (the timer as last read, the presets listed, the workspace).
 // Nothing is read, written, stored or sent. Return in the bar runs the action as before, through the usual path.
+//
+// Since one undo came to Focus (undo.ts), the strip also says whether Undo in the bar can take the change back, so the
+// look before the press says what the safety net after it is; Finish says it can't.
+import { restoreProblem, stateBefore } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -28,16 +32,19 @@ export interface FocusDryContext {
   presets: readonly { title: string; minutes: number }[];
   /** The workspace the view shows. */
   workspace: string | undefined;
+  /** The block last cancelled, when the timer the view read is that cancelled block; absent or null otherwise. */
+  cancelled?: { title: string; endsAt: number; remainingMs?: number; cancelledAt: number } | null;
   /** Now, in milliseconds. */
   now: number;
   /** A time of day as the person reads it ("10:45"). */
   timeOf(ms: number): string;
 }
 
-export type FocusDryAction = "start" | "pause" | "resume" | "complete" | "cancel";
+export type FocusDryAction = "start" | "pause" | "resume" | "complete" | "cancel" | "restore";
 export type FocusDryRun =
   | { kind: "start"; title: string; minutes: number; preset: string | null; endsAt: number; known: boolean }
   | { kind: "pause" | "resume" | "complete" | "cancel"; title: string; remainingSeconds: number; durationMin: number | null; focusedMin: number | null; endsAt: number | null; todayCount: number; known: boolean }
+  | { kind: "restore"; title: string; paused: boolean; remainingSeconds: number; endsAt: number | null; known: boolean }
   | { kind: "refused"; action: FocusDryAction; problem: string };
 
 const LABEL_MAX = 120;
@@ -64,6 +71,7 @@ const ACTIONS: Record<string, FocusDryAction> = {
   "focus.session.resume.v1": "resume",
   "focus.session.complete.v1": "complete",
   "focus.session.cancel.v1": "cancel",
+  "focus.session.restore.v1": "restore",
 };
 
 const refused = (action: FocusDryAction, problem: string, label: string) => ({ run: { kind: "refused", action, problem } as FocusDryRun, label: fitLabel(label) });
@@ -95,7 +103,32 @@ function startRun(ask: DryAsk, ctx: FocusDryContext) {
   return { run, label };
 }
 
-function controlRun(op: Exclude<FocusDryAction, "start">, ctx: FocusDryContext) {
+function restoreRun(ask: DryAsk, ctx: FocusDryContext) {
+  if (ctx.status === null) {
+    const run: FocusDryRun = { kind: "restore", title: "", paused: false, remainingSeconds: 0, endsAt: null, known: false };
+    return { run, label: fitLabel("Focus hasn't read its timer yet, so it can't tell what this would bring back") };
+  }
+  const c = ctx.cancelled;
+  if (!c) {
+    const running = (ctx.status === "active" || ctx.status === "paused") && ctx.remainingSeconds > 0;
+    return refused("restore", running ? `${named(ctx.title)} is running, so there is no cancelled block to bring back.` : "There is no cancelled focus block to bring back.",
+      running ? "Focus would refuse this: another block is running" : "Focus would refuse this: no block was just cancelled");
+  }
+  const was = stateBefore(ask.input.status, c);
+  const problem = restoreProblem(was, c.cancelledAt, c.endsAt, c.remainingMs, ctx.now);
+  if (problem) return refused("restore", problem, `Focus would refuse this: ${problem.charAt(0).toLowerCase()}${problem.slice(1, -1)}`);
+  const paused = was === "paused";
+  const remainingSeconds = paused ? Math.ceil((c.remainingMs ?? 0) / 1000) : Math.max(0, Math.ceil((c.endsAt - ctx.now) / 1000));
+  const endsAt = paused ? null : c.endsAt;
+  const run: FocusDryRun = { kind: "restore", title: c.title, paused, remainingSeconds, endsAt, known: true };
+  const who = named(c.title);
+  const label = paused
+    ? fitLabel(`${who} would come back paused, with ${leftWords(remainingSeconds)} left`, `The block would come back paused, with ${leftWords(remainingSeconds)} left`)
+    : fitLabel(`${who} would come back with ${leftWords(remainingSeconds)} left, ending at ${ctx.timeOf(c.endsAt)}`, `The block would come back, ending at ${ctx.timeOf(c.endsAt)}`);
+  return { run, label };
+}
+
+function controlRun(op: Exclude<FocusDryAction, "start" | "restore">, ctx: FocusDryContext) {
   if (ctx.status === null) {
     const run: FocusDryRun = { kind: op, title: "", remainingSeconds: 0, durationMin: null, focusedMin: null, endsAt: null, todayCount: ctx.todayCount, known: false };
     return { run, label: fitLabel(`Focus hasn't read its timer yet, so it can't tell what this would ${op === "complete" ? "finish" : op}`) };
@@ -130,7 +163,7 @@ export function focusDryRun(ask: DryAsk, ctx: FocusDryContext): { run: FocusDryR
   if (typeof expected === "string" && expected && expected !== ctx.workspace) {
     return refused(op, "That is not the workspace Focus shows.", "Focus would refuse this: it is for another workspace");
   }
-  return op === "start" ? startRun(ask, ctx) : controlRun(op, ctx);
+  return op === "start" ? startRun(ask, ctx) : op === "restore" ? restoreRun(ask, ctx) : controlRun(op, ctx);
 }
 
 /** The heading of the strip: what would happen, in a few words. */
@@ -141,6 +174,7 @@ export function dryCaption(run: FocusDryRun): string {
     case "resume": return run.known ? `${named(run.title)} would go on` : "Focus can't tell yet";
     case "complete": return run.known ? `${named(run.title)} would end and be kept` : "Focus can't tell yet";
     case "cancel": return run.known ? `${named(run.title)} would end, not kept` : "Focus can't tell yet";
+    case "restore": return run.known ? `${named(run.title)} would come back` : "Focus can't tell yet";
     case "refused": return "Focus would refuse this";
   }
 }
@@ -166,6 +200,28 @@ export function dryDetail(run: FocusDryRun, timeOf: (ms: number) => string): str
       const lost = run.focusedMin ? `The ${plural(run.focusedMin, "minute", "minutes")} focused so far would not be recorded.` : "Nothing would be recorded.";
       return `${lost} Finishing early keeps them instead.`;
     }
+    case "restore": {
+      if (!run.known) return "It reads the timer when the action runs.";
+      return run.paused || run.endsAt === null
+        ? `Still paused, with ${leftWords(run.remainingSeconds)} left.`
+        : `Its time kept running while it was cancelled: ${leftWords(run.remainingSeconds)} left, ending at ${timeOf(run.endsAt)}.`;
+    }
     case "refused": return run.problem;
+  }
+}
+
+/**
+ * Whether Undo in the bar could take the change back (undo.ts), or null when there is nothing to say (Focus can't tell
+ * yet, or would refuse). The undo is kept only for a change run from the bar, which is the only place this strip shows.
+ */
+export function dryUndo(run: FocusDryRun): string | null {
+  if (run.kind === "refused" || !run.known) return null;
+  switch (run.kind) {
+    case "start": return "For 10 minutes, Undo in the bar can cancel it again.";
+    case "pause": return "For 10 minutes, Undo in the bar can let it go on.";
+    case "resume": return "For 10 minutes, Undo in the bar can pause it again.";
+    case "cancel": return "For 10 minutes, Undo in the bar can bring it back, if its time has not run out.";
+    case "restore": return "For 10 minutes, Undo in the bar can cancel it again.";
+    case "complete": return "Undo in the bar can't take this back: the minutes are kept as soon as it ends.";
   }
 }

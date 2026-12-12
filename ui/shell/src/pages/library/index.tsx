@@ -14,7 +14,8 @@ import { dedupeCatalog } from "../../state/appList";
 import { dedupedApps } from "../../state/appListStore";
 import { UpdateButton } from "../../frame/UpdateButton";
 import { offerFromEntry } from "../../state/updatesModel";
-import { labGrow, labLibBlocked, labStreet } from "../../state/labs";
+import { labGrow, labLibBlocked, labPoint, labStreet } from "../../state/labs";
+import { appPartFilterFrom } from "./appPartFilter";
 import { forgetGrow, growPreview, growTiles, snoozeGrowNudge } from "../../state/growStore";
 import { loadUsage, usageInfo } from "../../state/usage";
 import "./library.css";
@@ -117,7 +118,9 @@ export function LibraryPage(props: PageProps) {
     const focus = typeof p.section === "string" ? { section: p.section, row: typeof p.row === "string" ? p.row : undefined, at: p.at } : undefined;
     // A wilted tile's "Remove…" (Apps that grow) opens the app's own Uninstall confirmation; nothing is removed without its press.
     const askUninstall = p.ask === "uninstall" ? (p.at ?? true) : undefined;
-    return <AppSettings appId={appId} tree={tree.data} focus={focus} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
+    // Opened from a part that names rows of the app's settings: only those rows show until the person shows all (labs.point).
+    const part = labPoint.value ? appPartFilterFrom(p) ?? undefined : undefined;
+    return <AppSettings appId={appId} tree={tree.data} focus={focus} part={part} askUninstall={askUninstall} onBack={() => props.navigate("library", { tab: "installed" })} toast={props.toast}
       openApp={(id, view, params) => props.openApp(id, view, params)} onGone={() => { refresh(); props.navigate("library", { tab: "installed" }); }}
       openLedgerLine={(line) => props.navigate("settings", { section: "agent", row: "trust", line })} />;
   }

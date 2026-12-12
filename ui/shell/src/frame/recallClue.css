@@ -79,3 +79,6 @@
 /* "Words in its name": a plain field under What it was, with a line on what it is read against. */
 .rsk-name-field { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; max-width: 30em; }
 .rsk-name-field small { font-size: var(--fs-meta); }
+
+/* Forget on a typed palette row (frame/recallPaletteForget.tsx), in the row's detail. */
+.pal-recall-forget { font-size: var(--fs-sm); }

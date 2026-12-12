@@ -11,7 +11,7 @@ import { captureControl, controlFor, optionLabel } from "./pointControls";
 import { boxOf, labelOf, parentRegion, regionIdOf, regionOf, shellRegions } from "./shellRegions";
 import { handleCentrally } from "../bridge";
 import { endFrameProbe, heldFramePart, holdFramePart, releaseFramePart, takeFrameList, takeFramePart } from "./pointFrame";
-import type { AppSettingsSection } from "@mini/types/pointParts";
+import { pointPartRows, type AppSettingsSection } from "@mini/types/pointParts";
 
 export type PointPhase = "off" | "pointing" | "open";
 
@@ -209,13 +209,24 @@ export function openSetting(s: Pick<PartSetting, "section" | "row">, from?: Open
   void import("../../pages/settings/SettingsUi").then((m) => { m.focusSettingSoon(s.row); }).catch(() => { /* the page lights it itself */ });
 }
 
+/** A part inside an app frame that opened its app's settings: its label and the settings rows it names (pages/library/appPartFilter.ts). */
+export interface AppPartFrom { name: string; rows: readonly string[] }
+
+/** What an app part's panel passes to `openAppSettings`, so the page shows only that part's rows. Nothing for a part with no rows. */
+export function appPartFrom(part: { label: string; section: AppSettingsSection; row?: string; rows?: string[] }): AppPartFrom | undefined {
+  const rows = pointPartRows(part);
+  return rows.length ? { name: part.label, rows } : undefined;
+}
+
 /**
  * Open an app's own settings (Library › the app) at the section a part inside its frame maps to, and light the row when it names
- * one. Only on the person's press: it opens a page and changes nothing.
+ * one. Opened from a part that names rows, the route also names the part (`partName`, `partRows`), and the page shows only those
+ * rows until the person shows all of them. Only on the person's press: it opens a page and changes nothing.
  */
-export function openAppSettings(appId: string, section: AppSettingsSection, row?: string): void {
+export function openAppSettings(appId: string, section: AppSettingsSection, row?: string, from?: AppPartFrom): void {
   stopPointing();
-  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), at: Date.now() });
+  const part = from && section === "settings" && from.rows.length ? { partName: from.name, partRows: [...from.rows] } : {};
+  openCore("library", `app/${appId}`, { appId, section, ...(row ? { row } : {}), ...part, at: Date.now() });
 }
 
 /** The open panel's app part, when it is a part inside an app frame. */

@@ -46,7 +46,8 @@ import { HeadlessControl, remoteSteers, withRemoteSteer, withoutRemoteSteers, ty
 import { RunGuard, stricterMode } from "./core/guard";
 import { botStateKey, clearBotState, errMessage, InitialAdmissionError, keptClaimOf, readBotState, runTurn, type BotClaimThrown, type TurnResult } from "./core/loop";
 import { backgroundRoom, backgroundRoomFields } from "./core/customs-lab";
-import { MemoryEngine, files as memoryFiles, forget, recall, remember, roomFields, roomOfContext, toolsRead, type Caller, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
+import { companionEntryRoom } from "./core/customs-companions";
+import { MemoryEngine, files as memoryFiles, forget, recall, remember, isHallway, roomFields, roomOfContext, toolsRead, type Caller, type RoomTag, type FilesInput, type MemoryContext, type RecallInput, type RememberInput, type Who } from "./core/memory";
 import { OWN_TOOLS } from "./core/tools";
 import { resolveRole, roleFromBot } from "./core/roles";
 import { MODES, readSettings } from "./core/settings";
@@ -341,6 +342,12 @@ interface AskInternal {
   scheduled?: ReturnType<typeof scheduledAdmission>;
   /** The run is someone else's work (`HandoffTrust`): its handoffs run held to Ask, their words quoted as that caller's. */
   trust?: HandoffTrust;
+  /**
+   * Customs (labs): the Room the run is kept in, when it carries on from a run kept in one (a handoff from it). Never from a
+   * caller's input. Without it, a companion answers its note from the note's Room (core/customs-companions.ts) and any
+   * other run here keeps to the hallway while the lab is on.
+   */
+  room?: RoomTag;
 }
 
 /** What `askTurn` got to before it returned or threw, for `executeAsk` to settle the bot's claim. */
@@ -611,6 +618,8 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
   }
   const model = typeof input.model === "string" && input.model ? input.model : bot?.botTriageModel ?? bot?.botModel ?? cfg.model ?? undefined;
   const { provider, model: modelId } = parseModelKey(model);
+  // Customs (labs): where this run is kept. Only from the run that handed it on or the Agent's own record, never an input.
+  const keptIn = o.room ?? (await companionEntryRoom(platform.store, bot, o.payload, !o.trust));
   // The model's window decides when to compact; a host that cannot say leaves it unknown (no auto-compaction).
   const contextWindow = await ctx.cap("model", "models", {}).then((m) => windowFor(asModels(m), provider, modelId)).catch(() => undefined);
   // A headless run can be paused, resumed, steered and stopped from outside: it looks for requests at each step (see HeadlessControl).
@@ -662,7 +671,9 @@ async function askTurn(ctx: WorkerCtx, input: AskInput, o: AskInternal, progress
       cause: o.cause,
       memoryConfig: cfg.memoryConfig,
       // Customs (labs), round twenty-six: no Agent window started this run, so with the lab on it runs in the hallway.
-      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(await backgroundRoomFields(platform.store)) },
+      // Round fifty-five: a handoff stays in the Room of the run that handed it on, and a companion answers a note written
+      // in a Room from that Room, so neither carries a Room's words out into the hallway (core/customs-companions.ts).
+      context: { workspace: ctx.context?.workspace, project: ctx.context?.project, org: ctx.context?.org, ...(keptIn ? roomFields(keptIn) : await backgroundRoomFields(platform.store)) },
       mode: effectiveMode(cfg.mode, input.mode, bot),
       provider,
       model: modelId,
@@ -814,6 +825,9 @@ async function runHandoffs(
   const unsaved: DeadLetterEntry[] = [];
   const errors: string[] = [];
   const payloadText = payload ? JSON.stringify(payload) : undefined;
+  // Customs (labs): a run kept in a Room hands on only into that Room (the hallway is where the others go anyway).
+  const sourceRoom = roomOfContext(r.run.context);
+  const keptIn = sourceRoom && !isHallway(sourceRoom.id) ? sourceRoom : undefined;
   for (const handoff of evaluateBotHandoffs(source, r.run, r.text, depth, { handoffChain: chain, payloadText })) {
     const { rule } = handoff;
     // a handoff from someone else's work is theirs too: its words (the first bot's answer to them) quoted as theirs, held to Ask
@@ -849,6 +863,8 @@ async function runHandoffs(
       await executeAsk(ctx, { prompt, conversationId: target.id, mustExist: true, triggerSource, handoffDepth: depth + 1, ...(trust ? { mode: "ask" } : {}) }, {
         handoffChain: chain,
         ...(trust ? { trust } : {}),
+        // Customs (labs): the source's words go with the handoff, so it is kept in the source run's Room.
+        ...(keptIn ? { room: keptIn } : {}),
         followUp: async (outcome, failure) => {
           recorded = true;
           await record(outcome, failure);

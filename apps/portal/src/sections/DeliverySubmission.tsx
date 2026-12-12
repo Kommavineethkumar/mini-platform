@@ -36,6 +36,12 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
   const generation = useRef(0);
   const renderedGeneration = generation.current;
   const current = () => live.current && getAccount() === account && mini.context?.workspace === hostWorkspace;
+  const close = () => {
+    if (!live.current || lock.current) return;
+    live.current = false;
+    setConfirm();
+    onClose();
+  };
   const run = async (work:()=>Promise<void>) => {
     if (!current() || lock.current) return;
     lock.current=true; setBusy(true); setError("");
@@ -324,6 +330,6 @@ export function DeliverySubmission({account,person,workspace,order,onClose}:{
         </fieldset> : <Button kind="primary" disabled={busy} onClick={()=>{ if (generation.current === renderedGeneration) setConfirm(Symbol()); }}>Submit reviewed report</Button>}
       </section>}
     </>}
-    <Button disabled={busy} onClick={onClose}>Back to timeline</Button>
+    <Button disabled={busy} onClick={close}>Back to timeline</Button>
   </section>;
 }

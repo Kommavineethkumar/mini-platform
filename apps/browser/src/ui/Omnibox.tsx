@@ -10,6 +10,7 @@ import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { TaskMarks } from "./AskMarks";
 import { CutMark } from "./CutMark";
+import { KeptMark } from "./KeptMark";
 import { LensRing } from "./EngineLens";
 import type { LensView } from "../lens";
 import { barChipText, barChipTitle, opensAtChange, rowMayCarry, type BarChange } from "../core/lookAgainBar";
@@ -229,6 +230,8 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
         {tab && !focused && <TaskMarks tabId={tab.id} tab={tab} onOpen={onSite} />}
         {/* Labs, X-ray: how many sites are cut on this page's site, as a mark that opens site information. */}
         {tab && !focused && <CutMark tab={tab} onOpen={onSite} />}
+        {/* Labs, X-ray: the outlines are kept on in this tab, as a mark that opens site information. */}
+        {tab && !focused && <KeptMark tab={tab} onOpen={onSite} />}
         {lens && !focused && onLens ? <LensRing view={lens} onOpen={onLens} />
           : engineBadge && !focused && <span class="omni-eng" title={`Opened in ${engineBadge}`}>{engineBadge}</span>}
       </div>

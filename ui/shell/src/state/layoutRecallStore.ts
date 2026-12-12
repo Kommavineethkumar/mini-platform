@@ -458,7 +458,12 @@ export function wireLayoutRecall(): () => void {
       if (notItLoaded && (all || e.key === NOT_IT_KEY)) { notItLoaded = false; recallNotIt.value = {}; }
       return;
     }
-    if ((all || e.key === RECALL_KEY) && loaded) layoutRecall.value = keepRecallTitles() ? read() : stripRecallTitles(read());
+    if ((all || e.key === RECALL_KEY) && loaded) {
+      const prev = layoutRecall.peek();
+      const next = keepRecallTitles() ? read() : stripRecallTitles(read());
+      layoutRecall.value = next;
+      heedForgetElsewhere(prev, next);
+    }
     // "Not it" said in the floating palette (a window of its own on the same device) ranks lower here too.
     if ((all || e.key === NOT_IT_KEY) && notItLoaded) { notItLoaded = false; ensureNotIt(); }
   };
@@ -471,6 +476,46 @@ export function wireLayoutRecall(): () => void {
     dispose = null;
   };
   return dispose;
+}
+
+/**
+ * Another window (the floating palette, or a second main window) forgot a layout or a thing, or undid that: the record this
+ * window re-read from storage says so. A layout still on screen here that was forgotten there is not noted again while it
+ * stays, and a forgotten thing still on screen is noted with only its app, as if the Forget had been pressed here. An Undo
+ * there (the layout or thing is kept again) lifts that. Only the two records are compared; nothing is fetched or sent.
+ */
+function heedForgetElsewhere(prev: RecallRecord, next: RecallRecord): void {
+  const has = (r: RecallRecord, sig: string) => r.entries.some((x) => x.sig === sig);
+  if (forgottenSig && has(next, forgottenSig)) forgottenSig = null;
+  if (standing) {
+    // The layout on screen: its noted signature, or the one it will be noted under once it has stood long enough.
+    const sig = standing.sig ?? capture(standing.l, standing.since)?.sig ?? null;
+    if (sig && has(prev, sig) && !has(next, sig)) forgottenSig = sig;
+  }
+  if (forgottenThing) {
+    const t = forgottenThing;
+    if (next.entries.some((x) => viewsOf(x).some((v) => sameThing(v, t)))) forgottenThing = null;
+  }
+  const before = new Map(prev.entries.map((x) => [x.id, x]));
+  for (const x of next.entries) {
+    const was = before.get(x.id);
+    if (!was) continue;
+    const now = viewsOf(x);
+    const lost = viewsOf(was).find((v, k) => keepsThing(v) && now[k] && now[k].appId === v.appId && !keepsThing(now[k]));
+    if (lost) { forgottenThing = { appId: lost.appId, viewId: lost.viewId, app: lost.app, ...(lost.params ? { params: { ...lost.params } } : {}), ...(lost.title ? { title: lost.title } : {}) }; break; }
+  }
+}
+
+/**
+ * Read the record again from this device's storage, for a window that does not record (the floating palette) just before
+ * it forgets or puts back, so it never writes over layouts the main window noted since it was shown. Lab off: nothing.
+ */
+export function rereadRecall(now = Date.now()): void {
+  if (!labRecall.peek()) return;
+  loaded = false;
+  notItLoaded = false;
+  ensureLoaded(now);
+  ensureNotIt();
 }
 
 // ------------------------------------------------------------------ the floating palette
