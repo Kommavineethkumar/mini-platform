@@ -164,6 +164,26 @@ it.each(["delegate", "delegate_parallel"])("keeps a limited named bot request ou
   expect(names).not.toContain(method);
 });
 
+it("routes a restricted request to the named bot before offering follow-up app actions", async () => {
+  const p = new FakePlatform({ actions: [action("release.lookup.v1"), action("notes.read.v1")], script: [
+    [tool("guess", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [tool("h", "handoff_to_bot", { botId: "desk", task: "SHIP-22" }), tool("same-batch", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [tool("child", "release__lookup__v1", { text: "SHIP-22" }), done("tool_use")],
+    [text("Reviewed."), done()],
+    [tool("follow", "notes__read__v1", {}), done("tool_use")],
+    [text("Reviewed, notes checked."), done()],
+  ] });
+  await new AgentStore(p.store).saveConversation({ id: "desk", title: "Review desk", bot: true,
+    createdAt: 1, updatedAt: 1, items: [], history: [] });
+  const turn = await runTurn(p, { text: "Ask the Review desk bot for a review. Share only SHIP-22. Then check my notes.",
+    options: opts({ typed: true, context: { workspace: "w" }, mode: "read" }) });
+  const childId = turn.run.steps.find(s => s.virtual === "handoff")?.subRunId;
+  expect(childId).toBeTruthy();
+  expect(p.invocations.map(i => [i.task, i.action])).toEqual([[childId, "release.lookup.v1"], [turn.run.id, "notes.read.v1"]]);
+  expect(p.requests[0].tools?.some(t => t.name === "release__lookup__v1")).toBe(false);
+  expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
+});
+
 it.each(["wrong recipient", "duplicate title", "outside workspace"])("does not let a model guess a named bot (%s)", async kind => {
   const p = new FakePlatform({ script: [
     [tool("h", "handoff_to_bot", { botId: "guess", task: "Review SHIP-22" }), done("tool_use")],

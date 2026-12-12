@@ -1478,6 +1478,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     ? namedHandoffBot(run.prompt, directory, reviewScope) : undefined;
   // Only the named bot may receive the restricted task, through the checked handoff path.
   const limitedHandoff = requestedBotId !== undefined && hasSharingLimit(run.prompt);
+  // Keep the same restriction for every call in one model response, even after the bot replies.
+  let awaitingHandoff = false;
+  const recipientTool = (name: string) => name === HANDOFF_TOOL || name === ASK_TOOL;
   // Parallel sub-agents pay off when there is more than one source to read.
   const fanout = !isSub && offered.filter((a) => a.sideEffect === "none" && a.appId !== AGENT_APP_ID).length >= 2;
   // A bot's own mail, where this platform reaches the portal and the bot has an address there.
@@ -2292,9 +2295,6 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
     if (childTool) return childTool;
     if (tu.name === MAIL_SEND_TOOL && mailFrom) return execMail(tu);
     if (tu.name === TASK_ASSIGN_TOOL && opts.work && p.work) return execAssign(tu);
-    if (limitedHandoff && (tu.name === DELEGATE_TOOL || tu.name === DELEGATE_PARALLEL_TOOL)) {
-      return res("Use handoff_to_bot for the requested recipient or ask the person to clarify. Do not share this task with other agents.", true);
-    }
     if (tu.name === DELEGATE_TOOL) return execDelegate(tu);
     if (tu.name === DELEGATE_PARALLEL_TOOL && !isSub && virtualBase.fanout) return execDelegateParallel(tu);
     if (tu.name === HANDOFF_TOOL && virtualBase.handoff) return execHandoff(tu);
@@ -2858,6 +2858,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
   // The retry key of each side-effecting call of the turn in hand, by tool-use id (core/invoke-key.ts).
   const invokeKeys = new Map<string, string>();
   const execTool = async (tu: ToolUse, stopReason?: string, reattach?: { request: string; expiresAt?: number }, retried = false): Promise<ContentBlock> => {
+    if (awaitingHandoff && !recipientTool(tu.name)) {
+      return { type: "tool_result", toolUseId: tu.id, content: "Ask the requested bot first or clarify the recipient with the person.", isError: true };
+    }
     if (isPlain(tu.input) && typeof tu.input._unparsed === "string") {
       const why = stopReason === "max_tokens" ? " The model hit max_tokens while producing the arguments." : "";
       const content = `Tool arguments were truncated or were not valid JSON.${why} Retry with concise valid JSON, or split large writes into smaller calls.`;
@@ -3741,7 +3744,9 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
         if (goalLimit && !goalLimit.continue) return await finish("stopped", goalLimit.reason);
         asm = new TurnAssembler();
         const todo = isSub ? "" : todoBlock(conv.todo);
-        const catalog = progressive ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
+        awaitingHandoff = limitedHandoff && !run.steps.some(s => s.virtual === "handoff" && s.status === "ok" && s.subBotId === requestedBotId);
+        const requestTools = awaitingHandoff ? specs.filter(s => recipientTool(s.name)) : specs;
+        const catalog = progressive && !awaitingHandoff ? progressiveCatalog(offered, activeActionIds, activatedNamespaces) : "";
         // Providers can turn text after a tool result into a separate user message.
         // Keep discovery hints before the request. A resumed or compacted turn may have lost that message.
         const prefixCatalog = catalog && turnMessage && conv.history.includes(turnMessage);
@@ -3762,7 +3767,7 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, providerLoss: Ab
           system,
           messages,
           tail: tail || undefined,
-          tools: specs.length ? specs : undefined,
+          tools: requestTools.length ? requestTools : undefined,
           maxTokens: Math.min(opts.maxTokens ?? ((opts.contextWindow ?? 0) >= 64_000 ? 8192 : 4096), isSub && (run.budget ?? 0) > 0 ? Math.max(1, run.budget! - tokensUsed()) : Infinity),
           thinking: opts.thinking && opts.thinking !== "off" ? opts.thinking : undefined,
           promptCacheKey: cacheKey,
