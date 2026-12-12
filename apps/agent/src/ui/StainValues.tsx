@@ -282,7 +282,8 @@ function Copies({ c, item, runId, stepId, request, swappedHere, canSwapHere }: {
         return note ? [{ cp, note, rec: c.stainNoteSwapOf(note, key), offer: c.stainNoteSwapTo(runId, stepId, key, cp) }] : [];
       })
     : [];
-  // A copy in a workspace file the run wrote with the Editor (round seventy): the same press and Undo as a note's.
+  // A copy in a workspace file the run wrote with the Editor (round seventy) or with Files' own calls (round seventy-one):
+  // the same press and Undo as a note's.
   const files = hasFileCtl(c) && key
     ? copies.flatMap((cp) => {
         const path = cp.how === "written" && !notes.some((n) => n.cp.runId === cp.runId && n.cp.stepId === cp.stepId) ? c.stainFileAt(cp) : undefined;

@@ -18,6 +18,10 @@
 // seventy): "Swap in the file too" on the person's press, with Undo for 10 seconds. Here is which file a copy is
 // (`fileOf`); the controller reads it with `editor.read.v1` and writes it with `editor.write.v1` guarded by the SHA-256 of
 // what it read (`expectedSha256`), so an edit since is never written over.
+//
+// Round seventy-one: the same for a file the run wrote with the Files app's own `files.write.v1` or `files.create.v1`
+// (`filesFileOf`, `fileCopyOf`): the controller reads it with `files.read.v1` (`filesReadText`) and writes it with
+// `files.write.v1` guarded by the revision it read (`expectedRevision`), keeping no checkpoint (`checkpoint: false`).
 import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
 import { normalizeStain } from "./stain";
 import { stainItems, washKey } from "./stain-wash";
@@ -178,6 +182,25 @@ export function noteOf(step: Pick<Step, "action" | "input" | "output" | "status"
 export const FILE_SWAP_MAX_BYTES = 1_000_000;
 
 /**
+ * A path a written copy names, when it is relative to the workspace: an absolute path, a drive, a `${…}` placeholder, a
+ * `..` part, an empty part or a control character is refused, as is a path past 1,024 characters. Backslashes read as `/`.
+ */
+function workspacePath(path: string | undefined): string | undefined {
+  if (!path || path.length > 1_024 || /[\p{Cc}]/u.test(path)) return undefined;
+  if (/^[/\\]/.test(path) || /^[A-Za-z]:/.test(path) || path.includes("${")) return undefined;
+  const parts = path.split(/[/\\]/);
+  if (parts.some((p) => p === "" || p === ".." || p === ".")) return undefined;
+  return parts.join("/");
+}
+
+/** The path a write's answer names (the app's own reading of it), else the path it was given. */
+function pathSaid(step: Pick<Step, "input" | "output">): string | undefined {
+  const said = isRecord(step.output) && typeof step.output.path === "string" ? step.output.path : undefined;
+  const given = isRecord(step.input) && typeof step.input.path === "string" ? step.input.path : undefined;
+  return said ?? given;
+}
+
+/**
  * The workspace file a written copy went into, when the call was the Editor's own `editor.write.v1` and it ran: the path
  * its answer names (the Editor's own reading of it), else the path it was given. Only a path relative to the workspace:
  * an absolute path, a drive, a `${…}` placeholder, a `..` part, an empty part or a control character is refused, as is a
@@ -185,15 +208,56 @@ export const FILE_SWAP_MAX_BYTES = 1_000_000;
  */
 export function fileOf(step: Pick<Step, "action" | "input" | "output" | "status">): string | undefined {
   if (step.status !== "ok" || step.action !== "editor.write.v1") return undefined;
-  const said = isRecord(step.output) && typeof step.output.path === "string" ? step.output.path : undefined;
-  const given = isRecord(step.input) && typeof step.input.path === "string" ? step.input.path : undefined;
-  const path = said ?? given;
-  if (!path || path.length > 1_024 || /[\p{Cc}]/u.test(path)) return undefined;
-  if (/^[/\\]/.test(path) || /^[A-Za-z]:/.test(path) || path.includes("${")) return undefined;
-  const parts = path.split(/[/\\]/);
-  if (parts.some((p) => p === "" || p === ".." || p === ".")) return undefined;
-  return parts.join("/");
+  return workspacePath(pathSaid(step));
 }
+
+/**
+ * Round seventy-one: the workspace file a written copy went into, when the call was one of the Files app's own writes,
+ * `files.write.v1` or `files.create.v1`, and it ran. The same path rules as `fileOf` (Files' paths are relative to the
+ * workspace too, and its answer names the path as Files read it). Undefined for anything else.
+ */
+export function filesFileOf(step: Pick<Step, "action" | "input" | "output" | "status">): string | undefined {
+  if (step.status !== "ok" || (step.action !== "files.write.v1" && step.action !== "files.create.v1")) return undefined;
+  return workspacePath(pathSaid(step));
+}
+
+/** The workspace file a written copy went into and the app whose own calls read and write it (`fileOf`, `filesFileOf`). */
+export function fileCopyOf(step: Pick<Step, "action" | "input" | "output" | "status">): { app: "editor" | "files"; path: string } | undefined {
+  const editor = fileOf(step);
+  if (editor) return { app: "editor", path: editor };
+  const files = filesFileOf(step);
+  return files ? { app: "files", path: files } : undefined;
+}
+
+/** What Files' `revision` looks like (`files.read.v1`, `files.write.v1`): 16 hex digits. */
+const FILES_REVISION = /^[0-9a-f]{16}$/;
+
+/**
+ * Round seventy-one: the file's whole text from a `files.read.v1` answer, with the revision `files.write.v1` checks
+ * (`expectedRevision`), or why it can't be swapped. Files answers a preview: the raw text is `source` where `content` is a
+ * rendering of it (JSON, HTML), else `content` (plain text, Markdown, code). A table (CSV), a picture or a PDF has no raw
+ * text there; a file over `FILE_SWAP_MAX_BYTES` (Files answers `oversize`), binary or with a replaced character is not
+ * plain text; text whose length is not the file's size is not the whole file; an answer with no revision is a Files that
+ * would not check.
+ */
+export function filesReadText(out: unknown): { text: string; revision: string } | { why: "unread" | "large" | "binary" | "unchecked" } {
+  if (!isRecord(out) || !isRecord(out.preview)) return { why: "unread" };
+  const p = out.preview;
+  const size = typeof out.size === "number" ? out.size : undefined;
+  if (p.kind === "oversize" || (size ?? 0) > FILE_SWAP_MAX_BYTES) return { why: "large" };
+  if (p.kind === "binary") return { why: "binary" };
+  const raw = p.kind === "json" || p.kind === "html" ? p.source : p.kind === "text" || p.kind === "markdown" || p.kind === "code" ? p.content : undefined;
+  if (typeof raw !== "string") return { why: "unread" };
+  if (raw.includes("\u0000") || raw.includes("\uFFFD")) return { why: "binary" };
+  const bytes = new TextEncoder().encode(raw).length;
+  if (bytes > FILE_SWAP_MAX_BYTES) return { why: "large" };
+  if (size !== undefined && bytes !== size) return { why: "unread" };
+  if (typeof out.revision !== "string" || !FILES_REVISION.test(out.revision)) return { why: "unchecked" };
+  return { text: raw, revision: out.revision };
+}
+
+/** Whether `v` is a revision as Files answers one. */
+export const isFilesRevision = (v: unknown): v is string => typeof v === "string" && FILES_REVISION.test(v);
 
 const NOTE_WORD = /[\p{L}\p{N}]/u;
 /** What may stand right before an address and make it part of a longer one. */
