@@ -49,9 +49,13 @@ export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?:
   const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked });
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
+  const index = next.findIndex((d, i) => d !== before[i]);
+  const row = next[index]!;
+  // Byte updates are live only. A progress event may also be the first event for a transfer.
+  if (e.state === "progress" && row.id === before[index]?.id && row.state === "started" && row.private === before[index]?.private) return row;
   downloadsUnseen.value++;
   if (!ctx.private && !saveTimer) saveTimer = setTimeout(() => { saveTimer = null; void saveDownloadHistory(); }, 1500);
-  return next.find((d, i) => d !== before[i])!;
+  return row;
 }
 export const clearDownloads = (reviewed?: readonly Download[]) => {
   const current = downloads.value;
