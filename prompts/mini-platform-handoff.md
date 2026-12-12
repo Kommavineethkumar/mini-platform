@@ -17336,3 +17336,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Use the legacy no-milestones shortcut only when every first-batch probe says the route is missing. Continue after mixed failures and visibly mark partial results.
 
 **Verification:** c8a6048e6; reproduced a skipped seventh project, then 10 focused mocks and strict Portal TypeScript passed. No live writes.
+
+## Prompt 2019: Reader reports failed PDF text extraction accurately
+
+**Status:** Verified on main (8e439810d). Not deployed.
+
+**Prompt:** Distinguish an extraction failure from work in progress or a scanned file. Tell the agent that Page view remains usable instead of giving a misleading state.
+
+**Verification:** 8e439810d; reproduced the wrong pending state, then 40 scoped tests and Reader TypeScript passed, with no new lint diagnostics. No live PDF or native run.
