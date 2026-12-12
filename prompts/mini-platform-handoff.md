@@ -17126,3 +17126,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Prevent sending or selecting a mention while composing a reply body or mail subject; send the completed text only on a deliberate action.
 
 **Verification:** b6c8cef1b; both synthetic early sends reproduced, then 23 focused Inbox tests and strict TypeScript passed. Nothing sent to Portal.
+
+## Prompt 1993: Agent keeps the selected chat and unsent draft on reopen
+
+**Status:** Verified on main (dcdd6d5a2). Not deployed.
+
+**Prompt:** Do not treat a temporary chat-list failure as a missing conversation. Preserve newer manual selections if restoration returns late.
+
+**Verification:** dcdd6d5a2; three intended regressions, 186 focused tests and full Agent TypeScript passed. Original draft recovered with no send. Installed Host opt-in skipped.
