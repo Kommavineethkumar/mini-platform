@@ -318,7 +318,7 @@ function Routines({ rows, error, recipes, open, setOpen, tz, refresh, dry, onEdi
                 <div class="t">{r.label}</div>
                 <div class="s">
                   <span><Icon name="clock" size={11} />{isZoned(r.schedule) ? describeSchedule(r.schedule) : r.host?.describe ?? describeSchedule(r.schedule)}</span>
-                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">Paused: {paused}</span> : "Paused"}</span>
+                  <span>{r.enabled ? (r.host?.nextAt ? `Next ${formatWhen(r.host.nextAt, tz, Date.now(), r.schedule.timeZone)}` : "Not scheduled") : paused ? <span class="rc-err">{/^(paused|waiting)\b/i.test(paused) ? paused : `Paused: ${paused}`}</span> : "Paused"}</span>
                   {hb ? <span title={r.heartbeat?.prompt}><Icon name="agent" size={11} />{r.heartbeat?.chatTitle ?? r.heartbeat?.conversationId}: {clip(r.heartbeat?.prompt ?? "", 60)}</span>
                     : note ? <span title="Runs a copy of the note, taken when it was scheduled in Notes"><Icon name="note" size={11} />A recipe note in Notes</span>
                     : <span>{recipe ? recipe.title : <span class="rc-err">Recipe deleted</span>}</span>}
