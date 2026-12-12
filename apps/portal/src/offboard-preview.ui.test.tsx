@@ -81,3 +81,18 @@ it("says a source could not be read rather than showing a count", async () => {
   expect(preview()).toContain("Workspaces");
   expect(preview()).toContain("Could not be read.");
 });
+
+it("does not send an offboarding confirmation through a replacement Portal account", async () => {
+  await openSheet();
+  await vi.waitFor(() => expect(preview()).toContain("1 device"));
+  const when = document.body.querySelector("select");
+  if (!when) throw new Error("Missing time picker");
+  await act(async () => { when.value = "now"; when.dispatchEvent(new Event("change")); });
+  await act(async () => { button("Offboard now").click(); });
+  const confirm = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(b => b.textContent === "Offboard now");
+  await vi.waitFor(() => expect(confirm()).toBeDefined());
+  await act(async () => { setAccount("different-account"); confirm()?.click(); });
+  expect(world.calls.filter(c => c.startsWith("POST "))).toEqual([]);
+  expect(root.textContent).not.toContain("Done. Ines Ferreira");
+});
