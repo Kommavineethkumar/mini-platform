@@ -26,8 +26,8 @@ import { frameById } from "../bridge";
 import { labGravity, labKin } from "../../state/labs";
 import { pageTitle } from "../../state/pages";
 import { filterLens } from "../../state/tabFilter";
-import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, type KinGraph } from "../../state/rooms";
-import { currentRoom, hideKin, kinShown, rooms, toggleKin } from "../../state/roomsStore";
+import { kinGraph, kinLabel, kinMarkLabel, kinRelLabel, kinThreadListed, type KinGraph } from "../../state/rooms";
+import { currentRoom, hideKin, kinShowsAll, kinShown, rooms, toggleKin } from "../../state/roomsStore";
 import { CORE } from "../../state/layout";
 import { appName, closedRows, entries, folded, lensFor, lensIsAuto, now, setLens, toggleFold } from "../../state/sidebar";
 import { clockLabel, closedToday, hourSpan, openAtHour, scrubAtPoint, scrubKey, type HourOpen } from "../../state/sidebarHistory";
@@ -428,8 +428,11 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   // changes nothing; moving or stacking waits for the person's press in the thread, with Undo.
   const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value) : null;
   const shownKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
-  const kinThread = shownKey && graph ? graph.thread(shownKey) : [];
-  const kinMore = shownKey && graph ? graph.threadMore(shownKey) : 0;
+  // The capped thread, or all of it after "Show all" (Rooms.tsx `KinThread`); the rows lit are those listed.
+  const kinListed = shownKey && graph ? kinThreadListed(graph, shownKey, kinShowsAll(shownKey)) : null;
+  const kinThread = kinListed?.list ?? [];
+  const kinMore = kinListed?.more ?? 0;
+  const kinAll = kinListed?.all ?? false;
   const kinBy = new Map(kinThread.map((r) => [r.key, r] as const));
   const here = currentRoom.value;
   const menuFor = (m: MenuAt) => {
@@ -464,7 +467,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs}
           dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
           metaLabel={[kin.metaLabel, extra.metaLabel].filter(Boolean).join(", ") || undefined} />
-        {shownKey === k && <KinThread entry={e} list={kinThread} more={kinMore} here={here} />}
+        {shownKey === k && <KinThread entry={e} list={kinThread} more={kinMore} all={kinAll} here={here} />}
       </Fragment>
     );
   };
@@ -834,7 +837,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
-      {away && <KinThread entry={away} list={kinThread} more={kinMore} here={here} />}
+      {away && <KinThread entry={away} list={kinThread} more={kinMore} all={kinAll} here={here} />}
       {body}
     </div>
   );

@@ -7,7 +7,7 @@ import { act } from "preact/test-utils";
 import type { ViewItem } from "../../state/layout";
 import { politeText } from "../../state/announce";
 import { labKin, resetLabsForTest } from "../../state/labs";
-import { __resetRoomsForTests, kinShown, roomsState, saveAsRoom } from "../../state/roomsStore";
+import { __resetRoomsForTests, kinAllFor, kinShown, roomsState, saveAsRoom, toggleKin } from "../../state/roomsStore";
 import { folded, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { apps, focusedId, layout, winW } from "../../state/store";
@@ -253,6 +253,92 @@ describe("Kin in Rooms, lab on", () => {
     expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(2);
     expect(root.querySelector(".rm-kin-head .t")?.textContent).toBe("2 related");
     expect(root.querySelector(".rm-kin-more")).toBeNull();
+  });
+
+  it("Show all 15 lists the rest of a long thread, and Show fewer lists 12 again; the button keeps the keyboard", async () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    btnOf("t1").focus();
+    press(btnOf("t1"), "k");
+    const panel = root.querySelector<HTMLElement>("section.rm-kin");
+    const all = panel?.querySelector<HTMLButtonElement>("button.rm-kin-all");
+    if (!panel || !all) throw new Error("no Show all");
+    expect(all.textContent).toBe("Show all 15");
+    expect(all.getAttribute("aria-label")).toBe("Show all 15 related on this thread");
+    expect(all.getAttribute("aria-expanded")).toBe("false");
+    expect(all.type).toBe("button");
+    expect(all.classList.contains("rm-kin-item")).toBe(false); // reached by Tab, not by the arrow keys
+    expect(all.hasAttribute("tabindex")).toBe(false);
+    // Pressed: the whole thread is listed, the head and the list say so, the line goes, and the keyboard stays on the button.
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(kinAllFor.value).toBe("browser\u001ft1");
+    expect(panel.querySelector("button.rm-kin-all")).toBe(all);
+    expect(document.activeElement).toBe(all);
+    expect(all.textContent).toBe("Show fewer");
+    expect(all.getAttribute("aria-expanded")).toBe("true");
+    expect(all.getAttribute("aria-label")).toContain("Show fewer");
+    const items = [...panel.querySelectorAll<HTMLButtonElement>(".rm-kin-item")];
+    expect(items).toHaveLength(15);
+    expect(items.at(-1)?.getAttribute("aria-label")).toBe("Queue 0, opened from it");
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-list")?.getAttribute("aria-label")).toBe("15 related");
+    expect(panel.querySelector(".rm-kin-more")).toBeNull();
+    expect(politeText.value).toBe("Showing 15 related: 15 opened from it");
+    // The keys move over every listed relative, and only those: End reaches the 15th, never the button.
+    const first = items[0];
+    if (!first) throw new Error("no items");
+    press(first, "End");
+    expect(document.activeElement).toBe(items[14]);
+    press(first, "Home");
+    expect(document.activeElement).toBe(first);
+    // Show fewer: 12 again, with the line, and the keyboard still on the button.
+    act(() => { all.focus(); all.click(); });
+    await Promise.resolve();
+    expect(kinAllFor.value).toBeNull();
+    expect(panel.querySelector("button.rm-kin-all")).toBe(all);
+    expect(document.activeElement).toBe(all);
+    expect(all.textContent).toBe("Show all 15");
+    expect(all.getAttribute("aria-expanded")).toBe("false");
+    expect(panel.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(panel.querySelector(".rm-kin-head .t")?.textContent).toBe("12 of 15 related");
+    expect(panel.querySelector(".rm-kin-more")?.textContent).toBe("And 3 more on this thread, not listed.");
+    expect(politeText.value).toBe("Showing 12 of 15 related: 12 opened from it");
+    // Nothing is stored.
+    expect(JSON.stringify({ ...localStorage })).not.toMatch(/kinAll|Show all/);
+  });
+
+  it("Show all is let go when kin is hidden or another row's kin is shown", () => {
+    sidebarEntries.value = [tab("t1", { title: "Ring buffers", lastActiveAt: 100 }), ...Array.from({ length: 15 }, (_, i) => tab(`k${i}`, { title: `Queue ${i}`, openedAt: 2000 + i, from: [{ rel: "opened", id: "t1" }], lastActiveAt: 50 - i }))];
+    folded.value = new Set(["open:rooms:hall"]); // a hallway of more than 12 starts folded
+    draw();
+    const showAll = () => act(() => root.querySelector<HTMLButtonElement>("button.rm-kin-all")?.click());
+    press(btnOf("t1"), "k");
+    showAll();
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(15);
+    press(btnOf("t1"), "K"); // hidden
+    expect(kinAllFor.value).toBeNull();
+    press(btnOf("t1"), "k"); // shown again: the capped thread
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    expect(root.querySelector("button.rm-kin-all")?.getAttribute("aria-expanded")).toBe("false");
+    showAll();
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(15);
+    act(() => { toggleKin("browser\u001fk3"); }); // another row's kin
+    expect(kinShown.value).toBe("browser\u001fk3");
+    expect(kinAllFor.value).toBeNull();
+    press(btnOf("t1"), "k");
+    expect(root.querySelectorAll(".rm-kin-item")).toHaveLength(12);
+    showAll();
+    labKin.value = false;
+    expect(kinAllFor.value).toBeNull();
+  });
+
+  it("a thread that lists everything has no Show all", () => {
+    draw();
+    press(btnOf("t2"), "k");
+    expect(root.querySelector(".rm-kin")).not.toBeNull();
+    expect(root.querySelector(".rm-kin-all")).toBeNull();
   });
 
   it("a closed opener stays in the thread, and a private one is never named", () => {
