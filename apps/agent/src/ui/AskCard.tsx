@@ -155,7 +155,12 @@ export function RequestCard({ step, c, runId }: { step: Step; c: Controller; run
   const sameChat = () => scopeKey() === scope && c.session === session;
   const deciding = useRef(false);
   const claim = () => {
-    if (deciding.current || !sameChat() || session?.snapshot.running !== true || session.snapshot.runId !== runId) return false;
+    if (deciding.current || !runId || !sameChat() || session?.snapshot.running !== true || session.snapshot.runId !== runId) return false;
+    // The same run can move on before this card redraws. Only act on the request this card showed.
+    const run = c.state.runs[runId];
+    if (run?.status !== "waiting") return false;
+    const waiting = run.steps.find((pending) => pending.status === "waiting");
+    if (!waiting || waiting.id !== step.id || waiting.request !== step.request || waiting.action !== step.action) return false;
     deciding.current = true;
     return true;
   };
