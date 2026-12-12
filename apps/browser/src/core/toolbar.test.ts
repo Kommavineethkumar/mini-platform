@@ -38,6 +38,13 @@ describe("toolbarState", () => {
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).title).toBeUndefined();
     expect(toolbarState(base).color).toBeUndefined();
   });
+  it("hands over a bounded page colour only for a loaded web page", () => {
+    const input = { ...base, color: "rgb(1, 2, 3)", loading: false };
+    expect(parseToolbarState(toolbarState(input))?.color).toBe(input.color);
+    expect(toolbarState({ ...input, url: "mini://newtab", web: false }).color).toBeUndefined();
+    expect(toolbarState({ ...input, loading: true }).color).toBeUndefined();
+    expect(toolbarState({ ...input, color: "x".repeat(TOOLBAR_LIMITS.color + 1) }).color).toBeUndefined();
+  });
   it("a blank tab has no pill text; a built-in page names itself", () => {
     expect(toolbarState({ ...base, url: "mini://newtab", web: false }).text).toBe("");
     expect(toolbarState({ ...base, url: "mini://history", web: false }).security).toBe("internal");

@@ -761,6 +761,7 @@ impl HyperScopeDirectory {
     }
 
     #[inline]
+    #[expect(clippy::len_without_is_empty, reason = "len counts fixed slots, while is_empty(scope_id) checks a single route")]
     pub fn len(&self) -> usize {
         self.tags.len()
     }
@@ -1899,8 +1900,9 @@ impl HyperHub {
         if events.is_empty() {
             return 0;
         }
+        type RegionBuckets = [Vec<(u32, u64, Bytes)>; NUM_HYPER_REGIONS];
         thread_local! {
-            static SCRATCH: std::cell::RefCell<Box<[Vec<(u32, u64, Bytes)>; NUM_HYPER_REGIONS]>> =
+            static SCRATCH: std::cell::RefCell<Box<RegionBuckets>> =
                 std::cell::RefCell::new(
                     (0..NUM_HYPER_REGIONS)
                         .map(|_| Vec::new())
@@ -1923,8 +1925,7 @@ impl HyperHub {
                     total_pushes += 1;
                 });
             }
-            for w_i in 0..REGION_WORDS {
-                let mut w = touched[w_i];
+            for (w_i, mut w) in touched.into_iter().enumerate() {
                 let base = w_i << 6;
                 while w != 0 {
                     let r = base | (w.trailing_zeros() as usize);
@@ -2005,22 +2006,21 @@ impl HyperHub {
             touched[hr >> 6] |= 1u64 << (hr & 63);
             by_hr[hr].push(uid);
         }
-        for w_i in 0..REGION_WORDS {
-            let mut w = touched[w_i];
+        for (w_i, mut w) in touched.into_iter().enumerate() {
             let base = w_i << 6;
             while w != 0 {
                 let r = base | (w.trailing_zeros() as usize);
                 w &= w - 1;
-                let uids = &by_hr[r];
-                let mut buf = Vec::with_capacity(4 + uids.len() * 8);
-                buf.push(0x52); // 'R'
-                buf.push(4); // v4 = batched 64-bit revokes
-                buf.extend_from_slice(&(uids.len().min(u16::MAX as usize) as u16).to_le_bytes());
-                for &u in uids.iter().take(u16::MAX as usize) {
-                    buf.extend_from_slice(&u.to_le_bytes());
+                // The v4 count is per frame. Every newly revoked ID must reach its region.
+                for uids in by_hr[r].chunks(u16::MAX as usize) {
+                    let mut buf = Vec::with_capacity(4 + uids.len() * 8);
+                    buf.extend_from_slice(&[b'R', 4]);
+                    buf.extend_from_slice(&(uids.len() as u16).to_le_bytes());
+                    for &u in uids {
+                        buf.extend_from_slice(&u.to_le_bytes());
+                    }
+                    self.hyper_regions[r].push(u32::MAX, 0, &Bytes::from(buf));
                 }
-                let frame = Bytes::from(buf);
-                self.hyper_regions[r].push(u32::MAX, 0, &frame);
             }
         }
         newly.len()
@@ -2044,6 +2044,38 @@ impl HyperHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bulk_revoke_delivers_every_id_beyond_one_regions_u16_count() {
+        let hub = HyperHub::new(100_000_000_000, 1);
+        let region = 255;
+        let ids: Vec<_> = (90_000_000_000..)
+            .filter(|&id| hyper_region_of_user(id) == region)
+            .take(u16::MAX as usize + 1)
+            .collect();
+        assert_eq!(hub.revoke_users_batch(&ids), ids.len());
+        assert_eq!(hub.revoke_users_batch(&ids), 0);
+
+        // Decode the actual uplink bytes, including both outer frame lengths and v4 counts.
+        let (frames, wire) = hub.hyper_region(region).drain_compact_wire_batch(1024 * 1024);
+        assert_eq!(frames, 2);
+        let mut pos = 0;
+        let mut received = Vec::with_capacity(ids.len());
+        for count in [u16::MAX, 1] {
+            assert_eq!(get_uvarint(&wire, &mut pos), Some(u32::MAX as u64));
+            assert_eq!(get_uvarint(&wire, &mut pos), Some(0));
+            let len = get_uvarint(&wire, &mut pos).unwrap() as usize;
+            let frame = &wire[pos..pos + len];
+            assert_eq!(&frame[..2], &[b'R', 4]);
+            assert_eq!(&frame[2..4], &count.to_le_bytes());
+            assert_eq!(len, 4 + usize::from(count) * 8);
+            received.extend(frame[4..].as_chunks::<8>().0.iter().copied().map(u64::from_le_bytes));
+            pos += len;
+        }
+        assert_eq!(pos, wire.len());
+        received.sort_unstable();
+        assert_eq!(received, ids);
+    }
 
     #[test]
     fn hyper_hub_handles_100b_users_1b_scopes_batch_dispatch_bulk_revoke_and_bounded_wal() {

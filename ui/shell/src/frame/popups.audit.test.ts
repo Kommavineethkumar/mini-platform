@@ -27,7 +27,7 @@ const rel = (f: string) => relative(SRC, f).replace(/\\/g, "/");
  */
 const FIXED: Record<string, { holder: string; matches: RegExp } | { why: string }> = {
   "sidebar.css": { holder: "frame/Frame.tsx", matches: /occlude\("sidebar-sheet"\)/ },
-  "frame/browserBand.css": { holder: "frame/BrowserBand.tsx", matches: /occlude\("address"\)/ },
+  "frame/browserBand.css": { holder: "frame/BrowserBand.tsx", matches: /occlude\("address-backdrop"\)/ }, // the address dropdown now holds the backdrop kind (its click shield keeps the page live)
   "frame/layoutEdit/layoutEdit.css": { holder: "state/layoutEdit.ts", matches: /occlude\("layout-edit"\)/ }, // the layout editor holds it for the whole session
   "styles.css": { holder: "frame/Palette.tsx", matches: /occlude\("palette"\)/ }, // .palette and .pal-scrim; .isl-scrim is checked below
   "frame/launcher.css": { holder: "frame/Launcher.tsx", matches: /useOverlayHold\("launcher"\)/ },

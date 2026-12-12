@@ -33,11 +33,11 @@ export const occluded = computed(() => holders.value.size > 0);
 export const occlusionReasons = computed(() => [...holders.value.values()]);
 
 /** Only overlays with a full click shield can lift on systems without hit-test overrides. */
-const BACKDROP_REASONS = new Set(["menu-backdrop", "dialog-backdrop", "sidebar-sheet", "island", "palette"]);
+const BACKDROP_REASONS = new Set(["menu-backdrop", "dialog-backdrop", "sidebar-sheet", "island", "palette", "address-backdrop"]);
 export const backdropHeld = computed(() => occlusionReasons.value.some((reason) => BACKDROP_REASONS.has(reason)));
 
 /** Surfaces measured by measureOverlays. Whole-pane overlays still need snapshots. */
-export const LIFTABLE_REASONS: ReadonlySet<string> = new Set([...BACKDROP_REASONS, "address", "menu", "dialog", "sheet", "lasso", "toast", "seam", "tide", "desk-tab"]);
+export const LIFTABLE_REASONS: ReadonlySet<string> = new Set([...BACKDROP_REASONS, "menu", "dialog", "sheet", "lasso", "toast", "seam", "tide", "desk-tab"]);
 
 /** True while something holds occlusion and every holder can be drawn above live pages. */
 export const liftable = computed(() => holders.value.size > 0 && [...holders.value.values()].every((r) => LIFTABLE_REASONS.has(r)));
@@ -188,7 +188,7 @@ export const lifted = signal<number | null>(null);
 /** The surfaces a lifted shell shows over live pages, one box each. */
 export const OVERLAY_BOX_SELECTOR = ".bb-addr, .mini-menu, .mini-dialog, .mini-sheet, .palette:not(.standalone), .mini-toast, .collab-pop, .sidebar.sheet, .island-card, .ls, .seam-badge, .seam-ledger, .tide-count, .tide-tray, .desktab";
 /** Backdrops that catch every click while their overlay is open (outside clicks close it rather than reach a page). */
-export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .sb-scrim, .isl-scrim, .pal-scrim";
+export const OVERLAY_MODAL_SELECTOR = ".mini-menu-backdrop, .mini-scrim, .mini-sheet-scrim, .sb-scrim, .isl-scrim, .pal-scrim, .bb-shield";
 const MAX_BOXES = 64;
 
 export interface OverlayBox { x: number; y: number; w: number; h: number; r: number }

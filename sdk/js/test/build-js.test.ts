@@ -241,13 +241,12 @@ describe("build-js incremental orchestration", () => {
     const root = makeWorkspace();
     let checkCaseRuns = 0;
     const calls: string[][] = [];
-    const run = (opts: Record<string, unknown> = {}) =>
+    const run = () =>
       buildJs({
         root,
         quiet: true,
-        runCheckCase: () => { checkCaseRuns += 1; },
+        onProgress: ({ phase }: { phase: string }) => { if (phase === "check-case") checkCaseRuns += 1; },
         runBuild: makeStubBuilder(root, calls),
-        ...opts,
       });
 
     const first = await run();
@@ -262,12 +261,18 @@ describe("build-js incremental orchestration", () => {
 
     calls.length = 0;
     const second = await run();
-    expect(checkCaseRuns).toBe(2); // check-case always runs
+    expect(checkCaseRuns).toBe(1);
     expect(calls).toEqual([]);
     expect(second.skippedAll).toBe(true);
     expect(statSync(shellOut).mtimeMs).toBe(OLD_TIME.getTime());
     expect(statSync(notesPkg).mtimeMs).toBe(OLD_TIME.getTime());
     expect(statSync(cat).mtimeMs).toBe(OLD_TIME.getTime());
+
+    // A new module colliding with protocol.ts must invalidate the warm check before any build runs.
+    writeFileSync(join(root, "apps/notes/src/Protocol.tsx"), "export const duplicate = true;");
+    await expect(run()).rejects.toThrow(/collide on a case-insensitive filesystem/);
+    expect(checkCaseRuns).toBe(2);
+    expect(calls).toEqual([]);
   });
 
   it("prunes old IDs and removed apps without repacking unchanged apps", async () => {

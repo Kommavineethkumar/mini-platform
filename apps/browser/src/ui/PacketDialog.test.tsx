@@ -499,6 +499,8 @@ it("only one open draft can reserve the pending slot and the other pane observes
       return enabled;
     });
     await act(async () => { buttons.forEach((b) => { b.click(); }); });
+    // The losing pane can report contention before the winning pane posts.
+    await vi.waitFor(() => expect(posts()).toHaveLength(1));
     await vi.waitFor(() => expect(document.body.textContent).toContain("Another Browser view already has a send to check."));
     expect(posts()).toHaveLength(1);
   } finally { await act(async () => { render(null, second); }); second.remove(); }

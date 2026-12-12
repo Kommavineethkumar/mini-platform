@@ -31,14 +31,26 @@ export async function standaloneFetch(url: string, init?: RequestInit): Promise<
   const op = guarded ? rawOp.slice(0, -"Guarded".length) : rawOp;
   let a: Record<string, any> = {};
   try { a = init?.body ? JSON.parse(String(init.body)) : {}; } catch { /* empty */ }
-  if (capability === "storage.kv" && guarded && a.expectedWorkspace !== STANDALONE_WORKSPACE) {
+  if (capability === "storage.kv" && (guarded || a.expectedWorkspace !== undefined) && a.expectedWorkspace !== STANDALONE_WORKSPACE) {
     return json(400, { error: { code: "invalid_input", message: "storage.kv workspace changed; retry in the original workspace" } });
   }
   if (capability === "storage.kv") {
+    if (op === "getMany") {
+      if (!Array.isArray(a.keys) || a.keys.length > 500 || a.keys.some((key: unknown) => typeof key !== "string")) {
+        return json(400, { error: { code: "invalid_input", message: "Expected up to 500 storage keys." } });
+      }
+      const values: Record<string, unknown> = Object.create(null);
+      for (const key of a.keys) {
+        const raw = localStorage.getItem(LS + key);
+        if (raw !== null) values[key] = JSON.parse(raw);
+      }
+      return json(200, { values });
+    }
     if (op === "get") { const v = localStorage.getItem(LS + a.key); return json(200, { value: v == null ? null : JSON.parse(v) }); }
     if (op === "set") { localStorage.setItem(LS + a.key, JSON.stringify(a.value)); return json(200, {}); }
     if (op === "delete") { localStorage.removeItem(LS + a.key); return json(200, {}); }
     if (op === "list") return json(200, { keys: Object.keys(localStorage).filter((k) => k.startsWith(LS + (a.prefix ?? ""))).map((k) => k.slice(LS.length)) });
+    if (op === "compareExchange") return json(400, { error: { code: "invalid_input", message: "storage.kv has no operation `compareExchange`" } });
   }
   if (capability === "notify") return json(200, {});
   return json(501, { error: { code: "unsupported_role", message: `${capability} is not available outside the Mini desktop app.` } });

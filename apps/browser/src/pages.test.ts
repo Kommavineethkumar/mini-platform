@@ -305,6 +305,35 @@ describe("native webview placement", () => {
 });
 
 describe("webview events", () => {
+  it.each(["private", "agent"])("does not read the colour from %s tabs", async kind => {
+    await open("a", "https://a.example/", { [kind]: true, activate: true });
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    emit({ type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" });
+    expect(wv.eval).not.toHaveBeenCalledWith("wv1", expect.stringContaining("theme-color"));
+  });
+
+  it.each(["reload", "other origin"])("drops a late page colour after a change to %s", async (change) => {
+    await open("a", "https://a.example/");
+    await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));
+    const loaded = { type: "webview.event", id: "wv1", event: "loaded", url: "https://a.example/" };
+    let finish!: (value: string) => void;
+    wv.eval.mockReturnValueOnce(new Promise<string>(resolve => { finish = resolve; }));
+    emit(loaded);
+    expect(wv.eval).toHaveBeenCalledWith("wv1", expect.stringContaining("theme-color"));
+    if (change === "reload") {
+      wv.eval.mockResolvedValueOnce("rgb(12, 34, 56)");
+      emit(loaded);
+    } else {
+      emit({ ...loaded, event: "navigated", loading: false, url: "https://b.example/" });
+    }
+    await flush();
+    finish("rgb(1, 2, 3)");
+    await flush();
+    expect(P.pages.value.a.color).toBe(change === "reload" ? "rgb(12, 34, 56)" : undefined);
+    emit({ type: "webview.event", id: "wv1", event: "loading" });
+    expect(P.pages.value.a.color).toBeUndefined();
+  });
+
   it("marks same-address load completion without treating fragment navigation as a completed load", async () => {
     await open("a", "https://a.example/");
     await vi.waitFor(() => expect(P.pages.value.a?.wvId).toBe("wv1"));

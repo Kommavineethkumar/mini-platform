@@ -959,6 +959,79 @@ it("lets the user retry History Undo after an unconfirmed restore without duplic
 });
 
 
+it("does not replay an old bookmark change after switching workspaces", async () => {
+  context.workspace = "first";
+  const replacement = emptyBookmarks();
+  const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(async <T,>() => {
+    context.workspace = "second";
+    store.set("browser.bookmarks", replacement);
+    return emptyBookmarks() as T;
+  });
+  const change = vi.fn(() => addBookmark(emptyBookmarks(), { id: "old", url: "https://first.example/", title: "First", at: 1 }));
+  try {
+    await expect(S.mutateBookmarks(change)).rejects.toThrow("The bookmarks workspace changed.");
+    expect(read).toHaveBeenCalledWith("browser.bookmarks", "first");
+    expect(change).not.toHaveBeenCalled();
+    expect(store.get("browser.bookmarks")).toEqual(replacement);
+  } finally { read.mockRestore(); }
+});
+
+describe("History during workspace changes", () => {
+  const key = "browser.history";
+  const old = { url: "https://first.example/", title: "First", visitedAt: 1, by: "you" as const };
+  const current = { ...old, url: "https://second.example/", title: "Second" };
+  const switchWorkspace = () => {
+    context.workspace = "second";
+    store.set(key, [current]);
+    S.history.value = [current];
+  };
+
+  it.each(["all", "range", "row", "load"])("discards a late %s read after switching", async (action) => {
+    context.workspace = "first";
+    const read = vi.spyOn(mini.kv, "get").mockImplementationOnce(async <T,>() => {
+      switchWorkspace();
+      return [old] as T;
+    });
+    const requests = vi.spyOn(mini, "request").mockClear();
+    try {
+      if (action === "load") await S.loadHistory();
+      else {
+        const clear = action === "range" ? S.clearHistorySince(0) : S.clearHistory(action === "row" ? h => h.url === old.url : undefined);
+        await expect(clear).rejects.toThrow("The History workspace changed.");
+      }
+      expect(store.get(key)).toEqual([current]);
+      expect(S.history.value).toEqual([current]);
+      expect(mini.request).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledWith(key, "first");
+    } finally { read.mockRestore(); requests.mockRestore(); }
+  });
+
+  it.each(["all", "range"])("does not start a host %s clear after a workspace change during the local write", async (action) => {
+    context.workspace = "first";
+    store.set(key, [old]);
+    const write = vi.spyOn(mini.kv, "set").mockImplementationOnce(async () => switchWorkspace());
+    const requests = vi.spyOn(mini, "request").mockClear();
+    try {
+      const clear = action === "range" ? S.clearHistorySince(0) : S.clearHistory();
+      await expect(clear).rejects.toThrow("The History workspace changed.");
+      expect(write).toHaveBeenCalledWith(key, [], "first");
+      expect(requests).not.toHaveBeenCalled();
+      expect(S.history.value).toEqual([current]);
+    } finally { write.mockRestore(); requests.mockRestore(); }
+  });
+
+  it("keeps queued visits and title patches out of the next workspace", async () => {
+    context.workspace = "first";
+    const tab = { id: "a", url: old.url, title: "", lastActive: 1, pinned: false, private: false, agent: false };
+    S.noteVisit(tab, old.url, old.title);
+    S.noteTitle(tab, current.url, "First workspace title");
+    switchWorkspace();
+    await S.flushHistory();
+    expect(store.get(key)).toEqual([current]);
+    expect(S.history.value).toEqual([current]);
+  });
+});
+
 it("does not restore an old History deletion into a newly selected workspace", async () => {
   const key = "browser.history";
   const row = { url: "https://fixture.example/old-workspace", title: "Old workspace visit", visitedAt: Date.now(), by: "you" as const };

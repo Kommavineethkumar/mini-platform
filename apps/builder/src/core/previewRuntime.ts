@@ -216,7 +216,7 @@ export function createPreviewRuntime(cfg: PreviewConfig, env: PreviewEnv, execut
     try { exec(cfg.viewCode, "0"); } catch (e) { explain("view", e); }
   }
   env.onMessage((d) => {
-    if (!d || d.mini_preview_cmd !== 1) return;
+    if (d?.mini_preview_cmd !== 1) return;
     if (d.type === "run" && typeof d.action === "string" && Number.isSafeInteger(d.id)) {
       run(d.action, d.input).then(
         (out) => post({ type: "reply", id: d.id, ok: true, output: out }),

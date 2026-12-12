@@ -61,7 +61,8 @@ describe("desktop link", () => {
     expect(sent.filter((m) => m.on === false)).toEqual([]);
     expect(link.on).toBe(true);
   });
-  it.each(["menu-backdrop", "dialog-backdrop", "island", "palette", "sidebar-sheet"])("allows live pages only while %s catches outside clicks", (reason) => {
+  // "address-backdrop" joins the list: the address dropdown now has a click shield, so it is a backdrop kind.
+  it.each(["menu-backdrop", "dialog-backdrop", "island", "palette", "sidebar-sheet", "address-backdrop"])("allows live pages only while %s catches outside clicks", (reason) => {
     const dismiss = occlude("menu");
     const release = occlude(reason);
     expect(liftable.value).toBe(true);
@@ -69,6 +70,12 @@ describe("desktop link", () => {
     release();
     expect(backdropHeld.value).toBe(false);
     dismiss();
+  });
+  it("no longer treats a bare \"address\" hold as one a live page can sit under", () => {
+    const release = occlude("address");
+    expect(liftable.value).toBe(false);
+    expect(backdropHeld.value).toBe(false);
+    release();
   });
   it("keeps the outside-click shield in heartbeats and drops it on a handoff", () => {
     const t = fakeTimers(); const sent: unknown[] = [];

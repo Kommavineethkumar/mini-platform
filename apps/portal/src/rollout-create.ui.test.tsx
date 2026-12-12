@@ -154,7 +154,7 @@ it("requires a fresh pilot selection if a checked workspace disappears during a 
     if (!pkg || !version || !prior || !note) throw new Error("Missing rollout draft controls");
     await act(() => {
       type(pkg, "fixture.app"); type(version, "2.0.0"); type(prior, "1.4.0"); type(note, "Keyboard rehearsal");
-      pilots().forEach(p => p.click());
+      for (const pilot of pilots()) pilot.click();
     });
     expect(button("Start pilot").disabled).toBe(false);
     workspaces = [workspaces[1]];

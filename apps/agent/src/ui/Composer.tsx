@@ -811,10 +811,10 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   // Flow AGT-04: ask each time (the default), or always queue, or always steer (Settings › Agent).
   const followUp = followUpChoiceOf(c.followUpDefault());
   const words = runningWords(followUp);
-  /** The steer-or-queue choice is up for the words in the box (`edits` as they were): any edit or the run ending takes it down. */
-  const [asking, setAsking] = useState<number | undefined>(undefined);
-  const askOpen = asking !== undefined && asking === edits.current && running;
-  useEffect(() => { if (asking !== undefined && !running) setAsking(undefined); }, [running]);
+  /** The steer-or-queue choice is for these words on this run. A replacement run leaves only the unsent draft. */
+  const [asking, setAsking] = useState<{ edit: number; runId: string | undefined }>();
+  const askOpen = !!asking && asking.edit === edits.current && running && asking.runId === s.session.runId;
+  useEffect(() => { if (asking && !askOpen) setAsking(undefined); }, [asking, askOpen]);
   const backToBox = () => {
     setAsking(undefined);
     const el = ta.current;
@@ -847,7 +847,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     const pending = running && !chosen ? sendWhileRunning(followUp, flip) : undefined;
     if (pending === "ask" && fromBox && needsHow(value, UI_COMMANDS, skillNamed)) {
       if (dict.listening) dict.abort();
-      setAsking(edits.current);
+      setAsking({ edit: edits.current, runId: s.session.runId });
       return;
     }
     if (fromBox && dict.listening) dict.abort();
@@ -894,7 +894,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   };
   const submit = (flip = false) => sendText(text, { flip, fromBox: true });
   const pickHow = (how: "queue" | "steer") => {
-    // The answer goes with the words it was asked about; a run that ended meanwhile takes them as a new turn.
+    // The controller can already be on the next run before this composer repaints.
+    const current = c.state?.session ?? s.session;
+    if (!asking || asking.edit !== edits.current || !current.running || current.runId !== asking.runId) {
+      backToBox();
+      return;
+    }
     sendText(text, { fromBox: true, chosen: how });
     ta.current?.focus();
   };

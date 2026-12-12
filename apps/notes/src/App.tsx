@@ -549,7 +549,8 @@ export function App() {
       return { done: true };
     }) ?? (() => {});
     const ro = new ResizeObserver(([e]) => {
-      const w = e!.contentRect.width;
+      if (!e) return;
+      const w = e.contentRect.width;
       setWidth(w < 360 ? 300 : w < 560 ? 480 : 9999);
     });
     if (rootRef.current) ro.observe(rootRef.current);

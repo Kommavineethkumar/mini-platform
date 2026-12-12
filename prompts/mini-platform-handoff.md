@@ -16876,3 +16876,45 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Pause Start when the roster is refreshing or failed. If a selected workspace disappeared, explain why and let the operator explicitly reset only the workspace selection without changing the rest of the draft.
 
 **Verification:** Both stale-roster regressions reproduced before the fix. Five rendered mock tests and strict Portal TypeScript passed; no real rollout was started.
+
+## Prompt 1962: Retry the original workspace PDF at the requested page
+
+**Status:** Verified on main (314d6160b). Not deployed.
+
+**Prompt:** Offer an explicit single-flight Retry for a workspace file read failure, keeping the original requested page. Do nothing if the active workspace changed; do not alter parser or password flows.
+
+**Verification:** The old rendered view offered Back only. The new mock test recovered the same PDF on page 2 and rejected a stale retry; 78 focused tests and Reader TypeScript passed.
+
+## Prompt 1963: Return only a teammate’s exact Canvas frame from the Host
+
+**Status:** Proposed follow-up to Prompt 1851. Existing synthetic two-member coverage proves ordinary Canvas reads, not this Host projection. The Shell presentation is checked in but inactive. Prefer this narrower design to issuing a normal reusable app token to preview a frame.
+
+**Prompt:** Add a versioned, read-only projection for the direct, unlocked local Shell. Start with the Host contract and synthetic tests, with no Search wiring. Reuse the signed-in recipient’s existing Portal enrollment and ordinary project/room read authorization, and verify the exact first-party workspace install and its generation. Accept only the intended project and exact frame identifier, and resolve the enrolled destination server-side. Read the bounded current room only in Host and return the one committed frame’s bounded plain text and revision; never return the full board, create a room, mint an app token, or change context, grants, layout, or board contents. Keep startup and older-Host behavior unchanged; older Host reports unavailable without a fallback that broadens access.
+
+**Acceptance:** Prove one ordinary authorized member read returns only the selected frame, not a same-title decoy or neighboring entries. A locked or stale session, changed install, removed project access, deleted frame or failed read returns no projection. Cancel or a newer selection never reveals a late result. Use no real accounts, no deployment, and no actual clipboard. After the Host contract passes, rerun the two-member synthetic fixture against exact signed Host and app bytes, then make the separate default-off in-window Search pilot. Sender delivery and anchored comments remain separate.
+
+**Isolated projection proof:** The scratch-only parser passed all six Rust unit cases in a standalone, checksum-locked offline crate. This proves bounded selection of one committed frame and refusal of wrong scope or unusable room data. The file is not wired into Host. An integrated Host build, authorization route and a two-member rehearsal are still required.
+
+## Prompt 1964: Ask before discarding a Team Board decision draft
+
+**Status:** Verified on main (a283f6e6e). Not deployed.
+
+**Prompt:** Include unsent decision outcome and rationale in the existing task Close warning, including active composition. Keep editing retains the draft, and do not submit while the warning is open.
+
+**Verification:** Two mounted cases reproduced draft loss before the change. Four focused tests and strict Team Board TypeScript passed afterward; no live decision was sent.
+
+## Prompt 1965: Keep an Agent steering draft when a new run takes over
+
+**Status:** Verified on main (001cbfa46). Not deployed.
+
+**Prompt:** Bind Steer now or Queue for next to the run and draft actually reviewed. If the run is replaced, retain the visible and saved draft and require a fresh explicit choice.
+
+**Verification:** The old handler sent in two replacement-run timings. All 218 focused synthetic tests and full Agent TypeScript passed after the fix; no real model was called.
+
+## Prompt 1966: Keep a Portal access-review reason across a matching refresh
+
+**Status:** Verified on main (24d3473f4). Not deployed.
+
+**Prompt:** Tie the reason to the exact person, role, scope and decision. Restore it after a matching read, keep actions disabled until verified, and start fresh after Cancel or a changed review.
+
+**Verification:** The old dialog lost its reason on a matching refresh. Both rendered mock tests and strict Portal TypeScript passed; no live access changed.

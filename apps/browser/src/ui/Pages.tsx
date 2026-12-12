@@ -400,7 +400,10 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     setDeleteProblem(false);
     setDone(undefined);
     try {
-      setDeleteProblem(!await clearHistory(pred));
+      const workspace = mini.context?.workspace;
+      const cleared = await clearHistory(pred);
+      if (mini.context?.workspace !== workspace) return;
+      setDeleteProblem(!cleared);
       // Look again: clearing all history forgets every page's text too; a removed row forgets that page's text.
       if (!pred) await snapshots().forgetAll();
     }
@@ -427,8 +430,9 @@ export function HistoryPage({ onOpen, onOpenAtChange, viewer }: { onOpen(url: st
     const gone = allHistory.value.filter((h) => h.visitedAt >= r.since && h.by === "you");
     try {
       const res = await clearHistorySince(r.since);
+      if (mini.context?.workspace !== r.workspace) return;
       setDeleteProblem(!res.ok);
-      if (res.ok && mini.context?.workspace === r.workspace) setDone({ text: rangeDone(r.range, r.count), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
+      if (res.ok) setDone({ text: rangeDone(r.range, r.count), workspace: r.workspace, ...(res.host === 0 && res.removed.length ? { undo: res.removed } : {}) });
       // Look again: a removed page's kept text goes with it, as for one row.
       for (const h of gone) void snapshots().forgetPage(h.url, h.profile).catch(() => {});
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeKv } from "../src/caps";
+import { type CapCaller, makeKv } from "../src/caps";
 
 describe("SDK app boot & KV performance benchmark and regression guard", () => {
   it("coalesces 20 concurrent boot kv.get calls into 1 getMany RPC and serves cached repeats in 0 RPCs", async () => {
@@ -9,7 +9,7 @@ describe("SDK app boot & KV performance benchmark and regression guard", () => {
     let rpcs = 0;
     let getManyCalls = 0;
     const caller = {
-      async cap(capability: string, op: string, args?: any) {
+      async cap(capability: string, op: string, args: { key: string; keys: string[]; value: unknown }) {
         rpcs++;
         await new Promise((r) => setTimeout(r, 1));
         if (capability === "storage.kv" && op === "get") {
@@ -18,7 +18,7 @@ describe("SDK app boot & KV performance benchmark and regression guard", () => {
         if (capability === "storage.kv" && op === "getMany") {
           getManyCalls++;
           const values: Record<string, unknown> = {};
-          for (const k of args.keys as string[]) {
+          for (const k of args.keys) {
             if (k in store) values[k] = store[k];
           }
           return { values };
@@ -34,7 +34,7 @@ describe("SDK app boot & KV performance benchmark and regression guard", () => {
       fetch: async () => new Response(),
     };
 
-    const kv = makeKv(caller as any);
+    const kv = makeKv(caller as CapCaller);
 
     const t0 = performance.now();
     const bootResults = await Promise.all(

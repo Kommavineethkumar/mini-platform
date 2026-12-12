@@ -1,7 +1,8 @@
 // The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): back / forward / reload and a domain pill left of the
 // island, the page items, the tab chip and one "more" menu right of it. Everything is drawn from the app's validated state
 // (state/toolbar.ts); every press goes back to the app as a `toolbar.*` command. The pill opens a floating address field with
-// suggestions; the shell holds occlusion while it is open, so it drops over native pages like any other shell overlay.
+// suggestions; the shell holds a backdrop occlusion while it is open, with a transparent click shield over the page (not the band), so the
+// page stays live under the dropdown. The band also draws the page loading line on its bottom edge and keeps Reload / Stop as one button.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { RefObject } from "preact";
@@ -213,7 +214,7 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
           <>
             <IconButton icon="left" size={18} label="Back" onClick={() => press(view, "back")} disabled={!s.web || !s.canBack} />
             {forward && <IconButton icon="right" size={18} label="Forward" onClick={() => press(view, "forward")} disabled={!s.web || !s.canForward} />}
-            {fit?.reload !== false && <ReloadButton view={view} />}
+            {fit?.reload !== false && <ReloadButton key={viewTabKey} view={view} />}
           </>
         )}
         {part !== "nav" && <div ref={pillRef} class={`bb-pill${s.private ? " private" : ""}${s.agent ? " agent" : ""}${open ? " open" : ""}${variant === "bare" ? " bare" : ""}${lens ? ` lens lens-${lens.kind}` : ""}`} style={{ width: iconOnly ? undefined : pillW }} data-testid="band-pill" aria-busy={s.loading}>
@@ -234,27 +235,73 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all" }
         </div>}
         {part !== "nav" && <ChangesChip view={view} />}
       </div>
+      {part !== "nav" && <LoadLine key={viewTabKey} on={s.loading && s.web} />}
       {open && part !== "nav" && <AddressPanel view={view} pill={pillRef} selectRequest={selectRequest} onClose={(focusPage) => { setOpen(false); if (focusPage) void toolbarCall(view.itemId, "toolbar.item", { id: "focusPage" }); }} />}
     </>
   );
 }
 
+/** How long a finished line stays mounted: the fade is `--dur-slow` (240 ms), so this leaves it room before the line is taken out. */
+const LOAD_FADE_MS = 400;
+
+/**
+ * The page loading line, drawn from the band's `loading` flag on the bottom edge of the strip. Its box is always there and always
+ * out of flow (`.bb-load`, absolute), so a load starting or ending adds nothing to the band's layout; only the line inside it comes
+ * and goes. The state carries no percent, so it is indeterminate: it eases forward from a short start toward ~88% and holds, then
+ * runs to the end and fades. Each load gets its own line (a new key), so one that starts while the last is still fading starts clean.
+ */
+function LoadLine({ on }: { on: boolean }) {
+  const [run, setRun] = useState(0);
+  const seq = useRef(0);
+  useLayoutEffect(() => {
+    if (on) { setRun(++seq.current); return; }
+    if (!seq.current) return;
+    const timer = setTimeout(() => setRun(0), LOAD_FADE_MS);
+    return () => clearTimeout(timer);
+  }, [on]);
+  return (
+    <div class="bb-load" data-testid="band-loadline" {...(on ? { role: "progressbar", "aria-label": "Page loading" } : { "aria-hidden": "true" })}>
+      {!!run && <span key={run} class="bb-load-line" data-phase={on ? "go" : "done"} />}
+    </div>
+  );
+}
+
+/** A load must run this long before Stop replaces Reload, so a quick load never flashes the Stop glyph. */
+export const STOP_DELAY_MS = 150;
+
 /**
  * Reload, Stop while loading, or what the app says Reload is here (`state.reload`, the Browser's Look again): its name, a dot on the
  * icon, and a press that sends the app's own id, exactly as the app's own button would. Option-click only reloads.
+ * One button in one box through every state: only its two glyphs (cross-faded in CSS), its name and its press change, so nothing beside
+ * it moves and keyboard focus stays on it when a load starts or ends. A button straight in the group (not wrapped), so each frame's
+ * `.bb-left > button` rules still apply.
  */
 function ReloadButton({ view }: { view: BandView }) {
   const s = view.state;
-  if (s.loading) return <IconButton icon="x" size={18} label="Stop loading" onClick={() => press(view, "stop")} disabled={!s.web} />;
-  const r = s.web ? s.reload : undefined;
-  if (!r) return <IconButton icon="refresh" size={18} label="Reload" onClick={() => press(view, "reload")} disabled={!s.web} />;
-  // A button straight in the group (not wrapped), drawn as IconButton draws, so each frame's `.bb-left > button` rules still apply.
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!s.loading) { setHeld(false); return; }
+    const t = setTimeout(() => setHeld(true), STOP_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [s.loading]);
+  const stopping = s.loading && held;
+  const r = !stopping && s.web ? s.reload : undefined;
+  const label = stopping ? "Stop loading" : r ? r.label : "Reload";
+  // The app's own button names itself with a title only, so the kit's tooltip stays off for it (and for a disabled button, which keeps its title).
+  const { anchor, tip } = useTooltip({ label, disabled: !s.web || !!r });
+  delete anchor["aria-describedby"];
+  const tipProps = r ? { ...anchor, title: r.title ?? r.label } : anchor;
   return (
-    <button type="button" class="ib bb-reload-as" aria-label={r.label} title={r.title ?? r.label} data-testid="band-reload-as"
-      onClick={(e) => press(view, e.altKey ? "reload" : r.id)}>
-      <Icon name="refresh" size={18} />
-      {r.dot && <span class="bb-dot reload" aria-hidden="true" />}
-    </button>
+    <>
+      <button type="button" class={`ib mini-ib bb-reload${stopping ? " stopping" : ""}`} aria-label={label} {...tipProps} disabled={!s.web}
+        data-testid={r ? "band-reload-as" : undefined}
+        onClick={(e) => press(view, stopping ? "stop" : r ? (e.altKey ? "reload" : r.id) : "reload")}>
+        <span class="bb-rg go" aria-hidden="true"><Icon name="refresh" size={18} /></span>
+        <span class="bb-rg stop" aria-hidden="true"><Icon name="x" size={18} /></span>
+        {r?.dot && <span class="bb-dot reload" aria-hidden="true" />}
+      </button>
+      {tip}
+    </>
   );
 }
 
@@ -262,6 +309,23 @@ const ROW_ICON: Record<string, string> = { search: "search", history: "history",
 
 /** What the footer says Enter does with the row it would take: ask Mini on the Browser's "Ask Mini" row (BRW-02), open at the change, or go. */
 export const enterWord = (r: ToolbarSuggestion | undefined) => r?.kind === "ask" ? "ask Mini" : r?.note ? "open at the change" : "go";
+
+/** The panes stage: the area a page lives in, the shield's reach. */
+const stageOf = (shell: Element | null) => shell?.querySelector<HTMLElement>(".panes") ?? shell?.querySelector<HTMLElement>(".main") ?? null;
+
+type ShieldBox = { top: number; left: number; width: number; height: number };
+
+/**
+ * Where the address click shield sits: the whole panes stage from the bottom edge of the band down, so a click on the page (or a
+ * wheel over it) closes the dropdown while every band control stays one click away. Never the band itself.
+ */
+function shieldGeometry(anchor: Element | null, shell: Element | null): ShieldBox {
+  const stage = stageOf(shell)?.getBoundingClientRect();
+  const band = (anchor?.closest(".topband, .frame-field") ?? shell?.querySelector(".topband"))?.getBoundingClientRect();
+  const left = stage?.left ?? 0;
+  const top = Math.max(stage?.top ?? 0, band?.bottom ?? 0);
+  return { top, left, width: Math.max(0, (stage?.right ?? innerWidth) - left), height: Math.max(0, (stage?.bottom ?? innerHeight) - top) };
+}
 
 /** Center the palette over the active pane, or anchor the inline editor to its pill. */
 function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null) {
@@ -298,15 +362,23 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   const seq = useRef(0);
   const centered = addressPalette.value;
   const [geo, setGeo] = useState<ReturnType<typeof addressGeometry>>();
+  const [shield, setShield] = useState<ShieldBox>();
   useLayoutEffect(() => {
     const anchor = centered ? document.getElementById(`pane-${view.itemId}`) : pill.current;
-    const update = () => setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor));
+    const shell = pill.current?.closest(".shell") ?? anchor?.closest(".shell") ?? null;
+    const update = () => {
+      setGeo(centered ? addressGeometry(null, anchor) : addressGeometry(anchor));
+      const next = shieldGeometry(anchor, shell);
+      setShield((prev) => prev && prev.top === next.top && prev.left === next.left && prev.width === next.width && prev.height === next.height ? prev : next);
+    };
     update();
     if (!anchor) return;
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
     observer?.observe(anchor);
     const band = anchor.closest(".topband, .frame-field, .panes");
     if (band) observer?.observe(band);
+    const stage = stageOf(shell);
+    if (stage) observer?.observe(stage);
     window.addEventListener("resize", update);
     return () => { observer?.disconnect(); window.removeEventListener("resize", update); };
   }, [centered, view.itemId]);
@@ -328,7 +400,8 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     setEdited(true);
   };
   useLayoutEffect(() => {
-    const release = occlude("address");
+    // A backdrop hold: the `.bb-shield` below catches every click on the page, so the desktop keeps the page live under the dropdown.
+    const release = occlude("address-backdrop");
     return () => { closed.current = true; release(); };
   }, []);
   useEffect(() => {
@@ -423,6 +496,8 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   };
   const panel = (
     <>
+    {/* Under the panel, over the page, never over the band. A press on it closes through the document's pointer-down handler above. */}
+    <div class="bb-shield" aria-hidden="true" data-testid="band-shield" style={shield} onWheel={() => close(false)} />
     {centered && s.url === "mini://newtab" && geo?.pane && <div class="bb-start-cover" data-strip={horizontalTabApps.value.has(view.appId) || undefined} aria-hidden="true" style={geo.pane} />}
     <div ref={box} class={`bb-addr nodrag${centered ? " centered" : ""}`} style={geo?.field} data-testid="band-address"
       onFocusOut={(e) => { if (!box.current?.contains(e.relatedTarget as Node | null)) close(false); }}>
