@@ -130,6 +130,31 @@ it("shows a manually written preview and sends only after the explicit second st
   expect(posts(f.request)).toHaveLength(1);
 });
 
+it("does not send or reserve an offer from a closed Agent handoff panel", async () => {
+  const f = await fixture();
+  const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
+  const button = (label: string) => need([...panel.querySelectorAll("button")].find(b => b.textContent === label), label);
+  await act(() => view(f.graph));
+  await act(() => button("Prepare teammate offer").click());
+  await vi.waitFor(() => expect(panel.querySelector("select")).not.toBeNull());
+  const select = need(panel.querySelector("select"), "teammate picker");
+  const inputs = [...panel.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+  await act(() => {
+    select.value = "recipient";
+    select.dispatchEvent(new Event("change", { bubbles:true }));
+    for (const [i, text] of [copy.task, copy.note, copy.question].entries()) {
+      inputs[i].value = text;
+      inputs[i].dispatchEvent(new Event("input", { bubbles:true }));
+    }
+  });
+  await act(() => button("Review offer").click());
+  const stale = button("Send offer");
+  const calls = f.request.mock.calls.length;
+  await act(async () => { render(null, panel); stale.click(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(f.request.mock.calls).toHaveLength(calls);
+  expect((await f.read()).handoffDraft?.offering).toBeUndefined();
+});
+
 it("previews the latest teammate offer fields together before repaint", async () => {
   const f = await fixture();
   const view = (g: TaskGraph) => render(<GraphHandoffOffer mini={f.mini} store={f.kv} graph={g} onSaved={view} />, panel);
