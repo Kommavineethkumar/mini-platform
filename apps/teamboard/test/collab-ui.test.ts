@@ -1483,3 +1483,57 @@ it.each(["stale data", "stale error"] as const)("does not let an older Board ref
     expect(boardReads).toBe(2);
   } finally { release(); }
 });
+
+it("keeps unsaved task notes through Portal resync while a teammate's task changes stay current", async () => {
+  tasks.push(mk("decoy", "Write release notes", "todo", 9));
+  await mount();
+  const card = (id: string) => must(host.querySelector<HTMLElement>(`[data-task="${id}"]`), id);
+  const patchCalls = () => sdk.mini.portal.request.mock.calls.filter(([, method]) => method === "PATCH");
+  await act(() => card("t2").click());
+  const notes = await vi.waitFor(() => must(document.querySelector<HTMLTextAreaElement>("#ts-notes"), "task notes"));
+  await act(() => {
+    notes.value = "Notes from this draft";
+    notes.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+  const portal = must(sdk.mini.portal.request.getMockImplementation());
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let boardReads = 0;
+  sdk.mini.portal.request.mockImplementation(async (account, method, path, body) => {
+    if (method === "PATCH" && path === "tasks/t2") {
+      // Portal merges a nonconflicting field against the reviewed baseline, not the whole stale card.
+      expect(body.base.notes).toBe("");
+      expect(body).not.toHaveProperty("title");
+    }
+    const response = await portal(account, method, path, body);
+    if (method === "GET" && /\/board$/.test(path) && ++boardReads === 1) await held;
+    return response;
+  });
+  try {
+    const refresh = must(host.querySelector<HTMLButtonElement>('button[aria-label="Refresh board"]'), "Refresh board");
+    await act(() => refresh.click());
+    await vi.waitFor(() => expect(boardReads).toBe(1));
+    const task = must(tasks.find(t => t.id === "t2"), "exact task");
+    Object.assign(task, { title: "Teammate's revised release notes", updatedAt: 2, blocked: true, blockedBy: [{ id: "t1", title: "Fix login redirect" }] });
+    await act(() => {
+      for (const cb of must(sdk.handlers.get("portal.resync"), "Portal resync handlers")) cb({ type: "portal.resync", account: "acct", orgId: "org_1" });
+    });
+    await vi.waitFor(() => expect(card("t2").textContent).toContain("Teammate's revised release notes"));
+    await act(async () => { release(); await held; });
+    await flush();
+    expect(card("t2").textContent).toContain("Teammate's revised release notes");
+    expect(card("t2").querySelector(".blocked-pill")?.getAttribute("title")).toBe("Waiting on: Fix login redirect");
+    expect(card("decoy").textContent).toContain("Write release notes");
+    expect(notes.isConnected).toBe(true);
+    expect(notes.value).toBe("Notes from this draft");
+    expect(patchCalls()).toEqual([]);
+
+    const dialog = must(notes.closest('[role="dialog"]'), "task dialog");
+    await act(() => must(button("Save", dialog), "Save").click());
+    await flush();
+    expect(patchCalls()).toEqual([["acct", "PATCH", "tasks/t2", expect.objectContaining({ notes: "Notes from this draft", base: expect.objectContaining({ id: "t2", notes: "" }) })]]);
+    expect(task).toMatchObject({ title: "Teammate's revised release notes", notes: "Notes from this draft", blocked: true });
+    expect(must(tasks.find(t => t.id === "decoy"), "same-title control").notes).toBe("");
+  } finally { release(); }
+});
