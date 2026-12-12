@@ -128,7 +128,7 @@ describe("the window's put-backs", () => {
     const restoreTrust = vi.fn(async () => undefined);
     const r = rev(["grant:g1", "grant:g2"]);
     keepPutBack({ appId: "a", appName: "Terminal Buddy", r });
-    expect(await putBack({ restoreTrust }, { appName: "Terminal Buddy", r }, [])).toEqual({ said: "Terminal Buddy can reach Terminal again" });
+    expect(await putBack({ restoreTrust }, { appName: "Terminal Buddy", r }, [])).toEqual({ said: "Terminal Buddy can reach Terminal again", back: "host.pty" });
     expect(restoreTrust.mock.calls).toEqual([["grant:g1"], ["grant:g2"]]);
     expect(await putBack({ restoreTrust }, { appName: "Terminal Buddy", r }, [])).toBeUndefined();
     expect(restoreTrust).toHaveBeenCalledTimes(2);

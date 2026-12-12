@@ -1,6 +1,6 @@
 // X-ray (Labs), the report: what the panel shows, as text the person copies. Sites, counts and sizes only.
 import { describe, expect, it } from "vitest";
-import { reportWhen, xrayReport, type ReportInput } from "./xrayReport";
+import { reportFileName, reportSaved, reportWhen, xrayReport, type ReportInput } from "./xrayReport";
 import { xrayOf } from "./xray";
 import { layersOf } from "./xrayLayers";
 import { NO_STOPPED } from "./xrayStopped";
@@ -12,6 +12,16 @@ const none = { here: [], everywhere: [], letThrough: [], paused: false };
 const base = (over: Partial<ReportInput> = {}): ReportInput => ({ page: "news.test", now, x: null, layers: null, cuts: none, stops: NO_STOPPED, stored: null, ...over });
 
 describe("X-ray report", () => {
+  it("names the saved file for the page's site and the time, with nothing of an address in it", () => {
+    expect(reportFileName("news.test", now)).toBe("x-ray-news.test-2026-12-12-1405.txt");
+    expect(reportFileName("", now)).toBe("x-ray-page-2026-12-12-1405.txt");
+    expect(reportFileName("../Shop.Test/a?b=c", new Date(2026, 0, 3, 9, 7))).toBe("x-ray-shop.test-a-b-c-2026-01-03-0907.txt");
+    expect(reportFileName("...", now)).toBe("x-ray-page-2026-12-12-1405.txt");
+    const long = reportFileName(`${"a".repeat(99)}.b`, now);
+    expect(long).toBe(`x-ray-${"a".repeat(99)}-2026-12-12-1405.txt`);
+    expect(reportSaved("x-ray-news.test-2026-12-12-1405.txt")).toBe("Saving as x-ray-news.test-2026-12-12-1405.txt. It has sites, counts and sizes only.");
+  });
+
   it("says when, in this computer's own time", () => {
     expect(reportWhen(now)).toBe("12 Dec 2026 at 14:05");
     expect(reportWhen(new Date(2026, 0, 3, 9, 7))).toBe("3 Jan 2026 at 09:07");

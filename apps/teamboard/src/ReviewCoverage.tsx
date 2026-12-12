@@ -16,13 +16,19 @@ type Preview = TaskReview & { reviewedRevision: string };
 export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, controls, readTask, writable, defaultReviewer,
   manage = false, receiptStore, enabled = true }: Props) {
   const [available, setAvailable] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState(false);
+  const retryAvailability = useRef<() => void>();
   const [recipientId, setRecipientId] = useState("");
+  const currentRecipientId = useRef("");
   const [uncertainSend, setUncertainSend] = useState<CoverageSubmission>();
   const [missingCheck, setMissingCheck] = useState(false);
   const [receiptReady, setReceiptReady] = useState(!receiptStore);
   const [receiptError, setReceiptError] = useState("");
+  const retryReceipt = useRef<() => void>();
   const [offer, setOffer] = useState<CoverageOffer | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, paintPreview] = useState<Preview | null>(null);
+  const currentPreview = useRef<Preview | null>(null);
+  const setPreview = (value: Preview | null) => { currentPreview.current = value; paintPreview(value); };
   const [busy, setBusy] = useState(false);
   const [checkNeeded, paintCheckNeeded] = useState(false);
   const needsCheck = useRef(false);
@@ -51,23 +57,55 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
   const recipient = candidates.find(p => p.id === recipientId);
   useEffect(() => {
     if (!receiptStore) return;
-    let current = true;
-    void receiptStore.read().then(saved => {
-      if (current) { setUncertainSend(saved); setReceiptReady(true); }
-    }, () => {
-      if (current) setReceiptError("Mini could not read the saved review offer check. Reopen this task to try again.");
-    });
-    return () => { current = false; };
+    let current = true, reading = false, failed = false;
+    setReceiptReady(false);
+    setReceiptError("");
+    const read = async () => {
+      if (!current || !open.current || reading) return;
+      reading = true;
+      try {
+        const saved = await receiptStore.read();
+        if (current && open.current) {
+          failed = false; setUncertainSend(saved); setReceiptError(""); setReceiptReady(true);
+        }
+      } catch {
+        if (current && open.current) {
+          failed = true;
+          setReceiptError("Mini could not read the saved review offer check.");
+        }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void read(); };
+    retryReceipt.current = retry;
+    void read();
+    return () => {
+      current = false;
+      if (retryReceipt.current === retry) retryReceipt.current = undefined;
+    };
   }, [receiptStore]);
   useEffect(() => {
     if (!enabled) return;
-    let current = true;
-    void controls.read(taskId).then((reply) => {
-      if (!current || !reply) return;
-      setAvailable(true);
-      if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) setOffer(reply.offer);
-    }).catch(() => {});
-    return () => { current = false; };
+    let current = true, reading = false, failed = false;
+    const load = async () => {
+      if (!current || !open.current || reading) return;
+      reading = true; failed = false;
+      setAvailabilityError(false); setAvailable(false); setOffer(null);
+      try {
+        const reply = await controls.read(taskId);
+        if (!current || !open.current || !reply) return;
+        setAvailable(true);
+        if (matches(reply.offer) && (reply.offer.offeredTo === meId || reply.offer.offeredBy === meId || manage)) setOffer(reply.offer);
+      } catch {
+        if (current && open.current) { failed = true; setAvailabilityError(true); }
+      } finally { reading = false; }
+    };
+    const retry = () => { if (failed) void load(); };
+    retryAvailability.current = retry;
+    void load();
+    return () => {
+      current = false;
+      if (retryAvailability.current === retry) retryAvailability.current = undefined;
+    };
   }, [controls, taskId, meId, workflow, manage, enabled]);
 
   const run = async (work: () => Promise<void>) => {
@@ -109,14 +147,14 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     }
   });
   const prepareSend = () => void run(async () => {
-    if (!canSend || !canOffer || !recipient || uncertainSend) return;
+    if (!canSend || !canOffer || !recipient || recipient.id !== currentRecipientId.current || uncertainSend) return;
     setNote("");
     try { await loadPreview(); } catch {
       if (open.current) setNote("Could not open the saved task. Reopen it before sending an offer.");
     }
   });
   const send = () => void run(async () => {
-    if (!canSend || !canOffer || !recipient || !preview || uncertainSend) return;
+    if (!canSend || !canOffer || !recipient || recipient.id !== currentRecipientId.current || !preview || preview !== currentPreview.current || uncertainSend) return;
     const body = { toUserId:recipient.id, workflowRevision:workflow,
       reviewedTaskRevision:preview.reviewedRevision, requestId:crypto.randomUUID() };
     setPreview(null);
@@ -244,10 +282,14 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       : preview.completionReference && <p>Linked review is unavailable.</p>}
   </section>;
 
+  const receiptProblem = receiptError && <>
+    <p role="alert">{receiptError}</p>
+    <Button size="sm" onClick={() => retryReceipt.current?.()}>Retry saved offer check</Button>
+  </>;
   if (uncertainSend || !enabled) {
     if (!uncertainSend && !note && !receiptError) return null;
     return <section class="decision-panel" aria-label="Saved review offer check">
-      {receiptError && <p role="alert">{receiptError}</p>}
+      {receiptProblem}
       {note && <p class="muted" role="status">{note}</p>}
       {uncertainSend && <>
         <p>Check the review offer saved on this device without sending it again.</p>
@@ -257,6 +299,10 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
       </>}
     </section>;
   }
+  if (availabilityError) return <section class="decision-panel" aria-label="Review coverage">
+    <p role="alert">Could not check review coverage. Nothing was changed.</p>
+    <Button size="sm" onClick={() => retryAvailability.current?.()}>Retry review coverage</Button>
+  </section>;
   if (!matches(offer) || offer.offeredTo !== meId) {
     if (!available || (!canOffer && !matches(offer))) return null;
     const activeOffer = matches(offer) && (offer.status === "offered" || offer.status === "accepted") ? offer : null;
@@ -264,7 +310,7 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
     const awaiting = (activeOffer?.status === "offered");
     return <section class="decision-panel" aria-label="Send review coverage">
       {note && <p class="muted" role="status">{note}</p>}
-      {receiptError && <p role="alert">{receiptError}</p>}
+      {receiptProblem}
       {receiptStore === null && canOffer && <p>Mini cannot save review offer checks for this task here.</p>}
       {activeOffer ? <>
         <p role="status">{awaiting ? `Waiting for ${named?.name ?? "the teammate"} to accept this review.`
@@ -276,7 +322,9 @@ export function ReviewCoverage({ task, meId, workflow, reviewColumn, people, con
           {offer?.status === "withdrawn" && <p role="status">The review offer was withdrawn.</p>}
           <label>Cover this review
             <select class="inp" value={recipientId} disabled={busy || !canSend} onChange={e => {
-              setRecipientId(e.currentTarget.value); setPreview(null); setNote("");
+              if (!open.current || pending.current) return;
+              currentRecipientId.current = e.currentTarget.value;
+              setRecipientId(currentRecipientId.current); setPreview(null); setNote("");
             }}>
               <option value="">Choose a teammate</option>
               {candidates.map(p => <option key={p.id} value={p.id}>{p.name} ({p.email})</option>)}

@@ -40,6 +40,8 @@ vi.mock("../xrayCuts", async () => {
 });
 const copied = vi.hoisted(() => ({ texts: [] as string[], ok: true }));
 vi.mock("../clipboard", () => ({ copyText: async (t: string) => { copied.texts.push(t); return copied.ok; } }));
+const saved = vi.hoisted(() => ({ files: [] as [string, string][], ok: true }));
+vi.mock("../saveText", () => ({ saveText: (name: string, text: string) => { saved.files.push([name, text]); return saved.ok; } }));
 const { XraySection, XRAY_FIRST, cutNote, letThroughNote, sparedNote, xrayThreadsOn } = await import("./XraySection");
 const { xrayKept } = await import("../xrayKeepState");
 const { watchKept } = await import("../xrayWatchKept");
@@ -568,10 +570,50 @@ describe("X-ray in site information", () => {
     } finally { cutState.page = ""; cutState.sites = []; }
   });
 
+  it("saves the same report as a text file named for the site and time, on the person's press only", async () => {
+    copied.texts.length = 0; copied.ok = true; saved.files.length = 0; saved.ok = true;
+    cutState.page = "news.test"; cutState.sites = ["doubleclick.net"];
+    origins.mockResolvedValue({ top: "https://news.test/story?id=7", other: 0, since: 50, complete: true, origins: [o("https://securepubads.g.doubleclick.net", 2, ["script"]), o("https://cdn.other.test", 3, ["image"])] });
+    try {
+      await show();
+      expect(saved.files, "opening the panel saves nothing").toEqual([]);
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Save report"));
+      expect(btn.title).toContain("as a text file");
+      expect(btn.title).not.toContain("private");
+      await act(async () => { btn.click(); });
+      expect(saved.files).toHaveLength(1);
+      const [name, text] = saved.files[0];
+      expect(name).toMatch(/^x-ray-news\.test-\d{4}-\d{2}-\d{2}-\d{4}\.txt$/);
+      expect(text).toMatch(/^X-ray of news\.test, /);
+      expect(text).toContain("- other.test: images, 3 requests");
+      expect(text).toContain("Cut here: doubleclick.net (Google, ads)");
+      expect(text).not.toContain("id=7");
+      expect(copied.texts, "saving copies nothing").toEqual([]);
+      expect(root.textContent).toContain(`Saving as ${name}. It has sites, counts and sizes only.`);
+      await act(async () => { found([...root.querySelectorAll("button")].find((b) => b.textContent === "Copy report")).click(); });
+      await settle();
+      expect(copied.texts[0], "Copy report and Save report give the same text").toBe(text);
+      saved.ok = false;
+      await act(async () => { btn.click(); });
+      expect(root.textContent).toContain("Couldn't save just now.");
+    } finally { cutState.page = ""; cutState.sites = []; saved.ok = true; }
+  });
+
+  it("says in a private tab that a saved report outlasts the tab", async () => {
+    cutState.page = "news.test"; cutState.isPrivate = true;
+    origins.mockResolvedValue({ top: "https://news.test", other: 0, since: 1, complete: true, origins: [o("https://cdn.other.test", 3, ["image"])] });
+    try {
+      await show();
+      const btn = found([...root.querySelectorAll("button")].find((b) => b.textContent === "Save report"));
+      expect(btn.title).toContain("The file stays on this computer after private tabs close");
+    } finally { cutState.page = ""; cutState.isPrivate = false; }
+  });
+
   it("offers no report before the page's counts are read", async () => {
     origins.mockRejectedValue({ code: "unsupported" });
     await show();
     expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Copy report")).toBe(false);
+    expect([...root.querySelectorAll("button")].some((b) => b.textContent === "Save report")).toBe(false);
   });
 });
 

@@ -318,6 +318,27 @@ describe("a thought beside a highlight", () => {
     expect(sent[0]?.data.text).toBe("> \u{1F7E1} live deliberately.\n\nThe whole book in three words. #walden\n\n#highlights");
   });
 
+  it("keeps a Browser highlight thought after storage rejects a save", async () => {
+    await show({ url: article.url, title: article.title });
+    select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");
+    await press("Add a thought");
+    const box = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]');
+    if (!box) throw new Error("Missing Browser thought field");
+    await typeInto(box, "Keep these exact unsaved words.");
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Synthetic storage refused the thought"));
+    try {
+      await key(box, "Enter");
+      const retained = root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your thought on this passage"]');
+      expect(retained?.value).toBe("Keep these exact unsaved words.");
+      expect(root.textContent).toContain("Couldn’t save this note");
+      expect(write).toHaveBeenCalledTimes(1);
+      await key(retained ?? null, "Enter");
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(root.querySelector("textarea")).toBeNull();
+      expect(card()?.querySelector(".hl-note")?.textContent).toBe("Keep these exact unsaved words.");
+    } finally { write.mockRestore(); }
+  });
+
   it("leaves a thought open through composing or held keys and saves the completed text", async () => {
     await show({ url: article.url, title: article.title });
     select(0, 40, 58); await mouseup(block(0)); await press("Highlight yellow");

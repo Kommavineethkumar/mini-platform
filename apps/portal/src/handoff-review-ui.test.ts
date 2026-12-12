@@ -21,7 +21,7 @@ const root = document.createElement("div");
 let offer: RunHandoff;
 
 beforeEach(() => {
-  fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
+  fx.account = "receipt-fixture"; fx.org = "org"; fx.user = "recipient"; fx.go.mockClear(); fx.openView.mockClear();
   offer = { id: "handoff", orgId: "org", projectId: "project", from: { id: "sender", name: "Sender" }, to: { id: "recipient", name: "Recipient" },
     status: "offered", version: 1, task: "Release notes", note: "Parked waiting for a decision", expiresAt: Date.now() + 600_000,
     completedSteps: [{ id: "done", title: "Collect changes" }], nextSteps: [{ id: "next", title: "Write the draft" }],
@@ -168,6 +168,114 @@ it("records a free-text answer and opens a read-only Agent preview by scoped ID 
     params: { account: "receipt-fixture", org: "org", project: "project", handoffId: "handoff" },
   });
   expect(posts()).toHaveLength(1);
+});
+
+it("accepts a Portal handoff only with the finished composed answer", async () => {
+  offer = { ...offer, decision: { question: "How should this read?", options: [] } };
+  await open(); await choose("Release notes");
+  const input = root.querySelector("textarea"), accept = button("Accept handoff");
+  if (!input || !accept) throw new Error("Missing handoff answer controls");
+  await act(async () => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "mise";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    accept.click();
+  });
+  expect(posts()).toEqual([]);
+  expect(button("Accept handoff")?.disabled).toBe(true);
+  await act(() => {
+    input.value = "見せてください";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await click("Accept handoff");
+  await waitText("Recorded decision:");
+  expect(posts()).toEqual([["receipt-fixture", "POST", "/orgs/org/handoffs/handoff/accept", { version: 1, choice: "見せてください" }]]);
+});
+
+it("clears Portal handoff content when the same account points to a new person", async () => {
+  await open(); await choose("Release notes");
+  const accept = button("Accept handoff");
+  if (!accept) throw new Error("Missing previous account review");
+  let next!: (r: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { next = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    fx.user = "second-reviewer";
+    await open();
+    expect(root.textContent).not.toContain("Release notes");
+    expect(root.textContent).not.toContain("Shared test log");
+    expect(button("Accept handoff")).toBeUndefined();
+    await act(() => accept.click());
+    expect(posts()).toEqual([]);
+  } finally {
+    await act(async () => { next({ received: [{ ...offer, id: "new-handoff", task: "New reviewer task", to: { id: "second-reviewer" } }], sent: [] }); await held; });
+  }
+  await waitText("New reviewer task");
+  expect(root.textContent).not.toContain("Release notes");
+});
+
+it("keeps refused Portal handoffs hidden until Retry has a fresh list", async () => {
+  await open(); await choose("Release notes");
+  fx.request.mockRejectedValueOnce(Object.assign(new Error("Handoff read refused"), { code: "forbidden" }));
+  await click("Refresh handoffs");
+  await vi.waitFor(() => expect(button("Try again")).toBeDefined());
+  expect(root.textContent).not.toContain("Release notes");
+  let finish!: (r: { received: RunHandoff[]; sent: RunHandoff[] }) => void;
+  const held = new Promise<{ received: RunHandoff[]; sent: RunHandoff[] }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Try again");
+    expect(root.textContent).not.toContain("Release notes");
+    expect(root.textContent).not.toContain("Shared test log");
+    expect(button("Accept handoff")).toBeUndefined();
+    expect(root.textContent).not.toContain("No run handoffs");
+  } finally {
+    await act(async () => { finish({ received: [{ ...offer, id: "new-handoff", task: "Current handoff" }], sent: [] }); await held; });
+  }
+  await waitText("Current handoff");
+  expect(posts()).toEqual([]);
+});
+
+it("patches only the acknowledged Portal handoff without undoing a newer list refresh", async () => {
+  const unrelated: RunHandoff = { ...offer, id: "unrelated", task: "Older teammate handoff" };
+  const newest: RunHandoff = { ...unrelated, task: "Updated teammate handoff", version: 2 };
+  fx.request.mockImplementationOnce(async () => ({ received: [offer, unrelated], sent: [] }));
+  await open(); await choose("Release notes");
+  const receipt: RunHandoff = { ...offer, status: "accepted", version: 2 };
+  let finish!: (r: { handoff: RunHandoff }) => void;
+  const held = new Promise<{ handoff: RunHandoff }>(resolve => { finish = resolve; });
+  fx.request.mockImplementationOnce(() => held);
+  try {
+    await click("Accept handoff");
+    expect(posts()).toHaveLength(1);
+    fx.request.mockImplementationOnce(async () => ({ received: [offer, newest], sent: [] }));
+    await click("Refresh handoffs");
+    await waitText("Updated teammate handoff");
+  } finally {
+    await act(async () => { finish({ handoff: receipt }); await held; });
+  }
+  await waitText("No Agent run was started");
+  expect(root.textContent).toContain("Updated teammate handoff");
+  expect(root.textContent).not.toContain("Older teammate handoff");
+  expect(posts()).toHaveLength(1);
+});
+
+it("opens only one read-only Agent preview while the first open is pending", async () => {
+  offer = { ...offer, status: "accepted", version: 2 };
+  await open(); await choose("Release notes");
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  fx.openView.mockReturnValueOnce(held);
+  const preview = button("Preview in Agent");
+  if (!preview) throw new Error("Missing Agent preview control");
+  try {
+    await act(() => { preview.click(); preview.click(); });
+    expect(fx.openView).toHaveBeenCalledTimes(1);
+    expect(button("Opening Agent preview…")?.disabled).toBe(true);
+    expect(posts()).toEqual([]);
+  } finally { await act(async () => { finish(); await held; }); }
+  await vi.waitFor(() => expect(button("Preview in Agent")?.disabled).toBe(false));
+  expect(fx.openView.mock.calls[0]?.[0]).toMatchObject({ view: "handoff-preview", params: { handoffId: offer.id } });
 });
 
 // Opt-in: render the actual review UI against a disposable Portal binary and two independently signed-in people.

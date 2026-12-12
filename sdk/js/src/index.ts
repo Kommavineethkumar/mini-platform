@@ -33,6 +33,7 @@ export { cleanPartMap, partAt, partsIn, type MiniPoint, type PointPart, type Poi
 export { makeBar, type BarFillAnswer, type BarFillHandler, type BarFillRequest, type BarFillValue, type BarPreviewDrawn, type BarPreviewHandler, type BarPreviewRequest, type BarPreviewValue, type MiniBar } from "./barPreview";
 export { guardDuplicate, makeDuplicate, VIEW_DUPLICATE, VIEW_DUPLICATE_DISCARD, type MiniDuplicate, type DuplicateAnswer, type DuplicateRequest, type DiscardAnswer } from "./viewDuplicate";
 export { scrollView, VIEW_SCROLL, type ScrollAnswer, type ScrollRequest } from "./viewScroll";
+export { ACCESS_CHANGED, hearAccess, type AccessAnswer, type AccessChange } from "./accessChange";
 export { insertText, TEXT_INSERT, TEXT_INSERT_MAX, type TextInsertAnswer, type TextInsertRequest } from "./textInsert";
 export { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET, type PlacedAnswer, type ReadingSpot } from "./viewPosition";
 export * from "./island";

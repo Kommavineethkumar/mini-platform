@@ -480,3 +480,76 @@ it.skipIf(!opt)("P104 real lost reply recovers the declined offer while a second
     expect((await ask(f.token, "GET", route)).offer).toMatchObject({ id:next.id, status:"offered" });
   } finally { await host?.close(); }
 }, 30_000);
+
+it("retries an unavailable Team Board coverage read without accepting or resending an offer", async () => {
+  let reads = 0;
+  const request = vi.fn(async (method: string, path: string) => {
+    if (method !== "GET" || !path.endsWith("/review-coverage")) throw new Error("Unexpected coverage action");
+    if (++reads === 1) throw new Error("Synthetic coverage list temporarily unavailable");
+    return { reviewCoverage:2, offer };
+  });
+  await mount({ request: request as PortalClient["request"] });
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not check review coverage"));
+  expect(find("Open review offer")).toBeUndefined();
+  const retry = find("Retry review coverage");
+  if (!retry) throw new Error("Missing coverage retry");
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Open review offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("Could not check review coverage");
+  expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual(Array.from({ length: 2 }, () => ["GET", "/tasks/task/review-coverage"]));
+});
+
+it("recovers an unreadable private coverage check without asking Portal or rewriting the receipt", async () => {
+  const receipt = { toUserId: "backup", requestId: "review_request_fixture", reviewedTaskRevision: revision, workflowRevision: "rule" };
+  const storage: CoverageReceiptStore = {
+    read: vi.fn().mockRejectedValueOnce(new Error("Temporary private storage refusal")).mockResolvedValueOnce(receipt),
+    save: vi.fn().mockResolvedValue(false),
+    clear: vi.fn().mockResolvedValue(false),
+  };
+  const request = vi.fn();
+  await mount({ request }, "lead", { ...task, column: "done" }, "new-rule", undefined, storage, false);
+  await vi.waitFor(() => expect(root.textContent).toContain("could not read the saved review offer check"));
+  expect(find("Check sent offer")).toBeUndefined();
+  const retry = find("Retry saved offer check");
+  if (!retry) throw new Error("Missing retry for private coverage check");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(find("Check sent offer")?.disabled).toBe(false));
+  expect(root.textContent).not.toContain("could not read the saved review offer check");
+  expect(storage.read).toHaveBeenCalledTimes(2);
+  expect(storage.save).not.toHaveBeenCalled();
+  expect(storage.clear).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("requires a fresh Team Board coverage preview after the recipient changes", async () => {
+  const lead = { reviewer: "lead", people: [
+    { id: "backup", name: "Backup", email: "backup@fixture.test", role: "member" },
+    { id: "other", name: "Other", email: "other@fixture.test", role: "member" },
+  ] };
+  const request = vi.fn(async (method: string, path: string, body?: unknown) => {
+    if (method === "GET" && path.endsWith("/review-coverage")) return { reviewCoverage: 2, offer: null };
+    if (method === "POST" && path.endsWith("/review-coverage")) return { offer: { ...offer, offeredTo: (body as { toUserId: string }).toUserId } };
+    return saved;
+  });
+  const device = receiptDevice();
+  await mount({ request: request as PortalClient["request"] }, "lead", task, "rule", lead, device.scope("lead"));
+  await choose("backup");
+  await click("Preview review offer");
+  await vi.waitFor(() => expect(find("Send review offer")?.disabled).toBe(false));
+  const send = find("Send review offer");
+  const select = root.querySelector("select");
+  if (!send || !select) throw new Error("Missing review controls");
+  await act(async () => {
+    select.value = "other";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    send.click();
+  });
+  const writes = () => request.mock.calls.filter(([method]) => method === "POST");
+  expect(writes()).toEqual([]);
+  expect(find("Send review offer")).toBeUndefined();
+  await click("Preview review offer");
+  expect(root.textContent).toContain("other@fixture.test");
+  await click("Send review offer");
+  await vi.waitFor(() => expect(writes()).toHaveLength(1));
+  expect(writes()[0]?.[2]).toMatchObject({ toUserId: "other" });
+}, 5000);

@@ -45,6 +45,7 @@ import { installTail } from "./tail";
 import { installFaultReporter } from "./faults";
 import { makeCaptureArea, type CaptureAreaUi } from "./capture";
 import { scrollView, VIEW_SCROLL } from "./viewScroll";
+import { ACCESS_CHANGED, hearAccess, type AccessChange } from "./accessChange";
 import { insertText, TEXT_INSERT } from "./textInsert";
 import { placeView, positionView, VIEW_POSITION, VIEW_POSITION_SET } from "./viewPosition";
 
@@ -68,6 +69,8 @@ export interface MiniEventMap {
   audience: AudienceContext;
   /** The Room the window is in changed (CONTRACT § 5 `room`; the Customs lab, Agent only); `mini.room` has the current one. */
   room: RoomContext | null;
+  /** The person revoked this app's access on the map, or put it back (CONTRACT § 5 "Told when its access changes"; labs). Capability ids only. */
+  access: AccessChange;
   /**
    * A frame of an off-screen page (CONTRACT § 3.6): the binary message as an `ArrayBuffer` (`MWF1` header, then the image)
    * when the host could carry it that way, otherwise the text event with base64 `data`.
@@ -83,7 +86,7 @@ export interface MiniEventMap {
 export interface ViewHandoff { id?: string; initial: boolean; resume: boolean; redelivered: boolean }
 export type ViewParamsListener = (params: Record<string, unknown>, handoff: ViewHandoff) => void | Promise<void>;
 
-const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room"]);
+const LOCAL_EVENTS = new Set(["theme", "context", "visibility", "rect", "settings", "command", "params", "intent", "slot", "token", "sidebar", "audience", "room", "access"]);
 
 /** Second argument of a `mini.handle` function: who is calling and under which org policy (`policy` is fetched only when the function declares this parameter). */
 export interface UiHandlerCtx {
@@ -758,6 +761,12 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     if (!h && name === VIEW_SCROLL) {
       // Passing paper's view-only lend: the SDK scrolls by itself, for every app (./viewScroll.ts).
       if (m.id) b.reply(m.id, "commandResult", { output: scrollView(getEnv().document, m.args) });
+      return;
+    }
+    if (!h && name === ACCESS_CHANGED) {
+      // What it can touch: the person revoked an area of this app, or put one back. The SDK hears it for every app (./accessChange.ts).
+      const output = hearAccess(m.args, (change) => emit("access", change));
+      if (m.id) b.reply(m.id, "commandResult", { output });
       return;
     }
     if (!h && name === TEXT_INSERT) {

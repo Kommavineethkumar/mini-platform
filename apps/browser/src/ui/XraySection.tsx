@@ -40,14 +40,17 @@
 // "Copy report" (core/xrayReport.ts, the hub's "evidence rather than a blocked count") copies, on the person's press,
 // what this panel shows as plain text: sites, counts and sizes, never an address or what the page holds. Nothing is kept
 // or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
+// "Save report" (round sixty-nine) hands the same text to this computer's downloads as a plain text file, named for the
+// page's site and the time, on the person's press. In a private tab its tooltip says the file outlasts the tab.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
 import { XrayLayers } from "./XrayLayers";
 import type { Layers } from "../core/xrayLayers";
-import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_TITLE, xrayReport } from "../core/xrayReport";
+import { REPORT_BUTTON, REPORT_COPIED, REPORT_FAILED, REPORT_SAVE, REPORT_SAVE_FAILED, REPORT_SAVE_PRIVATE_TITLE, REPORT_SAVE_TITLE, REPORT_TITLE, reportFileName, reportSaved, xrayReport } from "../core/xrayReport";
 import { copyText } from "../clipboard";
+import { saveText } from "../saveText";
 import { XrayThreads } from "./XrayThreads";
 import { signal } from "@preact/signals";
 import { keepXray, xrayKept } from "../xrayKeepState";
@@ -186,9 +189,14 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const shown = all ? owners : owners.slice(0, XRAY_FIRST);
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
+  const reportAt = (now: Date) => xrayReport({ page, now, x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: now.getTime() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
   const copyReport = async () => {
-    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: Date.now() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
-    setCopied((await copyText(text)) ? REPORT_COPIED : REPORT_FAILED);
+    setCopied((await copyText(reportAt(new Date()))) ? REPORT_COPIED : REPORT_FAILED);
+  };
+  const saveReport = () => {
+    const now = new Date();
+    const name = reportFileName(page, now);
+    setCopied(saveText(name, reportAt(now)) ? reportSaved(name) : REPORT_SAVE_FAILED);
   };
   return (
     <div class="xray" style={{ borderTop: "1px solid var(--hair)", padding: "var(--sp-2) var(--sp-2) var(--sp-15)" }} aria-live={watch ? "off" : "polite"}>
@@ -225,8 +233,9 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {page && <XrayAllCuts key={page} isPrivate={isPrivate} data={allCutsOf({ here: page, isPrivate, cuts: cuts.value, privateCuts: privateCuts.value, letThrough: letThrough.value, privateLetThrough: privateLetThrough.value, paused: paused.value, privatePaused: privatePaused.value, everywhere: everywhere.value, privateEverywhere: privateEverywhere.value, shownAbove: [...cutAll, ...allowed] })}
         actions={{ onCuts: (p, sites, on) => setCutsOn(p, sites, on, isPrivate), onLetThrough: (p, sites, on) => setLetThroughOn(p, sites, on, isPrivate), onLift: (site) => liftEverywhere(site, isPrivate) }} />}
       <StoredPart stored={stored} />
-      {x && <div class="xray-report" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", paddingTop: "var(--sp-1)" }}>
+      {x && <div class="xray-report" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", flexWrap: "wrap", paddingTop: "var(--sp-1)" }}>
         <Button size="sm" kind="ghost" title={REPORT_TITLE} onClick={() => { void copyReport(); }}>{REPORT_BUTTON}</Button>
+        <Button size="sm" kind="ghost" title={isPrivate ? REPORT_SAVE_PRIVATE_TITLE : REPORT_SAVE_TITLE} onClick={saveReport}>{REPORT_SAVE}</Button>
         {copied && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{copied}</span>}
       </div>}
       {x && !x.complete && <div class="muted" style={{ fontSize: "var(--fs-meta)", paddingTop: "var(--sp-1)" }}>This computer's engine may miss some requests.</div>}

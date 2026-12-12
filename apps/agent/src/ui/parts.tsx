@@ -432,6 +432,13 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
   // Round sixty-one: keys a bot kept in its working memory in another Room stay there too.
   const botmem = stop.kind === "botmem";
   const notes = stop.kind === "notes" || files || panes || terminal || stores || botmem;
+  // A stop on one memory note: once the person brought it across, "Send it back to <Room>" takes the copy out of this Room
+  // again, with Undo; after a reload the chip asks memory whether the copy is here (`customsBroughtNote`), reading only.
+  const one = stop.kind === undefined;
+  const checkRun = one && !hallway && !st ? runId : undefined;
+  useEffect(() => {
+    if (checkRun) void c?.customsBroughtNote?.(checkRun, step.id);
+  }, [c, checkRun, step.id]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of the step's note and its presses, not a form; a fieldset brings a form's box and disabled semantics
     <div class="step-customs" role="group" aria-label={results ? "Customs: tool results kept in another room" : botmem ? "Customs: the bot's memory kept in another room" : stores ? `Customs: items in ${stop.appName ?? "another app"} kept in another room` : terminal ? "Customs: terminal sessions kept in another room" : panes ? `Customs: ${stop.itemId === "tab" ? "tabs" : stop.itemId === "file" ? "workspace files" : stop.itemId === "session" ? "terminal sessions" : "notes"} you put in another room` : files ? "Customs: workspace files kept in another room" : notes ? "Customs: notes in Notes kept in another room" : "Customs: kept in another room"}
@@ -445,13 +452,13 @@ function CustomsStopRow({ step, c }: { step: Step; c?: Controller }) {
         : st?.state === "brought" || (results && admitted)
         ? <>
             <span role="status">{st?.text ?? "Already in this room."}</span>
-            {results && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
+            {(results || one) && c && runId && <Button size="sm" kind="ghost" onClick={() => void c.sendBack(runId, step.id)}>{sendBackLabel(stop)}</Button>}
           </>
         : st?.state === "sent"
           ? <>
               <span role="status">{st.text}</span>
-              {c && runId && st.back && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
-              {c && runId && !st.back && <Button size="sm" kind="ghost" onClick={() => void c.bringAcross(runId, step.id)}>{bringLabel(stop)}</Button>}
+              {c && runId && (st.back || st.undo) && <Button size="sm" kind="ghost" onClick={() => void c.undoSendBack(runId, step.id)}>Undo</Button>}
+              {c && runId && !st.back && !st.undo && !bringing && <Button size="sm" kind="ghost" onClick={() => void (one ? bring() : c.bringAcross(runId, step.id))}>{bringLabel(stop)}</Button>}
             </>
           : c && runId && !bringing && <Button size="sm" kind="ghost" disabled={st?.state === "bringing"} onClick={() => void bring()}>{bringLabel(stop)}</Button>}
       {c && runId && !crossing && <Button size="sm" kind="ghost" onClick={() => void c.openCrossing(runId, step.id)}>{crossingLabel(stop)}</Button>}

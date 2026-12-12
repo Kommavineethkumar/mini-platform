@@ -20,10 +20,17 @@
 //
 // Take back (state/recallTakeBack.ts): a row said Not it in an earlier search says so, and its detail has Take back beside
 // Not it. The press takes that mark off this device, so the row ranks as before; nothing else changes.
+//
+// Round sixty-nine, Undo on the typed rows (round sixty-seven's "not built"): the clue form and the sketch have had Undo
+// right after a Not it or a Take back, but the palette's typed rows did not, so a Not it pressed by mistake there (Delete
+// at the end of the field is one key away) left its mark until the next search's Take back. Now the line that says it was
+// noted, or taken back, has Undo while this palette stays open: after Not it the row shows again in this search and its
+// mark is as it was before the press; after Take back the mark is back. Held in memory only, on the person's press; the
+// floating palette reads the marks from storage first. Nothing opens, is restored, fetched or sent.
 import { signal } from "@preact/signals";
 import { Button } from "@mini/kit";
-import { layoutNotItMark, noteNotIt, noteThingNotIt, notItMarks, recallAppName, recallRecord, setLayoutNotItMark, setThingNotItMark, thingNotItMark } from "../state/layoutRecallStore";
-import { TAKE_BACK, takeBackLabel, takenBackLine } from "../state/recallTakeBack";
+import { layoutNotItMark, noteNotIt, noteThingNotIt, notItMarks, recallAppName, recallRecord, rereadRecall, setLayoutNotItMark, setThingNotItMark, thingNotItMark } from "../state/layoutRecallStore";
+import { TAKE_BACK, takeBackLabel, takenBackLine, undoHint, undoLabel, undoLine, type NotItChange } from "../state/recallTakeBack";
 import { TYPED_NOT_IT_SAID, typedNotItLine, typedNotItLoosening } from "../state/recallTypedNotIt";
 import { TYPED_THING_NOT_IT_SAID, typedThingNotItLine, typedThingNotItLoosening } from "../state/recallTypedThingNotIt";
 import { recallRowForget } from "./recallCommands";
@@ -51,25 +58,70 @@ export function isRecallNotItKey(e: Pick<KeyboardEvent, "key" | "shiftKey" | "me
   return field.selectionStart === end && field.selectionEnd === end;
 }
 
-/** The person's Not it on a typed row: marked on this device and hidden for this search. The line to say. */
-export function notItFromPalette(t: { sig: string }, query: string): string {
+/** One Not it or Take back pressed on a typed row, held only by that palette so its Undo can set the mark back. */
+export interface PaletteNotItChange extends NotItChange {
+  /** A typed "Bring back this layout" row (`key` is the layout's sig) or an "Open again" row (`key` is the sketch's key). */
+  kind: "layout" | "thing";
+}
+/** What a press on a typed row says, and what its Undo would set back. */
+export interface PaletteNotItSaid {
+  line: string;
+  change: PaletteNotItChange;
+}
+
+/** The person's Not it on a typed row: marked on this device and hidden for this search. The line to say, with its Undo. */
+export function notItFromPalette(t: { sig: string; name: string }, query: string): PaletteNotItSaid {
+  const before = layoutNotItMark(t.sig);
   noteNotIt(t.sig);
   const cur = recallHiddenHere.peek();
   recallHiddenHere.value = { sigs: new Set([...cur.sigs, t.sig]), query };
-  return TYPED_NOT_IT_SAID;
+  return { line: TYPED_NOT_IT_SAID, change: { kind: "layout", key: t.sig, name: t.name, said: "noted", ...(before ? { before } : {}) } };
 }
 
 /** The person's Take back on a typed layout row said Not it before: the mark comes off this device. The line to say, or null. */
-export function takeBackFromPalette(t: { sig: string; name: string }): string | null {
-  if (!layoutNotItMark(t.sig)) return null;
+export function takeBackFromPalette(t: { sig: string; name: string }): PaletteNotItSaid | null {
+  const before = layoutNotItMark(t.sig);
+  if (!before) return null;
   setLayoutNotItMark(t.sig, undefined);
-  return takenBackLine(t.name);
+  return { line: takenBackLine(t.name), change: { kind: "layout", key: t.sig, name: t.name, said: "taken back", before } };
 }
 /** The same for a typed "Open again" row, by the sketch's key. */
-export function takeBackThingFromPalette(t: { key: string; name: string }): string | null {
-  if (!thingNotItMark(t.key)) return null;
+export function takeBackThingFromPalette(t: { key: string; name: string }): PaletteNotItSaid | null {
+  const before = thingNotItMark(t.key);
+  if (!before) return null;
   setThingNotItMark(t.key, undefined);
-  return takenBackLine(t.name);
+  return { line: takenBackLine(t.name), change: { kind: "thing", key: t.key, name: t.name, said: "taken back", before } };
+}
+
+/**
+ * Undo on the palette's last Not it or Take back, on the person's press: the mark is set back to what it was before that
+ * press, and after a Not it the row shows again in this search. `floating`: the floating palette reads the marks first, so
+ * it never writes over marks another window kept meanwhile. The line to say.
+ */
+export function undoNotItFromPalette(c: PaletteNotItChange, floating: boolean, now = Date.now()): string {
+  if (floating) rereadRecall(now);
+  if (c.kind === "layout") setLayoutNotItMark(c.key, c.before, now);
+  else setThingNotItMark(c.key, c.before, now);
+  if (c.said === "noted") {
+    if (c.kind === "layout") {
+      const cur = recallHiddenHere.peek();
+      recallHiddenHere.value = { sigs: new Set([...cur.sigs].filter((s) => s !== c.key)), query: cur.query };
+    } else {
+      const cur = recallThingsHiddenHere.peek();
+      recallThingsHiddenHere.value = { keys: new Set([...cur.keys].filter((k) => k !== c.key)), query: cur.query };
+    }
+  }
+  return undoLine(c);
+}
+
+/** What the last Not it or Take back on a typed row did, with Undo while the palette is open. */
+export function RecallNotItSaidLine({ text, change, onUndo }: { text: string; change: PaletteNotItChange; onUndo: () => void }) {
+  return (
+    <div class="pal-extra-actions pal-recall-forgot pal-recall-notit-said">
+      <span class="muted">{`${text} ${undoHint(change)}`}</span>
+      <Button size="sm" kind="ghost" onClick={onUndo} label={undoLabel(change)}>Undo</Button>
+    </div>
+  );
 }
 
 /** Take back, beside Not it, on a row said Not it in an earlier search. */
@@ -108,12 +160,13 @@ export function RecallNotItOffer({ query, onOpen }: { query: string; onOpen: () 
   );
 }
 
-/** The person's Not it on a typed "Open again" row: marked on this device (ranks lower next time) and hidden for this search. The line to say. */
-export function thingNotItFromPalette(t: { key: string }, query: string): string {
+/** The person's Not it on a typed "Open again" row: marked on this device (ranks lower next time) and hidden for this search. The line to say, with its Undo. */
+export function thingNotItFromPalette(t: { key: string; name: string }, query: string): PaletteNotItSaid {
+  const before = thingNotItMark(t.key);
   noteThingNotIt(t.key);
   const cur = recallThingsHiddenHere.peek();
   recallThingsHiddenHere.value = { keys: new Set([...cur.keys, t.key]), query };
-  return TYPED_THING_NOT_IT_SAID;
+  return { line: TYPED_THING_NOT_IT_SAID, change: { kind: "thing", key: t.key, name: t.name, said: "noted", ...(before ? { before } : {}) } };
 }
 
 /** The selected "Open again" row's Not it, in its detail, with Take back when it was said Not it before. */

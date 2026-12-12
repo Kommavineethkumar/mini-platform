@@ -34,6 +34,7 @@ import {
   askFirstStayText, askFirstStruckText, holdNotes, holdWhat, unusedLabel, unusedNote, unusedPlan, unusedText, withAgentLines, type AgentHold,
 } from "../common/touchAgents";
 import { keepPutBack, putBack, putBacksFor, type PutBack } from "../common/touchPutBack";
+import { tellAccess, withTold } from "../../frame/touchTold";
 import { hostLedgerLines, restoreRefusal } from "./trustLogic";
 import { labTouch } from "../../state/labs";
 import { apps as appsSignal, toast } from "../../state";
@@ -210,8 +211,11 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     const own = (live.current?.grants ?? []).filter((g) => g.appId === x.appId);
     const out = await putBack(client, { appName: x.name, r: x.r }, own);
     if (!out) return;
-    if ("said" in out) notify(out.said);
-    else act.setError(out.error);
+    if ("said" in out) {
+      // Round sixty-nine: the app's open views hear that it can reach the area again (frame/touchTold.ts).
+      const tell = out.back ? tellAccess(x.appId, [], [out.back]) : undefined;
+      notify(withTold(out.said, x.name, tell ? await tell : false));
+    } else act.setError(out.error);
     void data.reload();
   };
   const revoke = async (id: string, h: Holder) => {
@@ -221,15 +225,18 @@ export function TouchAcross(props: { navigate?: (page: string, params?: Record<s
     const x: Recent = { appId: h.appId, name: h.name, cap: id, r };
     setRecent((cur) => cur.filter((y) => !(y.appId === h.appId && y.cap === id)));
     const said = `${h.name} can no longer reach ${tileName(id)}`;
+    // Round sixty-nine: that app's open views are told at once (frame/touchTold.ts); the toast, once they answered, says so.
+    const tell = tellAccess(h.appId, [id]);
     if (r.undoable) {
       // Kept for 10 minutes in the window's put-backs, here and on the app's own Library page; the toast's Undo is 10 seconds.
       keepPutBack({ appId: h.appId, appName: h.name, r });
-      notify(said, { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
+      notify(withTold(said, h.name, tell ? await tell : false), { action: "Undo", onAction: () => { void undo(x); }, ttl: TOUCH_UNDO_MS });
     } else {
       setRecent((cur) => [...cur, x]);
       const t = setTimeout(() => { timers.current.delete(t); drop(r); }, TOUCH_UNDO_MS);
       timers.current.add(t);
-      notify(`${said}. ${h.how === "install" ? "Allowed when it was installed, so there is no undo here" : "There is no undo here"}.`);
+      const why = h.how === "install" ? "Allowed when it was installed, so there is no undo here" : "There is no undo here";
+      notify(withTold(`${said}. ${why}.`, h.name, tell ? await tell : false));
     }
     void data.reload();
   };

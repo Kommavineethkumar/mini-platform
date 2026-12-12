@@ -190,7 +190,7 @@ it("discards a refused source from both the refreshed search and the Agent draft
     await act(async () => button("Search").click());
     const picks = [...root.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(picks).toHaveLength(2);
-    await act(() => picks.forEach(pick => pick.click()));
+    await act(() => { for (const pick of picks) pick.click(); });
     await act(async () => button("Ask the Agent with 2").click());
     await vi.waitFor(() => expect(mocks.openView).toHaveBeenCalledTimes(1));
     expect(root.textContent).not.toContain("Refused fixture title");
