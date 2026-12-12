@@ -133,6 +133,8 @@
 .rm-kin-here .w { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rm-kin-here .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: var(--fw-semibold); }
 .rm-kin-here .sb-meta { color: var(--sb-accent); font-size: var(--fs-meta); }
+/* A thread longer than what is listed: a quiet line under the list says how many are left out. Not an item, not focusable. */
+.rm-kin-more { margin: var(--sp-05) 0 0; padding: 0 var(--sp-1); color: var(--sb-label3); font-size: var(--fs-meta); }
 /* "Open beside" on a relative: a quiet icon button that puts it and the row in two panes (the person's press, with Undo). */
 .rm-kin-beside { flex: none; display: inline-flex; align-items: center; justify-content: center; width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--sb-label3); }
 .rm-kin-beside:hover, .rm-kin-beside:focus-visible { background: var(--sb-fill2); color: var(--sb-label); outline: none; }

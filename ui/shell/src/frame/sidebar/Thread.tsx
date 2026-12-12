@@ -429,6 +429,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const graph: KinGraph | null = labKin.value ? kinGraph(list, rooms.value) : null;
   const shownKey = graph && kinShown.value && list.some((e) => keyOf(e) === kinShown.value) ? kinShown.value : null;
   const kinThread = shownKey && graph ? graph.thread(shownKey) : [];
+  const kinMore = shownKey && graph ? graph.threadMore(shownKey) : 0;
   const kinBy = new Map(kinThread.map((r) => [r.key, r] as const));
   const here = currentRoom.value;
   const menuFor = (m: MenuAt) => {
@@ -463,7 +464,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
         <EntryRow node={{ entry: e, children: [] }} onMenu={menuFor} snooze back={isBack(v.ctx, e)} pane={v.map.paneOf(e)} sibs={sibs}
           dim={extra.dim || kin.dim} meta={kin.meta || extra.meta ? <>{kin.meta}{extra.meta}</> : undefined}
           metaLabel={[kin.metaLabel, extra.metaLabel].filter(Boolean).join(", ") || undefined} />
-        {shownKey === k && <KinThread entry={e} list={kinThread} here={here} />}
+        {shownKey === k && <KinThread entry={e} list={kinThread} more={kinMore} here={here} />}
       </Fragment>
     );
   };
@@ -833,7 +834,7 @@ export function ThreadList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const away = shownKey && !drawn.has(shownKey) ? list.find((e) => keyOf(e) === shownKey) : undefined;
   return (
     <div class="th-list" ref={root} data-lens={lens} data-kin={shownKey ? "" : undefined} style={{ "--th-accent": accentVar(v.appId) }}>
-      {away && <KinThread entry={away} list={kinThread} here={here} />}
+      {away && <KinThread entry={away} list={kinThread} more={kinMore} here={here} />}
       {body}
     </div>
   );

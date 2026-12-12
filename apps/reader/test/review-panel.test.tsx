@@ -1161,6 +1161,19 @@ describe("share a review to the selected project", () => {
 });
 
 
+function failOneLocalCheckClear(kv: Pick<Kv, "get" | "compareExchange">, requestId: string): Required<typeof kv> {
+  const exchange = must(kv.compareExchange?.bind(kv), "fixture compare-and-swap");
+  const has = (rows: unknown) => Array.isArray(rows) && rows.some(row => row?.requestId === requestId);
+  let fail = true;
+  return { get:kv.get.bind(kv), compareExchange:async (key,before,after,workspace) => {
+    if (fail && has(before) && !has(after)) {
+      fail = false;
+      throw new Error("Fixture rejected one local receipt cleanup");
+    }
+    return exchange(key,before,after,workspace);
+  } };
+}
+
 const pinnedFixture = process.env.MINI_P105_REVIEW_FIXTURE;
 it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passage while two people change revisions", async () => {
   const f = JSON.parse(must(pinnedFixture, "pinned fixture")) as { base: string; reviewId: string; author: string; teammate: string;
@@ -1212,7 +1225,9 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     let dropSend = false;
     const attempts: string[] = [];
     const posted: string[] = [];
+    let portalCalls = 0;
     const http: PortalApi["request"] = async <T,>(account: string, method: string, path: string, body?: unknown): Promise<T> => {
+      portalCalls++;
       if (method === "POST") {
         const request = (body as { requestId?: string }).requestId;
         expect(request).toMatch(/^[a-f0-9-]{36}$/);
@@ -1370,10 +1385,17 @@ it.skipIf(!pinnedFixture)("P105 real Portal keeps a draft on the reviewed passag
     const normalNote = must(posted[2], "ordinary comment Portal ID");
     await act(async () => render(null, host));
     await restartAuthor();
+    device = failOneLocalCheckClear(device, normalRequest);
     await display(next, 1, "two percent");
     await vi.waitFor(() => expect(host.textContent).toContain("A send was not confirmed"));
     await press("Check Portal");
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this comment"));
+    await vi.waitFor(() => expect(control("Retry local cleanup")?.disabled).toBe(false));
+    expect(host.textContent).toContain("Portal confirmed this comment");
+    expect(host.textContent).not.toContain("A send was not confirmed");
+    const callsBeforeLocalRetry = portalCalls;
+    await press("Retry local cleanup");
+    await vi.waitFor(() => expect(control("Retry local cleanup")).toBeUndefined());
+    expect(portalCalls).toBe(callsBeforeLocalRetry);
     expect((await author.checkComment(f.reviewId, normalRequest)).commentId).toBe(normalNote);
     expect(attempts).toHaveLength(4);
     const remaining = await reviewDraftStore(device, author.account, workspace).list();
@@ -1444,7 +1466,9 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
   const attempts: string[] = [];
   const checks: string[] = [];
   let loseReply = true;
+  let portalCalls = 0;
   const request: PortalApi["request"] = async <T,>(account: string, method: string, path: string, body?: unknown): Promise<T> => {
+    portalCalls++;
     const isAuthor = account === (authorDevice?.account ?? "author");
     if (!isAuthor && account !== (teammateDevice?.account ?? "teammate")) throw new Error("Unexpected fixture account");
     const token = isAuthor ? f.author : f.teammate;
@@ -1481,11 +1505,12 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
     const author = new ReviewClient({ request }, authorDevice?.account ?? "author");
     const teammate = new ReviewClient({ request }, teammateDevice?.account ?? "teammate");
     const device = draftDevice();
-    const display = async (client: ReviewClient, revision: number) => {
+    const display = async (client: ReviewClient, revision: number, failRequest?: string) => {
       const [v, copy] = await Promise.all([client.view(f.reviewId), client.revision(f.reviewId, revision)]);
       expect(v.replyReceipts).toBe(1);
       const current = client === author ? authorDevice : teammateDevice;
-      const kv = current ? await current.runtime.appKv() : device;
+      const local = current ? await current.runtime.appKv() : device;
+      const kv = failRequest ? failOneLocalCheckClear(local, failRequest) : local;
       await act(() => render(<ReviewPanel {...base} client={client} page={revision === 1 ? 2 : 1}
         active={active({ view:v, revision, pages:copy.pages, textLayer:copy.textLayer })}
         selection={() => ""} draftKv={kv} draftWorkspace={current?.workspace ?? "fixture-workspace"} />, host));
@@ -1525,9 +1550,15 @@ it.skipIf(!replyFixture)("P164 real Portal confirms a lost reply on its original
     await display(teammate, 2);
     await vi.waitFor(() => expect(field().readOnly).toBe(false));
     expect(control("Check reply in Portal")).toBeUndefined();
-    await display(author, 2);
+    await display(author, 2, must(attempts[0], "confirmed reply request ID"));
     await press("Check reply in Portal");
-    await vi.waitFor(() => expect(host.textContent).toContain("Portal confirmed this reply"));
+    await vi.waitFor(() => expect(control("Retry reply cleanup")?.disabled).toBe(false));
+    expect(host.textContent).toContain("Portal confirmed this reply");
+    expect(host.textContent).not.toContain("Reply not confirmed");
+    const callsBeforeLocalRetry = portalCalls;
+    await press("Retry reply cleanup");
+    await vi.waitFor(() => expect(control("Retry reply cleanup")).toBeUndefined());
+    expect(portalCalls).toBe(callsBeforeLocalRetry);
     expect(attempts).toHaveLength(1);
     expect(checks).toEqual([`/document-reviews/${f.reviewId}/reply-requests/${attempts[0]}`]);
     expect((await thread()).replies.map(r => r.id)).toEqual(first.replies.map(r => r.id));
