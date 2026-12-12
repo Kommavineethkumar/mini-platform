@@ -11,16 +11,17 @@ const CHIPS = 4;
 
 /**
  * Who is working for this run: the faces and the count, which open the Agents list, and a chip for each sub-agent
- * still going, which opens that one. Renders nothing when the run started no one.
+ * still going, which opens that one. A host with no inspector of its own (the side panel) gives `onOpen`, called with
+ * no id for the list and with the sub-agent's id for a chip. Renders nothing when the run started no one.
  */
-export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; run: Run | undefined; onOpen?: (() => void) | undefined }) {
+export function AgentsStrip({ c, s, run, onOpen }: { c: Controller; s: UiState; run: Run | undefined; onOpen?: ((focusId?: string) => void) | undefined }) {
   const { tree } = useFamily(c, s, run);
   if (!run || !tree.length) return null;
   const all = flatFamily(sortFamily(tree));
   const line = familyLine(familyCounts(tree));
   const going = all.filter(agentGoing);
   const open = (id?: string) => {
-    if (onOpen) onOpen();
+    if (onOpen) onOpen(id);
     else if (typeof c.openAgents === "function") c.openAgents({ runId: run.id, ...(id ? { id } : {}) });
     else c.toggleInspector(true, "agents");
   };

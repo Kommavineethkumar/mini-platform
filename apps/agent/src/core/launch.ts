@@ -14,6 +14,9 @@
 //   Tide:          { conversationId, prefill, source: "tide" }  (the shell, after the person's press of "Write in its chat"
 //                  on a lapsed request whose run had ended; the line they would have told the run, as a draft in that
 //                  run's chat, never sent, whatever else it says)
+//   Agents:        { conversationId, agents: "1", agentRun?, agentId? }  (the side panel's sub-agent strip and its
+//                  "sub-agents used" card; only the view moves: that chat's inspector opens on its Agents tab, at the
+//                  run's list or at one sub-agent of it; `parseAgentsLaunch`)
 //
 // One convention: `prefill` (alias `prompt`, `text`) fills the composer and is NOT sent; `attachments` (and `page`, which is
 // one page attachment) show as chips and go to the model as context with the next message. `send: true` sends right away,
@@ -158,6 +161,30 @@ export function parseLaunch(params: unknown): Launch {
   const crossing = crossingOf(p, prefill);
   if (crossing?.fresh) return { prefill: "", attachments: [], send: false, source, crossing };
   return { prefill, attachments: attachments.slice(0, MAX_ATTACHMENTS), send, source, ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}) };
+}
+
+/** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */
+const AGENT_REF = /^[\x21-\x7e]{1,200}$/;
+
+/** What `agents: "1"` asks the chat view to show: the Agents list (of `runId`, when named) or the sub-agent `id` of that run. */
+export interface AgentsLaunch { runId?: string; id?: string }
+
+/**
+ * Read the Agents hand-off from view params: `agents: "1"`, with `agentRun` (the run whose sub-agents to list) and
+ * `agentId` (one of them, which needs `agentRun`). All flat strings. Undefined when it is not asked for, or when any of
+ * it is malformed: a hand-off is not half taken. Never throws.
+ */
+export function parseAgentsLaunch(params: unknown): AgentsLaunch | undefined {
+  if (!isRecord(params) || params.agents !== "1") return undefined;
+  const { agentRun, agentId } = params;
+  if (agentRun !== undefined && !(typeof agentRun === "string" && AGENT_REF.test(agentRun))) return undefined;
+  if (agentId !== undefined && !(typeof agentId === "string" && AGENT_REF.test(agentId) && agentRun !== undefined)) return undefined;
+  return { ...(agentRun !== undefined ? { runId: agentRun } : {}), ...(agentId !== undefined ? { id: agentId } : {}) };
+}
+
+/** The view params that open a chat on its Agents tab (`parseAgentsLaunch` reads them back). */
+export function agentsLaunchParams(conversationId: string, runId?: string, id?: string): Record<string, string> {
+  return { conversationId, agents: "1", ...(runId ? { agentRun: runId, ...(id ? { agentId: id } : {}) } : {}) };
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */

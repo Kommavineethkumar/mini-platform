@@ -41,7 +41,7 @@ import type { NightCrewHost } from "./nightCrewDesk";
 import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Queued, type SessionState } from "../core/session";
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
-import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
+import { MAX_PREFILL, hasLaunch, mergeAttachments, parseAgentsLaunch, parseLaunch, stricterMode, type Launch } from "../core/launch";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
@@ -1447,7 +1447,7 @@ export class Controller {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
-            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); }
+            if (shown && this.state.conv?.id === id) { this.applyLaunch(launch); this.applyReplayParams(args.params); void this.applyAgentsParams(args.params); }
             else if (hasLaunch(launch)) this.set({ error: "The chat this hand-off was for could not be opened, so nothing was added or sent." });
           });
         } else if (parseReplayRunLaunch(args.params)) {
@@ -7196,6 +7196,24 @@ export class Controller {
   /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
   openAgents(focus?: AgentFocus) {
     this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
+  }
+
+  /**
+   * Opened from the side panel's sub-agent strip or its "sub-agents used" card (view params `conversationId` and
+   * `agents: "1"`, with `agentRun` and `agentId`; core/launch.ts): the inspector's Agents tab of the open chat, at that
+   * run's list or at that sub-agent. Only the view moves. The panel view has no inspector and ignores it. False when
+   * the params are not this hand-off, or are for a chat that is not the open one.
+   */
+  async applyAgentsParams(params: unknown): Promise<boolean> {
+    const l = parseAgentsLaunch(params);
+    if (!l || this.init.view?.id === "panel") return false;
+    const chat = this.state.conv?.id;
+    if (!chat || chat !== (params as { conversationId?: unknown }).conversationId) return false;
+    // An earlier run of the chat may not be in hand yet: the Agents tab lists the run it is pointed at only once it is.
+    if (l.runId) await this.loadRun(l.runId).catch(() => undefined);
+    if (this.disposed || this.state.conv?.id !== chat) return false;
+    this.openAgents(l.runId ? { runId: l.runId, ...(l.id ? { id: l.id } : {}) } : undefined);
+    return true;
   }
 
   /** Open Bot Studio on a bot (or, without one, on a new bot's builder). */

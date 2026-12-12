@@ -3,6 +3,7 @@
 // bots and recent chats without opening the full Agent.
 import { Button, Empty, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { agentsLaunchParams } from "../core/launch";
 import type { ConversationSummary } from "../core/types";
 import { AgentsStrip } from "./agents/AgentsStrip";
 import { BotFace } from "./BotFace";
@@ -127,6 +128,8 @@ export function Panel({ c }: { c: Controller }) {
   };
 
   const openFull = () => openView(c, { view: "main", slot: "full-page", ...(s.conv ? { params: { conversationId: s.conv.id } } : {}) });
+  // The panel has no inspector: the strip opens the full view of this chat on its Agents tab, at this run's list or at the chip's sub-agent.
+  const openAgents = (focusId?: string) => (s.conv ? openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(s.conv.id, run?.id, focusId) }) : openFull());
 
   return (
     <div class="ag-main ag-panel" style={{ height: "100%" }}>
@@ -161,7 +164,7 @@ export function Panel({ c }: { c: Controller }) {
         </div>
       )}
       {s.customsLab && run && <CustomsCarryingLine run={run} onOpen={() => openRun(c, run.id)} />}
-      <AgentsStrip c={c} s={s} run={run} onOpen={openFull} />
+      <AgentsStrip c={c} s={s} run={run} onOpen={openAgents} />
       <Composer key={s.conv?.id ?? `new-${s.newChatKey}`} c={c} s={s} compact placeholder={s.session.running ? (c.followUpDefault() === "steer" ? "Steer the agent" : c.followUpDefault() === "queue" ? "Ask a follow-up (queued)" : "Message while it works (steer or queue)") : s.conv?.bot ? `Message ${s.conv.title}` : "Ask the agent"} />
       {s.memory.open && <LazyMemorySheet c={c} s={s} />}
       <AgentBarDryRun c={c} />

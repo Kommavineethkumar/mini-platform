@@ -2,6 +2,7 @@
 // cited and the sub-agents it used. Each is a button to where that is shown in full. A plain reply has none.
 import { Icon } from "@mini/kit";
 import type { ComponentChildren } from "preact";
+import { agentsLaunchParams } from "../../core/launch";
 import type { Run, Source } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
 import { familyCounts, familyLine, flatFamily, runFamily } from "../agents/family";
@@ -78,7 +79,7 @@ export function ResultCards({ c, s, run }: { c: Controller; s: UiState; run: Run
   const agents = flatFamily(tree);
   if (!files.length && !hosts.length && !agents.length) return null;
   const inspect = () => openRun(c, run.id);
-  const full = () => openView(c, { view: "main", slot: "full-page", params: { conversationId: run.conversationId } });
+  const full = () => openView(c, { view: "main", slot: "full-page", params: agentsLaunchParams(run.conversationId, run.id) });
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named set of presses in the transcript, not a form's fieldset
     <div class="pn-results" role="group" aria-label="What this run left">

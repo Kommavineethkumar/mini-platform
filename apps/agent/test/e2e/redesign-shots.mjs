@@ -32,6 +32,7 @@ const SIZES = { wide: { width: 1280, height: 860 }, narrow: { width: 360, height
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const freePort = () => new Promise((r) => { const s = createNetServer(); s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const problems = [];
+const notes = [];
 const consoleErrors = {};
 const log = (...a) => console.log(...a);
 
@@ -276,9 +277,44 @@ try {
   const step = async (what, go) => {
     try { await go(); return true; } catch (e) { problems.push(`${what}: ${String(e).split("\n")[0]}`); log("FAILED", what, String(e).split("\n").slice(0, process.env.DEBUG ? 30 : 3).join(" | ")); return false; }
   };
+  /** Whether the thing a person would press is still the same element a second later, and what is under its middle. A control that is rebuilt while a run is live loses presses and forgets that it was opened. */
+  const steady = async (t, what, selector) => {
+    const r = await t.frame().evaluate(async (sel) => {
+      const all = [...document.querySelectorAll(sel)];
+      const el = all[all.length - 1];
+      if (!el) return "not there";
+      const up = []; for (let p = el; p; p = p.parentElement) up.push(p);
+      await new Promise((r) => setTimeout(r, 1500));
+      const gone = up.find((p) => !p.isConnected);
+      const firstGone = gone ? up.filter((p) => !p.isConnected).pop() : undefined;
+      const now = [...document.querySelectorAll(sel)].pop();
+      const b = now?.getBoundingClientRect();
+      const at = b ? document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) : null;
+      return JSON.stringify({ sameElementAfter1500ms: el.isConnected, outermostRebuilt: firstGone ? `${firstGone.tagName.toLowerCase()}.${firstGone.className}` : null, underItsMiddle: at ? `${at.tagName.toLowerCase()}.${at.className}` : null, pressable: !!(at && now && (now === at || now.contains(at))) });
+    }, selector);
+    if (process.env.DEBUG) log("DEBUG click", what, await t.frame().evaluate(async (sel) => {
+      const el = [...document.querySelectorAll(sel)].pop();
+      const seen = [];
+      const mo = new MutationObserver((ms) => { for (const m of ms) seen.push(`${m.type}:${m.target.nodeName}.${m.target.className ?? ""}:${m.attributeName ?? ""}+${m.addedNodes.length}-${m.removedNodes.length}`); });
+      mo.observe(document.body, { subtree: true, childList: true, attributes: true });
+      el.click();
+      await new Promise((r) => setTimeout(r, 600));
+      mo.disconnect();
+      const now = [...document.querySelectorAll(sel)].pop();
+      return JSON.stringify({ connected: el.isConnected, expanded: now?.getAttribute("aria-expanded"), steps: !!document.querySelector(".pn-act-steps"), inspector: !!document.querySelector(".ag-inspector"), agents: !!document.querySelector(".ag-agents"), seen: seen.slice(0, 25) });
+    }, selector));
+    log("steady?", what, r);
+    notes.push(`${what}: ${r}`);
+  };
+  /** A real pointer press on the middle of the last match. While a run is live Playwright's own click keeps reporting the thread as "intercepting" (the element is steady and is what `elementFromPoint` gives), so the mouse is used directly. */
+  const press = async (t, selector) => {
+    const b = await t.frame().evaluate((sel) => { const el = [...document.querySelectorAll(sel)].pop(); if (!el) return null; el.scrollIntoView({ block: "nearest" }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, selector);
+    if (!b) throw Error(`nothing matches ${selector}`);
+    await t.page.mouse.click(b.x, b.y);
+  };
   const send = async (t, text) => { await t.f.locator("#ag-input").fill(text); await t.f.locator("#ag-input").press("Enter"); };
   const openAgents = async (t) => {
-    await t.f.locator(".ag-strip-open").first().click({ timeout: 8000 });
+    await press(t, ".ag-strip-open");
     await t.f.locator(".ag-agents").waitFor({ timeout: 8000 });
     await sleep(500);
   };
@@ -296,10 +332,11 @@ try {
     });
     await t.shot("1-midrun");
     await t.asBuilt("1-midrun");
+    await steady(t, "chat wide, mid-run, the strip's Show all agents", ".ag-strip-open");
     await step("chat: the Agents tab while they work", async () => { await openAgents(t); });
     await t.shot("2-agents-list-midrun");
     await step("chat: one going sub-agent opened", async () => {
-      await t.f.locator(".ag-agent-row[data-going] .ag-agent-open").first().click({ timeout: 8000 });
+      await press(t, ".ag-agent-row[data-going] .ag-agent-open");
       await t.f.locator(".ag-agent-detail").waitFor({ timeout: 8000 });
       await sleep(600);
     });
@@ -371,9 +408,11 @@ try {
           await sleep(2500);
         });
         await t.shot("2-midrun");
-        await step("panel: the activity line opened mid-run", async () => { await t.f.locator(".pn-act-line[aria-expanded]").last().click({ timeout: 5000 }); await sleep(500); });
+        await steady(t, "panel, mid-run, the activity line", ".pn-act-line[aria-expanded]");
+        await steady(t, "panel, mid-run, the strip's Show all agents", ".ag-strip-open");
+        await step("panel: the activity line opened mid-run", async () => { await press(t, ".pn-act-line[aria-expanded]"); await sleep(500); if (!(await t.f.locator(".pn-act-steps").count())) throw Error("pressed, and its steps did not open"); });
         await t.shot("3-midrun-steps");
-        await step("panel: the activity line closed", async () => { await t.f.locator(".pn-act-line[aria-expanded]").last().click({ timeout: 5000 }); });
+        await step("panel: the activity line closed", async () => { await press(t, ".pn-act-line[aria-expanded]"); });
         release("panel");
         await step("panel: the run finishes", async () => { await t.f.getByText("None of your recipes has run yet").first().waitFor({ timeout: 60000 }); await sleep(1500); });
         await t.shot("4-done");
@@ -537,7 +576,7 @@ try {
   await browser?.close().catch(() => {});
   proc.kill("SIGTERM");
   model.server.close();
-  writeFileSync(join(SHOTS, "console.json"), JSON.stringify({ consoleErrors, problems, modelCalls: model.calls.length }, null, 2));
+  writeFileSync(join(SHOTS, "console.json"), JSON.stringify({ consoleErrors, problems, notes, modelCalls: model.calls.length }, null, 2));
 }
 log("console errors:", JSON.stringify(consoleErrors, null, 1));
 if (problems.length) log(`could not reach:\n${problems.join("\n")}`);

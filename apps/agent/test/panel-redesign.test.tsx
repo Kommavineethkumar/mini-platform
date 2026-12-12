@@ -365,8 +365,27 @@ describe("what a run left, drawn", () => {
     expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
     await click(sources);
     expect(views.at(-1)).toMatchObject({ view: "run", params: { runId: "r1" } });
+    // The sub-agents card opens the full view of the chat on its Agents tab, at this run's list.
     await click(agents);
-    expect(views.at(-1)).toMatchObject({ view: "main", slot: "full-page", params: { conversationId: "conv_1" } });
+    expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1" } });
+  });
+
+  it("the strip above the composer opens the full view on the Agents list of the run, and a chip on that sub-agent", async () => {
+    const { c, views } = await setup();
+    const going = step("st_help", "Look into the logs", { status: "running", endedAt: undefined, virtual: "delegate", subRunId: "r_sub" });
+    await seed(c, chat({ lastStatus: "running" }), [
+      run("r_sub", { conversationId: "conv_sub", parentRunId: "r1", parentStepId: "st_help", status: "running", endedAt: undefined, startedAt: Date.now() - 4000 }),
+      // The run is driven (its owner just reported), so what it started is still going.
+      run("r1", { status: "running", endedAt: undefined, startedAt: Date.now() - 5000, segments: [], steps: [going], resume: { heartbeatAt: Date.now() } as Run["resume"] }),
+    ]);
+    await show(c);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    await click(one(".ag-strip-open"));
+    expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1" } });
+    await click(one(".ag-strip-chip"));
+    expect(views.at(-1)).toEqual({ view: "main", slot: "full-page", params: { conversationId: "conv_1", agents: "1", agentRun: "r1", agentId: "st_help" } });
+    // The panel has no inspector of its own: nothing opened here.
+    expect(c.state.inspectorOpen).toBe(false);
   });
 
   it("a plain reply has no cards, and neither has a run still going", async () => {

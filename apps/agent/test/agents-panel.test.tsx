@@ -300,7 +300,7 @@ describe("the inspector's Agents tab", () => {
 });
 
 describe("the strip above the composer", () => {
-  async function strip(c: Controller, onOpen?: () => void) {
+  async function strip(c: Controller, onOpen?: (focusId?: string) => void) {
     const Host = () => { const s = useCtl(c); return <AgentsStrip c={c} s={s} run={s.runs.r1} onOpen={onOpen} />; };
     await act(() => render(<Host />, root));
     await settle();
@@ -352,6 +352,10 @@ describe("the strip above the composer", () => {
     await strip(c, onOpen);
     await click(one(".ag-strip-open"));
     expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen).toHaveBeenLastCalledWith(undefined);
+    // A chip names its sub-agent to the host.
+    await click(one(".ag-strip-chip"));
+    expect(onOpen).toHaveBeenLastCalledWith("st_res");
     expect(c.state.inspectorOpen).toBe(false);
   });
 

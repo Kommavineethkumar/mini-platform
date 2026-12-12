@@ -817,6 +817,120 @@ describe("hand-offs to an open view", () => {
     off();
     await done();
   });
+
+  // The side panel's sub-agent strip and its "sub-agents used" card open the full view on the chat's Agents tab.
+  describe("the Agents hand-off", () => {
+    /** A chat with one finished run, left for a new chat; `wait` lets a hand-off's chat open and its run load. */
+    async function ran() {
+      const m = await make();
+      await m.c.send("Push the release", { literal: true });
+      await dispatched(m.requests, 1);
+      await m.c.session.idle();
+      const chat = m.c.state.conv?.id;
+      const runId = m.c.state.conv?.lastRunId;
+      if (!chat || !runId) throw new Error("no chat with a run");
+      m.c.newChat();
+      const openAgents = vi.spyOn(m.c, "openAgents");
+      const wait = async () => {
+        for (let i = 0; i < 100 && m.c.state.conv?.id !== chat; i++) await new Promise((r) => setTimeout(r, 5));
+        await new Promise((r) => setTimeout(r, 20));
+      };
+      return { ...m, chat, runId, openAgents, wait };
+    }
+
+    it("opens the chat, then its Agents tab at the run's list or at the sub-agent named", async () => {
+      const { c, emit, chat, runId, openAgents, wait, done } = await ran();
+      const off = c.watchHandoffs();
+      emit("command", { name: "view.params", args: { params: { conversationId: chat, agents: "1", agentRun: runId, agentId: "st_res" } } });
+      // Not before the chat is open.
+      expect(openAgents).not.toHaveBeenCalled();
+      await wait();
+      expect(c.state.conv?.id).toBe(chat);
+      expect(openAgents).toHaveBeenCalledTimes(1);
+      expect(openAgents).toHaveBeenLastCalledWith({ runId, id: "st_res" });
+      expect(c.state).toMatchObject({ inspectorOpen: true, inspectorTab: "agents", agentFocus: { runId, id: "st_res" } });
+      // Nothing was put in the composer or sent.
+      expect(c.state.prefill).toBeUndefined();
+
+      emit("command", { name: "view.params", args: { params: { conversationId: chat, agents: "1", agentRun: runId } } });
+      await wait();
+      expect(openAgents).toHaveBeenLastCalledWith({ runId });
+      emit("command", { name: "view.params", args: { params: { conversationId: chat, agents: "1" } } });
+      await wait();
+      expect(openAgents).toHaveBeenCalledTimes(3);
+      expect(openAgents).toHaveBeenLastCalledWith(undefined);
+      off();
+      await done();
+    });
+
+    it("does not open it without the param, for a malformed one, or again on a later hand-off", async () => {
+      const { c, emit, chat, runId, openAgents, wait, done } = await ran();
+      const off = c.watchHandoffs();
+      emit("command", { name: "view.params", args: { params: { conversationId: chat } } });
+      await wait();
+      expect(c.state.conv?.id).toBe(chat);
+      for (const more of [{ agents: true }, { agents: "1", agentRun: 7 }, { agents: "1", agentId: "st_res" }, { agentRun: runId, agentId: "st_res" }]) {
+        emit("command", { name: "view.params", args: { params: { conversationId: chat, ...more } } });
+        await wait();
+      }
+      // With no chat named there is nothing to open it over.
+      emit("command", { name: "view.params", args: { params: { agents: "1", agentRun: runId } } });
+      await wait();
+      expect(openAgents).not.toHaveBeenCalled();
+      expect(c.state.inspectorOpen).toBe(false);
+
+      emit("command", { name: "view.params", args: { params: { conversationId: chat, agents: "1", agentRun: runId } } });
+      await wait();
+      expect(openAgents).toHaveBeenCalledTimes(1);
+      c.toggleInspector(false);
+      emit("command", { name: "view.params", args: { params: { conversationId: chat } } });
+      await wait();
+      emit("command", { name: "view.params", args: { params: { prefill: "Explain" } } });
+      await wait();
+      expect(c.state.prefill?.text).toBe("Explain");
+      expect(openAgents).toHaveBeenCalledTimes(1);
+      expect(c.state.inspectorOpen).toBe(false);
+      off();
+      await done();
+    });
+
+    it("a view launched with it opens the Agents tab once its chat is loaded; the panel view ignores it", async () => {
+      const first = await ran();
+      const { chat, runId, data } = first;
+      await first.done();
+      const params = { conversationId: chat, agents: "1", agentRun: runId, agentId: "st_res" };
+
+      // As main.tsx does for the chat view: load the chat the params name, then take the hand-off.
+      const full = fresh(undefined, data);
+      const openAgents = vi.spyOn(full.c, "openAgents");
+      expect(await full.c.applyAgentsParams(params)).toBe(false);
+      await full.c.load({ conversationId: chat, openLast: true });
+      expect(openAgents).not.toHaveBeenCalled();
+      expect(await full.c.applyAgentsParams(params)).toBe(true);
+      expect(openAgents).toHaveBeenCalledTimes(1);
+      expect(openAgents).toHaveBeenLastCalledWith({ runId, id: "st_res" });
+      expect(full.c.state.runs[runId]?.id).toBe(runId);
+      // For another chat than the open one, or without the param, nothing opens.
+      expect(await full.c.applyAgentsParams({ ...params, conversationId: "conv_other" })).toBe(false);
+      expect(await full.c.applyAgentsParams({ conversationId: chat })).toBe(false);
+      expect(openAgents).toHaveBeenCalledTimes(1);
+      full.c.dispose();
+
+      const s = stub(undefined, data);
+      const panel = new Controller(s.mini as never, { settings: {}, token: "t", hostUrl: "http://h", app: { id: "dev.mini.agent", version: "1" }, view: { id: "panel", instance: "i", slot: "pane" }, context: { workspace: "local:w" }, theme: "light" } as never);
+      const inPanel = vi.spyOn(panel, "openAgents");
+      await panel.load({ conversationId: chat, openLast: true });
+      expect(panel.state.conv?.id).toBe(chat);
+      expect(await panel.applyAgentsParams(params)).toBe(false);
+      const off = panel.watchHandoffs();
+      s.emit("command", { name: "view.params", args: { params } });
+      await new Promise((r) => setTimeout(r, 30));
+      expect(inPanel).not.toHaveBeenCalled();
+      expect(panel.state.inspectorOpen).toBe(false);
+      off();
+      panel.dispose();
+    });
+  });
 });
 
 
