@@ -105,8 +105,7 @@ export function usePins(): SbEntry[] {
   const list = entries.value;
   const t = now.value;
   const out: SbEntry[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const e = list[i]!;
+  for (const e of list) {
     if (e.pinned && (e.kind === "tab" || e.kind === "item") && !((e.snoozedUntil ?? 0) > t)) {
       out.push(e);
     }

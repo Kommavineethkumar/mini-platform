@@ -170,8 +170,7 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
     let maxT = -Infinity;
     let hasSel = 0;
     let hasAct = false;
-    for (let j = 0; j < pile.entries.length; j++) {
-      const e = pile.entries[j]!;
+    for (const e of pile.entries) {
       const t = stamp(e, now);
       if (t > maxT) maxT = t;
       if (e.selected) hasSel = 1;
@@ -187,10 +186,8 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
   else {
     let firstSel: string | null = null;
     let firstAct: string | null = null;
-    for (let i = 0; i < piles.length; i++) {
-      const p = piles[i]!;
-      for (let j = 0; j < p.entries.length; j++) {
-        const e = p.entries[j]!;
+    for (const p of piles) {
+      for (const e of p.entries) {
         if (!firstSel && e.selected) firstSel = p.id;
         if (!firstAct && e.state?.active) firstAct = p.id;
       }
@@ -205,8 +202,7 @@ export function buildThread(entries: readonly SbEntry[], now: number, appName: (
   const old: Bead[] = [];
   const fresh: Bead[] = [];
   let earliest = Infinity;
-  for (let i = 0; i < timed.length; i++) {
-    const { pile, time } = timed[i]!;
+  for (const { pile, time } of timed) {
     const b: Bead = {
       id: pile.id, pile, time, label: hourLabel(time), color: pile.color, open: pile.id === openId, live: isLive(pile), forward: pileForward(ctx, pile),
     };
@@ -238,8 +234,7 @@ function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number
   const add = (e: SbEntry, id: string, color: string) => {
     const t = timeOf(e);
     if (t === undefined || t < day || t > now) return;
-    const h = Math.floor((t - day) / 3_600_000);
-    const hour = h >= 0 && h < 24 ? h : new Date(t).getHours();
+    const hour = new Date(t).getHours();
     if (hour < minHour) minHour = hour;
     let m = perHour.get(hour);
     if (!m) { m = new Map(); perHour.set(hour, m); }
@@ -248,16 +243,13 @@ function ribbonOf(beads: readonly Bead[], loose: readonly SbEntry[], now: number
     seg.n++;
   };
   const beadColor = closed.length ? new Map<string, string>() : null;
-  for (let i = 0; i < beads.length; i++) {
-    const b = beads[i]!;
+  for (const b of beads) {
     if (beadColor) beadColor.set(b.id, b.color);
-    const es = b.pile.entries;
-    for (let j = 0; j < es.length; j++) add(es[j]!, b.id, b.color);
+    for (const entry of b.pile.entries) add(entry, b.id, b.color);
   }
-  for (let i = 0; i < loose.length; i++) add(loose[i]!, "loose", LOOSE_COLOR);
+  for (const entry of loose) add(entry, "loose", LOOSE_COLOR);
   // A closed tab joins its group's stack (the same id and colour as `pilesOf` gives a group), else the loose tray.
-  for (let i = 0; i < closed.length; i++) {
-    const e = closed[i]!;
+  for (const e of closed) {
     if (e.group) { const id = `g:${e.appId}:${e.group.id}`; add(e, id, beadColor?.get(id) ?? colorOf(id, e.group.color)); }
     else add(e, "loose", LOOSE_COLOR);
   }
@@ -323,8 +315,7 @@ export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName
   const rows: LensRow[] = [], earlier: LensRow[] = [];
   const recent: { row: LensRow; time: number; rank: number }[] = [];
   let earliest = now;
-  for (let i = 0; i < live.length; i++) {
-    const entry = live[i]!;
+  for (const entry of live) {
     let color: string | null = null;
     let stack: string | null = null;
     if (entry.kind === "tab" && entry.group) {
@@ -343,8 +334,7 @@ export function buildLensTabs(entries: readonly SbEntry[], now: number, _appName
     else recent.push({ row, time: stamp(entry, now), rank: appRank(ctx, entry.appId) });
   }
   recent.sort((a, b) => a.rank - b.rank || b.time - a.time);
-  for (let i = 0; i < recent.length; i++) {
-    const { row, time } = recent[i]!;
+  for (const { row, time } of recent) {
     if (time < cutoff && !isActive(row.entry)) {
       earlier.push(row);
       if (time < earliest) earliest = time;
