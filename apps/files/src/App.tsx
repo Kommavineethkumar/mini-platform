@@ -255,21 +255,23 @@ export function App() {
   const loadFolder = useCallback(async (folder: string, force = false, quiet = false): Promise<FileEntry[]> => {
     if (!force && dirtyRef.current) { guard(() => void loadFolder(folder, true)); return []; }
     const request = ++folderRequest.current;
+    const workspace = mini.context?.workspace;
+    const current = () => request === folderRequest.current && workspace === mini.context?.workspace;
     folderListing.current = true;
     if (!quiet) { setBusy(true); setError(""); }
     try {
       const result = await api.list(folder, true);
-      if (request !== folderRequest.current) return [];
+      if (!current()) return [];
       noFolderLookup.current++;
       setNoFolder(null);
       markFolderSeen();
       setPath(result.path); setEntries(result.entries); return result.entries;
     } catch (e) {
-      if (request !== folderRequest.current) return [];
+      if (!current()) return [];
       const reason = noFolderReason(e);
       if (reason) void showNoFolder(reason); else if (!quiet) setError(explain(e));
       return [];
-    } finally { if (request === folderRequest.current) { folderListing.current = false; if (!quiet) setBusy(false); } }
+    } finally { if (current()) { folderListing.current = false; if (!quiet) setBusy(false); } }
   }, [guard]);
   const openFile = useCallback(async (file: string, force = false) => {
     if (!force && dirtyRef.current) { guard(() => void openFile(file, true)); return; }
@@ -430,6 +432,9 @@ export function App() {
     const offBookmarkContext = mini.on("context", () => {
       if (bookmarkWorkspace === mini.context?.workspace) return;
       bookmarkWorkspace = mini.context?.workspace;
+      folderRequest.current++;
+      folderListing.current = false;
+      setBusy(false);
       if (currentPendingNav.current) setPendingNav(null);
       setBookmarks([]);
       setRecent([]);
