@@ -57,4 +57,4 @@
 /* An app's number in the panel (AppNumberRow): a button each way around the value, as compact as the switch beside its title. */
 .pt-num { display: flex; align-items: center; gap: var(--sp-1); flex: none; margin: 0; padding: 0; border: 0; min-inline-size: 0; }
 .pt-num-v { min-width: 3ch; text-align: center; color: var(--ink); font-variant-numeric: tabular-nums; }
-.pt-num .btn[aria-disabled="true"] { opacity: .45; cursor: default; }
+.pt-num .btn[aria-disabled="true"] { opacity: var(--op-disabled); cursor: default; }
