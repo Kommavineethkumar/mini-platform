@@ -288,6 +288,23 @@ describe("adding a project profile", () => {
   const button = (row: string) => [...root.querySelectorAll('[role="listitem"]')]
     .find(el => el.textContent?.includes(row))!.querySelector("button")!;
 
+  it("recovers a failed project list in the same review without adding a profile", async () => {
+    context.account = "first";
+    projectChoices.mockRejectedValueOnce(new Error("Projects unavailable"));
+    projectChoices.mockResolvedValueOnce([choice("one", "Available now")]);
+    const onClose = vi.fn();
+    await show(h(AddProfileDialog, { onClose }));
+    expect(root.textContent).toContain("Projects unavailable");
+    const retry = [...root.querySelectorAll("button")].find(el => el.textContent === "Retry loading projects");
+    if (!retry) throw new Error("Missing Retry loading projects button");
+    await act(async () => { retry.click(); retry.click(); });
+    expect(projectChoices).toHaveBeenCalledTimes(2);
+    expect(root.textContent).not.toContain("Projects unavailable");
+    expect(button("Available now")).toBeDefined();
+    expect(ensureProfile).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("claims one Add and leaves the next account's project list open after a late reply", async () => {
     context.account = "first";
     projectChoices.mockResolvedValueOnce([choice("one", "First project"), choice("two", "Second project")]);
