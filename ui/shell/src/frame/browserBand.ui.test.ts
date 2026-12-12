@@ -6,13 +6,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
-import { BandLeft } from "./BrowserBand";
+import { BandLeft, STOP_DELAY_MS } from "./BrowserBand";
 import { bindShellHooks, handleNativePageFocus } from "../state/menusCore";
 import { apps, focusedId, layout, sidebarCollapsed, winW } from "../state/store";
 import { entries, lensFor, sidebarEntries, sidebarLayoutEntries } from "../state/sidebar";
 import { emptyLayout, type ShellLayout, type ViewItem } from "../state/layout";
 import { addressPalette, addressRequest, multipane, storedItems, toolbarStates } from "../state/toolbar";
 import { parseToolbarState } from "@mini/types/toolbar";
+import { backdropHeld, occlusionReasons } from "../state/occlusion";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const sent: { item: string; name: string; args: Record<string, unknown> }[] = [];
 let suggestRows: unknown[] = [];
@@ -56,6 +59,8 @@ const publish = (id: string, s = state()) => act(() => { toolbarStates.value = {
 const q = <T extends Element = HTMLElement>(sel: string) => root.querySelector<T>(sel);
 const calls = (name: string) => sent.filter((c) => c.name === name);
 const tick = () => act(async () => { await new Promise((r) => setTimeout(r, 90)); });
+// Stop replaces Reload only after a load has run STOP_DELAY_MS (a quick load never flashes it): wait for that.
+const stopDelay = () => act(async () => { await new Promise((r) => setTimeout(r, STOP_DELAY_MS + 40)); });
 
 beforeEach(() => {
   sent.length = 0; suggestRows = []; addressPalette.value = true;
@@ -182,7 +187,7 @@ it("a Browser that is parked while another app is shown comes back hosted, witho
   expect(calls("toolbar.hosted")).toHaveLength(0); // it still hides its bar: nothing to say
 });
 
-it("presses go back to the app as commands", () => {
+it("presses go back to the app as commands", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   act(() => must(q<HTMLButtonElement>('[aria-label="Back"]')).click());
@@ -190,6 +195,7 @@ it("presses go back to the app as commands", () => {
   act(() => must(q<HTMLButtonElement>('[data-item="bookmark"]')).click());
   expect(calls("toolbar.item").map((c) => c.args.id)).toEqual(["back", "reload", "bookmark"]);
   publish("b1", state({ loading: true }));
+  await stopDelay(); // Stop shows once the load has run a moment
   act(() => must(q<HTMLButtonElement>('[aria-label="Stop loading"]')).click());
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("stop");
 });
@@ -473,13 +479,14 @@ it.each([true, false])("shows recent pages before editing, with centered mode %s
   expect(calls("toolbar.commit").at(-1)?.args.row).toMatchObject({ url: "https://recent.test/" });
 });
 
-it("keeps the address in place and exposes Stop until loading finishes", () => {
+it("keeps the address in place and exposes Stop until loading finishes", async () => {
   show({ mode: 1, items: [web] });
   publish("b1", state({ loading: true }));
   const pill = must(q(".bb-pill"));
   expect(pill.getAttribute("aria-busy")).toBe("true");
   expect(pill.querySelector(".mini-spin")).toBeNull();
   expect(pill.querySelector(".bb-lock")).toBeNull();
+  await stopDelay(); // Stop waits a moment so a quick load never flashes it
   expect(q('[aria-label="Stop loading"]')).not.toBeNull();
   publish("b1");
   expect(q(".bb-pill")).toBe(pill);
@@ -593,13 +600,14 @@ it("Option-click on Look again only reloads, as the Browser's own button does", 
   expect(calls("toolbar.item").at(-1)).toMatchObject({ args: { id: "reload" } });
 });
 
-it("an app that says nothing keeps plain Reload; while loading it is Stop; a built-in page gets no Look again", () => {
+it("an app that says nothing keeps plain Reload; while loading it is Stop; a built-in page gets no Look again", async () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   act(() => { must(q<HTMLButtonElement>('[aria-label="Reload"]')).click(); });
   expect(calls("toolbar.item").at(-1)).toMatchObject({ args: { id: "reload" } });
   expect(q('[data-testid="band-reload-as"]')).toBeNull();
   publish("b1", state({ reload: LOOK, loading: true }));
+  await stopDelay(); // Stop shows once the load has run a moment
   expect(q('[aria-label="Stop loading"]')).not.toBeNull();
   expect(q('[data-testid="band-reload-as"]')).toBeNull();
   publish("b1", state({ reload: LOOK, web: false, url: "mini://history" }));
@@ -1019,4 +1027,247 @@ it("only requests hosted address suggestions after text composition finishes", a
   expect(calls("toolbar.suggest").map(call => call.args)).toEqual([{ text: "finished address" }]);
   expect(q('[role="listbox"]')).not.toBeNull();
   expect(calls("toolbar.commit")).toHaveLength(0);
+});
+
+// ---------------------------------------------------------------- the page loading line, the one Reload/Stop button, the address shield
+
+const css = readFileSync(join(process.cwd(), "src/frame/browserBand.css"), "utf8");
+const settle = (ms: number) => act(async () => { await new Promise((r) => setTimeout(r, ms)); });
+/** The band's element tree with the loading line itself left out: what a load must never change. */
+const outline = (n: Element): string => `${n.tagName}[${[...n.children].filter((c) => !c.classList.contains("bb-load-line")).map(outline).join(",")}]`;
+
+it("draws the loading line in the band while a page loads: a progressbar named Page loading, none for a built-in page", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const box = must(q(".bb-load"));
+  expect(box.getAttribute("aria-hidden")).toBe("true"); // at rest it is hidden from assistive tech, and holds no line
+  expect(box.hasAttribute("role")).toBe(false);
+  expect(q(".bb-load-line")).toBeNull();
+  publish("b1", state({ loading: true }));
+  expect(q(".bb-load")).toBe(box);
+  expect(box.getAttribute("role")).toBe("progressbar");
+  expect(box.getAttribute("aria-label")).toBe("Page loading");
+  expect(box.hasAttribute("aria-hidden")).toBe(false);
+  expect(box.hasAttribute("aria-valuenow")).toBe(false); // the state carries no percent: indeterminate
+  expect(must(q(".bb-load-line")).getAttribute("data-phase")).toBe("go");
+  publish("b1", state({ loading: false }));
+  expect(must(q(".bb-load-line")).getAttribute("data-phase")).toBe("done"); // runs to the end and fades, never back to the start
+  expect(box.getAttribute("aria-hidden")).toBe("true");
+  expect(box.hasAttribute("role")).toBe(false);
+  await settle(450);
+  expect(q(".bb-load-line")).toBeNull();
+  publish("b1", state({ web: false, url: "mini://history", loading: true }));
+  expect(q(".bb-load-line")).toBeNull(); // not for a non-web view
+  expect(must(q(".bb-load")).getAttribute("aria-hidden")).toBe("true");
+});
+
+it("switching between loading tabs resets the line and Stop delay without moving the address field", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ tabId: "one", loading: true }));
+  const pill = must(q(".bb-text"));
+  const line = must(q(".bb-load-line"));
+  await stopDelay();
+  expect(must(q(".bb-reload")).getAttribute("aria-label")).toBe("Stop loading");
+  publish("b1", state({ tabId: "two", loading: true }));
+  expect(q(".bb-text")).toBe(pill);
+  expect(must(q(".bb-load-line"))).not.toBe(line);
+  expect(must(q(".bb-reload")).getAttribute("aria-label")).toBe("Reload");
+  publish("b1", state({ tabId: "three" }));
+  expect(q(".bb-load-line")).toBeNull();
+});
+
+it("a load that starts while the last one is fading starts a clean line of its own", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ loading: true }));
+  const first = must(q(".bb-load-line"));
+  publish("b1");
+  expect(q(".bb-load-line")).toBe(first);
+  expect(first.getAttribute("data-phase")).toBe("done");
+  publish("b1", state({ loading: true }));
+  const second = must(q(".bb-load-line"));
+  expect(second).not.toBe(first);
+  expect(root.querySelectorAll(".bb-load-line")).toHaveLength(1);
+  expect(second.getAttribute("data-phase")).toBe("go");
+  await settle(450);
+  expect(q(".bb-load-line")).toBe(second); // the stale fade does not take the new line away
+});
+
+it("nothing in the band moves or resizes when a load starts or ends: same tree, and the line is absolute, out of flow", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const band = must(q(".topband"));
+  const before = outline(band);
+  const left = must(q(".bb-left"));
+  const order = [...left.children];
+  publish("b1", state({ loading: true }));
+  expect(outline(band)).toBe(before);
+  await stopDelay();
+  expect(outline(band)).toBe(before); // Stop is shown: still the same elements
+  expect([...left.children]).toEqual(order);
+  expect(must(q(".bb-load")).parentElement).toBe(must(q(".bb-left")).parentElement); // beside the group, not inside the flow of its controls
+  publish("b1");
+  expect(outline(band)).toBe(before);
+  await settle(450);
+  expect(outline(band)).toBe(before);
+  expect([...left.children]).toEqual(order);
+  // happy-dom lays nothing out, so the stylesheet is what says the line takes no room, has no track, and cannot be pressed.
+  expect(css).toMatch(/\.bb-load \{[^}]*position: absolute;[^}]*bottom: 0;[^}]*height: 2px;[^}]*pointer-events: none;/);
+  expect(css).toMatch(/\.bb-load-line \{[^}]*background: var\(--progress\)/);
+  expect(css).not.toMatch(/\.bb-load \{[^}]*background/); // no track, no wash
+  expect(css).toMatch(/:root\[data-motion="reduced"\] \.bb-load-line \{ transform: none; transition: none; \}/);
+  expect(css).toMatch(/:root:not\(\[data-motion="full"\]\) \.bb-load-line \{ transform: none; transition: none; \}/);
+});
+
+it("Reload and Stop are one button: the same node before, during and after a load, focus stays, and its name follows the state", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const btn = must(q<HTMLButtonElement>(".bb-reload"));
+  expect(btn.getAttribute("aria-label")).toBe("Reload");
+  expect(btn.querySelectorAll(".bb-rg")).toHaveLength(2); // both glyphs are always there; CSS cross-fades them
+  act(() => { btn.focus(); });
+  publish("b1", state({ loading: true }));
+  expect(q(".bb-reload")).toBe(btn);
+  expect(btn.getAttribute("aria-label")).toBe("Reload"); // not yet: a quick load must not flash Stop
+  await stopDelay();
+  expect(q(".bb-reload")).toBe(btn);
+  expect(btn.getAttribute("aria-label")).toBe("Stop loading");
+  expect(btn.classList.contains("stopping")).toBe(true);
+  expect(document.activeElement).toBe(btn);
+  publish("b1");
+  expect(q(".bb-reload")).toBe(btn);
+  expect(btn.getAttribute("aria-label")).toBe("Reload");
+  expect(btn.classList.contains("stopping")).toBe(false);
+  expect(document.activeElement).toBe(btn);
+  expect(root.querySelectorAll(".bb-reload")).toHaveLength(1);
+  // Glyphs change by opacity only, over the fast duration, and not at all under reduced motion.
+  expect(css).toMatch(/\.bb-reload > \.bb-rg \{[^}]*transition: opacity var\(--dur-fast\)/);
+  expect(css).toMatch(/:root\[data-motion="reduced"\] \.bb-reload > \.bb-rg \{ transition: none; \}/);
+});
+
+it("a load shorter than the delay never shows Stop", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1");
+  const btn = must(q<HTMLButtonElement>(".bb-reload"));
+  const names: string[] = [];
+  const watch = new MutationObserver(() => names.push(btn.getAttribute("aria-label") ?? ""));
+  watch.observe(btn, { attributes: true, attributeFilter: ["aria-label", "class"] });
+  publish("b1", state({ loading: true }));
+  await settle(STOP_DELAY_MS / 3);
+  publish("b1");
+  await stopDelay();
+  watch.disconnect();
+  expect(btn.getAttribute("aria-label")).toBe("Reload");
+  expect(names).not.toContain("Stop loading");
+  expect(btn.classList.contains("stopping")).toBe(false);
+});
+
+it("Look again keeps its one button across a load too, and gets its name and dot back after it", async () => {
+  show({ mode: 1, items: [web] });
+  publish("b1", state({ reload: LOOK }));
+  const btn = must(q<HTMLButtonElement>('[data-testid="band-reload-as"]'));
+  publish("b1", state({ reload: LOOK, loading: true }));
+  await stopDelay();
+  expect(q(".bb-reload")).toBe(btn);
+  expect(btn.getAttribute("aria-label")).toBe("Stop loading");
+  expect(btn.querySelector(".bb-dot")).toBeNull();
+  publish("b1", state({ reload: LOOK }));
+  expect(q('[data-testid="band-reload-as"]')).toBe(btn);
+  expect(btn.getAttribute("aria-label")).toBe(LOOK.label);
+  expect(btn.querySelector(".bb-dot.reload")).not.toBeNull();
+});
+
+describe("the address dropdown keeps the page live: a backdrop hold and a click shield", () => {
+  const open = () => { act(() => must(q<HTMLButtonElement>(".bb-text")).click()); return must(q<HTMLInputElement>('[data-testid="band-address"] input')); };
+  const held = () => occlusionReasons.value.filter((r) => r.startsWith("address"));
+  beforeEach(() => { show({ mode: 1, items: [web] }); publish("b1"); });
+
+  it("holds the backdrop kind, not the plain one, only while open, with a shield that exists only then", () => {
+    expect(held()).toEqual([]);
+    expect(q(".bb-shield")).toBeNull();
+    const input = open();
+    expect(held()).toEqual(["address-backdrop"]);
+    expect(backdropHeld.value).toBe(true);
+    expect(root.ownerDocument.querySelectorAll(".bb-shield")).toHaveLength(1);
+    expect(document.activeElement).toBe(input); // typing keeps its focus when the hold starts
+    act(() => { input.value = "mini"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(document.activeElement).toBe(input);
+    expect(held()).toEqual(["address-backdrop"]);
+  });
+
+  it("the shield is drawn before the panel, so the panel is above it", () => {
+    open();
+    const shield = must(document.querySelector(".bb-shield"));
+    const panel = must(document.querySelector('[data-testid="band-address"]'));
+    expect(shield.compareDocumentPosition(panel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(shield.getAttribute("aria-hidden")).toBe("true");
+    expect(css).toMatch(/\.bb-shield \{[^}]*position: fixed;[^}]*z-index: 60;[^}]*background: transparent;/);
+    expect(css).toMatch(/\.bb-addr \{[^}]*z-index: 61;/);
+  });
+
+  it("the shield's box starts at the bottom edge of the band and never covers it", () => {
+    const rect = (left: number, top: number, right: number, bottom: number) => ({ left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON: () => ({}) }) as DOMRect;
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("topband")) return rect(240, 0, 1400, 48);
+      if (this.classList.contains("panes")) return rect(240, 0, 1400, 800); // the stage reaches up under the band
+      return rect(0, 0, 0, 0);
+    });
+    try {
+      open();
+      const shield = must(document.querySelector<HTMLElement>(".bb-shield"));
+      expect(shield.style.top).toBe("48px");
+      expect(shield.style.left).toBe("240px");
+      expect(shield.style.width).toBe("1160px");
+      expect(shield.style.height).toBe("752px");
+      expect(Number.parseFloat(shield.style.top)).toBeGreaterThanOrEqual(48); // the band's bottom edge
+    } finally { spy.mockRestore(); }
+  });
+
+  it("a pointer press on the page area closes it and drops the hold", () => {
+    open();
+    act(() => { must(document.querySelector(".bb-shield")).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(q(".bb-shield")).toBeNull();
+    expect(held()).toEqual([]);
+  });
+
+  it("a wheel over the page area closes it and drops the hold", () => {
+    open();
+    act(() => { must(document.querySelector(".bb-shield")).dispatchEvent(new WheelEvent("wheel", { bubbles: true, deltaY: 40 })); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(document.querySelector(".bb-shield")).toBeNull();
+    expect(held()).toEqual([]);
+  });
+
+  it("Escape, choosing a row and losing the window each close it and drop the hold", async () => {
+    let input = open();
+    act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+
+    input = open();
+    suggestRows = [{ kind: "history", title: "Fixture", url: "https://fixture.test/", label: "History" }];
+    act(() => { input.value = "fixture"; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    await tick();
+    act(() => { must(q<HTMLElement>('[role="option"]')).click(); });
+    expect(calls("toolbar.commit")).toHaveLength(1);
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+
+    open();
+    act(() => { window.dispatchEvent(new Event("blur")); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(document.querySelector(".bb-shield")).toBeNull();
+  });
+
+  it("a click on another band control closes it too, and that control is not under the shield", () => {
+    open();
+    act(() => { must(q<HTMLButtonElement>('[aria-label="Back"]')).dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
+    expect(q('[data-testid="band-address"]')).toBeNull();
+    expect(held()).toEqual([]);
+    expect(must(q(".topband")).contains(must(q('[aria-label="Back"]')))).toBe(true);
+    expect(must(q(".topband")).contains(document.querySelector(".bb-shield"))).toBe(false);
+  });
 });
