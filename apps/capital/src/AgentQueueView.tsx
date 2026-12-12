@@ -1,8 +1,9 @@
 import { mini } from "@mini/sdk";
 import { useState } from "preact/hooks";
 import type { Row } from "./core";
+import { DryGhost, type DryMark } from "./BarDryRun";
 
-export function AgentQueueView({tasks, act, onError}: {tasks: Row[]; act: (action: string, input: object) => Promise<boolean>; onError: (error: string) => void}) {
+export function AgentQueueView({dryMark = null, tasks, act, onError}: {dryMark?: DryMark | null; tasks: Row[]; act: (action: string, input: object) => Promise<boolean>; onError: (error: string) => void}) {
   const [title, setTitle] = useState("");
   const [instructions, setInstructions] = useState("");
   async function handoff(task: Row) {
@@ -16,6 +17,6 @@ export function AgentQueueView({tasks, act, onError}: {tasks: Row[]; act: (actio
     <label>Task<input required value={title} onInput={e => setTitle(e.currentTarget.value)}/></label>
     <label>Instructions<textarea value={instructions} onInput={e => setInstructions(e.currentTarget.value)}/></label>
     <button>Queue task</button></form>
-    {tasks.map(task => <article key={task.id}><strong>{String(task.title)}</strong><p>{String(task.status)} · {String(task.statusMessage ?? "")}</p><button onClick={() => void handoff(task)}>Hand to Agent</button></article>)}
+    {dryMark?.ghost && <DryGhost ghost={dryMark.ghost}/>}{tasks.map(task => <article key={task.id} class={dryMark?.id === task.id ? "dry-mark" : undefined}><strong>{String(task.title)}</strong><p>{String(task.status)} · {String(task.statusMessage ?? "")}</p><button onClick={() => void handoff(task)}>Hand to Agent</button></article>)}
   </section>;
 }
