@@ -17312,3 +17312,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** When a teammate changes a field you’re editing, show the original, your draft, and the latest value. Let the user choose what to keep for each conflicting field while retaining nonconflicting edits. Apply only after an explicit Save; use a version-checked write so a newer change returns to review rather than being overwritten.
 
 **Acceptance checks:** With two synthetic users, cover disjoint edits, same-field conflicts, a second remote edit during review, Cancel retaining the draft, keyboard-only resolution, and permission loss blocking Save. Verify exact resulting fields and that opening review or making choices issues no write.
+
+## Prompt 2016: Agent Inspector can retry unreadable subagent steps
+
+**Status:** Verified on main (59d76f8e5). Not deployed.
+
+**Prompt:** Show a read-only retry rather than spinning indefinitely when a selected subagent's details cannot be read. Retry only that run and never change selection or start or stop a run.
+
+**Verification:** 59d76f8e5; two intended regressions, 94 mock tests and full Agent TypeScript passed. No live runs.
