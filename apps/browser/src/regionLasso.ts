@@ -116,13 +116,23 @@ export async function askAboutRegion(d: RegionDeps = live): Promise<void> {
   } catch (e) { d.fail(`Couldn't hand the picture to the Agent: ${(e as Error).message}`); }
 }
 
-/** Copy the picture to the clipboard as an image. */
+let copyingRegion = false;
+
+/** Keep the exact cut available for retry until the clipboard confirms it. */
 export async function copyRegion(d: RegionDeps = live): Promise<void> {
   const cur = regionLasso.peek();
-  if (cur?.phase !== "picked") return;
-  regionLasso.value = null;
-  if (await d.copyImage(cur.picture)) d.note("Image copied");
-  else d.fail("Couldn't copy the image: Mini could not reach the clipboard.");
+  if (cur?.phase !== "picked" || copyingRegion) return;
+  if (!still(cur)) { regionLasso.value = null; return; }
+  copyingRegion = true;
+  try {
+    const copied = await d.copyImage(cur.picture).catch(() => false);
+    if (regionLasso.peek() !== cur) return;
+    if (!still(cur)) { regionLasso.value = null; return; }
+    if (copied) {
+      regionLasso.value = null;
+      d.note("Image copied");
+    } else d.fail("Couldn't copy the image: Mini could not reach the clipboard. Your selection was kept; try Copy image again.");
+  } finally { copyingRegion = false; }
 }
 
 /** The tab moved to another address, went away or became the agent's: drop the pictures. */
