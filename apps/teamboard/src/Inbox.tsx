@@ -206,7 +206,7 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
     navigation.open = true;
     return () => { navigation.open = false; };
   }, [navigation]);
-  const chooseConversation = (id: string | null) => { navigation.revision++; setOpenId(id); };
+  const chooseConversation = (id: string | null) => { navigation.revision++; openIdRef.current = id; setOpenId(id); };
 
   // Live: a message anywhere in the org moves its conversation up and recounts what is unread.
   useEffect(() => {
@@ -333,7 +333,11 @@ function InboxBody({ ctx, id, me }: { ctx: Ctx; id: MessagesIdentity; me: Addres
   const thread = openId ? (
     <Thread key={openId} cid={openId} summary={open} msgs={msgs} me={me} names={names} learn={learn} directory={dir}
       onRead={markedRead} onBack={narrow ? () => chooseConversation(null) : undefined} onDm={dm}
-      onLeft={() => { chooseConversation(null); void load(); }} onChanged={load} />
+      onLeft={() => {
+        if (!navigation.open) return;
+        if (openIdRef.current === openId) chooseConversation(null);
+        void load();
+      }} onChanged={load} />
   ) : (
     <div class="tb-in-thread tb-in-thread-empty"><Empty icon="mail" title="Pick a conversation" sub="Or start one: a direct message, a channel or mail." action={<Button onClick={() => setCreating("dm")}>New conversation</Button>} /></div>
   );

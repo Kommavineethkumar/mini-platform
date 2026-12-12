@@ -544,3 +544,41 @@ it.each(["before sending", "while sending"] as const)("does not use a retired Ne
     }
   } finally { finish(); send.mockRestore(); }
 });
+
+it("keeps the next conversation and its draft when an earlier channel leave settles", async () => {
+  seedTeam();
+  let resolveLeave: () => void = () => { throw new Error("Leave was not requested"); };
+  const members = vi.fn((_change?: { remove?: string[] }) => new Promise<typeof fake.convs[number]>(resolve => {
+    const channel = need(fake.convs.find(item => item.id === "c1"));
+    resolveLeave = () => {
+      fake.convs = fake.convs.filter(item => item.id !== "c1");
+      resolve({ ...channel, mine: [], members: [PRIYA] });
+    };
+  }));
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => ({
+    ...open(id), ...(id === "c1" ? { members } : {}),
+  }));
+  const inside = (scope: ParentNode, label: string) =>
+    need([...scope.querySelectorAll("button")].find(b => b.textContent?.trim() === label));
+  try {
+    await mount(TEAM);
+    await click(need(rows()[0]));
+    await click(btn("Members"));
+    const sheet = need(host.querySelector('[role="dialog"][aria-label="Members"]'));
+    await click(inside(sheet, "Leave"));
+    const confirm = need(host.querySelector('[role="dialog"][aria-label="Leave this channel?"]'));
+    await click(inside(confirm, "Leave"));
+    expect(members).toHaveBeenCalledExactlyOnceWith({ remove: [ME] });
+    await click(need(sheet.querySelector('button[aria-label="Close"]')));
+    await click(need(rows()[1]));
+    const draft = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    await type(draft, "Unsent response in the next conversation");
+    await act(() => resolveLeave());
+    await flush();
+    expect(host.querySelector('textarea[aria-label="Message"]')).toBe(draft);
+    expect(draft.value).toBe("Unsent response in the next conversation");
+    expect(rows().some(row => row.textContent?.includes("design"))).toBe(false);
+    expect(fake.sent).toEqual([]);
+  } finally { spy.mockRestore(); }
+});
