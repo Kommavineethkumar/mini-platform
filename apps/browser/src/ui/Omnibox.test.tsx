@@ -483,3 +483,31 @@ it("keeps an in-pane address focused when Escape is held after dismissing sugges
   expect(document.activeElement).not.toBe(field);
   expect(navigate).not.toHaveBeenCalled();
 });
+
+it.each(["reranked", "replaced"] as const)("does not switch to the wrong @tabs result when a picked row is %s", async change => {
+  const mk = (id: string, lastActive: number): Tab => ({
+    id, lastActive, title: `Fixture ${id}`, url: `https://fixture.example/${id}`,
+    pinned: false, private: false, agent: false,
+  });
+  const here = mk("here", 4), first = mk("first", 3), second = mk("second", 2);
+  const previous = tabs.peek();
+  const onSwitch = vi.fn();
+  const key = (name: string) => input().dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true }));
+  try {
+    tabs.value = { tabs: [here, first, second], groups: [] };
+    await act(async () => render(h(Omnibox, { tab: here, onGo: noop, onBeside: noop, onAsk: noop, onSwitch, onSite: noop }), root));
+    await act(() => input().focus());
+    await type("@tabs Fixture");
+    await act(() => { key("ArrowDown"); });
+    expect(root.querySelector('[aria-selected="true"]')?.textContent).toContain("Fixture second");
+    await act(() => {
+      tabs.value = { tabs: [here, first, change === "reranked" ? { ...second, lastActive: 5 } : mk("new", 1)], groups: [] };
+    });
+    await act(() => { key("Enter"); });
+    if (change === "reranked") expect(onSwitch).toHaveBeenCalledExactlyOnceWith("second");
+    else {
+      expect(onSwitch).not.toHaveBeenCalled();
+      expect(input().value).toBe("@tabs Fixture");
+    }
+  } finally { tabs.value = previous; }
+});

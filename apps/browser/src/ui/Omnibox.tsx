@@ -53,10 +53,11 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState("");
   const [draft, setDraft] = useState<"initial" | "edited" | "dismissed">("initial");
-  const [sel, renderSelection] = useState(0);
+  const [paintedIndex, renderSelection] = useState(0);
   const selection = useRef(0);
   const setSel = (index: number) => { selection.current = index; renderSelection(index); };
   const moved = useRef(false);
+  const reviewedRow = useRef<Suggestion>();
   const suggestionsDismissed = useRef(false);
   const dismissSuggestions = () => {
     suggestionsDismissed.current = true;
@@ -99,9 +100,19 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
   const searchingTabs = focused && draft === "edited" && TAB_SEARCH_PREFIX.test(typed);
   const noMatches = searchingTabs && query === typed && !rows.length;
   const open = rows.length > 0;
+  const selectedIndex = (list: readonly Suggestion[]) => {
+    const picked = reviewedRow.current;
+    return moved.current ? list.findIndex(row => picked && row.kind === picked.kind && row.url === picked.url && row.tabId === picked.tabId) : selection.current;
+  };
+  const sel = moved.current ? selectedIndex(rows) : paintedIndex;
+  const reviewRow = (index: number) => {
+    reviewedRow.current = rows[index];
+    moved.current = true;
+    setSel(index);
+  };
   // The suggestions drop over the page: the shell shows a snapshot of a native page instead of hiding it.
   useOcclusion(open || noMatches, "omnibox");
-  useEffect(() => { setSel(query.trim() ? 0 : -1); moved.current = false; }, [rows.length, text, query]);
+  useEffect(() => { setSel(query.trim() ? 0 : -1); moved.current = false; }, [text, query]);
   // Labs, Look again: each page row shown gets one local read of what Mini kept for it (never a request to the site).
   useEffect(() => { if (focused) resetBarChanges(); }, [focused]);
   useEffect(() => { lookUpBarChanges(rows.filter((r) => r.kind !== "tab" && r.kind !== "search" && rowMayCarry(r.kind)).map((r) => r.url), tab); }, [rows, tab?.id, tab?.profile, tab?.private, tab?.agent]);
@@ -172,13 +183,15 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
 
   const onKey = (e: KeyboardEvent) => {
     if (composing.current || e.isComposing || e.keyCode === 229) return;
-    if (e.key === "ArrowDown") { e.preventDefault(); moved.current = true; setSel(rows.length ? (selection.current + 1) % rows.length : 0); }
-    else if (e.key === "ArrowUp") { e.preventDefault(); moved.current = true; setSel(rows.length ? (Math.max(0, selection.current) - 1 + rows.length) % rows.length : 0); }
+    if (e.key === "ArrowDown") { e.preventDefault(); reviewRow(rows.length ? (selectedIndex(rows) + 1) % rows.length : 0); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); reviewRow(rows.length ? (Math.max(0, selectedIndex(rows)) - 1 + rows.length) % rows.length : 0); }
     else if (e.key === "Tab" && open && draft === "edited" && !suggestionsDismissed.current && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
       const el = input.current;
       const value = el?.value ?? text;
       const now = rowsNow(value);
-      const c = completion(value, (value === query ? now[selection.current] : undefined) ?? now[0]);
+      const index = selectedIndex(now);
+      if (value === query && moved.current && index < 0) return;
+      const c = completion(value, (value === query ? now[index] : undefined) ?? now[0]);
       if (c && el) {
         e.preventDefault();
         el.value = c; // Enter can read this completion before Preact paints again.
@@ -188,7 +201,10 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
       e.preventDefault();
       const value = input.current?.value ?? text;
       const liveRows = rowsNow(value);
-      const pick = enterPick(value, liveRows, selection.current, moved.current && shownFor === value, settings.value.searchEngine);
+      const movedThisQuery = moved.current && shownFor === value;
+      const index = selectedIndex(liveRows);
+      if (movedThisQuery && index < 0) return;
+      const pick = enterPick(value, liveRows, index, movedThisQuery, settings.value.searchEngine);
       commit(value, pick, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault();
@@ -251,7 +267,7 @@ function TabOmnibox({ tab, engineBadge, lens, onLens, apiRef, onGo, onBeside, on
           if (!e.repeat) { input.current?.focus(); dismissSuggestions(); }
         }}>
           {rows.map((r, i) => { const ch = changeOf(r); const t = Date.now(); return (
-            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => setSel(i)} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
+            <ListRow key={r.kind + r.url + i} id={`sug-${i}`} role="option" size="sm" selected={i === sel} onMouseMove={() => { if (moved.current) reviewRow(i); else setSel(i); }} onClick={(e) => { if (!suggestionsDismissed.current && input.current?.value === shownFor) commit(shownFor, r, { alt: e.altKey }); }}
               lead={r.kind === "ask" ? <Icon name="agent" size={14} /> : r.kind === "search" ? <Icon name="search" size={14} /> : r.kind === "history" ? <Icon name="history" size={14} /> : r.kind === "bookmark" ? <Icon name="bookmark" size={14} /> : r.kind === "tab" ? <SiteTile url={r.url} title={r.title} /> : r.top ? <Icon name="star" size={14} /> : <Icon name="globe" size={14} />}
               title={<><span style={{ fontWeight: r.top ? 600 : 450 }}>{r.title}</span>{r.sub && r.kind !== "search" && <span class="muted" style={{ marginLeft: "var(--sp-15)" }}>{r.kind === "url" ? "" : r.sub}</span>}</>}
               meta={r.label}
