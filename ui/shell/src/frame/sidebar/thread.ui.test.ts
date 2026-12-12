@@ -318,6 +318,14 @@ describe("the Tabs lens filter (TAB-14)", () => {
       expect(trigger.getAttribute("aria-expanded")).toBe("false");
       act(() => trigger.click());
       type("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, title: e.id === "Docs" ? "Docs updated" : e.title })); });
+      expect(field().value).toBe("github");
+      act(() => { sidebarEntries.value = sidebarEntries.value.map(e => ({ ...e, state: { active: e.id === "Mail" } })); });
+      expect(root.querySelector(".sb-filter input")).toBeNull();
+      expect(shown()).toHaveLength(4);
+      expect(rowOf("Mail")?.classList.contains("sel")).toBe(true);
+      act(() => trigger.click());
+      type("github");
       act(() => render(null, root));
       act(() => render(h(Sidebar, { sheet }), root));
       expect(root.querySelector(".sb-filter input")).toBeNull();
