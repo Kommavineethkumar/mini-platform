@@ -13,12 +13,20 @@
 // with `{app: "editor"}` (the values the Agent wrote into files through the Editor) and posts the same command to Editor
 // frames only; the Editor marks them in its Markdown Preview and says how many in one line above the code
 // (apps/editor/src/stainMarks.ts). Each app hears only its own values.
+//
+// Round eighty: a mark in either Preview is pressable. The frame answers a press with `stain.show {value, origin}` (no
+// permission: a message the shell handles, as `kin.open` is). The shell only opens its own "What Stain kept" sheet focused on
+// that value (pages/settings/StainKept.tsx), and only when the message came from a Notes or Editor frame, the value is one it
+// last told that very frame (a new document has been told nothing), and the lab is on when it reads the switch again. The press
+// forgets nothing. A Forget in the sheet first asks the Agent to forget the value for its site (`agent.stain.carried.forget.v1`,
+// state/stainKeptAsk.ts), then makes both relays ask the Agent again, so the value it no longer answers leaves.
 import type { MiniEvent } from "@mini/types";
 import { api } from "../api/client";
 import { AGENT_APP, labById, labOn, readLab } from "../state/labs";
 import { agentCrossingOf } from "../state/seamsAgent";
+import { askStainKept, onStainForgot } from "../state/stainKeptAsk";
 import { eventTaps } from "../state/store";
-import { broadcast, framesOf, onFrameReady } from "./bridge";
+import { framesOf, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 import { NOTES_APP } from "./kinNotes";
 
 /** The command Notes listens for (apps/notes/src/stainMarks.ts `STAIN_COMMAND`). */
@@ -68,8 +76,8 @@ export interface StainNotesDeps {
   fetch: () => Promise<unknown>;
   /** Whether a document of this app is open and ready. */
   notesOpen: () => boolean;
-  /** Tell every ready frame of this app. */
-  tell: (msg: { type: string; [k: string]: unknown }) => void;
+  /** Tell every ready frame of this app; `values` is what it now holds (none while off). */
+  tell: (msg: { type: string; [k: string]: unknown }, values: readonly NoteStain[]) => void;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
 }
@@ -100,7 +108,7 @@ export function createStainNotes(deps: StainNotesDeps) {
     if (mine !== seq) return;
     if (!on && !told) return; // a frame starts with no marks: an off lab needs no word
     told = on;
-    deps.tell(command(on, values));
+    deps.tell(command(on, values), on ? values : []);
   };
   const soon = () => {
     if (timer !== undefined) clearTimer(timer);
@@ -121,6 +129,33 @@ export function createStainNotes(deps: StainNotesDeps) {
   return { refresh, tap, ready, get told() { return told; } };
 }
 
+export interface StainShowDeps {
+  /** What the relay last told this frame; undefined when it told this document nothing. */
+  toldTo: (ctx: FrameCtx) => readonly NoteStain[] | undefined;
+  /** Whether the Stain lab is on (read again on each press). */
+  readOn: () => Promise<boolean>;
+  /** Show "What Stain kept" focused on the value. */
+  open: (v: NoteStain) => void;
+}
+
+/**
+ * A press on a mark (`stain.show`): open the sheet only for a Notes or Editor frame, a value the shell last told that frame,
+ * with the lab on. Anything else is dropped, so a frame cannot make the window show words of its own. Answers whether it opened.
+ */
+export function createStainShow(deps: StainShowDeps) {
+  return async (ctx: FrameCtx, msg: { value: string; origin: string }): Promise<boolean> => {
+    if (!STAIN_APPS.some((a) => a.appId === ctx.appId)) return false;
+    const told = () => deps.toldTo(ctx)?.some((v) => v.origin === msg.origin && v.value.trim() === msg.value) ?? false;
+    if (!told()) return false;
+    let on = false;
+    try { on = await deps.readOn(); } catch { on = false; }
+    // Look again after the read: the lab or the values may have changed meanwhile.
+    if (!on || !told()) return false;
+    deps.open({ value: msg.value, origin: msg.origin });
+    return true;
+  };
+}
+
 let wired = false;
 let undo: (() => void) | null = null;
 
@@ -129,6 +164,10 @@ export function wireStainNotes(): void {
   if (wired) return;
   wired = true;
   const readOn = async () => { const lab = labById("stain"); return lab ? readLab(lab) : false; };
+  // What each frame was last told (its document's own word): a press is answered only for one of these.
+  const toldTo = new WeakMap<FrameCtx, readonly NoteStain[]>();
+  const show = createStainShow({ toldTo: (c) => toldTo.get(c), readOn, open: (v) => { askStainKept(v.value, v.origin); } });
+  const stopShow = tapFrameMessages((ctx, msg) => { if (msg.type === "stain.show") void show(ctx, msg); });
   const stops = STAIN_APPS.map(({ appId, app }) => {
     const relay = createStainNotes({
       appId,
@@ -140,13 +179,16 @@ export function wireStainNotes(): void {
         return r.output;
       },
       notesOpen: () => framesOf(appId).some((c) => c.ready),
-      tell: (msg) => { broadcast(msg, (c) => c.appId === appId); },
+      tell: (msg, values) => { for (const c of framesOf(appId)) if (c.ready) { post(c, msg); toldTo.set(c, values); } },
     });
     eventTaps.add(relay.tap);
-    const stop = onFrameReady((ctx) => { if (ctx.appId === appId) relay.ready(); });
-    return () => { eventTaps.delete(relay.tap); stop(); };
+    // A new document (a first load or a reload) has been told nothing yet.
+    const stop = onFrameReady((ctx) => { if (ctx.appId === appId) { toldTo.delete(ctx); relay.ready(); } });
+    // A Forget in "What Stain kept": ask again, so the frames hear what the Agent still answers.
+    const stopForgot = onStainForgot(() => { void relay.refresh(); });
+    return () => { eventTaps.delete(relay.tap); stop(); stopForgot(); };
   });
-  undo = () => { for (const stop of stops) stop(); };
+  undo = () => { stopShow(); for (const stop of stops) stop(); };
 }
 
 /** Test hook: stop following. */

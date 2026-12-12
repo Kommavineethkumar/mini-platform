@@ -101,7 +101,7 @@ import { DEVICE_TZ_KEY } from "./core/run-health-records";
 import { backfillStamps, raiseFloor } from "./core/run-health-store";
 import { HEALTH_ALERT_EVENT, HEALTH_SWEEP_EVENT, syncHealthSweep } from "./core/run-health-sweep";
 import { createWorkerPlatform } from "./platform/worker";
-import { readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
+import { forgetCarriedIn, forgetInputOf, readCarriedFor, stainAppOf, type NoteStain } from "./core/stain-notes";
 import { stainOn } from "./core/stain-wash";
 import { avatarOfLook, botsWidget, needsYouWidget, runsWidget, type AvatarLookup } from "./core/widgets";
 import { botAddress, botPictureSrc, type Address, type BotAddress, type WidgetAvatar } from "@mini/types";
@@ -2850,6 +2850,18 @@ export default {
     if (!app) throw invalid("app must be notes or editor");
     if (!stainOn(ctx.settings)) return { values: [] };
     return { values: await readCarriedFor(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), app) };
+  },
+
+  /**
+   * Stain (labs, round eighty): a Forget in the shell's "What Stain kept" sheet forgets the value for its site from the
+   * values the Agent wrote into Mini (core/stain-notes.ts), in this workspace only, whatever app it went into, so its mark
+   * leaves an open note or file. Only the person may ask; it only removes, so it works with the lab on or off.
+   */
+  async "agent.stain.carried.forget.v1"(input: { value?: string; origin?: string } | undefined, ctx: WorkerCtx): Promise<{ forgot: number }> {
+    if (ctx.actor?.kind !== "user") throw Object.assign(new Error("Only Mini's own window forgets which values came from web pages."), { code: "forbidden" });
+    const want = forgetInputOf(input);
+    if (!want) throw invalid("value must be 1 to 200 characters and origin a lower-case site");
+    return { forgot: await forgetCarriedIn(createWorkerPlatform(ctx).store, ctx.context?.workspace ?? "", Date.now(), want.value, want.origin) };
   },
 
   async "agent.conversations.list.v1"(input: { limit?: number }, ctx: WorkerCtx) {

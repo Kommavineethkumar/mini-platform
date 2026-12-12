@@ -19,7 +19,12 @@ const ENTRIES: StainKept[] = [
 ];
 
 let root: HTMLElement;
-beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); });
+beforeEach(() => {
+  root = document.createElement("div");
+  document.body.appendChild(root);
+  // A row's Forget also asks the Agent to forget the value (round eighty): answered here, never sent.
+  vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
+});
 afterEach(() => { act(() => render(null, root)); root.remove(); vi.restoreAllMocks(); });
 
 /** The thing a check needs, or a failure that names it. */

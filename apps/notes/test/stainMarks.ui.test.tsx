@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 // Stain in Notes, in the view (round seventy-eight): with the shell's word that a value in the note came from a web page,
 // the Preview marks each whole copy with where it came from, and the Write view shows one small line. The note's text is
-// never changed and nothing is written. Without the word (the lab off), nothing is marked.
+// never changed and nothing is written. Without the word (the lab off), nothing is marked. Round eighty: a mark outside a link
+// is pressed like a button and asks Mini's window to show what Stain kept for its value; a press changes nothing in the note.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
@@ -32,9 +33,10 @@ const host = document.createElement("div");
 document.body.append(host);
 const tick = async (n = 8) => { for (let i = 0; i < n; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
 const mount = async (mode: "preview" | "write") => { sdk.params = { noteId: "n_1", mode }; await act(async () => { render(<App />, host); }); await tick(); };
-const marks = () => [...host.querySelectorAll(".preview mark.md-stain")] as HTMLElement[];
+const marks = () => [...host.querySelectorAll(".preview .md-stain")] as HTMLElement[];
 const SITE = "harbourferries.example";
 const WORDS = "From harbourferries.example: the Agent wrote this here from a web page.";
+const PRESS_WORDS = `${WORDS} Press to see what Stain kept.`;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -49,11 +51,14 @@ describe("values from web pages in an open note, with Stain on", () => {
     const preview = host.querySelector(".preview") as HTMLElement;
     const textBefore = preview.textContent;
     expect(marks().map((m) => m.textContent)).toEqual(["pay@harbourferries.example", "https://harbourferries.example/pay", "PAY@harbourferries.example", "€22"]);
-    for (const m of marks().slice(0, 3)) {
-      expect(m.getAttribute("title")).toBe(WORDS);
-      expect(m.getAttribute("aria-description")).toBe(WORDS);
+    // Outside a link a mark says a press shows what Stain kept; inside the link it keeps its words and the link's press.
+    for (const i of [0, 2]) {
+      expect(marks()[i]?.getAttribute("title")).toBe(PRESS_WORDS);
+      expect(marks()[i]?.getAttribute("aria-description")).toBe(PRESS_WORDS);
     }
-    expect(marks()[3]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page.");
+    expect(marks()[1]?.getAttribute("title")).toBe(WORDS);
+    expect(marks()[1]?.getAttribute("aria-description")).toBe(WORDS);
+    expect(marks()[3]?.getAttribute("title")).toBe("From fares.example: the Agent wrote this here from a web page. Press to see what Stain kept.");
     // The link stays a link, its mark inside it; a longer address that only holds the value is not marked.
     expect(marks()[1]?.closest("a")?.getAttribute("href")).toBe("https://harbourferries.example/pay");
     expect(preview.textContent).toContain("Not xpay@harbourferries.example.");
@@ -76,6 +81,33 @@ describe("values from web pages in an open note, with Stain on", () => {
     render(null, host);
     await mount("preview");
     expect(host.querySelector(".stain-here")).toBeNull();
+  });
+});
+
+describe("a press on a mark (round eighty)", () => {
+  it("asks Mini's window to show what Stain kept for that value, and changes nothing", async () => {
+    const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    stainLab.set([{ value: "pay@harbourferries.example", origin: SITE }, { value: "https://harbourferries.example/pay", origin: SITE }]);
+    await mount("preview");
+    const preview = host.querySelector(".preview") as HTMLElement;
+    const textBefore = preview.textContent;
+    const [first, inLink, caseBlind] = marks();
+    // A real button, so the keyboard reaches it and Enter or Space presses it; inside the link it stays a mark of the link.
+    expect(first?.tagName).toBe("BUTTON");
+    expect(first?.getAttribute("type")).toBe("button");
+    expect(caseBlind?.tagName).toBe("BUTTON");
+    expect(inLink?.tagName).toBe("MARK");
+    const asks = () => posted.mock.calls.map(([m]) => m as Record<string, unknown>).filter((m) => m.type === "stain.show");
+    await act(async () => { first?.click(); });
+    // The case-blind copy, in a task line, asks for the value as the shell told it, not as the note spells it, and its press
+    // does not tick the task (nothing is written below).
+    await act(async () => { caseBlind?.click(); });
+    const ask = { mini: 1, type: "stain.show", value: "pay@harbourferries.example", origin: SITE };
+    expect(asks()).toEqual([ask, ask]);
+    expect(preview.textContent).toBe(textBefore);
+    expect(apiMocks.update).not.toHaveBeenCalled();
+    expect(apiMocks.create).not.toHaveBeenCalled();
+    posted.mockRestore();
   });
 });
 

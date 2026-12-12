@@ -109,6 +109,8 @@ export type AppMessage =
   | GravitySpotsMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
+  /** Stain (labs): a press on a mark in a Notes or Editor Preview, the value and site the shell told that frame (frame/stainNotes.ts). */
+  | { type: "stain.show"; value: string; origin: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
   | BarPreviewShownMessage
   | BarFillShownMessage
@@ -207,6 +209,11 @@ const optStr = (v: unknown, max: number): string | undefined | null => (v === un
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
 /** A tab id or a token in `kin.open`: 1 to 200 characters, no control characters. */
 const kinToken = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 200 && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; });
+
+/** A value in `stain.show`: 1 to 200 characters, no control characters (as the shell tells them, frame/stainNotes.ts). */
+const stainValue = kinToken;
+/** A site in `stain.show`: a lower-case host, as the shell tells it. */
+const stainOrigin = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9.-]{1,253}$/.test(v);
 
 export interface RawEvent { data: unknown; source: unknown; origin: string }
 
@@ -370,6 +377,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parsePointFocusedMessage(d);
     case "kin.open": // Kin (labs): read only from a Browser frame, with the lab on, for its tab in front and a token it was given (frame/kinBrowser.ts)
       return kinToken(d.tabId) && kinToken(d.ref) ? { type: "kin.open", tabId: d.tabId, ref: d.ref } : null;
+    case "stain.show": // Stain (labs): read only from Notes or the Editor, with the lab on, for a value the shell told that frame (frame/stainNotes.ts)
+      return stainValue(d.value) && stainOrigin(d.origin) ? { type: "stain.show", value: d.value, origin: d.origin } : null;
     case GRAVITY_FRONT: // Gravity (labs): the note open in a Notes pane, read only from Notes with the lab on (frame/gravityBrowser.ts)
       return parseGravityFront(d);
     case GRAVITY_SOON: // Gravity (labs): the events on now or soon in Schedule, read only from Schedule with the lab on (frame/gravityBrowser.ts)

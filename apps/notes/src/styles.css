@@ -144,6 +144,9 @@ body { overflow: hidden; background: var(--ground); }
    its tooltip says where it came from. Forced colours keep the underline in the text's own colour. */
 .notes .md .md-stain { background: none; color: inherit; text-decoration: underline dotted var(--warn); text-decoration-thickness: var(--bw-md); text-underline-offset: var(--sp-05); cursor: help; }
 @media (forced-colors: active) { .notes .md .md-stain { text-decoration-color: CanvasText; } }
+/* Round eighty: a mark outside a link is a button that opens what Stain kept, focused on its value. It reads as the text. */
+.notes .md button.md-stain { display: inline; margin: 0; padding: 0; border: 0; font: inherit; line-height: inherit; letter-spacing: inherit; white-space: inherit; text-align: inherit; vertical-align: baseline; user-select: text; cursor: pointer; }
+.notes .md button.md-stain:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .notes .stain-here { flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-3); font-size: var(--fs-meta); color: var(--muted); }
 
 .notes .backlinks { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-3); border-top: 1px solid var(--hair); max-height: 72px; overflow: auto; }

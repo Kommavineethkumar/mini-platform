@@ -3267,6 +3267,45 @@
           "handler": "worker"
         },
         {
+          "id": "agent.stain.carried.forget.v1",
+          "title": "Forget a value from a web page",
+          "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, so Mini stops marking it in notes and files. Only Mini's own window may ask, when the person forgets it in What Stain kept. It only removes, with Stain on or off.",
+          "input": {
+            "type": "object",
+            "properties": {
+              "value": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "origin": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 253
+              }
+            },
+            "required": [
+              "value",
+              "origin"
+            ],
+            "additionalProperties": false
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "forgot": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "forgot"
+            ]
+          },
+          "sideEffect": "local",
+          "handler": "worker"
+        },
+        {
           "id": "agent.memory.remember.v1",
           "title": "Remember something",
           "description": "Saves one short item to the agent's memory: a fact, a preference, a procedure (how the person likes something done) or an episode. It goes to this workspace, this project or this chat, or follows the person when it is a preference learned in a personal workspace. Pass `replaces` when it corrects an older item. Never for secrets or private details. It can be refused or turned into a suggestion for the person to confirm (for example after a page tried to instruct the agent). With kind \"task\" it keeps a finished task for 90 days.",

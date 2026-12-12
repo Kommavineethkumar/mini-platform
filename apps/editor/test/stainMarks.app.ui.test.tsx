@@ -32,7 +32,7 @@ const open = async (name: string) => {
 };
 const modeTab = (label: string) => [...root.querySelectorAll<HTMLElement>('[aria-label="View"] [role="tab"]')].find((b) => b.textContent === label);
 const line = () => root.querySelector<HTMLElement>(".ed-stain-here");
-const marks = () => [...root.querySelectorAll<HTMLElement>(".md mark.md-stain")];
+const marks = () => [...root.querySelectorAll<HTMLElement>(".md .md-stain")];
 
 beforeEach(async () => {
   mocks.list.mockResolvedValue([{ name: "notes.md", kind: "file" }, { name: "plain.txt", kind: "file" }]);
@@ -50,10 +50,18 @@ it("marks each whole copy in the Markdown Preview with where it came from, and w
   await click(modeTab("Preview"));
   await vi.waitFor(() => expect(marks()).toHaveLength(2));
   expect(marks().map((m) => m.textContent)).toEqual(["pay@harbourferries.example", "https://harbourferries.example/pay"]);
-  for (const m of marks()) {
-    expect(m.getAttribute("title")).toBe(WORDS);
-    expect(m.getAttribute("aria-description")).toBe(WORDS);
-  }
+  // The first mark is pressable (round eighty); the one inside the link keeps the link's press and its own words.
+  expect(marks()[0]?.getAttribute("title")).toBe(`${WORDS} Press to see what Stain kept.`);
+  expect(marks()[0]?.getAttribute("aria-description")).toBe(`${WORDS} Press to see what Stain kept.`);
+  expect(marks()[0]?.tagName).toBe("BUTTON");
+  expect(marks()[1]?.tagName).toBe("MARK");
+  expect(marks()[1]?.getAttribute("title")).toBe(WORDS);
+  expect(marks()[1]?.getAttribute("aria-description")).toBe(WORDS);
+  // A press asks Mini's window to show what Stain kept for that value, and writes nothing.
+  const posted = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+  await click(marks()[0]);
+  expect(posted.mock.calls.map(([m]) => m).filter((m) => (m as { type?: string }).type === "stain.show")).toEqual([{ mini: 1, type: "stain.show", value: "pay@harbourferries.example", origin: SITE }]);
+  posted.mockRestore();
   expect(marks()[1]?.closest("a")?.getAttribute("href")).toBe("https://harbourferries.example/pay");
   expect(root.querySelector(".md")?.textContent).toContain("Not xpay@harbourferries.example.");
   // The line belongs to the code view, not the Preview.

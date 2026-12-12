@@ -676,6 +676,8 @@ describe("See what Stain kept (Labs Stain, from a stained card)", () => {
     settings = vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === AGENT_APP ? { ...lab } : {}) as never);
     kept = vi.spyOn(api, "stainKept").mockResolvedValue({ entries: KEPT, more: 0 });
     forget = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+    // A row's Forget also asks the Agent to forget the value (round eighty): answered here, never sent.
+    vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { forgot: 1 }, invocation: "i1" });
   });
   afterEach(() => { apps.value = []; });
   const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };

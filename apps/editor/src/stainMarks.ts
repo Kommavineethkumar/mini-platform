@@ -98,7 +98,8 @@ function spansOf(text: string, value: string): [number, number][] {
   return out;
 }
 
-export type StainPart = string | { text: string; origin: string };
+/** A plain run, or a whole copy of a marked value: the text as it stands, the value it is a copy of, and its site. */
+export type StainPart = string | { text: string; value: string; origin: string };
 
 /**
  * `text` cut into plain runs and the whole copies of the marked values it holds, in order. A longer value wins where two
@@ -106,11 +107,11 @@ export type StainPart = string | { text: string; origin: string };
  */
 export function stainParts(text: string, list: readonly StainMark[]): StainPart[] {
   if (!list.length || !text) return [text];
-  const hits: { from: number; to: number; origin: string }[] = [];
+  const hits: { from: number; to: number; value: string; origin: string }[] = [];
   for (const m of [...list].sort((a, b) => b.value.length - a.value.length)) {
     for (const [from, to] of spansOf(text, m.value)) {
       if (hits.some((h) => from < h.to && to > h.from)) continue;
-      hits.push({ from, to, origin: m.origin });
+      hits.push({ from, to, value: m.value, origin: m.origin });
     }
   }
   if (!hits.length) return [text];
@@ -119,7 +120,7 @@ export function stainParts(text: string, list: readonly StainMark[]): StainPart[
   let at = 0;
   for (const h of hits) {
     if (h.from > at) out.push(text.slice(at, h.from));
-    out.push({ text: text.slice(h.from, h.to), origin: h.origin });
+    out.push({ text: text.slice(h.from, h.to), value: h.value, origin: h.origin });
     at = h.to;
   }
   if (at < text.length) out.push(text.slice(at));
@@ -133,6 +134,25 @@ export function stainsIn(text: string, list: readonly StainMark[]): StainMark[] 
 
 /** A mark's tooltip and accessible description. */
 export const stainWords = (origin: string): string => `From ${origin}: the Agent wrote this here from a web page.`;
+
+/** The words of a mark that can be pressed (round eighty): where it came from, and what a press does. */
+export const stainPressWords = (origin: string): string => `${stainWords(origin)} Press to see what Stain kept.`;
+
+/** The message a press on a mark posts (ui/shell/src/state/bridgeMsg.ts `stain.show`). */
+export const STAIN_SHOW = "stain.show";
+
+type Post = (msg: Record<string, unknown>) => void;
+const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
+
+/**
+ * A press on a mark (round eighty): ask Mini's window to show what Stain kept, focused on this value. Only for a value the
+ * shell told this frame (the window checks again); the press itself forgets nothing. Answers whether it asked.
+ */
+export function showStain(value: string, origin: string, post: Post = postToShell): boolean {
+  if (!stainLab.marks.some((m) => m.value === value && m.origin === origin)) return false;
+  post({ type: STAIN_SHOW, value, origin });
+  return true;
+}
 
 /** The code view's one line, or undefined when the file holds no marked value. */
 export function stainLine(found: readonly StainMark[]): string | undefined {

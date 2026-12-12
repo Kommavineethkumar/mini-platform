@@ -3,7 +3,7 @@
 // emphasis, code, links, lists (nested, task items), quotes, rules, fenced code and pipe tables.
 
 import { h, type ComponentChildren, type VNode } from "preact";
-import { stainParts, stainWords, type StainMark } from "./stainMarks";
+import { showStain, stainParts, stainPressWords, stainWords, type StainMark } from "./stainMarks";
 
 /** `h` for a tag name chosen at run time, with whatever attributes it takes. */
 const el = h as unknown as (type: string, props: Record<string, unknown> | null, ...children: ComponentChildren[]) => VNode;
@@ -260,25 +260,39 @@ export interface RenderOptions {
   stain?: readonly StainMark[];
 }
 
-/** Plain text, with each whole copy of a Stain value marked; the text is shown exactly as it is. */
-function marked(text: string, o: RenderOptions): ComponentChildren {
+/** Inside a link, whose press opens the link: a mark there is not pressed on its own. */
+type Inner = RenderOptions & { inLink?: boolean };
+
+/**
+ * Plain text, with each whole copy of a Stain value marked; the text is shown exactly as it is. Outside a link a mark is a
+ * button (round eighty): a press asks Mini's window to show what Stain kept, focused on that value.
+ */
+function marked(text: string, o: Inner): ComponentChildren {
   if (!o.stain?.length || !text) return text;
   const parts = stainParts(text, o.stain);
   if (parts.length === 1 && typeof parts[0] === "string") return text;
   return parts.map((p) => {
     if (typeof p === "string") return p;
-    const words = stainWords(p.origin);
-    return el("mark", { class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin }, p.text);
+    if (o.inLink) {
+      const words = stainWords(p.origin);
+      return el("mark", { class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin }, p.text);
+    }
+    // A real button: the keyboard reaches it, and Enter or Space presses it.
+    const words = stainPressWords(p.origin);
+    return el("button", {
+      type: "button", class: "md-stain", title: words, "aria-description": words, "data-stain-origin": p.origin,
+      onClick: () => { showStain(p.value, p.origin); },
+    }, p.text);
   });
 }
 
-export function renderInline(nodes: Inline[], o: RenderOptions = {}): ComponentChildren[] {
+export function renderInline(nodes: Inline[], o: Inner = {}): ComponentChildren[] {
   return nodes.map((n) => {
     if (typeof n === "string") return marked(n, o);
     if (n.t === "code") return el("code", null, marked(n.text, o));
     if (n.t === "link") {
       const { href } = n, { onLink } = o;
-      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, o));
+      return el("a", { href, target: "_blank", rel: "noopener noreferrer", onClick: onLink ? (e: Event) => { e.preventDefault(); onLink(href); } : undefined }, renderInline(n.children, { ...o, inLink: true }));
     }
     return el(n.t, null, renderInline(n.children, o));
   });
