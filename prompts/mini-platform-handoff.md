@@ -16752,3 +16752,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Start with an Editor preview that shows one exact destination project and task and only the diff hunks the author deliberately selects. Show which parts will be shared, omit absolute paths, transcripts, unselected lines and incidental workspace context, and render the content as text. The first implementation can be preview-only. For publishing, introduce an explicit bounded operation that confirms task-edit rights, binds the immutable evidence digest to the exact task and project, and records one observable receipt. Do not simulate attachment by publishing a generic snapshot and then posting an unrelated task comment. A teammate with task access should be able to view the evidence without access to the author's local files. Viewing never implies Apply, Run or Approve.
 
 **Acceptance:** Use two ordinary synthetic members and an unrelated project control. Distinguish same-titled tasks and same-named files. Assert only the selected hunks appear, a switched destination requires review again, and Cancel performs no mutation. In the later publication slice, verify the exact receipt across a lost response without sending twice; uphold access, expiry and revocation; no task-state change or filesystem grant. Keep installed acceptance separate from mock or API results.
+
+## Prompt 1947: Leave modified keys alone in the Files filter
+
+**Status:** Verified on main (57eb476bb). Not deployed.
+
+**Prompt:** Do not treat Ctrl, Alt, or Meta shortcuts as a request to open another file. Keep plain arrow navigation.
+
+**Verification:** 81 focused Files tests and TypeScript passed in a serial run against the latest shared Kit.
