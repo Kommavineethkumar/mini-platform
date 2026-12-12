@@ -13,6 +13,7 @@ import { caretTop, readSpotPosition, showSpot } from "./placeView";
 import { lightPlace, placeLights } from "./placeLight";
 import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { useBarFill } from "./barFill";
 import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
 import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
 import { makeInkActs } from "./inkView";
@@ -1787,6 +1788,8 @@ export function App() {
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
   // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
   const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
+  // The bar knows the pane: the bar's form takes the open note for "Update a note" and its History actions.
+  useBarFill(current);
   const sections = useMemo(() => {
     const list = shown ?? [];
     if (query.trim() || inTrash) return [{ label: "", items: list }];

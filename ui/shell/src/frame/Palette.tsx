@@ -48,6 +48,7 @@ import { BUILTIN_PACKS, applyThemePack, installedPacks, isUserPack, packById, th
 import { reelDelay, reelKinds, reelOwner, reelPhase, reelPillText, reelStops, reelWindow, rollReel, type ReelSource, type ReelStop } from "./palette/reel";
 import { ghostLineBox, rowAppPreview, type AppPreview } from "./palette/appPreview";
 import { askPanePreview, endPanePreview, panePreviewAsk, panePreviewShown, undoPanePreviewAsk } from "./palette/panePreview";
+import { BAR_DETAIL_MIN_W, applyPaneFill, askPaneFill, endPaneFill, filledFromPane, paneFillAsk, paneFillLine, paneFillShown } from "./palette/paneFill";
 import { PINNED_GROUP_KEY, PIN_KEY, isPinKey, isPinnable, isRowMenuKey, palettePins, pinMenuLabel, pinnedLead, reloadPalettePins, togglePalettePin, usedLine } from "./palette/pins";
 import { whyHere } from "./palette/barWhy";
 import { SELECTION_GROUP_KEY, SEL_FIND_ID, SEL_OPEN_ID, becomeItems, cleanSelection, commandAskSentence, commandAsks, digitPick, isRisky, noMatchOrder, nothingMatches, riskSentence, selectionItems, shortSelection, webItem, type BarSelection } from "./palette/barRows";
@@ -83,7 +84,7 @@ import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueIt
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
-import { RecallNotItButton, RecallNotItOffer, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, thingNotItFromPalette } from "./recallPaletteNotIt";
+import { RecallNotItButton, RecallNotItOffer, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, takeBackFromPalette, takeBackThingFromPalette, thingNotItFromPalette } from "./recallPaletteNotIt";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
@@ -882,6 +883,22 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   }, [pastedAsk]);
   const pastedForm = useMemo(() => (pastedCur ? pastedValues(fields, pastedCur.input) : null), [pastedCur, fields]);
   useEffect(() => { setValues(pastedForm ? pastedForm.values : initialValues(fields)); setErrors({}); }, [cur?.id, fetched !== null, pastedForm]);
+  // Filled in from the pane (lab on, palette/paneFill.ts): over a pane, one of its own app's actions asks the app which empty
+  // fields it can fill from what it shows (this pane's session, the open note). The values go into the form, where the person
+  // sees them with a line saying so; nothing runs for it. Only where the detail, and with it the form, is on screen.
+  const fillAsk = useMemo(
+    () => (barOn && !locked && anchoredTo && wW > BAR_DETAIL_MIN_W && cur && !isPastedRow(cur.id) ? paneFillAsk(cur, fields, initialValues(fields), barApp) : null),
+    [barOn, locked, anchoredTo, wW > BAR_DETAIL_MIN_W, cur?.id, fields, barApp],
+  );
+  useEffect(() => { if (fillAsk && anchoredTo) askPaneFill(anchoredTo, fillAsk, fields); else endPaneFill(); }, [fillAsk, anchoredTo]);
+  useEffect(() => () => endPaneFill(), []);
+  const fillNow = fillAsk ? paneFillShown.value : null;
+  const paneFill = fillNow && fillAsk && fillNow.itemId === anchoredTo && fillNow.actionId === fillAsk.actionId ? fillNow : null;
+  useEffect(() => { if (paneFill) setValues((v) => applyPaneFill(v, paneFill)); }, [paneFill]);
+  const paneFilled = filledFromPane(fields, values, paneFill);
+  const paneFillSaid = paneFillLine(paneApp, fields, paneFilled, paneFill);
+  /** The field Tab and a missing value move to: the first one the pane did not fill. */
+  const firstKey = fields.find((f) => !paneFilled.includes(f.key))?.key ?? fields[0]?.key;
   // A confirm step belongs to its row: moving to another row or typing puts it away.
   useEffect(() => { setConfirm((c) => (c && c.itemId === cur?.id ? c : null)); setAsk((c) => (c && c.itemId === cur?.id ? c : null)); }, [cur?.id]);
   useEffect(() => { setConfirm(null); setAsk(null); setSaid(""); setRowMenu(null); }, [q]);
@@ -1226,6 +1243,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
           return;
         }
         if (fetched === null) { void runOnceFull(a, opts); return; }
+        // A value the pane filled in never runs on Return from the list: the form comes first, where it shows.
+        if (opts.fromList && paneFilled.length && item.id === cur?.id) { firstField.current?.focus(); return; }
         runWith(a, fields, values, opts);
         return;
       }
@@ -1383,6 +1402,18 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     setSaid(text);
     input.current?.focus();
   };
+  // Half-remembered: Take back on a typed row said Not it in an earlier search (state/recallTakeBack.ts): its mark comes off
+  // this device and the row ranks as before. Nothing is restored or opened.
+  const takeBackRecallRow = (it: PaletteItem) => {
+    const t = recallRowNotIt(it);
+    const thing = t ? null : recallThingRowNotIt(it);
+    const text = t ? takeBackFromPalette(t) : thing ? takeBackThingFromPalette(thing) : null;
+    if (!text) return;
+    setRecallRev((n) => n + 1);
+    setRecallLine({ text });
+    setSaid(text);
+    input.current?.focus();
+  };
   const undoRecallForget = () => {
     const f = recallLine?.forgot;
     if (!f) return;
@@ -1491,11 +1522,12 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
             {a.description && <div class="muted" style={{ fontSize: textPx(12.5) }}>{a.description}</div>}
             {pastedCur && <PastedNote call={pastedCur} fields={fields} form={pastedForm} from={standalone ? null : openedFrom(q)} />}
             <form onSubmit={(e) => { e.preventDefault(); run(cur); }} style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-              {fields.map((f, i) => (
-                <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={i === 0 ? (el) => { firstField.current = el; } : undefined}
+              {fields.map((f) => (
+                <FieldInput key={`${cur.id}:${f.key}`} f={f} value={values[f.key] ?? ""} error={errors[f.key]} inputRef={f.key === firstKey ? (el) => { firstField.current = el; } : undefined}
                   onChange={(v) => { setConfirm(null); setValues((p) => ({ ...p, [f.key]: v })); if (errors[f.key]) setErrors((p) => { const { [f.key]: _x, ...r } = p; return r; }); }} onEnter={() => run(cur)} />
               ))}
               {!fields.length && <div class="muted" style={{ fontSize: textPx(12.5) }}>This action takes no input.</div>}
+              {paneFillSaid && <div class="muted" style={{ fontSize: textPx(12.5) }} data-pane-fill="shown" role="status">{paneFillSaid}</div>}
               {confirm?.itemId === cur.id ? (
                 <div ref={keepConfirmBox} class="pal-confirm" role="group" aria-label={`Confirm ${a.title}`} aria-describedby="pal-confirm-why">
                   <div id="pal-confirm-why" class="pal-confirm-why"><Icon name={a.sideEffect === "destructive" ? "danger" : "warn"} size={14} />{confirmWhy(a, isPastedRow(confirm.itemId))} Run it?</div>
@@ -1681,8 +1713,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </div>
       )}
       {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} />}
-      {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} /> : null; })()}
-      {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} /> : null; })()}
+      {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
+      {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} onTakeBack={() => takeBackRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
