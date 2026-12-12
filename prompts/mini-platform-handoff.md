@@ -17368,3 +17368,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Require the current tab to still show the same extension listing before acting on its alternative suggestion. Leave current suggestions and Labs behavior intact.
 
 **Verification:** 12b1914dc; reproduced the stale mock open, then 16 focused rendered tests and full Browser TypeScript passed. No live site or installation.
+
+## Prompt 2023: Portal Project sheet falls back to Overview when Access disappears
+
+**Status:** Verified on main (871f4beb5). Not deployed.
+
+**Prompt:** If the current local project view loses its existing Access-tab eligibility, unmount the panel and select Overview. Keep initial hidden selections unmounted; do not change the server access contract.
+
+**Verification:** 871f4beb5; reproduced the stale displayed panel after a local role change, 13 focused mock tests passed and strict Portal TypeScript passed. One opt-in skipped; no access API calls.
