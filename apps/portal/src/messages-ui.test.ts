@@ -218,7 +218,7 @@ describe("the list", () => {
     expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(1);
     world.convs[0] = { ...world.convs[0], title:"Latest design decisions" };
     await act(async () => {
-      world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+      for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
       await new Promise(resolve => setTimeout(resolve,430));
     });
     await settle();
@@ -241,7 +241,7 @@ describe("the list", () => {
       expect(reads()).toHaveLength(1);
       world.convs[0] = { ...world.convs[0], title:"New workspace channel title" };
       await act(async () => {
-        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       await settle();
@@ -318,7 +318,7 @@ describe("a thread", () => {
     const row = () => rowFor(/^Channel: design/);
     try {
       await act(async () => {
-        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       expect(world.calls.filter(([kind]) => kind==="conversations")).toHaveLength(2);
@@ -335,7 +335,7 @@ describe("a thread", () => {
       world.messages.c1.push(stored("c1",61));
       world.messages.c2.push(stored("c2",2));
       await act(async () => {
-        world.listeners.get("portal.resync")!.forEach(cb => cb({ account:"acct",orgId:"org1" }));
+        for (const cb of world.listeners.get("portal.resync") ?? []) cb({ account:"acct",orgId:"org1" });
         await new Promise(resolve => setTimeout(resolve,430));
       });
       await settle();

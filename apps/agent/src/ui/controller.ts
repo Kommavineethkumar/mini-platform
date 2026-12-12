@@ -2419,7 +2419,7 @@ export class Controller {
       const chips = this.chipsFor(id);
       // Words not yet in the chat's stored draft: the latest of them (an edit made since is newer than the bound words).
       const review = this.reviewedDrafts.get(this.chatRecs.get(id) ?? "");
-      const text = review?.text ?? (this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)!.text : "");
+      const text = review?.text ?? (this.bindText.has(id) ? this.pendingDrafts.get(id) ?? this.bindText.get(id)?.text ?? "" : "");
       let rec = this.chatRecs.get(id);
       if (!rec && has(text, chips)) this.chatRecs.set(id, (rec = this.newKeptId()));
       if (rec) out.set(rec, { kind: "draft", text, attachments: chips, convId: id, ...lost(rec), ...recovery(rec) });
