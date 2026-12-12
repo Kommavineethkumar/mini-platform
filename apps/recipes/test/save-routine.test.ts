@@ -42,6 +42,30 @@ describe("api.saveRoutine", () => {
     expect(h.kv.get(KEY.routine + "rt_1")).not.toHaveProperty("history");
   });
 
+  it("does not overlap a second save with an unsettled write for the same routine", async () => {
+    const firstDraft = routine({ label: "First draft" });
+    const replacement = routine({ label: "New draft", schedule: { kind: "daily", at: "18:00" } });
+    const h = host();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const cap = vi.mocked(mini.cap);
+    const invoke = cap.getMockImplementation()!;
+    cap.mockImplementationOnce((async (name: string, op: string, args: object) => {
+      await pending; return invoke(name, op, args);
+    }) as typeof mini.cap);
+    const first = api.saveRoutine(firstDraft);
+    try {
+      await expect(api.saveRoutine(replacement)).rejects.toThrow("This routine is already being saved");
+      expect(h.caps).toEqual([]);
+      finish();
+      await first;
+      expect(h.kv.get(KEY.routine + firstDraft.id)).toMatchObject({ label: "First draft" });
+      await api.saveRoutine(replacement);
+      expect(h.kv.get(KEY.routine + replacement.id)).toMatchObject({ label: "New draft" });
+      expect(h.caps.map(call => call.args.daily)).toEqual(["09:00", "18:00"]);
+    } finally { finish(); await first; }
+  });
+
   it("a schedule the host refuses leaves no routine behind", async () => {
     const h = host({ scheduleFails: true });
     await expect(api.saveRoutine(routine())).rejects.toThrow("not allowed");
