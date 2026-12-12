@@ -461,6 +461,12 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const currentReview = () => review.open && api.getAccount() === s.account;
   const close = () => { if (review.open) { review.open = false; onClose(); } };
   const draft = { name: name.trim(), description, body };
+  const exactDraft = useRef(draft);
+  const editDraft = (field: keyof typeof draft, value: string, paint: (value: string) => void) => {
+    if (!currentReview() || review.sending) return;
+    exactDraft.current = { ...exactDraft.current, [field]: value };
+    paint(value);
+  };
   const errors = skillErrors(draft);
   const current = all.find((k) => k.name === draft.name) ?? null;
   const next = (current?.version ?? 0) + 1;
@@ -469,13 +475,16 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
   const where = skillScopeLabel(scope, s.org);
 
   const publish = async () => {
-    if (!currentReview() || review.sending || unchanged) return;
+    if (!currentReview() || review.sending) return;
+    const latest = exactDraft.current;
+    const reviewed = { ...latest, name: latest.name.trim() };
+    if (reviewed.name !== draft.name || skillUnchanged(reviewed, current)) return;
     setShow(true);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(skillErrors(reviewed)).length) return;
     review.sending = true;
     try {
       await wrap(async () => {
-        const k = await api.publishScopedSkill(org, scope, { name: draft.name, description: description.trim() || undefined, body });
+        const k = await api.publishScopedSkill(org, scope, { name: reviewed.name, description: reviewed.description.trim() || undefined, body: reviewed.body });
         if (!currentReview()) return;
         toast(current && k.version === current.version ? `No changes. ${k.name} v${k.version} is still current.` : `Published ${k.name} v${k.version}`);
         await onPublished(k);
@@ -490,10 +499,10 @@ function SkillEditor({ scope, existing, all, onClose, onPublished }: { scope: Sk
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy || unchanged} onClick={publish}>{unchanged ? `v${current?.version} is current` : `Publish v${next}`}</Button></>}>
       <Field label="Name" mono value={name} disabled={!!existing} autoFocus={!existing} placeholder="release-notes" error={show ? errors.name : undefined}
         hint={!existing && current ? `A skill with this name exists here. Publishing adds v${next}.` : "Lowercase letters, numbers, dashes and underscores."}
-        onInput={(v) => setName(v.toLowerCase().includes(" ") ? skillSlug(v) : v.toLowerCase())} />
-      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={setDescription} />
+        onInput={(v) => editDraft("name", v.includes(" ") ? skillSlug(v) : v.toLowerCase(), setName)} />
+      <Field label="Description" value={description} placeholder="One line on when an agent should use it" error={show ? errors.description : undefined} onInput={v => editDraft("description", v, setDescription)} />
       <div>
-        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={setBody} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
+        <TextArea label="Instructions (Markdown)" mono rows={14} value={body} onInput={v => editDraft("body", v, setBody)} placeholder={"# Release notes\n\nWrite in the past tense. Group changes under Added, Changed and Fixed."} />
         <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
           {show && errors.body ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{errors.body}</span> : <span>Never put passwords, tokens or keys in a skill.</span>}
           <span class="num" style={{ marginLeft: "auto", color: bytes > SKILL_MAX_BYTES ? "var(--danger-ink)" : undefined }}>{fmtBytes(bytes)} of 64 KB</span>

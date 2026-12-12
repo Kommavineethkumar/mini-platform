@@ -109,9 +109,16 @@ it("does not publish an organization skill from its canceled editor", async () =
   await act(async () => { const old = action("Publish v1"); action("Cancel").click(); old.click(); });
   expect(posts()).toEqual([]);
   await open();
-  await act(async () => { const publish = action("Publish v1"); publish.click(); publish.click(); });
+  const instructions = need(need(editor(), "skill editor").querySelector("textarea"), "skill body");
+  await act(async () => {
+    const publish = action("Publish v1");
+    instructions.value = "Use only the approved changelog.";
+    instructions.dispatchEvent(new Event("input", { bubbles: true }));
+    publish.click();
+    publish.click();
+  });
   expect(posts()).toHaveLength(1);
-  expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use the reviewed release notes." });
+  expect(posts()[0]?.[3]).toMatchObject({ name: "fixture-skill", body: "Use only the approved changelog." });
 });
 
 function fixtureRequest() {
