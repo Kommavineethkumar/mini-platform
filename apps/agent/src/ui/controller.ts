@@ -124,7 +124,7 @@ import { STAIN_SENT_KEY, cleanStainSent, forgetStainSent, loadStainPeople, remem
 import { STAIN_KEPT_KEY, cleanStainKept, forgetStainKeptChat, keepRunStain, keptRecords, type StainKeptEntry } from "./stainKept";
 import { KeptStainList, pageStorage } from "./stainStorage";
 import { UNSENT_EVENT, UnsentStore, bothSignals, broadcastSignal, hostSignal, isEmpty, usable, type Fence, type LostRecord, type Resolve, type UnsentContent } from "./unsent";
-import { usageLast7Days, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
+import { usageLast7Days, type AgentFocus, type AttachSource, type ContextMeter, type DeleteChoices, type DeleteOutcome, type DeletePreview, type MemorySheetState, type ProjectChoice, type QueuedTask, type RecoveredDraft, type UiState, type SkillOfferUi, type BotCancelState, type BotStudioTab, type ChatFilter, type InspectorTab, type StainFileSwap } from "./uiState";
 
 export * from "./uiState";
 
@@ -7191,6 +7191,11 @@ export class Controller {
     // Asking for another tab of an open inspector shows that tab instead of closing it.
     const next = open ?? (tab && tab !== this.state.inspectorTab ? true : !this.state.inspectorOpen);
     this.set({ inspectorOpen: next, ...(tab ? { inspectorTab: tab } : {}) });
+  }
+
+  /** Open the inspector on the Agents tab: the open run's sub-agents, or (with a focus) one of a run's opened in place. */
+  openAgents(focus?: AgentFocus) {
+    this.set({ inspectorOpen: true, inspectorTab: "agents", agentFocus: focus });
   }
 
   /** Open Bot Studio on a bot (or, without one, on a new bot's builder). */

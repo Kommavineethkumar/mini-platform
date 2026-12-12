@@ -19,7 +19,12 @@ it("shows persisted async states and cancels the selected child run", async () =
   const root = document.createElement("div"); document.body.append(root);
   try {
     act(() => render(<ChildJobCards run={run} c={controller} />, root));
-    expect(root.textContent).toContain("child-a · running"); expect(root.textContent).toContain("child-b · done");
+    // Each helper is named and its state said in a word; the raw job id and state are not shown.
+    const cards = [...root.querySelectorAll(".sub-card")];
+    expect(cards.map((el) => el.querySelector(".sub-name")?.textContent)).toEqual(["Background helper", "Background helper"]);
+    expect(cards[0]!.textContent).toContain("Working"); expect(cards[1]!.textContent).toContain("Done");
+    expect(cards.every((el) => el.querySelector(".ag-face"))).toBe(true);
+    expect(root.textContent).not.toContain("child-a");
     const cancel = [...root.querySelectorAll("button")].filter((b) => b.textContent === "Cancel child");
     expect(cancel).toHaveLength(1); await act(async () => { cancel[0].click(); });
     expect(requestStop).toHaveBeenCalledWith("run-a");

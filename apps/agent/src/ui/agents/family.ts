@@ -62,6 +62,13 @@ export function botOfRole(role: string | undefined, botId?: string): string | un
   return botId ?? (role?.startsWith(BOT_ROLE) ? role.slice(BOT_ROLE.length) : undefined);
 }
 
+/** Who a piece is, as a card names it: the bot's own name, else its role's, else "Sub-agent". Never a raw "bot:<id>". */
+export function agentName(convs: FamilyView["convs"], role: string | undefined, botId?: string, botTitle?: string): string {
+  const id = botOfRole(role, botId);
+  const bot = id ? convs?.find((x) => x.bot && x.id === id) : undefined;
+  return botTitle?.trim() || bot?.title.trim() || roleName(role) || "Sub-agent";
+}
+
 function reportOf(run: Run | undefined): string | undefined {
   if (!run) return undefined;
   for (let i = run.segments.length - 1; i >= 0; i--) {

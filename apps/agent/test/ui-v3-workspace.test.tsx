@@ -164,7 +164,7 @@ describe("2 · Parallel sub-agents and the checklist", () => {
     expect(root.querySelector(".fan-card")!.getAttribute("aria-label")).toBe("Parallel sub-agents: 2 of 3 finished");
     const kids = [...root.querySelectorAll<HTMLElement>(".fan-child")];
     expect(kids.map((k) => k.getAttribute("data-status"))).toEqual(["done", "error", "running"]);
-    expect(kids[0]!.getAttribute("aria-label")).toBe("researcher: Look up A");
+    expect(kids[0]!.getAttribute("aria-label")).toBe("Researcher: Look up A");
     expect(kids[0]!.querySelector(".fan-status")!.textContent).toBeTruthy();
     expect(kids[0]!.querySelector(".fan-meta")!.textContent).toMatch(/1\.5K tokens/);
     expect(kids[0]!.querySelector(".fan-meta")!.textContent).toContain("deep");

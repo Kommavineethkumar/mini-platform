@@ -4,11 +4,10 @@ import { GraphHandoffOffer } from "./GraphHandoffOffer";
 import { costLabel } from "../core/pricing";
 import { runTrace } from "./trace-export";
 import { downloadText } from "./export";
-import { ChildJobCards } from "./parts";
 // The inspector beside the thread: the open run, the plan, changed files, what is in the model's context (with pinned
 // context and permission rules), the rules that applied in the run (AGT-17), the agent's health as this view knows it,
 // and the open bot's health.
-import { Button, Dialog, Icon, IconButton, Pill, Tabs, ago } from "@mini/kit";
+import { Button, Dialog, Icon, IconButton, LinkButton, Pill, Tabs, ago } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ContextBreakdown, Conversation, Goal, PermissionDecision, RewindReviewedFile, Run } from "../core/types";
 import { TodoList, dur, kTokens, openInEditor, openRun, openView } from "./common";
@@ -27,6 +26,8 @@ import { TaskGraphCard } from "./TaskGraphCard";
 import { GraphProgressPreview } from "./GraphProgressPreview";
 import { SavedAgentProgress } from "./SavedAgentProgress";
 import { IssuesTab } from "./IssuesTab";
+import { AgentsPanel } from "./agents/AgentsPanel";
+import { familyCounts, runFamily } from "./agents/family";
 import { issuesTabLabel } from "./runHealth";
 import { GraphProgressSenderReview } from "./GraphProgressSenderReview";
 
@@ -697,7 +698,11 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
   // The tab is there whenever the controller has run health, on or off: the off tab carries the Clear action.
   const hasHealth = typeof c.healthOn === "function";
   const open = s.health?.on === false ? 0 : (s.health?.issues.filter((i) => i.group === "open").length ?? 0);
-  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
+  // The Agents tab lists the sub-agents of the run a card or chip pointed at (a run of this chat), else the open run's.
+  const pointed = s.agentFocus ? s.runs[s.agentFocus.runId] : undefined;
+  const agentsRun = pointed && pointed.conversationId === conv?.id ? pointed : run;
+  const working = familyCounts(runFamily(s, run, Date.now())).going;
+  const tabs: { value: InspectorTab; label: string }[] = [{ value: "run", label: "Run" }, { value: "agents", label: working ? `Agents · ${working}` : "Agents" }, { value: "plan", label: "Plan" }, { value: "files", label: "Changes" }, { value: "tree", label: "Files" }, { value: "timeline", label: "Timeline" }, { value: "context", label: "Context" }, ...(hasHealth ? [{ value: "issues" as const, label: issuesTabLabel(open) }] : []), { value: "rules", label: "Rules" }, { value: "health", label: "Health" }, ...(conv?.bot ? [{ value: "bot" as const, label: "Bot" }] : [])];
   const tab = tabs.some((t) => t.value === s.inspectorTab) ? s.inspectorTab : "run";
   const visitId = visit.current;
   const close = () => { visit.current++; c.toggleInspector(false); };
@@ -726,7 +731,17 @@ export function Inspector({ c, s, sheet }: { c: Controller; s: UiState; sheet?: 
         </div>
         <div class="ag-inspector-body" data-mini-region="inspector/body" data-mini-region-label="Inspector content" role="tabpanel" aria-label={tabs.find((t) => t.value === tab)!.label}>
           {run?.bgTasks?.length ? <BackgroundTasks c={c} run={run} /> : null}
-          {tab === "run" ? <><RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /><ChildJobCards run={run} c={c} /></> : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
+          {tab === "run" ? <RunTab key={reviewKey} c={c} s={s} run={run} conv={conv} actions={actions} /> : tab === "agents" ? (
+            <>
+              {agentsRun && run && agentsRun.id !== run.id && (
+                <div class="ag-agents-earlier" role="note">
+                  <span>Sub-agents of an earlier run.</span>
+                  <LinkButton onClick={() => c.set({ agentFocus: undefined })}>Show the latest run</LinkButton>
+                </div>
+              )}
+              <AgentsPanel key={agentsRun?.id} c={c} s={s} run={agentsRun} />
+            </>
+          ) : tab === "plan" ? <PlanTab c={c} s={s} conv={conv} /> : tab === "files" ? (
             // One place for what changed: the repository as git sees it (staged, unstaged, against the base), then the edits of this run.
             <>
               {c.mini.git ? <ChangesPane c={c} s={s} /> : null}

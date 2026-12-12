@@ -1,8 +1,187 @@
 // The Agents list: every sub-agent of a run as a tree, each one openable in place to read what it did.
+import { Button, EmptyPanel, Icon, IconButton, LinkButton, Pill } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
 import type { Run } from "../../core/types";
+import { kTokens, openRun } from "../common";
 import type { Controller, UiState } from "../controller";
+import { replyText } from "../copy";
+import { Markdown } from "../markdown";
+import { StepList } from "../parts";
+import { AgentFace } from "./AgentFace";
+import { AGENT_STATE_WORD, agentGoing, familyCounts, familyLine, roleName, sortFamily, type AgentNode } from "./family";
+import { AgentViewContext, agentElapsed, agentPath, useFamily } from "./view";
 
-/** Stub: filled in by the sub-agent viewer. */
-export function AgentsPanel(_props: { c: Controller; s: UiState; run: Run | undefined }) {
-  return null;
+const LOST = "The run that started it ended before it reported back.";
+const STATE_KIND: Record<AgentNode["state"], "agent" | "ok" | "neutral" | "danger"> = { running: "agent", waiting: "agent", done: "ok", failed: "danger", stopped: "neutral", interrupted: "danger", lost: "danger" };
+const KIND_WORD: Record<AgentNode["kind"], string> = { "sub-task": "Sub-agent", "hand-off": "Hand-off", helper: "Background helper" };
+
+/** What a piece is, in a word: its role's name, "Bot" for a bot, or the kind of piece it is. */
+const roleWord = (node: AgentNode): string => roleName(node.role) ?? (node.botId ? "Bot" : KIND_WORD[node.kind]);
+
+/** The row's second line: what it is doing now while going, why it failed, otherwise the task it was given. */
+function rowLine(node: AgentNode): string {
+  const said = node.state === "failed" || agentGoing(node) ? node.preview : undefined;
+  return [node.model, said ?? node.task].filter(Boolean).join(" · ");
+}
+
+interface RowProps { c: Controller; s: UiState; node: AgentNode; now: number; onOpen: (id: string) => void }
+
+/** One sub-agent: its face, name, state and time, then its model and task; Stop while it is going, and its trace. */
+function AgentRow({ c, s, node, now, onOpen }: RowProps) {
+  const going = agentGoing(node);
+  const time = agentElapsed(node, now);
+  const runId = node.runId;
+  return (
+    <div class="ag-agent-row" data-state={node.state} data-going={going ? "" : undefined}>
+      <button type="button" class="ag-agent-open" data-agent-id={node.id} title={node.task} onClick={() => onOpen(node.id)}>
+        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} size="md" />
+        <span class="ag-agent-text">
+          <span class="ag-agent-l1">
+            <span class="ag-agent-name">{node.name}</span>
+            <span class="ag-agent-state">{AGENT_STATE_WORD[node.state]}</span>
+            {time && <span class="ag-agent-time num">{time}</span>}
+          </span>
+          <span class="ag-agent-l2">{rowLine(node)}</span>
+        </span>
+      </button>
+      {runId && (
+        <span class="ag-agent-acts">
+          {going && <IconButton icon="stop" size={13} label={`Stop ${node.name}`} onClick={() => void c.requestStop(runId)} />}
+          <IconButton icon="history" size={13} label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)} />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** Rows as a tree: what a sub-agent started sits under it, indented, on a line down from it. */
+function AgentTree({ nodes, label, ...row }: Omit<RowProps, "node"> & { nodes: readonly AgentNode[]; label?: string }) {
+  return (
+    <ul class="ag-agents-list" aria-label={label}>
+      {nodes.map((n) => (
+        <li key={n.id}>
+          <AgentRow {...row} node={n} />
+          {n.children.length > 0 && <AgentTree {...row} nodes={n.children} />}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** One sub-agent opened in place: who it is and how it went, the steps it took, what it reported, and whom it started. */
+function AgentDetail({ c, s, path, now, onOpen, onBack }: Omit<RowProps, "node"> & { path: AgentNode[]; onBack: () => void }) {
+  const node = path[path.length - 1]!;
+  const above = path.slice(0, -1);
+  const own = node.runId ? s.runs[node.runId] : undefined;
+  const tools = (own?.steps ?? []).filter((x) => x.kind === "tool");
+  const going = agentGoing(node);
+  const time = agentElapsed(node, now);
+  const reply = own ? replyText(own) : "";
+  const report = reply || (going || node.state === "failed" ? "" : node.preview ?? "");
+  const runId = node.runId;
+  const facts: [string, string][] = [["Status", AGENT_STATE_WORD[node.state]]];
+  if (time) facts.push([going ? "Running for" : "Took", time]);
+  if (node.steps !== undefined) facts.push(["Steps", String(node.steps)]);
+  if (node.tokens) facts.push(["Tokens", kTokens(node.tokens)]);
+  if (node.model) facts.push(["Model", node.model]);
+  return (
+    <div class="ag-agent-detail" role="group" aria-label={`Sub-agent: ${node.name}`} data-state={node.state} data-going={going ? "" : undefined}
+      onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onBack(); } }}>
+      <div class="ag-agent-back"><Button size="sm" kind="ghost" icon="left" onClick={onBack}>Back to all agents</Button></div>
+      {above.length > 0 && (
+        <nav class="ag-agent-crumbs" aria-label="Started by">
+          {above.map((a) => (
+            <span key={a.id} class="ag-agent-crumb">
+              <LinkButton onClick={() => onOpen(a.id)}>{a.name}</LinkButton>
+              <Icon name="right" size={10} />
+            </span>
+          ))}
+          <span aria-current="page">{node.name}</span>
+        </nav>
+      )}
+      <div class="ag-agent-who">
+        <AgentFace s={s} role={node.role} botId={node.botId} id={node.id} kind={node.kind} state={node.state} size="lg" />
+        <span class="ag-agent-text">
+          <b class="ag-agent-name">{node.name}</b>
+          <span class="ag-agent-pills">
+            <Pill kind="neutral">{roleWord(node)}</Pill>
+            <Pill kind={STATE_KIND[node.state]} dot={going}>{AGENT_STATE_WORD[node.state]}</Pill>
+          </span>
+        </span>
+      </div>
+      <div class="ag-agent-task">{node.task}</div>
+      {node.state === "lost" && <div class="ag-agent-note">{LOST}</div>}
+      {node.state === "failed" && node.preview && <div class="ag-agent-note" data-tone="danger">{node.preview}</div>}
+      <dl class="ag-agent-facts">
+        {facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd class="num">{v}</dd></div>)}
+      </dl>
+      {runId && (
+        <div class="ag-agent-detail-acts">
+          {going && <Button size="sm" icon="stop" onClick={() => void c.requestStop(runId)}>Stop</Button>}
+          <Button size="sm" kind="ghost" icon="history" label={`Open trace of ${node.name}`} onClick={() => openRun(c, runId)}>Open trace</Button>
+        </div>
+      )}
+      <section class="ag-agent-sec" aria-label="Steps">
+        <div class="cap">Steps{tools.length ? ` · ${tools.length}` : ""}</div>
+        {tools.length > 0
+          ? <AgentViewContext.Provider value={(_runId, id) => onOpen(id)}><div class="steps ag-agent-steps"><StepList steps={tools} c={c} trace /></div></AgentViewContext.Provider>
+          : <div class="ag-agent-none">{!runId ? "Its steps were not recorded." : !own ? "Loading its steps…" : going ? "No steps yet." : "It took no steps."}</div>}
+      </section>
+      {report && (
+        <section class="ag-agent-sec" aria-label="Report">
+          <div class="cap">{going ? "So far" : "Report"}</div>
+          <div class="msg-agent ag-agent-reply"><Markdown text={report} /></div>
+        </section>
+      )}
+      {node.children.length > 0 && (
+        <section class="ag-agent-sec" aria-label="Sub-agents it started">
+          <div class="cap">Started · {node.children.length}</div>
+          <AgentTree c={c} s={s} nodes={node.children} now={now} onOpen={onOpen} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Agents tab: the run's sub-agents as a tree, going ones first. Choosing one opens it in place; Back or Escape
+ * returns to the list with focus on the row that was opened. What is open is `agentFocus`, so a chip above the
+ * composer or a card's View lands on the same piece.
+ */
+export function AgentsPanel({ c, s, run }: { c: Controller; s: UiState; run: Run | undefined }) {
+  const { tree, now } = useFamily(c, s, run);
+  const sorted = sortFamily(tree);
+  const focus = run && s.agentFocus?.runId === run.id ? s.agentFocus.id : undefined;
+  const path = focus ? agentPath(sorted, focus) : undefined;
+  const openId = path?.[path.length - 1]?.id;
+  const box = useRef<HTMLDivElement>(null);
+  const last = useRef<string>();
+  useEffect(() => {
+    if (openId) {
+      last.current = openId;
+      box.current?.querySelector<HTMLElement>(".ag-agent-back button")?.focus();
+    } else if (last.current) {
+      const id = last.current;
+      last.current = undefined;
+      [...(box.current?.querySelectorAll<HTMLElement>("[data-agent-id]") ?? [])].find((el) => el.dataset.agentId === id)?.focus();
+    }
+  }, [openId]);
+  if (!run) return <EmptyPanel size="compact" icon="users" title="No run yet." body="Send a message. The sub-agents its run starts are listed here." />;
+  const open = (id?: string) => c.set({ agentFocus: { runId: run.id, ...(id ? { id } : {}) } });
+  if (!sorted.length) return <EmptyPanel size="compact" icon="users" title="This run started no sub-agents." body="When a run hands part of its work to a sub-agent, a bot or a background helper, each one is listed here." />;
+  return (
+    <div class="ag-agents" ref={box}>
+      {path
+        ? <AgentDetail c={c} s={s} path={path} now={now} onOpen={open} onBack={() => open()} />
+        : (
+          <>
+            <div class="ag-agents-head">
+              <span class="cap">Sub-agents</span>
+              <span class="ag-agents-sum num" role="status">{familyLine(familyCounts(sorted))}</span>
+            </div>
+            <AgentTree c={c} s={s} nodes={sorted} now={now} onOpen={open} label="Sub-agents of this run" />
+          </>
+        )}
+    </div>
+  );
 }

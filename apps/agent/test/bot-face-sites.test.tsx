@@ -125,13 +125,15 @@ describe("a bot's avatar where the app names it", () => {
     expect(drawnHue(root.querySelector('.ag-mail-bot[aria-label="Scout: work"] header'))).toBe(hue(scout));
   });
 
-  it("is on the card of a hand-off to the bot, and a sub-task keeps its icon", async () => {
+  it("is on the card of a hand-off to the bot, and a sub-task gets a role tile rather than a bot's round face", async () => {
     const { c, scout } = await workspace();
     const step = { id: "st", kind: "tool", title: "Hand off", status: "ok", startedAt: 1, virtual: "handoff", subBotId: scout, subBotTitle: "Scout" } as unknown as Step;
     await act(() => render(<SubagentCard step={step} c={c} />, root));
     expect(drawnHue(root.querySelector(".sub-card"))).toBe(hue(scout));
     await act(() => render(<SubagentCard step={{ ...step, virtual: "delegate", subBotId: undefined, subBotTitle: undefined } as unknown as Step} c={c} />, root));
-    expect(root.querySelector(".sub-card .mini-bot")).toBeNull();
+    // A sub-agent that is no bot is drawn as a tile (AgentFace): the kit's avatar inside `.ag-face`, never a bare bot face.
+    expect(root.querySelector(".sub-card .ag-face")).not.toBeNull();
+    expect([...root.querySelectorAll(".sub-card .mini-bot")].every((el) => el.closest(".ag-face"))).toBe(true);
   });
 
   it("heads the Inspector's Bot tab, beside the bot's name", async () => {

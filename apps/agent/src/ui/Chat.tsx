@@ -34,6 +34,8 @@ import { replayLocked } from "./replayModel";
 import { ReplayControl, ReplayScrubber, replayLaterProps } from "./ReplayScrubber";
 import { RunSummaryCard } from "./RunSummaryCard";
 import { Rewind } from "./RunReceipt";
+import { AgentsStrip } from "./agents/AgentsStrip";
+import { AgentViewContext } from "./agents/view";
 import { Composer, LiveRunBody, NoModels, StatusPill, attIcon, openRun, useCtl } from "./parts";
 import { turnBranches, type TurnBranches } from "./run/branches";
 import { compareChoices } from "./run/compare";
@@ -644,6 +646,8 @@ export function Chat({ c }: { c: Controller }) {
   const currentRun = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
   const liveRun = s.session.running && s.session.conversationId === conv?.id ? s.runs[s.session.runId ?? ""] : undefined;
   const carryingRun = liveRun ?? currentRun;
+  // A sub-agent's card opens it in the Agents list beside the thread, where there is one (the chat page).
+  const viewAgent = typeof c.openAgents === "function" && page === "chat" ? (runId: string, id: string) => c.openAgents({ runId, id }) : undefined;
   const tick = conv ? `${conv.items.length}:${Object.values(s.runs).map((r) => r.segments.length + ":" + (r.segments[r.segments.length - 1] as { text?: string })?.text?.length + r.status).join(",")}` : "";
   const { attach: attachScroll, el: scroll } = useStickToBottom(tick);
   useScrollEdges(scroll, tick);
@@ -804,6 +808,7 @@ export function Chat({ c }: { c: Controller }) {
           ) : noModels && !conv ? (
             <NoModels c={c} />
           ) : !conv ? null : (
+            <AgentViewContext.Provider value={viewAgent}>
             <ZoomRegion level={zoom.level} onLevel={zoom.setLevel} condenser={zoom.condenser} label="Replies" target={scroller} class="ag-zoom">
             <div class="ag-thread" aria-live="polite">
               {zoom.condenser && conv.items.some((it) => it.kind === "run") && (
@@ -843,6 +848,7 @@ export function Chat({ c }: { c: Controller }) {
               {s.contextReview && s.contextReview.convId === conv.id && <RunSummaryCard review={s.contextReview} />}
             </div>
             </ZoomRegion>
+            </AgentViewContext.Provider>
           )}
         </div>
         </div>
@@ -850,6 +856,7 @@ export function Chat({ c }: { c: Controller }) {
         {s.customsLab && page === "chat" && carryingRun && <CustomsCarryingLine run={carryingRun} onOpen={() => openRun(c, carryingRun.id)} />}
         {s.customsLab && page === "chat" && !conv && s.customsArrival && <CustomsArrivalLine arrival={s.customsArrival} />}
         {page === "chat" && conv && c.mini.git && <FolderCollisionNote conv={conv} s={s} onWorktree={() => setWorktreeOpen(true)} onMove={() => void c.moveToWorktree()} />}
+        {page === "chat" && conv && <AgentsStrip c={c} s={s} run={carryingRun} />}
         <Composer key={convId ?? `new-${s.newChatKey}`} c={c} s={s} to={conv?.bot ? botName(conv) : undefined} onTasks={() => setPage("tasks")} hero={hero ? { tagline: heroTagline(s), starters: heroStarters(s), below: <HeroBots c={c} s={s} onOpen={(id) => void c.open(id).catch(fail)} onAll={() => setPage("bots")} /> } : undefined} />
         </>}
         {s.memory.open && <LazyMemorySheet c={c} s={s} />}

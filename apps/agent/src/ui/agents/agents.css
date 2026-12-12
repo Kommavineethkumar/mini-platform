@@ -15,3 +15,84 @@
 .ag-face-stack > :is(.ag-face, .mini-bot) { box-shadow: 0 0 0 1px var(--bot-ground, var(--ground-solid)); border-radius: var(--r-sm); }
 .ag-face-stack > .mini-bot { border-radius: var(--r-round); }
 .ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
+
+/* The Agents list (inspector): a tree of rows, each a button that opens the sub-agent in place. */
+.ag-agents { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.ag-agents-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
+.ag-agents-sum { color: var(--muted); font-size: var(--fs-meta); }
+.ag-agents-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.ag-agents-list > li { min-width: 0; }
+/* What a sub-agent started hangs under it on a line down from its face. */
+.ag-agents-list .ag-agents-list { margin: var(--sp-05) 0 0 var(--sp-4); padding-left: var(--sp-2); border-left: 1px solid var(--hair2); }
+.ag-agent-row { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--c-row-r, var(--r-sm)); }
+.ag-agent-row:hover, .ag-agent-row:focus-within { background: var(--c-row-hov-c, var(--hover)); }
+.ag-agent-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.ag-agent-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ag-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.ag-agent-l1 { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; }
+.ag-agent-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.ag-agent-state, .ag-agent-time { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.ag-agent-time { font-variant-numeric: tabular-nums; }
+.ag-agent-row[data-going] :is(.ag-agent-state, .ag-agent-time) { color: var(--agent-ink); }
+.ag-agent-row:is([data-state="failed"], [data-state="lost"]) .ag-agent-state { color: var(--danger-ink); }
+.ag-agent-l2 { font-size: var(--fs-meta); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-agent-row[data-state="failed"] .ag-agent-l2 { color: var(--danger-ink); }
+/* Stop and the trace wait at the end of the row, and show with the pointer or the keyboard on it. */
+.ag-agent-acts { flex: none; display: flex; align-items: center; gap: var(--sp-05); padding-right: var(--sp-1); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.ag-agent-row:hover .ag-agent-acts, .ag-agent-row:focus-within .ag-agent-acts, .ag-agent-row[data-going] .ag-agent-acts { opacity: 1; }
+@media (hover: none) { .ag-agent-acts { opacity: 1; } }
+
+/* One sub-agent opened in place. */
+.ag-agent-detail { display: flex; flex-direction: column; gap: var(--sp-25); min-width: 0; }
+.ag-agent-back { display: flex; margin-left: calc(var(--sp-15) * -1); }
+.ag-agent-crumbs { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
+.ag-agent-crumb { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.ag-agent-who { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.ag-agent-who .ag-agent-name { flex: none; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.ag-agent-pills { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); }
+.ag-agent-task { color: var(--ink2); overflow-wrap: anywhere; }
+.ag-agent-note { font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+.ag-agent-note[data-tone="danger"] { color: var(--danger-ink); }
+.ag-agent-facts { margin: 0; display: grid; grid-template-columns: max-content 1fr; column-gap: var(--sp-3); row-gap: var(--sp-1); }
+.ag-agent-facts > div { display: contents; }
+.ag-agent-facts dt { color: var(--muted); }
+.ag-agent-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ag-agent-detail-acts { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); }
+.ag-agent-sec { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.ag-agent-steps { min-width: 0; }
+.ag-agent-none { color: var(--muted); }
+.ag-agent-reply { min-width: 0; overflow-wrap: anywhere; }
+.ag-agents-earlier { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+
+/* The strip above the composer: who is working for this run. */
+.ag-strip-wrap { flex: none; padding: 0 var(--sp-6) var(--sp-15); }
+.ag-panel .ag-strip-wrap { padding: 0 var(--sp-25) var(--sp-15); }
+.ag-strip { max-width: 760px; margin: 0 auto; display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.ag-strip-open, .ag-strip-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; border: 0; font: inherit; font-size: var(--fs-meta); cursor: pointer; }
+.ag-strip-open { padding: var(--sp-1) var(--sp-15); border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink2); }
+.ag-strip-open:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.ag-strip-chips { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+.ag-strip-chip { padding: var(--sp-05) var(--sp-2) var(--sp-05) var(--sp-1); border-radius: var(--c-chip-r, var(--r-pill)); background: var(--c-chip-c, var(--fill2)); color: var(--ink); max-width: 100%; }
+.ag-strip-chip:hover { color: var(--agent-ink); }
+.ag-strip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ag-strip-time, .ag-strip-more { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+:is(.ag-strip-open, .ag-strip-chip):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+/* A sub-agent on its card in the transcript: its face, then who it is. */
+.sub-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; font-size: var(--fs-meta); }
+.sub-name { font-weight: var(--fw-semibold); }
+.sub-jobs { display: flex; flex-direction: column; gap: var(--sp-15); }
+
+/* Working: the name of what is going breathes. Opacity only; it stops when motion is reduced. */
+@keyframes ag-working { 50% { opacity: .55; } }
+.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name { animation: ag-working var(--dur-loop-slow) var(--ease-in-out) infinite; }
+:root[data-motion="reduced"] :is(.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
+:root[data-motion="reduced"] .ag-agent-acts { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.step.running .t, .ag-agent-row[data-going] .ag-agent-name, .ag-agent-detail[data-going] .ag-agent-who .ag-agent-name, .ag-strip-chip .ag-strip-name, .sub-card[data-going] .sub-name, .fan-child.running .fan-name) { animation: none; }
+  :root:not([data-motion="full"]) .ag-agent-acts { transition: none; }
+}
+@media (forced-colors: active) {
+  .ag-agent-open:focus-visible, :is(.ag-strip-open, .ag-strip-chip):focus-visible { outline-color: Highlight; }
+  .ag-strip-chip { border: 1px solid CanvasText; }
+}

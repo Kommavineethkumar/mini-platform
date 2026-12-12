@@ -255,8 +255,10 @@ export interface SearchHit {
 export type BotCancelState = "cancelling" | "cancelled" | "unknown" | "kept";
 /** Which chats the navigator lists. */
 export type ChatFilter = "all" | "bots" | "running" | "needs" | "unread";
-/** The inspector's tabs: the open run, the plan, changed files, what is in the context, the open bot. */
-export type InspectorTab = "run" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
+/** The inspector's tabs: the open run, the sub-agents it started, the plan, changed files, what is in the context, the open bot. */
+export type InspectorTab = "run" | "agents" | "plan" | "files" | "tree" | "timeline" | "context" | "rules" | "health" | "issues" | "bot";
+/** A sub-agent picked out for the Agents tab: the run that started the family, and the piece opened in it. */
+export interface AgentFocus { runId: string; id?: string }
 /** Bot Studio's tabs. */
 export type BotStudioTab = "overview" | "builder" | "triggers" | "playground" | "runs" | "memory";
 
@@ -490,6 +492,8 @@ export interface UiState {
   shortcutsOpen: boolean;
   inspectorOpen: boolean;
   inspectorTab: InspectorTab;
+  /** What the Agents tab shows: the run whose sub-agents are listed, and the one opened in place (absent: the list). */
+  agentFocus?: AgentFocus;
   /** Ask the chat view to open the "New worktree thread" dialog (the palette and its shortcut set it). */
   worktreeDialog?: boolean;
   /** Ask the chat view to open Compare branches for the open chat (the palette sets it). */

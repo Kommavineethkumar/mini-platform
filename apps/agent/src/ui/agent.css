@@ -921,11 +921,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .fan-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 7px 9px; border-radius: var(--c-card-r, 9px); background: var(--wash); box-shadow: var(--canvas-shadow); }
 .fan-child.error { box-shadow: var(--canvas-shadow), inset 2px 0 0 var(--danger); }
 .fan-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
-.fan-dot { width: 7px; height: 7px; flex: none; border-radius: var(--r-round); background: var(--hair2); }
-.fan-dot.running, .fan-dot.waiting { background: var(--agent); }
-.fan-dot.done { background: var(--ok); }
-.fan-dot.error { background: var(--danger); }
-.fan-status { font-size: var(--fs-meta); color: var(--muted); }
+.fan-name { font-weight: var(--fw-medium); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fan-status { font-size: var(--fs-meta); color: var(--muted); flex: none; }
 .fan-task { color: var(--ink2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .fan-meta { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; font-size: var(--fs-meta); }
 .fan-report { font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -964,7 +961,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .crew-msnip { font-size: var(--fs-meta); color: var(--ink2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .crew-msnip.error { color: var(--danger-ink); white-space: normal; }
 .crew-mmeta { display: flex; align-items: center; gap: var(--sp-1); border: 0; background: transparent; padding: 0; font: inherit; font-size: var(--fs-meta); cursor: pointer; text-align: left; color: var(--muted); }
-.crew-mdetail { display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
+.crew-mdetail { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .crew-summary { display: flex; flex-direction: column; gap: var(--sp-15); }
 .crew-sbody { color: var(--ink); padding-left: var(--sp-5); }
 .crew-stats { margin: 0; padding: var(--sp-15) 0 0 var(--sp-5); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-15); border-top: 1px solid var(--hair); }
