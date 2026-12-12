@@ -196,18 +196,25 @@ function Reconcile({ org, account }: { org: string; account: string }) {
     latest.current = { ...latest.current, [key]: value };
     setDraft(latest.current);
   };
-  const num = (s: string) => (/^\d+$/.test(s.trim()) ? Number(s.trim()) : undefined);
+  const count = (s: string): number | undefined | null => {
+    const text = s.trim(), value = Number(text);
+    if (!text) return undefined;
+    return /^\d+$/.test(text) && Number.isSafeInteger(value) ? value : null;
+  };
+  const fields = ["inputTokens", "outputTokens", "requests"] as const;
+  const invalid = fields.some(key => count(draft[key]) === null);
   const check = () => {
     const current = latest.current;
     const runId = current.runId.trim();
-    if (!runId || inFlight.current || lifetime.signal.aborted || api.getAccount() !== account) return;
+    const inputTokens = count(current.inputTokens), outputTokens = count(current.outputTokens), requests = count(current.requests);
+    if (!runId || inputTokens === null || outputTokens === null || requests === null || inFlight.current || lifetime.signal.aborted || api.getAccount() !== account) return;
     const check = new AbortController();
     inFlight.current = check;
     setBusy(true);
     setResult(null);
     return run({ signal: check.signal, done: (r: GatewayReconcile) => verdictView(r.verdict).label }, async () => {
       try {
-        const r = await api.reconcileRun(org, { runId, inputTokens: num(current.inputTokens), outputTokens: num(current.outputTokens), requests: num(current.requests) });
+        const r = await api.reconcileRun(org, { runId, inputTokens, outputTokens, requests });
         if (!check.signal.aborted && api.getAccount() === account) setResult(r);
         return r;
       } finally { if (api.getAccount() !== account) check.abort(); }
@@ -221,12 +228,13 @@ function Reconcile({ org, account }: { org: string; account: string }) {
     <Section title="Check a run's usage" sub="Compare the Portal's record with an Agent run outcome">
       <div style={{ display: "flex", gap: "var(--sp-2)", flexWrap: "wrap", alignItems: "end" }}>
         <input class="inp" aria-label="Run id" placeholder="Run id" value={draft.runId} onInput={e => enter("runId", e.currentTarget.value)} style={{ minWidth: 200 }} />
-        {(["inputTokens", "outputTokens", "requests"] as const).map((k) => (
+        {fields.map((k) => (
           <input key={k} class="inp num" inputMode="numeric" aria-label={`Run reported ${k}`} placeholder={k === "inputTokens" ? "Tokens in" : k === "outputTokens" ? "Tokens out" : "Requests"}
-            value={draft[k]} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
+            value={draft[k]} aria-invalid={count(draft[k]) === null} onInput={e => enter(k, e.currentTarget.value)} style={{ width: 110 }} />
         ))}
-        <Button size="sm" kind="primary" disabled={busy || !draft.runId.trim()} onClick={check}>Compare</Button>
+        <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
+      {invalid && <p role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>

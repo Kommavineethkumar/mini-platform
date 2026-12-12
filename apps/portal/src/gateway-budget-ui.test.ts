@@ -313,6 +313,21 @@ it("compares one exact Gateway run and its latest reported counts", async () => 
   const next = compare();
   await act(() => {
     change("Run id", " exact-run ");
+    change("Run reported inputTokens", "9.5");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  expect(root.textContent).toContain("Enter whole numbers");
+  await act(() => { change("Run reported inputTokens", "1"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
+    change("Run reported inputTokens", "9007199254740992");
+    next.click();
+  });
+  expect(reads()).toHaveLength(0);
+  await act(() => { change("Run reported inputTokens", "2"); });
+  expect(next.disabled).toBe(false);
+  await act(() => {
     change("Run reported inputTokens", "35");
     change("Run reported outputTokens", "9");
     change("Run reported requests", "2");
