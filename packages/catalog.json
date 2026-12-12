@@ -4721,8 +4721,8 @@
   {
     "packageId": "dev.mini.browser",
     "version": "1.6.0",
-    "sha256": "5845c5a704bba893c9675cbdc83026791a9480416f9d77ffd842025b919ee09c",
-    "size": 554748,
+    "sha256": "de15586e2ef001f3b11b7f7dac922f546a6fe7d6d27aa06abbde1e5c4b6f7fb1",
+    "size": 554777,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.browser",
@@ -10328,8 +10328,8 @@
   {
     "packageId": "dev.mini.files",
     "version": "1.0.0",
-    "sha256": "a199f4d7c5860f9ff9e4095605970b37edbc57c104d92fe6850dd93eeb1cf096",
-    "size": 167883,
+    "sha256": "4fbf54d1e340d117646281d2e381d97fa388789a5d1d0afabcf037713cfdf8c2",
+    "size": 167942,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.files",
