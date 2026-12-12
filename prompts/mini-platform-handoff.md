@@ -17166,3 +17166,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Cancel only the affected drag, ignore a late pointer release, and let the next deliberate drag reschedule the task normally.
 
 **Verification:** 1d8232c1b; reproduced the lingering drag, then 34 focused timeline/plan tests and strict TypeScript passed. No real task or native pointer test.
+
+## Prompt 1998: Canvas Add a bot recovers from a failed bot-list read
+
+**Status:** Verified on main (628fb9d4f). Not deployed.
+
+**Prompt:** Retry the list read in the existing picker or when reopening after a failure. A healthy reopen reuses the list. Retrying does not attach, fire, or write anything.
+
+**Verification:** 628fb9d4f; two intended regressions and 50 focused tests, with full Canvas TypeScript on the latest scoped inputs. No native or real bot actions.
