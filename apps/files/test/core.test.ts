@@ -10,6 +10,11 @@ describe("safe previews", () => {
     expect(previewOf("guide.md", "# Start\nbody\n## Next\nmore")).toMatchObject({ kind: "markdown", outline: ["Start", "Next"] });
     expect(previewOf("data.json", '{"ok":true,"n":2}')).toMatchObject({ kind: "json", tree: { ok: true, n: 2 }, content: '{\n  "ok": true,\n  "n": 2\n}' });
   });
+  it("keeps a literal replacement character in valid text", () => {
+    expect(previewOf("notes.txt", "Literal \uFFFD marker")).toMatchObject({ kind: "text", content: "Literal \uFFFD marker" });
+    expect(previewOf("notes.txt", "Binary\0bytes")).toMatchObject({ kind: "binary" });
+  });
+
   it("extracts readable HTML text without scripts and summarizes binary, image and oversize inputs", () => {
     expect(previewOf("page.html", "<script>bad()</script><h1>Hello</h1><p>World &amp; all</p>").content).toBe("Hello World & all");
     expect(previewOf("photo.png", "", 2048)).toMatchObject({ kind: "image", size: 2048 });
