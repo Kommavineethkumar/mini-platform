@@ -200,7 +200,11 @@ export default defineWorker<FilesActions>({
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
         const rel = dir.path ? `${dir.path}/${entry.name}` : entry.name;
         if (pathSafety(rel).blocked || (!input.includeHidden && entry.name.startsWith(".")) || entry.name === ".git") continue;
-        if (entry.kind === "dir") { if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 }); continue; }
+        if (entry.kind === "dir") {
+          if (dir.depth < depthLimit) todo.push({ path: rel, depth: dir.depth + 1 });
+          else truncated = true;
+          continue;
+        }
         if (entry.kind !== "file") continue;
         filesScanned++;
         const nameHit = foldSearchCase(entry.name).includes(query);
