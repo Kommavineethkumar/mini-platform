@@ -63,6 +63,13 @@ describe("renderMarkdown", () => {
     expect(safeHref("file:///etc/passwd")).toBeNull();
   });
 
+  it.each([
+    ["See (https://example.com/wiki/Function_(math)).", '<p>See (<a href="https://example.com/wiki/Function_(math)">https://example.com/wiki/Function_(math)</a>).</p>'],
+    ["Try http://[::1].", '<p>Try <a href="http://[::1]">http://[::1]</a>.</p>'],
+  ])("keeps paired URL delimiters while leaving prose punctuation outside: %s", (text, expected) => {
+    expect(md(text)).toBe(expected);
+  });
+
   it("hands a clicked link to onLink instead of following it", () => {
     const onLink = vi.fn(), preventDefault = vi.fn();
     const [p] = renderMarkdown("[x](https://e.com)", { onLink });

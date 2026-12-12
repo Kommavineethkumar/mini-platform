@@ -50,6 +50,26 @@ function closeOf(src: string, i: number, marker: string): number {
   return -1;
 }
 
+/** Bare URLs often end beside prose punctuation. Keep matched delimiters that belong to the URL. */
+function bareUrlOf(raw: string): string {
+  let parens = 0, brackets = 0;
+  for (const ch of raw) {
+    if (ch === "(") parens++;
+    else if (ch === ")") parens--;
+    else if (ch === "[") brackets++;
+    else if (ch === "]") brackets--;
+  }
+  let end = raw.length;
+  while (end > 0) {
+    const ch = raw[end - 1]!;
+    if (ch === ")" && parens < 0) parens++;
+    else if (ch === "]" && brackets < 0) brackets++;
+    else if (!/[.,;:!?'"]/.test(ch)) break;
+    end--;
+  }
+  return raw.slice(0, end);
+}
+
 export function parseInline(src: string): Inline[] {
   const out: Inline[] = [];
   let buf = "", i = 0;
@@ -94,7 +114,7 @@ export function parseInline(src: string): Inline[] {
       if (m) { emit({ t: "link", href: m[1]!, children: [m[1]!] }); i += m[0].length; continue; }
     }
     if (c === "h" && (i === 0 || /[\s(]/.test(src[i - 1]!)) && (src.startsWith("http://", i) || src.startsWith("https://", i))) {
-      const url = /^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))![0].replace(/[.,;:!?)\]'"]+$/, "");
+      const url = bareUrlOf(/^https?:\/\/[^\s<>]+/.exec(src.slice(i, i + 2000))?.[0] ?? "");
       if (url.length > 8) { emit({ t: "link", href: url, children: [url] }); i += url.length; continue; }
     }
     buf += c;
