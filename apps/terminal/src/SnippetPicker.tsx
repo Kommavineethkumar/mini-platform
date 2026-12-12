@@ -26,16 +26,20 @@ export function SnippetPicker(props: {
   const settled = useRef(false);
   const [adding, paintAdding] = useState<Snippet | null>(props.draft ? { id: "", name: "", text: props.draft, run: false } : null);
   const draft = useRef(adding);
-  const setAdding = (next: Snippet | null) => { draft.current = next; paintAdding(next); };
+  const composingField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const setAdding = (next: Snippet | null) => {
+    if (!next) composingField.current = null;
+    draft.current = next;
+    paintAdding(next);
+  };
   const editAdding = (patch: Partial<Snippet>) => {
     if (draft.current) setAdding({ ...draft.current, ...patch });
   };
   type Fill = { s: Snippet; values: Record<string, string> };
   const [filling, paintFilling] = useState<Fill | null>(null);
   const currentFill = useRef<Fill | null>(null);
-  const composingFill = useRef<HTMLInputElement | null>(null);
   const setFilling = (next: Fill | null) => {
-    if (!next) composingFill.current = null;
+    if (!next) composingField.current = null;
     currentFill.current = next;
     paintFilling(next);
   };
@@ -55,7 +59,7 @@ export function SnippetPicker(props: {
     props.onPick(s.text, s.run);
   };
   const key = (e: KeyboardEvent) => {
-    if (settled.current || composingFill.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
+    if (settled.current || composingField.current || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
     if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
@@ -75,7 +79,7 @@ export function SnippetPicker(props: {
   };
   const save = () => {
     const value = draft.current;
-    if (!value || !value.name.trim() || !value.text.trim()) return;
+    if (!value || composingField.current || !value.name.trim() || !value.text.trim()) return;
     const s = { ...value, id: value.id || `s${Date.now().toString(36)}`, name: value.name.trim() };
     setAdding(null);
     changeList([...list.current.current.filter((x) => x.id !== s.id), s]);
@@ -87,7 +91,7 @@ export function SnippetPicker(props: {
         <form class="snipform" onSubmit={(e) => {
           e.preventDefault();
           const current = currentFill.current;
-          if (!current || composingFill.current || props.ended || settled.current) return;
+          if (!current || composingField.current || props.ended || settled.current) return;
           settled.current = true;
           setFilling(null);
           props.onPick(expandSnippet(current.s.text, current.values), current.s.run);
@@ -96,10 +100,10 @@ export function SnippetPicker(props: {
           {Object.keys(filling.values).map((n, k) => (
             <label key={n} class="snipfield"><span>{n}</span>
               <input class="inp" autoFocus={k === 0} value={filling.values[n]} spellcheck={false}
-                onCompositionStart={(e) => { if (currentFill.current?.s === filling.s) composingFill.current = e.currentTarget; }}
+                onCompositionStart={(e) => { if (currentFill.current?.s === filling.s) composingField.current = e.currentTarget; }}
                 onCompositionEnd={(e) => {
-                  if (composingFill.current !== e.currentTarget) return;
-                  composingFill.current = null;
+                  if (composingField.current !== e.currentTarget) return;
+                  composingField.current = null;
                   updateFill(filling.s, n, e.currentTarget.value);
                 }}
                 onInput={(e) => updateFill(filling.s, n, e.currentTarget.value)} /></label>
@@ -110,8 +114,18 @@ export function SnippetPicker(props: {
       ) : adding ? (
         <form class="snipform" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <div class="histn">{adding.id ? "Edit snippet" : "New snippet"}</div>
-          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: (e.target as HTMLInputElement).value })} placeholder="Run the tests" /></label>
-          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: (e.target as HTMLTextAreaElement).value })} placeholder="npm test -- {{pattern}}" /></label>
+          <label class="snipfield"><span>Name</span><input class="inp" autoFocus value={adding.name} onInput={(e) => editAdding({ name: e.currentTarget.value })}
+            onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
+            onCompositionEnd={(e) => {
+              if (composingField.current !== e.currentTarget) return;
+              composingField.current = null; editAdding({ name: e.currentTarget.value });
+            }} placeholder="Run the tests" /></label>
+          <label class="snipfield"><span>Command</span><textarea class="inp" rows={3} spellcheck={false} value={adding.text} onInput={(e) => editAdding({ text: e.currentTarget.value })}
+            onCompositionStart={(e) => { if (draft.current) composingField.current = e.currentTarget; }}
+            onCompositionEnd={(e) => {
+              if (composingField.current !== e.currentTarget) return;
+              composingField.current = null; editAdding({ text: e.currentTarget.value });
+            }} placeholder="npm test -- {{pattern}}" /></label>
           <Checkbox checked={adding.run} onChange={(run) => editAdding({ run })} label="Press Enter after typing it" />
           <div class="histfoot">Use <code>{"{{name}}"}</code> for parts you fill in each time. Don't save passwords here.</div>
           <div class="snipacts"><Button size="sm" onClick={() => setAdding(null)}>Cancel</Button><Button size="sm" kind="primary" type="submit" disabled={!adding.name.trim() || !adding.text.trim()}>Save</Button></div>
