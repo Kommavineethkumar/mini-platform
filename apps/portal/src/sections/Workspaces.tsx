@@ -204,6 +204,7 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   const currentForm = useRef(form);
   const [busy, setBusy] = useState(false);
   const writing = useRef(false);
+  const composingDescription = useRef(false);
   const active = useRef(true);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const update = (change: Partial<typeof form>) => {
@@ -225,7 +226,7 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   };
   const tooLong = form.description.trim().length > TEAM_DESCRIPTION_MAX;
   const save = async () => {
-    if (!active.current || writing.current || currentForm.current.description.trim().length > TEAM_DESCRIPTION_MAX) return;
+    if (!active.current || writing.current || composingDescription.current || currentForm.current.description.trim().length > TEAM_DESCRIPTION_MAX) return;
     const body = bodyOf(currentForm.current);
     if (!Object.keys(body).length) return;
     writing.current = true;
@@ -237,8 +238,14 @@ function TeamDialog({ ws, onClose, onSaved }: { ws: Workspace; onClose: () => vo
   return (
     <Dialog title={`Edit ${ws.name}`} sub="A workspace is a team: everyone in it sees what it does and who leads it." width={500} onClose={cancel}
       footer={<><Button onClick={cancel} disabled={busy}>Cancel</Button><Button kind="primary" disabled={busy || tooLong || !Object.keys(bodyOf(form)).length} onClick={() => void save()}>Save team</Button></>}>
-      <TextArea label="What this team does" rows={4} value={form.description} disabled={busy} onInput={description => update({ description })} placeholder="For example: builds and ships the desktop app"
-        hint={tooLong ? <span role="alert" style={{ color: "var(--danger-ink)" }}>At most {TEAM_DESCRIPTION_MAX} characters.</span> : undefined} />
+      <div onCompositionStart={() => { if (active.current && !writing.current) composingDescription.current = true; }}
+        onCompositionEnd={event => {
+          composingDescription.current = false;
+          if (event.target instanceof HTMLTextAreaElement) update({ description: event.target.value });
+        }}>
+        <TextArea label="What this team does" rows={4} value={form.description} disabled={busy} onInput={description => update({ description })} placeholder="For example: builds and ships the desktop app"
+          hint={tooLong ? <span role="alert" style={{ color: "var(--danger-ink)" }}>At most {TEAM_DESCRIPTION_MAX} characters.</span> : undefined} />
+      </div>
       <Async res={members} rows={1}>
         {(list) => (
           <Select label="Lead" value={form.lead} disabled={busy} onChange={lead => update({ lead })} hint={list.length ? "Only members of the team can lead it." : "Add members first, then pick a lead."}
