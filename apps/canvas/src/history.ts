@@ -293,7 +293,7 @@ export function readTimeline(raw: readonly { id: string; value: unknown; seq?: n
       at = e.value.base;
     }
     if (chain.length > 0) {
-      const next: Doc = new Map(doc);
+      const next = new Map(doc);
       for (let i = chain.length - 1; i >= 0; i--) {
         const d = chain[i]!.value;
         for (const sid of d.del) next.delete(sid);
