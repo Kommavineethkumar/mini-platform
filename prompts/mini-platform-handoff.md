@@ -17278,3 +17278,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block the global Send and affected file's Send while its review note is open for edit. Other files can still send; Save then Send pins the updated wording.
 
 **Verification:** 14037e6f7; both stale sends reproduced, then 47 mock tests and full Agent TypeScript passed against the latest upstream UI. No live Agent or file writes.
+
+## Prompt 2012: Browser History restores focus after cancelling Forget
+
+**Status:** Verified on main (2ad6a19e1). Not deployed.
+
+**Prompt:** When Cancel or Escape closes the kept-text confirmation, restore keyboard focus to that same row’s Forget button only if focus was not deliberately moved elsewhere.
+
+**Verification:** 2ad6a19e1; two expected failures reproduced, then seven focused rendered tests and full Browser TypeScript passed. No native or live History test.
