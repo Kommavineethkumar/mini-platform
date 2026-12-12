@@ -9,7 +9,7 @@
 // their apps, newest first, after the files, and the run stops at the first one that is refused or waits for an OK in
 // Requests. Undo puts them back through each app's own way back, in the reverse order, then writes the files again.
 import { Button, Checkbox } from "@mini/kit";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { RewindToStep } from "../core/replay-to-step";
 import { LEASH_BEFORE } from "../core/replay-leash";
@@ -103,13 +103,20 @@ export function appsUndoneLine(apps: AppUndoRun): string {
 }
 
 export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Conversation; step: WorldStep }) {
-  const [phase, setPhase] = useState<Phase>({ at: "idle" });
+  const [phase, showPhase] = useState<Phase>({ at: "idle" });
+  const current = useRef<Phase>();
+  useLayoutEffect(() => {
+    current.current = phase;
+    return () => { current.current = undefined; };
+  }, []);
+  const setPhase = (next: Phase) => { current.current = next; showPhase(next); };
   const [error, setError] = useState("");
   /** Later steps to take back through their apps: all ticked after the check; untick one to leave it. */
   const [picked, showPicked] = useState<ReadonlySet<string>>(() => new Set());
   const selected = useRef(picked);
   const setPicked = (next: ReadonlySet<string>) => { selected.current = next; showPicked(next); };
   const pick = (id: string, on: boolean) => {
+    if (current.current !== phase || phase.at !== "checked") return;
     const next = new Set(selected.current);
     if (on) next.add(id); else next.delete(id);
     setPicked(next);
@@ -128,55 +135,65 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
   }, [phase.at]);
 
   const close = () => {
+    if (current.current !== phase || phase.at === "doing" || phase.at === "undoing") return;
     setPhase({ at: "idle" });
     setError("");
     const raf = typeof requestAnimationFrame === "function" ? requestAnimationFrame : (f: () => void) => setTimeout(f, 0) as unknown as number;
     raf(() => focusIn(opener.current, "Rewind files to here"));
   };
   const check = async () => {
+    if (current.current !== phase || phase.at !== "idle") return;
     setError("");
-    setPhase({ at: "checking" });
+    const pending = { at: "checking" } as const;
+    setPhase(pending);
     try {
       const r = await c.replayToStepCheck(conv, step.id);
+      if (current.current !== pending) return;
       // Steps go back through their apps only where they can be put back again: with no Undo for them, none is offered.
       const apps = r.ok && c.replayUndoToStepApps ? r.apps : undefined;
       if (r.ok) setPicked(new Set((apps?.ready ?? []).map((a) => a.id)));
       setPhase(r.ok ? { at: "checked", scope: r.scope, plan: r.plan, ...(apps ? { apps } : {}) } : { at: "refused", reason: r.reason });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase({ at: "idle" });
       setError(`Mini could not check this rewind: ${errText(e)}`);
     }
   };
   const chosen = (apps: AppTakeBackCheck | undefined, ids = picked) => (apps?.ready ?? []).filter((a) => ids.has(a.id)).map((a) => a.id);
   const confirm = async () => {
-    if (phase.at !== "checked") return;
+    if (current.current !== phase || phase.at !== "checked") return;
     const back = { ...phase, at: "checked" as const };
     const ids = chosen(phase.apps, selected.current);
     if (!ids.length && !going(phase.plan)) return;
     setError("");
-    setPhase({ ...phase, at: "doing" });
+    const pending = { ...phase, at: "doing" } as const;
+    setPhase(pending);
     try {
       const r = ids.length ? await c.replayToStep(conv, step.id, { apps: ids }) : await c.replayToStep(conv, step.id);
+      if (current.current !== pending) return;
       if (r.ok) setPhase({ at: "done", scope: r.scope, result: r.result, ...(r.apps ? { apps: r.apps } : {}) });
       else { setPhase(back); setError(r.reason); }
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase(back);
       setError(errText(e));
     }
   };
   const undo = async () => {
-    if (phase.at !== "done") return;
+    if (current.current !== phase || phase.at !== "done") return;
     const back = { ...phase, at: "done" as const };
     setError("");
-    setPhase({ ...phase, at: "undoing" });
+    const pending = { ...phase, at: "undoing" } as const;
+    setPhase(pending);
     try {
       // The apps first, last taken back first, then the files: the reverse of the rewind.
       const done = phase.apps?.done ?? [];
       const apps = done.length && c.replayUndoToStepApps ? await c.replayUndoToStepApps(conv, done) : undefined;
       const files = phase.result.changed.length > 0;
       const undoFiles = files ? await c.replayUndoToStep(conv, phase.scope, phase.result.changed) : { changed: [], skipped: [], errors: [] };
-      setPhase({ at: "undone", undo: undoFiles, files, ...(apps ? { apps } : {}) });
+      if (current.current === pending) setPhase({ at: "undone", undo: undoFiles, files, ...(apps ? { apps } : {}) });
     } catch (e) {
+      if (current.current !== pending) return;
       setPhase(back);
       setError(errText(e));
     }
