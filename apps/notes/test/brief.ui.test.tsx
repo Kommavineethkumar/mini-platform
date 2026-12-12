@@ -101,6 +101,24 @@ describe("brief screen", () => {
     expect(orderedSections(b.room())[0]?.heading).toBe("Goal");
   });
 
+  it.each(["Edit Goal", "Delete Goal"])("does not move a shared section from an old row after %s", async action => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    const row = must(a.host.querySelector<HTMLElement>('[data-section][aria-label="Goal"]'));
+    await act(() => {
+      button(a.host, action).click();
+      row.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", altKey: true, bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(portal.log).toHaveLength(before);
+    expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Goal", "Risks"]);
+    await act(() => button(a.host, "Cancel").click());
+    await key(must(a.host.querySelector('[data-section][aria-label="Goal"]')), "ArrowDown", { altKey: true });
+    await vi.waitFor(() => expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks", "Goal"]));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
     const { ada, ben, portal } = await team();
     const onClose = vi.fn();
