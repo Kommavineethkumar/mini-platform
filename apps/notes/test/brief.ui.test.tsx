@@ -209,6 +209,27 @@ describe("brief screen", () => {
     expect(orderedSections(b.room())[0]?.body).toBe("更新した目標");
   });
 
+  it("moves a shared section once while its prior keyboard move is pending", async () => {
+    const { portal, ada, ben } = await team("# Goal\nShip.\n\n# Risks\nNone.\n\n# Decision\nProceed.");
+    const a = await mount(ada), b = await mount(ben);
+    const selected = must(a.host.querySelector<HTMLElement>("[data-section]"));
+    const altDown = () => selected.dispatchEvent(new KeyboardEvent("keydown", { key:"ArrowDown", altKey:true, bubbles:true, cancelable:true }));
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    ada.holdNextSend(held);
+    const before = portal.log.length;
+    try {
+      await act(() => { altDown(); altDown(); });
+      await act(async () => { release(); await held; });
+      await settle();
+      expect(portal.log).toHaveLength(before + 1);
+      expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks", "Goal", "Decision"]);
+      await key(selected, "ArrowDown", { altKey:true });
+      await vi.waitFor(() => expect(orderedSections(b.room()).map(s => s.heading)).toEqual(["Risks", "Decision", "Goal"]));
+      expect(portal.log).toHaveLength(before + 2);
+    } finally { release(); }
+  });
+
   it("does not announce a boundary shortcut as a moved shared section", async () => {
     const { portal, ada, ben } = await team();
     const a = await mount(ada);
