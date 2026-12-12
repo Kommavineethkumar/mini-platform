@@ -231,7 +231,7 @@ export function Main() {
       if (!ready.value || !visible.value) return; // a hidden instance (agent work) never invents tabs
       const s = tabs.value;
       const open = s.tabs.filter((t) => !t.snoozedUntil);
-      if (open.length === 0) { void openTab(homeUrl()); return; }
+      if (open.length === 0) { void openTab(homeUrl()).catch((e: unknown) => quietToast((e as Error).message)); return; }
       if (!s.activeId || !open.some((t) => t.id === s.activeId)) {
         const pick = [...open].sort((a, b) => b.lastActive - a.lastActive)[0];
         if (pick) void dispatch({ type: "activate", id: pick.id, now: Date.now() });
@@ -589,10 +589,10 @@ export function Main() {
   /** `atChange` (Labs, Look again): the address bar's row wore a change count, so open the page at the change. */
   function go(url: string, atChange = false) {
     const t = activeTab.value;
-    if (!t) { void openTab(url); return; }
+    if (!t) { void openTab(url).catch(toastErr); return; }
     setReader(t.id, null);
     if (atChange) { void openAtChange(t.id, url, () => navigate(t.id, url)).catch(toastErr); return; }
-    void navigate(t.id, url);
+    void navigate(t.id, url).catch(toastErr);
   }
   /** "Share page…": hand the page to whichever app the person picks (share.url, CONTRACT § 3.8). */
   async function sharePage() {
@@ -879,7 +879,7 @@ export function Main() {
             </PageNote>
           )}
           {blockedInfo && web && !covered && tab && (
-            <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u)} />
+            <BlockedNote blocked={blockedInfo} agent={!!tab.agent} onOpen={(u) => void navigate(tab.id, u).catch(toastErr)} />
           )}
           {/* This site does not allow embedding (Labs, SET-39): a framed page the site refused, in place of the blank frame. */}
           {mode.value === "iframe" && web && !covered && tab && !blockedInfo && (() => { const url = refusedFor(tab.id, iframeSrc.value[tab.id]); return url ? <FrameRefusedNote url={url} /> : null; })()}
