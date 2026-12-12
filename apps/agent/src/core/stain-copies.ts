@@ -7,7 +7,7 @@
 // run that carries the same address they can ask for the same swap there with their own press (the host asks again there).
 //
 // It only says more. Nothing here washes a value, changes a call or loosens what the host asks; a copy is found by the value's
-// exact text (an address case-blind, an amount by what it says), in the steps the run itself recorded.
+// exact text (an address case-blind, an amount by what it says however it is written), in the steps the run itself recorded.
 //
 // A copy in a note can be swapped too (the design's "one wash cleans every copy"): after the person swapped the address on
 // this send, a note the run wrote it into offers "Swap in the note too", their own press, with Undo for 10 seconds. Here
@@ -24,7 +24,7 @@
 // `files.write.v1` guarded by the revision it read (`expectedRevision`), keeping no checkpoint (`checkpoint: false`).
 import { appLabel, holdsValue, writesIntoMini } from "./stain-carry";
 import { normalizeStain } from "./stain";
-import { stainItems, washKey } from "./stain-wash";
+import { sameMarkedValue, stainItems, washKey } from "./stain-wash";
 import type { Run, Step } from "./types";
 
 /** The most copies a value's row lists; the rest are counted. */
@@ -93,7 +93,7 @@ export function stainCopies(value: string, runs: readonly Pick<Run, "id" | "step
   for (const run of runs) {
     for (const s of run.steps ?? []) {
       if (s.id === here || s.kind !== "tool" || !s.action || s.simulated) continue;
-      if (s.status === "waiting" && s.request && s.stain && stainItems(s.stain).some((i) => washKey(i.value) === key)) {
+      if (s.status === "waiting" && s.request && s.stain && stainItems(s.stain).some((i) => sameMarkedValue(i.value, value))) {
         found.push({ runId: run.id, stepId: s.id, how: "waiting", app: appLabel(s.action), title: titleOf(s), at: s.startedAt });
       } else if (s.status === "ok" && writesIntoMini(s.action, s.input, s.risk, undefined) && inputHolds(s.input, value)) {
         found.push({ runId: run.id, stepId: s.id, how: "written", app: appLabel(s.action), title: titleOf(s), at: s.startedAt });
@@ -349,7 +349,7 @@ export function requestCopies(ask: CopiesAsk, run: Pick<Run, "id" | "steps"> | u
   const none = { copies: [], more: 0 };
   const step = run?.steps?.find((s) => s.request === ask.request && s.status === "waiting" && s.kind === "tool");
   const key = washKey(ask.value);
-  if (!step?.stain || !key || !stainItems(step.stain).some((i) => washKey(i.value) === key)) return none;
+  if (!step?.stain || !key || !stainItems(step.stain).some((i) => sameMarkedValue(i.value, ask.value))) return none;
   return stainCopies(ask.value, tree, step.id);
 }
 
