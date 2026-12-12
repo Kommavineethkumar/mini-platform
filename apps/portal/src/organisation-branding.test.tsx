@@ -4,9 +4,9 @@ import { act } from "preact/test-utils";
 import { expect, it, vi } from "vitest";
 import { Organisation } from "./sections/Organisation";
 
-const fixture = vi.hoisted(() => ({ webhooksInUse: false, patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
+const fixture = vi.hoisted(() => ({ webhooksInUse: false, savedName: "Saved organisation", savedColor: "", patch: vi.fn(), reloadOrg: vi.fn(async () => {}), reloadMe: vi.fn(async () => {}) }));
 vi.mock("./session", () => ({ useSession: () => ({
-  org: { id: "fixture-org", name: "Saved organisation" }, role: "owner",
+  org: { id: "fixture-org", name: fixture.savedName }, orgInfo: { name: fixture.savedName, color: fixture.savedColor }, role: "owner",
   reloadOrg: fixture.reloadOrg, reloadMe: fixture.reloadMe,
 }) }));
 vi.mock("./portal", () => ({ patchOrg: fixture.patch }));
@@ -109,6 +109,37 @@ it("keeps the set-up-once sections under Advanced, opened by itself only when on
     expect(body()?.hidden).toBe(true);
   } finally {
     fixture.webhooksInUse = false;
+    await act(() => render(null, root));
+    root.remove();
+  }
+});
+
+it("preserves an unsaved organisation name when only the saved colour changes", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const paint = () => act(() => render(<Organisation />, root));
+  fixture.patch.mockReset().mockResolvedValue(undefined);
+  try {
+    await paint();
+    const name = root.querySelector<HTMLInputElement>("input:not([aria-label])");
+    const colour = root.querySelector<HTMLInputElement>('[aria-label="Colour as hex"]');
+    if (!name || !colour) throw new Error("Branding form controls missing");
+    await act(() => {
+      name.value = "Unsaved local name";
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    fixture.savedColor = "#2c9f6b";
+    await paint();
+    expect(name.value).toBe("Unsaved local name");
+    expect(colour.value).toBe("#2c9f6b");
+    expect(fixture.patch).not.toHaveBeenCalled();
+    fixture.savedName = "Newly saved elsewhere";
+    await paint();
+    expect(name.value).toBe("Newly saved elsewhere");
+    expect(fixture.patch).not.toHaveBeenCalled();
+  } finally {
+    fixture.savedName = "Saved organisation";
+    fixture.savedColor = "";
+    fixture.patch.mockReset();
     await act(() => render(null, root));
     root.remove();
   }

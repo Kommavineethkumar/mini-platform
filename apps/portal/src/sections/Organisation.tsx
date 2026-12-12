@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Disclosure, Field, KV, Section, TextArea } from "@mini/kit";
 import * as api from "../portal";
 import { Note, Page, run, useBusy, PageHead } from "../kitx";
@@ -33,7 +33,21 @@ export function Organisation() {
   const edit = (next: Partial<typeof draft>) => {
     if (!writing.current) setDraft({ ...currentDraft.current, ...next });
   };
-  useEffect(() => { setDraft({ name: savedName, color: savedColor, logo: savedLogo }); }, [org, savedName, savedColor, savedLogo]);
+  const baseline = useRef({ account: s.account, org, name: savedName, color: savedColor, logo: savedLogo });
+  useLayoutEffect(() => {
+    const previous = baseline.current;
+    const sameOrg = previous.account === s.account && previous.org === org;
+    const local = currentDraft.current;
+    baseline.current = { account: s.account, org, name: savedName, color: savedColor, logo: savedLogo };
+    // A refresh of one branding field must not erase another field's unsaved edit.
+    // If the same field was edited elsewhere, use the latest saved value.
+    setDraft({
+      name: sameOrg && previous.name === savedName ? local.name : savedName,
+      color: sameOrg && previous.color === savedColor ? local.color : savedColor,
+      logo: sameOrg && previous.logo === savedLogo ? local.logo : savedLogo,
+    });
+    if (!sameOrg) composingName.current = false;
+  }, [s.account, org, savedName, savedColor, savedLogo]);
 
   const { name, color, logo } = draft;
   const badColor = (color: string) => color !== "" && !HEX.test(color);
