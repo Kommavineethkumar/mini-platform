@@ -13,7 +13,7 @@ function conversation(id: string, planId: string, title: string): Conversation {
 it("does not carry an unsent Inspector revision between plans or chats", async () => {
   const root = document.createElement("div");
   document.body.append(root);
-  const revisePlan = vi.fn(async () => {});
+  const revisePlan = vi.fn(async () => true);
   const c = { mini: { context: {} }, todoItems: () => [], canPreviewTaskGraphProgress: () => false, revisePlan } as unknown as Controller;
   const draw = (conv: Conversation) => act(() => {
     const s = { inspectorOpen: true, inspectorTab: "plan", conv, session: { running: false }, runs: {} } as UiState;
@@ -43,13 +43,14 @@ it("does not carry an unsent Inspector revision between plans or chats", async (
     await act(() => choose("Revise"));
     expect(feedback()?.value).toBe("");
     await act(() => type("Second unsent feedback"));
-    await draw(conversation("second", "replacement", "Replacement plan"));
+    const replacement = conversation("second", "replacement", "Replacement plan");
+    await draw(replacement);
     expect(feedback()).toBeNull();
     await act(() => choose("Revise"));
     expect(feedback()?.value).toBe("");
     await act(() => type("Review this replacement"));
     await act(() => choose("Send feedback"));
-    expect(revisePlan.mock.calls).toEqual([["Review this replacement"]]);
+    expect(revisePlan.mock.calls).toEqual([["second", replacement.activePlan, "Review this replacement"]]);
   } finally {
     await act(() => render(null, root));
     root.remove();

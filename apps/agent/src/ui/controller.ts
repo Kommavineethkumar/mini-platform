@@ -69,7 +69,8 @@ import { setHintState, toolActions, type HintState, type HintStore, type SkillOf
 import { AgentStore, K, QUEUED_FRESH_MS, convSummary, runSummary, sha256Hex, titleFrom, updateKv } from "../core/store";
 import { editTranscript } from "../core/reviewed-edit";
 import { parseGoalCommand } from "../core/templates";
-import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
+import { stableStringify } from "../core/stall";
+import { INTERACTION_MODES, type ActionInfo, type AgentEvent, type AgentPlatform, type BudgetQuestion, type ChatMark, type ChatSchedule, type ContextAttachment, type Conversation, type ConversationSummary, type InteractionMode, type Mode, type ModelInfo, type ModelMessage, type PermissionRule, type PinnedContextItem, type PlanArtifact, type PromptTemplate, type RewindFilesResult, type RewindPlanStep, type CompleteRequest, type Run, type RunStatus, type RunSummary, type Thinking, type TodoItem, type RunContext, type SkillInfo, type WorktreeInfo } from "../core/types";
 import { SIDE_CONTEXT_MAX, type SideAnswer, askAside, sideTranscript } from "../core/side-chat";
 import { type AsideWall, asideHeldLine, asideWall } from "../core/customs-aside";
 import { asActions, asModels, asProviderGroups, modelKey, parseModelKey, windowFor } from "../platform/common";
@@ -5398,29 +5399,51 @@ export class Controller {
     }
   }
 
-  /** Approve the open chat's plan and start carrying it out (in act mode, and in `modeOverride` when given). */
-  async approvePlan(modeOverride?: Mode): Promise<void> {
-    if (!this.state.conv?.activePlan) throw new Error("There is no plan to approve in this chat.");
-    await this.editConv((c) => {
-      if (!c.activePlan) return false;
-      c.activePlan = { ...c.activePlan, status: "approved", approvedAt: Date.now() };
-    });
-    this.set({ interactionMode: "act", ...(modeOverride ? { mode: modeOverride } : {}) });
-    await this.send("Execute the approved plan step by step.", { literal: true });
+  /** Decide only the draft shown on the review card, even if another pane last saved this chat. */
+  private async decidePlan(chatId: string, reviewed: PlanArtifact, status: "approved" | "revised", message: string, modeOverride?: Mode): Promise<boolean> {
+    const nav = this.navSeq, scope = this.goalWorkspaceScope();
+    const current = () => !this.disposed && this.navSeq === nav && this.state.conv?.id === chatId && this.goalWorkspaceScope() === scope;
+    const changed = "The plan changed. Review the current draft before deciding.";
+    const key = stableStringify(reviewed);
+    if (!current() || reviewed.status !== "draft" || stableStringify(this.state.conv?.activePlan) !== key) {
+      this.note(changed);
+      return false;
+    }
+    let savedDecision = false;
+    await this.editConv(latest => {
+      const draft = latest.activePlan;
+      // The store calls this again with a newer chat if another pane wins the compare-and-swap.
+      savedDecision = current() && !this.state.session.running && !!draft && stableStringify(draft) === key;
+      if (!savedDecision || !draft) return false;
+      latest.activePlan = { ...draft, status, ...(status === "approved" ? { approvedAt: Date.now() } : {}) };
+    }, chatId);
+    if (!current()) {
+      if (!this.disposed) this.note(savedDecision
+        ? "The plan decision was saved in the original chat, but its message was not sent because the chat changed."
+        : "The chat changed. The plan decision was not sent.");
+      return false;
+    }
+    if (!savedDecision) {
+      this.note(changed);
+      return false;
+    }
+    if (this.state.session.running) {
+      this.note("The plan decision was saved, but another turn started before its message could be sent.");
+      return false;
+    }
+    this.set({ interactionMode: status === "approved" ? "act" : "plan", ...(modeOverride ? { mode: modeOverride } : {}) });
+    return await this.send(message, { literal: true }) === true;
   }
 
-  /** Ask for a changed plan: the chat stays in plan mode and the feedback is sent. */
-  async revisePlan(feedback: string): Promise<void> {
+  /** Approve the displayed draft and start carrying it out (in act mode, and in `modeOverride` when given). */
+  approvePlan(chatId: string, plan: PlanArtifact, modeOverride?: Mode): Promise<boolean> {
+    return this.decidePlan(chatId, plan, "approved", "Execute the approved plan step by step.", modeOverride);
+  }
+
+  /** Send feedback on the displayed draft, not on a plan that replaced it. */
+  async revisePlan(chatId: string, plan: PlanArtifact, feedback: string): Promise<boolean> {
     const text = feedback.trim();
-    if (!text) return;
-    if (this.state.conv?.activePlan && this.state.conv.activePlan.status !== "revised" && !this.state.session.running) {
-      await this.editConv((c) => {
-        if (!c.activePlan) return false;
-        c.activePlan = { ...c.activePlan, status: "revised" };
-      }).catch(() => undefined);
-    }
-    this.set({ interactionMode: "plan" });
-    await this.send(text, { literal: true });
+    return !!text && this.decidePlan(chatId, plan, "revised", text);
   }
 
   /** Have the agent fix a review finding: act mode, and the finding's fix prompt as the message. */

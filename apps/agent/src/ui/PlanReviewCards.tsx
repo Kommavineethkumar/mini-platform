@@ -38,9 +38,9 @@ function StepMark({ status }: { status: PlanStep["status"] }) {
 export interface PlanCardProps {
   plan: PlanArtifact;
   /** Approve the draft and run it; `"full"` runs it without asking at each step. */
-  onApprovePlan?: (mode?: Mode) => void;
+  onApprovePlan?: (mode?: Mode) => boolean | Promise<boolean>;
   /** Send the draft back with what to change. */
-  onRevisePlan?: (feedback: string) => void;
+  onRevisePlan?: (feedback: string) => boolean | Promise<boolean>;
   busy?: boolean;
 }
 
@@ -55,6 +55,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   };
   const [feedback, setFeedback] = useState("");
   const [sent, setSent] = useState("");
+  const [checking, setChecking] = useState(false);
   const decided = useRef(false);
   const composingFeedback = useRef(false);
   const steps = plan.steps ?? [];
@@ -63,19 +64,29 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
   const st = PLAN_STATUS[plan.status] ?? PLAN_STATUS.draft;
   const risks = (plan.risks ?? []).filter(Boolean);
   const canAct = plan.status === "draft" && !sent && (!!onApprovePlan || !!onRevisePlan);
+  const decide = async (submit: () => boolean | Promise<boolean>, accepted: () => void) => {
+    decided.current = true;
+    setChecking(true);
+    try {
+      if (await submit() === false) decided.current = false;
+      else accepted();
+    } finally {
+      setChecking(false);
+    }
+  };
   const approve = (mode?: Mode) => {
     if (!canAct || busy || decided.current || !onApprovePlan) return;
-    decided.current = true;
-    setSent(mode === "full" ? "Approved. Running the plan without asking at each step…" : "Approved. Running the plan…");
-    onApprovePlan(mode);
+    void decide(() => onApprovePlan(mode), () => {
+      setSent(mode === "full" ? "Approved. Starting the plan without asking at each step…" : "Approved. Starting the plan…");
+    });
   };
   const revise = (value: string) => {
     const t = value.trim();
     if (!canAct || !revisionOpen.current || !t || busy || decided.current || composingFeedback.current || !onRevisePlan) return;
-    decided.current = true;
-    setSent("Sent back for changes.");
-    setRevising(false);
-    onRevisePlan(t);
+    void decide(() => onRevisePlan(t), () => {
+      setSent("Sent back for changes.");
+      setRevising(false);
+    });
   };
   return (
     <section class="plan-card" aria-label={`Plan: ${plan.title}`} style={card}>
@@ -129,9 +140,9 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
       )}
       {canAct && (
         <div class="plan-acts" style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-15)", alignItems: "center" }}>
-          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy} onClick={() => approve()}>Approve & Execute</Button>}
-          {onApprovePlan && <Button size="sm" disabled={busy} onClick={() => approve("full")}>Approve (Full auto)</Button>}
-          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy} expanded={revising} onClick={() => setRevising(!revisionOpen.current)}>Revise…</Button>}
+          {onApprovePlan && <Button size="sm" kind="primary" icon="play" disabled={busy || checking} onClick={() => approve()}>Approve & Execute</Button>}
+          {onApprovePlan && <Button size="sm" disabled={busy || checking} onClick={() => approve("full")}>Approve (Full auto)</Button>}
+          {onRevisePlan && <Button size="sm" kind="ghost" icon="edit" disabled={busy || checking} expanded={revising} onClick={() => setRevising(!revisionOpen.current)}>Revise…</Button>}
         </div>
       )}
       {canAct && revising && onRevisePlan && (
@@ -139,7 +150,7 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
           e.preventDefault();
           revise(String(new FormData(e.currentTarget).get("feedback") ?? ""));
         }}>
-          <input class="inp" style={{ flex: 1, minWidth: 0 }} name="feedback" aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy}
+          <input class="inp" style={{ flex: 1, minWidth: 0 }} name="feedback" aria-label="What should change in the plan" placeholder="What should change?" value={feedback} maxLength={2000} disabled={busy || checking}
             ref={(el) => { if (el && !el.dataset.focused) { el.dataset.focused = "1"; el.focus(); } }}
             onInput={(e) => setFeedback(e.currentTarget.value)}
             onCompositionStart={() => { composingFeedback.current = true; }}
@@ -152,10 +163,10 @@ export function PlanCard({ plan, onApprovePlan, onRevisePlan, busy }: PlanCardPr
               if (e.key === "Enter" && e.repeat) e.preventDefault();
               if (e.key === "Escape") { e.stopPropagation(); setRevising(false); }
             }} />
-          <Button type="submit" size="sm" kind="primary" disabled={busy || !feedback.trim()}>Send feedback</Button>
+          <Button type="submit" size="sm" kind="primary" disabled={busy || checking || !feedback.trim()}>Send feedback</Button>
         </form>
       )}
-      <div role="status" class={sent ? "muted" : "visually-hidden"} style={sent ? { fontSize: "var(--fs-meta)" } : undefined}>{sent}</div>
+      <div role="status" class={sent || checking ? "muted" : "visually-hidden"} style={sent || checking ? { fontSize: "var(--fs-meta)" } : undefined}>{checking ? "Checking the plan…" : sent}</div>
     </section>
   );
 }
