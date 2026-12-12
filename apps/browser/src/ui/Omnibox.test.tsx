@@ -73,16 +73,16 @@ describe("Omnibox typing", () => {
     const status = () => root.querySelector('[role="status"]')?.textContent;
     expect(status()).toBe("No matching tabs");
 
-    const escape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
+    const pressEscape = (repeat = false) => input().dispatchEvent(new KeyboardEvent("keydown", {
       key: "Escape", bubbles: true, cancelable: true, repeat,
     }));
-    await act(() => { escape(); escape(true); });
+    await act(() => { pressEscape(); pressEscape(true); });
     expect(status()).toBeUndefined();
     expect(document.activeElement).toBe(input());
     expect(input().value).toBe("@tabs missing");
     expect(go).not.toHaveBeenCalled();
 
-    await act(() => { escape(); });
+    await act(() => { pressEscape(); });
     expect(document.activeElement).not.toBe(input());
   });
 

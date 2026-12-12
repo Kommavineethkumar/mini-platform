@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, ListRow, MenuItem, MenuSep } from "@mini/kit";
 import { Popup } from "./common";
-import { identityOf, labelOf, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity } from "../core/identity";
+import { identityOf, labelOf, PERSONAL, pickerChoices, pickerKey, sameIdentity, storeOf, type Identity } from "../core/identity";
 import type { Tab } from "../core/types";
 import type { OpenedBy } from "../core/kinOpened";
 import { mini } from "../mini";
@@ -22,8 +22,7 @@ const ICON: Record<Identity["kind"], string> = { personal: "user", project: "fol
 /** The listbox of profiles for new tabs: arrows, Home/End, Enter or Space, Escape, and 1–9 pick without the mouse. */
 export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) {
   const choices = pickerChoices(profiles.value);
-  const current = Math.max(0, choices.findIndex((c) => sameIdentity(c, newTabIdentity.value)));
-  const [highlighted, setHighlighted] = useState(() => choices[current]!);
+  const [highlighted, setHighlighted] = useState(() => choices.find((c) => sameIdentity(c, newTabIdentity.value)) ?? PERSONAL);
   const index = choices.findIndex((c) => sameIdentity(c, highlighted));
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.focus(); }, []);
@@ -35,8 +34,10 @@ export function ProfilePicker({ onChose }: { onChose: (id: Identity) => void }) 
     e.preventDefault(); e.stopPropagation();
     if ((e.repeat && r.chose !== undefined) || (index < 0 && (e.key === "Enter" || e.key === " "))) return;
     if (e.key === "Escape") return;
-    setHighlighted(choices[r.state.index]!);
-    if (r.chose !== undefined) onChose(choices[r.chose]!);
+    const next = choices[r.state.index];
+    if (!next) return;
+    setHighlighted(next);
+    if (r.chose !== undefined) onChose(next);
   };
   return (
     <div ref={ref} class="id-list" role="listbox" tabIndex={0} aria-label="Profile for new tabs" aria-activedescendant={index < 0 ? undefined : `id-opt-${index}`} onKeyDown={onKey}>
