@@ -147,12 +147,16 @@ export function usePlaces(d: PlacesDeps) {
   const togglePin = async () => {
     const pdf = openPdf();
     if (!pdf) return;
+    const ws = workspaceNow(), { session } = deps.current, generation = session.state.generation;
+    const current = () => workspaceNow() === ws && deps.current.session === session && session.state.generation === generation;
     const was = pinsRef.current.has(pdf.path);
     const spot = was ? null : spotHere(pdf.path);
     try {
       await changePlaces((p) => (was ? withoutPin(p, pdf.path) : withPin(p, pdf, spot)));
-      deps.current.tell(was ? `Unpinned ${pdf.title}` : `Pinned ${pdf.title} to the sidebar`);
-    } catch (e) { deps.current.problem(`Could not ${was ? "unpin" : "pin"} ${pdf.title}: ${explain(e)}`); }
+      if (current()) deps.current.tell(was ? `Unpinned ${pdf.title}` : `Pinned ${pdf.title} to the sidebar`);
+    } catch (e) {
+      if (current()) deps.current.problem(`Could not ${was ? "unpin" : "pin"} ${pdf.title}: ${explain(e)}`);
+    }
   };
 
   /** Keep where the person is in the open pinned PDF `path` (More › Remember this spot, or the row's menu). */

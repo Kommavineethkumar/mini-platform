@@ -196,6 +196,37 @@ it("ignores an old PDF pin control as soon as its workspace changes", async () =
   expect(kept()?.pins).toMatchObject([{ path:"papers/paper.pdf" }]);
 });
 
+it.each(["saved after a workspace switch", "failed after opening a different PDF"])("does not show an old pin notice when the save %s", async (outcome) => {
+  await open("papers/paper.pdf");
+  const save = must(kvHost.set.getMockImplementation());
+  const calls = kvHost.set.mock.calls.length;
+  let finish!: () => void;
+  const wait = new Promise<void>((resolve) => { finish = resolve; });
+  const success = outcome.startsWith("saved");
+  kvHost.set.mockImplementationOnce(async (...args) => {
+    await wait;
+    if (!success) throw new Error("Fixture pin write failed");
+    await save(...args);
+  });
+  try {
+    await press("Pin to the sidebar");
+    await vi.waitFor(() => expect(kvHost.set.mock.calls.length).toBe(calls + 1));
+    if (success) {
+      fx.workspace = "ws-b";
+      await act(() => { fx.listeners.get("context")?.({} as never); });
+    } else {
+      await open("other.pdf");
+      await vi.waitFor(() => expect(stub.props?.doc?.numPages).toBe(2));
+    }
+  } finally {
+    finish();
+    await flush();
+  }
+  expect(kept()?.pins.map((p) => p.path)).toEqual(success ? ["papers/paper.pdf"] : undefined);
+  expect(fx.toasts).toEqual([]);
+  expect(host.textContent).not.toContain("Fixture pin write failed");
+});
+
 it("does not replace a different PDF pin saved by another Reader pane", async () => {
   await open("papers/paper.pdf");
   const key = placesKey("ws-a");
