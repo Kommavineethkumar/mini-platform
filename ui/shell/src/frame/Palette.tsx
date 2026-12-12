@@ -79,11 +79,11 @@ import { codePoint, symbolWords } from "./palette/symbols";
 import { caretSpot, deliverText, snippetSaid, symbolSaid, type CaretSpot, type Said } from "./palette/insert";
 import { SnippetFill } from "./palette/SnippetFill";
 import { buildSystemItems, buildTilingItems, formatRelativeTime, type SystemCommandId } from "./palette/system";
-import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems } from "./recallCommands";
+import { RECALL_CLUE, RECALL_PREFIX, isRecallRow, isRecallThingRow, recallClueItems, recallHereCommand, recallPaletteItems, recallRowForget, recallThingItems, recallThingRowNotIt } from "./recallCommands";
 import { intentTilePaletteItems } from "./intentTileCommands";
 import { RecallClue, RecallNarrowHint } from "./RecallClue";
 import { RecallForgotLine, RecallRowForgetButton, alreadyGoneLine, forgetFromPalette, isRecallForgetKey, undoPaletteForget, type PaletteForgot } from "./recallPaletteForget";
-import { RecallNotItButton, RecallNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, resetRecallNotIt } from "./recallPaletteNotIt";
+import { RecallNotItButton, RecallNotItOffer, RecallThingNotItButton, RecallThingNotItOffer, isRecallNotItKey, notItFromPalette, recallHiddenHere, recallRowNotIt, recallThingsHiddenHere, resetRecallNotIt, thingNotItFromPalette } from "./recallPaletteNotIt";
 import { refreshRecallForFloating } from "../state/layoutRecallStore";
 import {
   clearClipboardHistory, clipboardHeld, clipboardKeep, closeFloatingPalette, dispatchPalettePayload, shownClipboard,
@@ -725,7 +725,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     }
     // "Layouts I had" (labs.recall): recorded layouts this query finds; none with the lab off or nothing typed.
     // The floating palette lists them too; picking one restores it in the main window (a `command` dispatch).
-    if (scope === "all" && !locked) extra.push(...recallThingItems(query), ...recallPaletteItems(query, undefined, { hidden: recallHiddenHere.value.sigs }), ...recallClueItems(query));
+    if (scope === "all" && !locked) extra.push(...recallThingItems(query, undefined, { hidden: recallThingsHiddenHere.value.keys }), ...recallPaletteItems(query, undefined, { hidden: recallHiddenHere.value.sigs }), ...recallClueItems(query));
     // Intent tiling (labs.intenttile): "Arrange for …" when the words read as an arrangement; none with the lab off.
     if (scope === "all" && !locked && !standalone) extra.push(...intentTilePaletteItems(query));
     if (scope === "all" || scope === "snippets") {
@@ -1371,11 +1371,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     input.current?.focus();
   };
   // Half-remembered: Not it on a typed "Layouts I had" row (the detail's Not it, or Delete at the end of the field): hidden
-  // for this search and ranked lower next time (frame/recallPaletteNotIt.tsx). Nothing is restored or opened.
+  // for this search and ranked lower next time (frame/recallPaletteNotIt.tsx). On a typed "Things I had" row: hidden for
+  // this search only. Nothing is restored or opened.
   const notItRecallRow = (it: PaletteItem) => {
     const t = recallRowNotIt(it);
-    if (!t) return;
-    const text = notItFromPalette(t, q);
+    const thing = t ? null : recallThingRowNotIt(it);
+    const text = t ? notItFromPalette(t, q) : thing ? thingNotItFromPalette(thing, q) : null;
+    if (!text) return;
     setRecallRev((n) => n + 1);
     setRecallLine({ text });
     setSaid(text);
@@ -1426,7 +1428,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     // Half-remembered (labs.recall): Shift+Delete on a "Layouts I had" or "Things I had" row forgets it on this device.
     if (cur && isRecallForgetKey(e) && recallRowForget(cur)) { e.preventDefault(); e.stopPropagation(); forgetRecallRow(cur); return; }
     // Delete at the end of the field (where it would edit nothing) on a "Layouts I had" row says Not it.
-    if (cur && isRecallNotItKey(e, field) && recallRowNotIt(cur)) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
+    if (cur && isRecallNotItKey(e, field) && (recallRowNotIt(cur) || recallThingRowNotIt(cur))) { e.preventDefault(); e.stopPropagation(); notItRecallRow(cur); return; }
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(flat.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
@@ -1680,6 +1682,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
       )}
       {isRecallRow(cur) && <RecallNarrowHint onNarrow={() => setClue(true)} thing={isRecallThingRow(cur)} />}
       {(() => { const t = recallRowNotIt(cur); return t ? <RecallNotItButton target={t} onNotIt={() => notItRecallRow(cur)} /> : null; })()}
+      {(() => { const t = recallThingRowNotIt(cur); return t ? <RecallThingNotItButton target={t} onNotIt={() => notItRecallRow(cur)} /> : null; })()}
       {(() => { const t = recallRowForget(cur); return t ? <RecallRowForgetButton target={t} onForget={() => forgetRecallRow(cur)} /> : null; })()}
       {preview && <div class="pal-preview-note muted" style={{ fontSize: textPx(12.5) }}>Preview: {preview.label}. Nothing changes until you press Return.</div>}
       {appPreview && (
@@ -1779,11 +1782,13 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         </form>}
         {recallLine && !clue && <RecallForgotLine text={recallLine.text} forgot={recallLine.forgot ?? null} onUndo={undoRecallForget} />}
         {!clue && recallOn && <RecallNotItOffer query={q} onOpen={() => setClue(true)} />}
+        {!clue && recallOn && <RecallThingNotItOffer query={q} onOpen={() => setClue(true)} />}
         <div class="pal-body">
           {filling ? <SnippetFill key={filling.snippet.id} snippet={filling.snippet} fields={filling.fields} clipboard={latestClipboard(clipEntries) ?? ""}
             target={whereTextGoes() ? "insert" : "copy"} onBack={() => { setFilling(null); input.current?.focus(); }}
             onDone={(values) => finishSnippet(filling.snippet, values)} />
-          : clue ? <RecallClue seed={q} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
+          : clue ? <RecallClue seed={q} hidden={recallHiddenHere.value.sigs} notItSaid={recallHiddenHere.value.query === q}
+            hiddenThings={recallThingsHiddenHere.value.keys} thingNotItSaid={recallThingsHiddenHere.value.query === q} onBack={() => { setClue(false); input.current?.focus(); }} onPick={(id) => {
             close();
             // From the floating palette the main window restores it (its own undoable path and toast).
             if (standalone) dispatchPalettePayload({ kind: "command", command: `${RECALL_PREFIX}${id}` });

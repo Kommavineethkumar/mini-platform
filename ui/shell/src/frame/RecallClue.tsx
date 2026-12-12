@@ -139,9 +139,10 @@ export function ChipGroup({ label, chips, picked, onPick, id, onLevel, levelOf }
 /**
  * `hidden`: layouts said Not it on the palette's typed rows in this search (frame/recallPaletteNotIt.tsx); they stay hidden
  * here. `notItSaid`: that Not it was said under these very words, so the form opens with its offer to loosen, as if Not
- * it had been said here.
+ * it had been said here. `hiddenThings` and `thingNotItSaid`: the same for things said Not it on the palette's typed
+ * "Open again" rows, handed to the sketch.
  */
-export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSaid = false }: { seed: string; onBack: () => void; onPick: (id: string) => void; hidden?: ReadonlySet<string>; notItSaid?: boolean }) {
+export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSaid = false, hiddenThings, thingNotItSaid = false }: { seed: string; onBack: () => void; onPick: (id: string) => void; hidden?: ReadonlySet<string>; notItSaid?: boolean; hiddenThings?: ReadonlySet<string>; thingNotItSaid?: boolean }) {
   const now = useMemo(() => Date.now(), []);
   // Read again after a Forget or its Undo; the chips stay as they opened, so a picked clue keeps its name.
   const [record, setRecord] = useState(() => recallRecord(now));
@@ -306,7 +307,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
     return (
       <section class="rcl rsk" ref={root} aria-label="Things I had: sketch where it was">
         {head}
-        <RecallSketch seed={seed} onOpen={(ref) => onPick(`thing:${ref}`)} onForget={() => setRecord(recallRecord(now))} />
+        <RecallSketch seed={seed} hidden={hiddenThings} notItSaid={thingNotItSaid} onOpen={(ref) => onPick(`thing:${ref}`)} onForget={() => setRecord(recallRecord(now))} />
       </section>
     );
   }

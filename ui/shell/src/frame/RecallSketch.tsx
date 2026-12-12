@@ -61,7 +61,12 @@ function ResultMap({ entry, index }: { entry: RecallEntry; index: number }) {
   );
 }
 
-export function RecallSketch({ seed, onOpen, onForget }: { seed: string; onOpen: (ref: string) => void; /** The record changed (a Forget or its Undo). */ onForget?: () => void }) {
+/**
+ * `hidden`: things said Not it on the palette's typed "Open again" rows in this search (by `SketchHit.key`); they stay
+ * hidden here. `notItSaid`: that Not it was said under these very words, so the sketch opens with its offer to loosen, as
+ * if Not it had been said here.
+ */
+export function RecallSketch({ seed, onOpen, onForget, hidden: hiddenBefore, notItSaid = false }: { seed: string; onOpen: (ref: string) => void; /** The record changed (a Forget or its Undo). */ onForget?: () => void; hidden?: ReadonlySet<string>; notItSaid?: boolean }) {
   const now = useMemo(() => Date.now(), []);
   // Read again after a Forget or its Undo.
   const [record, setRecord] = useState(() => recallRecord(now));
@@ -96,12 +101,12 @@ export function RecallSketch({ seed, onOpen, onForget }: { seed: string; onOpen:
   // What a press on the screen puts there: the thing, or an app (the first one seen, once the thing is placed).
   const [brush, setBrush] = useState<string>(THING);
   const [at, setAt] = useState<SketchCell>(0);
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(() => new Set(hiddenBefore ?? []));
   const [active, setActive] = useState(0);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(() => (hidden.size ? "Things you said Not it to in the search stay hidden here." : ""));
   const [loosened, setLoosened] = useState<{ before: Sketch; after: Sketch; name: string } | null>(null);
   // The sketch a "Not it" was said on: its offer to loosen a sure clue stands while the sketch is the same.
-  const [notItOn, setNotItOn] = useState<Sketch | null>(null);
+  const [notItOn, setNotItOn] = useState<Sketch | null>(() => (notItSaid && hidden.size ? sketch : null));
   const screen = useRef<HTMLFieldSetElement>(null);
   const list = useRef<HTMLDivElement>(null);
 
