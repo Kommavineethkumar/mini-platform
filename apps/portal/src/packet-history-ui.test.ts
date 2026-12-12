@@ -149,6 +149,36 @@ it("does not record an access removal after canceling the member decision", asyn
     { decision: "remove", note: "Fixture moved to another team" }]]);
 });
 
+it("does not finalize an access review when its sheet is dismissed before confirmation", async () => {
+  const review = { id: "review-a", title: "Fixture access review", status: "open", scopeKind: "org", createdAt: 1, items: [
+    { userId: "member-a", name: "Fixture member", decision: "remove", note: "Fixture moved to another team" },
+  ] };
+  fx.request.mockImplementation(async (_account, method, path) => {
+    if (method === "POST") return { ...review, status: "closed" };
+    return path === "/access-reviews/review-a" ? review : { reviews: [review] };
+  });
+  await act(async () => render(h("div", null, h(ConfirmHost, null), h(AccessReviews, { org: "org" })), root));
+  const row = () => [...root.querySelectorAll("button")].find(b => b.textContent?.includes(review.title));
+  await vi.waitFor(() => expect(row()).toBeDefined());
+  const open = async () => {
+    await act(async () => { row()?.click(); });
+    await vi.waitFor(() => expect(button("Close review")?.disabled).toBe(false));
+    await click("Close review");
+  };
+  const action = () => [...(root.querySelector('[role="dialog"][aria-label="Close this review?"]')
+    ?.querySelectorAll("button") ?? [])].find(el => el.textContent?.trim() === "Close review");
+  const posts = () => fx.request.mock.calls.filter(c => c[1] === "POST");
+  await open();
+  const dismiss = need(root.querySelector<HTMLButtonElement>('.mini-sheet button[aria-label="Close"]'), "dismiss sheet");
+  const old = need(action(), "close confirmation");
+  await act(async () => { dismiss.click(); old.click(); });
+  expect(posts()).toEqual([]);
+  await open();
+  await act(async () => { need(action(), "fresh close confirmation").click(); });
+  expect(posts()).toHaveLength(1);
+  expect(posts()[0]?.[2]).toBe("/access-reviews/review-a/close");
+});
+
 function fixtureRequest() {
   const request = fx.request.getMockImplementation();
   if (!request) throw new Error("The packet request fixture is missing.");

@@ -184,13 +184,15 @@ describe("a personal board's queue", () => {
     expect(kv.data.get(personalHeldKey(ctx.workspace, t.id))).toMatchObject({ text: "Your notes say the launch moves.", botTitle: "Scout" });
     // the board after a restart: still there
     const again = personalBoard(kv, ctx);
-    expect((await again.work.held(t.id))?.text).toBe("Your notes say the launch moves.");
-    expect(await postPersonalHeld(again, t.id, "The launch moves.")).toBe(true);
+    const reviewed = await again.work.held(t.id);
+    if (!reviewed) throw new Error("Missing held report after restart");
+    expect(reviewed.text).toBe("Your notes say the launch moves.");
+    expect(await postPersonalHeld(again, t.id, "The launch moves.", reviewed)).toBe(true);
     const done = await again.api.task(t.id);
     expect(done.task.work).toEqual({ state: "done" });
     expect(done.comments).toEqual([expect.objectContaining({ body: "The launch moves.", from: "bot:me/b1", fromName: "Scout" })]);
     expect(await again.work.held(t.id)).toBeUndefined();
-    expect(await postPersonalHeld(again, t.id, "Again.")).toBe(false);
+    expect(await postPersonalHeld(again, t.id, "Again.", reviewed)).toBe(false);
     // turned down instead: the report goes, the work fails
     const u = await board.api.createTask({ title: "Another", assignee: "bot:me/b1" });
     await drivePersonalWork(board, run);
@@ -230,10 +232,52 @@ describe("a personal board's queue", () => {
     expect(await board.work.hold(t.id, { text: "Stale, from A.", botTitle: "Scout", at: now, host: "A" })).toBe(false);
     expect(await board.work.move(t.id, "running", "waiting_owner", { host: "A", wait: "result" })).toBe(false);
     await board.work.dropHeld(t.id, "A");
-    expect((await board.work.held(t.id))?.text).toBe("From B.");
+    const reviewed = await board.work.held(t.id);
+    if (!reviewed) throw new Error("Missing winning report");
+    expect(reviewed.text).toBe("From B.");
     // the owner posts what waits: B's
-    expect(await postPersonalHeld(board, t.id, "From B.")).toBe(true);
+    expect(await postPersonalHeld(board, t.id, "From B.", reviewed)).toBe(true);
     expect((await board.api.task(t.id)).comments).toEqual([expect.objectContaining({ body: "From B." })]);
+  });
+
+  it("does not post an edited report against a replacement run with identical original text", async () => {
+    const kv = casStore();
+    const board = personalBoard(kv, ctx);
+    const other = personalBoard(kv, ctx);
+    const task = await board.api.createTask({ title: "Summarise my notes", assignee: "bot:me/b1" });
+    const run = async (): Promise<PersonalRun> => ({ state: "done", text: "Same words.", botTitle: "Scout", results: "ask" });
+    await drivePersonalWork(board, run, { host: "first" });
+    const original = await board.work.held(task.id);
+    if (!original) throw new Error("Missing original report");
+    await other.api.updateTask(task.id, { assignee: "user:me" });
+    await other.api.updateTask(task.id, { assignee: "bot:me/b1" });
+    await drivePersonalWork(other, run, { host: "second" });
+    const current = await other.work.held(task.id);
+    if (!current) throw new Error("Missing replacement report");
+    expect(current).toMatchObject({ host: "second", text: original.text });
+    expect(await postPersonalHeld(board, task.id, "Private first edit.", original)).toBe(false);
+    expect((await other.api.task(task.id)).task.work).toMatchObject({ state: "waiting_owner", wait: "result", host: "second" });
+    expect((await other.api.task(task.id)).comments).toEqual([]);
+    expect(await other.work.held(task.id)).toEqual(current);
+    // Replace the second report immediately before the first board swap, not before its read.
+    const swap = kv.compareExchange;
+    if (!swap) throw new Error("Missing atomic swap");
+    kv.compareExchange = async (key, expected, next) => {
+      kv.compareExchange = swap;
+      expect(key).toBe(personalKey(ctx.workspace));
+      await other.api.updateTask(task.id, { assignee: "user:me" });
+      await other.api.updateTask(task.id, { assignee: "bot:me/b1" });
+      await drivePersonalWork(other, run, { host: "third" });
+      return swap(key, expected, next);
+    };
+    expect(await postPersonalHeld(board, task.id, "Private second edit.", current)).toBe(false);
+    expect((await other.api.task(task.id)).comments).toEqual([]);
+    const fresh = await other.work.held(task.id);
+    if (!fresh) throw new Error("Missing third report");
+    expect(fresh.host).toBe("third");
+    expect(await postPersonalHeld(board, task.id, "Fresh third edit.", fresh)).toBe(true);
+    expect(await postPersonalHeld(other, task.id, "Again.", fresh)).toBe(false);
+    expect((await other.api.task(task.id)).comments).toEqual([expect.objectContaining({ body: "Fresh third edit." })]);
   });
 
   it("is claimed by compare-and-set: two drivers over one store (the view, the worker) never run a task twice", async () => {
