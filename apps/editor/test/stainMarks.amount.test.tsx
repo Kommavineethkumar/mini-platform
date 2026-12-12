@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { render } from "preact";
 import { renderMarkdown } from "../src/markdown";
-import { amountOf, amountSpans, canonNumber, sameAmount } from "../src/stainAmount";
+import { amountOf, amountSpans, amountsIn, canonNumber, sameAmount } from "../src/stainAmount";
 import { stainParts, stainsIn, type StainMark } from "../src/stainMarks";
 
 const AMOUNT: StainMark = { value: "€22", origin: "fares.example" };
@@ -46,6 +46,27 @@ describe("an amount written another way in a file", () => {
     expect(amountSpans("Pay CA$5 or $5 or 5 USD or €5", "$5")).toEqual([[4, 8], [12, 14], [18, 23]]);
     expect(amountSpans("pay@harbourferries.example", ADDR.value)).toEqual([]);
     expect(marked(stainParts("Mail PAY@harbourferries.example", [ADDR]))).toEqual([{ text: "PAY@harbourferries.example", value: ADDR.value, origin: ADDR.origin }]);
+  });
+
+  it("reads a lower-case code or a currency word right after a number (round eighty-nine)", () => {
+    for (const v of ["22 eur", "22eur", "22.00 eur", "22 euros", "22 euro", "22 Euros"]) expect(amountOf(v), v).toMatchObject({ num: "22", cur: "EUR" });
+    expect(amountOf("1200 usd")).toMatchObject({ num: "1200", cur: "USD" });
+    expect(amountOf("10 dollars")).toMatchObject({ num: "10", cur: "$" });
+    expect(amountOf("5 pounds")).toMatchObject({ num: "5", cur: "GBP" });
+    // Not a date, a version, a time or a phone number; not a word with no number beside it; not a lower-case code before one.
+    for (const t of ["on 2026-12-09 eur", "v1.2.3 usd", "1.2.3 usd", "at 10:30 euros", "call 555 123 4567 dollars", "call 555-1234 dollars", "+44 20 7946 0958 pounds", "euros and 22 people", "eur 22", "22 try", "abc22eur", "22EURO"]) {
+      expect(amountsIn(t), t).toEqual([]);
+    }
+    const text = "Refund 22 euros or 22 eur; not 22 gbp, 23 euros or 22 people.";
+    const parts = stainParts(text, [AMOUNT]);
+    expect(join(parts)).toBe(text);
+    expect(marked(parts)).toEqual([
+      { text: "22 euros", value: "€22", origin: "fares.example" },
+      { text: "22 eur", value: "€22", origin: "fares.example" },
+    ]);
+    // A dollar word is any dollar, as a bare "$" is; the mark's own value may be written in words too.
+    expect(amountSpans("Pay 1,200 dollars or 1200 cad", GROUP.value)).toEqual([[4, 17]]);
+    expect(amountSpans("Pay US$5 or €5", "5 dollars")).toEqual([[4, 8]]);
   });
 });
 

@@ -5,7 +5,7 @@
 // (a close, another split, an open that replaces the pane) forgets it. Nothing here closes a view: views that leave the
 // screen stay open as hidden columns, and every change goes through `replaceLayout`, so Undo layout change steps back.
 import { effect, signal } from "@preact/signals";
-import { columnSlots, findItem, type ShellLayout, type ViewItem } from "./layout";
+import { columnSlots, findItem, type Mode, type ShellLayout, type ViewItem } from "./layout";
 import { appById, deliverParams, focused, focusView, layout, newItemId, replaceLayout, withPane } from "./store";
 import { announce } from "./announce";
 
@@ -22,9 +22,15 @@ const strip = (i: ViewItem, size = true): ViewItem => {
 
 /** `l` as the pair's split: `left` and `right` as the two columns, every other column kept open as a hidden one. */
 export function pairLayout(l: ShellLayout, left: ViewItem, right: ViewItem): ShellLayout {
-  const others = l.items.filter((i) => i.id !== left.id && i.id !== right.id);
+  return besideLayout(l, [left, right]);
+}
+
+/** `l` with `cols` (two or three) as the columns, left first, every other column kept open as a hidden one. */
+export function besideLayout(l: ShellLayout, cols: readonly ViewItem[]): ShellLayout {
+  const ids = new Set(cols.map((c) => c.id));
+  const others = l.items.filter((i) => !ids.has(i.id));
   // A view that comes from the dock or the sidebar panel drops its height; panes keep their width weights.
-  return { ...l, mode: 2, items: [strip(left), strip(right), ...others.filter((i) => i.slot === "pane").map((i) => strip(i)), ...others.filter((i) => i.slot !== "pane")] };
+  return { ...l, mode: cols.length as Mode, items: [...cols.map((c) => strip(c)), ...others.filter((i) => i.slot === "pane").map((i) => strip(i)), ...others.filter((i) => i.slot !== "pane")] };
 }
 
 /** `l` with `front` as the one visible pane and `other` right behind it (a hidden column, still running). */

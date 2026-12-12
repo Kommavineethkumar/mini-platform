@@ -1,14 +1,16 @@
 // Stain in Notes, amounts written another way (Labs, off by default; round eighty-five). A copy of the reading in the
 // Agent's apps/agent/src/core/stain-amount.ts, kept small: Notes shares no package with the Agent, and a note's mark must
 // find an amount the way the Agent's `holdsValue` does, so "22 €", "EUR 22.00" and "22,00 €" in a note are the Agent's
-// "€22". A change to one belongs in the other (and in apps/editor/src/stainAmount.ts).
+// "€22". A change to one belongs in the other (and in apps/editor/src/stainAmount.ts and ui/shell/src/state/stainAmount.ts).
 //
 // The canonical form is a number and a currency. The number: grouping by comma, dot, apostrophe or a space (a no-break or
 // thin space too, as French text writes "1 250,00 €"), and a last `.` or `,` with one or two digits after it is the decimal
 // point; so "1.200" and "1,200" are both 1200 (a third decimal digit is not read as cents), and "1,20" is 1.2. Leading
 // zeros and trailing decimal zeros go ("22.00" is 22). The currency: an ISO code, a symbol's code ("€" is EUR), or "$" and
 // "¥" alone where the symbol can be several; "US$" is USD. A bare "$" matches any dollar and "¥" yen or yuan, as the Agent
-// matches them (it only marks more). Pure, no I/O; the text is never changed, only read.
+// matches them (it only marks more). Round eighty-nine: a lower-case code or a currency word right after a number reads too
+// ("22 eur", "1200 usd", "22 euros", "10 dollars", "5 pounds"), never after a number that is part of a date, a version, a
+// time or a phone number. Pure, no I/O; the text is never changed, only read.
 
 /** One amount as written: its number in a fixed form ("1250.5"), its currency ("EUR", "$"), and where it sits in the text. */
 export interface Amount {
@@ -33,9 +35,24 @@ const AMOUNT = new RegExp(
   String.raw`(?<![\p{L}\p{N}])(?:(?<pre>${SYM}|(?:${CODES})(?![\p{L}]))\s?(?<n1>${NUM})(?![\p{N}]|[.,]\p{N})|(?<n2>${NUM})\s?(?<post>${SYM}|(?:${CODES})(?![\p{L}\p{N}])))`,
   "gu",
 );
+// Round eighty-nine. Currency words, and lower-case codes, read only right after a number ("22 euros", "1200 usd"). A code
+// that is also a word ("try", "pen", "cop", "rub", "ron", "php") is left out lower-case. A "dollar" is any dollar, as "$".
+const WORDS: Record<string, string> = { euro: "EUR", euros: "EUR", dollar: "$", dollars: "$", pound: "GBP", pounds: "GBP", yen: "¥", rupee: "INR", rupees: "INR" };
+const LOWER_CODES = CODES.toLowerCase()
+  .split("|")
+  .filter((c) => !["try", "pen", "cop", "rub", "ron", "php"].includes(c))
+  .join("|");
+// The number may not follow a letter, a digit, `.` `,` `:` `/` `-` `+` `#`, or a digit and one separator: so a date
+// ("2026-12-09 eur"), a version ("1.2.3 usd"), a time ("10:30 euros") or a phone number ("555 123 4567 dollars") is no amount.
+const WORDED = new RegExp(
+  String.raw`(?<![\p{L}\p{N}.,:/+#-]|\p{N}[\s.,:/-])(?<n>${NUM})\s?(?<w>${LOWER_CODES}|[Ee]uros?|[Dd]ollars?|[Pp]ounds?|[Yy]en|[Rr]upees?)(?![\p{L}\p{N}])`,
+  "gu",
+);
 
 function currencyOf(mark: string): string {
   const m = mark.trim();
+  const word = WORDS[m.toLowerCase()];
+  if (word) return word;
   if (m.endsWith("$") && m.length > 1) return DOLLAR_PREFIX[m.slice(0, -1)] ?? "$";
   const code = SYMBOL[m] ?? m.toUpperCase();
   return code === "RMB" ? "CNY" : code;
@@ -67,25 +84,34 @@ export function amountsIn(text: string): Amount[] {
   const out: Amount[] = [];
   const t = String(text ?? "");
   if (!/\d/.test(t)) return out;
-  for (const m of t.matchAll(AMOUNT)) {
-    const g = m.groups ?? {};
-    const rawNum = g.n1 ?? g.n2 ?? "";
-    const cur = currencyOf(g.pre ?? g.post ?? "");
+  const read = (rawNum: string, mark: string, at: number, len: number) => {
+    const cur = currencyOf(mark);
     const num = canonNumber(rawNum);
-    if (!num || !cur) continue;
-    const at = m.index ?? 0;
-    out.push({ num, cur, at, len: m[0].length });
+    if (!num || !cur) return;
+    out.push({ num, cur, at, len });
     if (/\s/.test(rawNum)) {
       const parts = rawNum.split(/\s/);
       for (let i = 1; i < parts.length; i++) {
         for (const piece of [parts.slice(i).join(" "), parts.slice(0, i).join(" ")]) {
           const n = canonNumber(piece);
-          if (n && n !== num) out.push({ num: n, cur, at, len: m[0].length });
+          if (n && n !== num) out.push({ num: n, cur, at, len });
         }
       }
     }
+  };
+  for (const m of t.matchAll(AMOUNT)) {
+    const g = m.groups ?? {};
+    read(g.n1 ?? g.n2 ?? "", g.pre ?? g.post ?? "", m.index ?? 0, m[0].length);
+    if (out.length >= 4_000) return out;
+  }
+  // Round eighty-nine: a word or a lower-case code after a number, as the Agent's `amountsIn` reads a page.
+  const before = out.length;
+  for (const m of t.matchAll(WORDED)) {
+    read(m.groups?.n ?? "", m.groups?.w ?? "", m.index ?? 0, m[0].length);
     if (out.length >= 4_000) break;
   }
+  // In order of where each sits (a stable sort, so the readings above keep their order among themselves).
+  if (out.length > before) out.sort((a, b) => a.at - b.at);
   return out;
 }
 

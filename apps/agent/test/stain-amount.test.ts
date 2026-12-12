@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { StainTable, recordHistory, stainFlag } from "../src/core/stain";
 import { amountFields, amountOf, amountsIn, canonNumber, sameAmount, sameCurrency } from "../src/core/stain-amount";
-import { pickMatches, viewStain, vouchPicked, washKey, washValue, washableBy } from "../src/core/stain-wash";
+import { pickMatches, sameMarkedValue, viewStain, vouchPicked, washKey, washValue, washableBy } from "../src/core/stain-wash";
 import type { ActionInfo, ModelMessage } from "../src/core/types";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
 
@@ -150,6 +150,32 @@ describe("amounts as stained values (Labs: Stain)", () => {
     t.record("shop.example", { price: "€7" });
     expect(t.find({ body: "send 7 EUR" })[0]).toMatchObject({ origin: "shop.example", value: "7 EUR" });
     expect(t.sourceOf("7 EUR", "shop.example")?.text).toBe("€7");
+  });
+
+  it("reads a lower-case code or a currency word right after a number (round eighty-nine)", () => {
+    const got = amountsIn("22 eur, 1200 usd, 22 euros, 22 Euro, 10 dollars, 5 pounds, 300 yen").map((a) => `${a.num} ${a.cur}`);
+    expect(got).toEqual(["22 EUR", "1200 USD", "22 EUR", "22 EUR", "10 $", "5 GBP", "300 ¥"]);
+    expect(amountOf("22.00 euros")).toMatchObject({ num: "22", cur: "EUR" });
+    expect(amountOf("1,200 dollars")).toMatchObject({ num: "1200", cur: "$" });
+    // Not a date, a version, a time or a phone number; not a word with no number beside it; not a lower-case code before one,
+    // nor one that is also a common word.
+    for (const t of ["on 2026-12-09 eur", "v1.2.3 usd", "1.2.3 usd", "at 10:30 euros", "call 555 123 4567 dollars", "call 555-1234 dollars", "+44 20 7946 0958 pounds", "euros and 22 people", "eur 22", "22 try", "php 7", "7 php", "abc22eur", "22EURO"]) {
+      expect(amountsIn(t), t).toEqual([]);
+    }
+    // In order of where each sits, the readings as before kept.
+    expect(amountsIn("Fee 5 euros, then €22 and 7 GBP").map((a) => `${a.num} ${a.cur}`)).toEqual(["5 EUR", "22 EUR", "7 GBP"]);
+    // A page's "22 euros" marks a call's "€22", and a page's "€22" a call's "22 eur"; another currency stays unmarked.
+    const t = new StainTable();
+    t.record("fares.example", { text: "Day return 22 euros, group fee 1,200 dollars." });
+    expect(t.find({ body: "Please refund €22." })[0]).toMatchObject({ origin: "fares.example", value: "€22" });
+    expect(t.find({ body: "Please pay US$1,200." })[0]).toMatchObject({ origin: "fares.example" });
+    expect(t.find({ body: "Please refund £22." })).toEqual([]);
+    expect(table().find({ body: "Please refund 22 eur for the day return." })[0]).toMatchObject({ origin: "harbourferries.example", value: "22 eur" });
+    expect(sameMarkedValue("22 euros", "€22")).toBe(true);
+    expect(sameMarkedValue("22 euros", "£22")).toBe(false);
+    // The person's own message is read as before: a word there washes nothing it did not wash already.
+    expect(washableBy("€22", { typed: "refund 22 euros" })).toBeUndefined();
+    expect(amountsIn("refund 22 euros", true)).toEqual([]);
   });
 });
 
