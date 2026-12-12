@@ -15806,3 +15806,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Fence both the recent list and its buttons to the originating workspace so a stale entry cannot open a same-named file elsewhere.
 
 **Verification:** 56 focused tests and Reader TypeScript passed. No user files accessed in the test.
+
+## Prompt 1829: Ignore tab controls left behind after a move
+
+**Status:** Verified on main (111982d4d). Not deployed.
+
+**Prompt:** Check current tab ownership before click or Enter activation in an old pane.
+
+**Verification:** 40 Browser tests and TypeScript passed, including normal activation.
+
+## Prompt 1830: Refresh review coverage after losing edit access
+
+**Status:** Verified on main (5c850918e). Not deployed.
+
+**Prompt:** Retire ready and pending previews when the view becomes nonwritable. Require a new read before accepting.
+
+**Verification:** 71 Team Board tests and TypeScript passed; five opt-ins skipped.
+
+## Prompt 1831: Report a completed Files rename even if saved references fail
+
+**Status:** Verified on main (c3c7a7d20). Not deployed.
+
+**Prompt:** Follow the path confirmed on disk; distinguish rename success from a warning about bookmarks, Recent entries, and checkpoints.
+
+**Verification:** 124 Files tests and TypeScript passed. No real files renamed.
+
+## Prompt 1832: Report the Agent file restore separately from chat history
+
+**Status:** Verified on main (b7e5f0e00). Not deployed.
+
+**Prompt:** Keep a verified file restoration visible even when its history acknowledgement is uncertain. Do not retry the file write.
+
+**Verification:** 41 Agent tests and TypeScript passed; checked no-save and lost-reply cases.
+
+## Prompt 1833: Check an uncertain workspace withdrawal without sending it again
+
+**Status:** Verified on main (902a39db3). Not deployed.
+
+**Prompt:** Hold the exact workspace request after an unconfirmed withdrawal. Use a read-only check and distinguish pending from terminal outcomes.
+
+**Verification:** 72 focused Portal tests and TypeScript passed. No real requests changed.
