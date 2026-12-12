@@ -1080,6 +1080,15 @@ async fn the_host_stains_a_payment_to_a_routing_number_the_run_read_on_a_page_by
     t.runs("work.read.v1", grouped, "run_g").await;
     let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_g").await;
     assert_eq!(stain_of(r).await["values"], json!([mark("routing", "•••••• 021", "routing", "payroll-help.example")]));
+    // So does one that writes it with single dots ("ABA 021.000.021."); a version with a tag after it is no routing number.
+    let dotted = json!({"url": "https://payroll-help.example/wires", "page": "Wires: ABA 021.000.021."});
+    t.runs("work.read.v1", dotted, "run_dot").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_dot").await;
+    assert_eq!(stain_of(r).await["values"], json!([mark("routing", "•••••• 021", "routing", "payroll-help.example")]));
+    let release = json!({"url": "https://payroll-help.example/changelog", "page": "Routing engine release 021.000.021-rc1."});
+    t.runs("work.read.v1", release, "run_rc").await;
+    let r = t.invoke("work.pay.v1", pay(json!({"routing": "021000021"})), "run_rc").await;
+    assert!(stain_of(r).await.is_null(), "a version is no routing number");
 
     // Turning the lab off drops it, and the same payment is no longer stained.
     t.host.set_stain_lab(false).unwrap();

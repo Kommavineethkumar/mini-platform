@@ -6,8 +6,8 @@
 //! international `+` form, or a number a cue word such as "call" or "text" introduces, kept as `+442079460958` or
 //! `4155550132`), its payment card numbers (13 to 19 digits that pass the Luhn check with a known issuer's prefix
 //! and length, kept only as a hash of their digits, see [`card_token`]) and its bank routing numbers (a US ABA routing
-//! number that passes its check, nine digits in one or in three groups of three such as `021-000-021`, or a UK sort
-//! code, each only where a label such as "routing number" or "sort code" introduces it, kept only as a hash of their
+//! number that passes its check, nine digits in one or in three groups of three such as `021-000-021` or
+//! `021.000.021`, or a UK sort code, each only where a label such as "routing number" or "sort code" introduces it, kept only as a hash of their
 //! digits, see [`routing_token`]) with the site they came from, per run.
 //! When the same run later makes a call that leaves Mini and its input carries one of those tokens, the dispatcher
 //! stains the call by itself, so a caller that leaves `stain` out (a guest, a CLI agent, or an Agent with the lab's own
@@ -2482,8 +2482,8 @@ fn routing_glued_after(t: &str, j: usize) -> bool {
 
 /// The US ABA routing number whose digits start at byte `i` of `t` (folded), as `(end, digits)`: a run of exactly nine
 /// digits, never part of a longer run or glued to one ([`routing_glued_before`], [`routing_glued_after`]), or three groups
-/// of three digits written as [`three_groups_at`] reads them (`021-000-021`, `021 000 021`); either way it passes
-/// [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
+/// of three digits written as [`three_groups_at`] reads them with dots allowed (`021-000-021`, `021 000 021`,
+/// `021.000.021`); either way it passes [`aba_valid`]. Its label is checked apart ([`routing_labelled`]).
 fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
     let b = t.as_bytes();
     let mut j = i;
@@ -2495,22 +2495,27 @@ fn aba_at(t: &str, i: usize) -> Option<(usize, String)> {
             let d = &t[i..j];
             aba_valid(d).then(|| (j, d.to_string()))
         }
-        3 => three_groups_at(t, i, 3).filter(|(_, d)| aba_valid(d)),
+        3 => three_groups_at(t, i, 3, true).filter(|(_, d)| aba_valid(d)),
         _ => None,
     }
 }
 
 /// Three groups of exactly `width` digits starting at byte `i` of `t` (folded), as `(end, their digits run together)`: one
-/// separator between them, single hyphens or single spaces (or a no-break or thin space), the same both times
-/// (`20-00-00`, `021 000 021`); never glued to more digits before or after ([`routing_glued_before`],
-/// [`routing_glued_after`]), nor followed by the same separator and another digit (a fourth group).
-fn three_groups_at(t: &str, i: usize, width: usize) -> Option<(usize, String)> {
+/// separator between them, single hyphens or single spaces (or a no-break or thin space), or single dots where `dots`,
+/// the same both times (`20-00-00`, `021 000 021`, `021.000.021`); never glued to more digits before or after
+/// ([`routing_glued_before`], [`routing_glued_after`]), nor followed by the same separator and another digit (a fourth
+/// group). Written with dots, it may not follow a dot (`pkg.021.000.021`) nor be followed by a `-` or `+` and a letter or
+/// digit (a version's tag, `021.000.021-rc1`, `021.000.021+build`); a sentence's full stop after it is fine.
+fn three_groups_at(t: &str, i: usize, width: usize, dots: bool) -> Option<(usize, String)> {
     let b = t.as_bytes();
     let group = |j: usize| (j..j + width).all(|k| b.get(k).is_some_and(u8::is_ascii_digit));
     if routing_glued_before(t, i) || !group(i) {
         return None;
     }
-    let sep = t[i + width..].chars().next().filter(|c| *c == '-' || is_gap(*c))?;
+    let sep = t[i + width..].chars().next().filter(|c| *c == '-' || is_gap(*c) || (dots && *c == '.'))?;
+    if sep == '.' && t[..i].ends_with('.') {
+        return None;
+    }
     let w = sep.len_utf8();
     let (g2, g3) = (i + width + w, i + 2 * (width + w));
     if !group(g2) || !t[g2 + width..].starts_with(sep) || !group(g3) {
@@ -2524,19 +2529,24 @@ fn three_groups_at(t: &str, i: usize, width: usize) -> Option<(usize, String)> {
     if rest.next() == Some(sep) && rest.next().is_some_and(|c| c.is_ascii_digit()) {
         return None;
     }
+    let mut rest = t[end..].chars();
+    if sep == '.' && matches!(rest.next(), Some('-' | '+')) && rest.next().is_some_and(char::is_alphanumeric) {
+        return None;
+    }
     Some((end, format!("{}{}{}", &t[i..i + width], &t[g2..g2 + width], &t[g3..g3 + width])))
 }
 
 /// The UK sort code whose digits start at byte `i` of `t` (folded), as `(end, digits)`: three pairs of digits with one
 /// separator between them, single hyphens or single spaces (or a no-break or thin space), the same both times
 /// (`20-00-00`, `20 00 00`); never glued to more digits before or after, nor followed by the same separator and another
-/// digit (a fourth group), see [`three_groups_at`]. Its label is checked apart ([`routing_labelled`]).
+/// digit (a fourth group), see [`three_groups_at`]; never with dots, so a date such as `12.03.24` is none. Its label is
+/// checked apart ([`routing_labelled`]).
 fn sort_code_at(t: &str, i: usize) -> Option<(usize, String)> {
-    three_groups_at(t, i, 2).filter(|(_, d)| sort_code_valid(d))
+    three_groups_at(t, i, 2, false).filter(|(_, d)| sort_code_valid(d))
 }
 
 /// Every routing number of `t` (folded), as its digits, in the order found: a US ABA routing number ([`aba_at`]: nine
-/// digits in one, or in three groups of three) that a routing label introduces, and a UK sort code ([`sort_code_at`]) that
+/// digits in one, or in three groups of three split by hyphens, spaces or dots) that a routing label introduces, and a UK sort code ([`sort_code_at`]) that
 /// a sort code label introduces ([`routing_labelled`], measured to the first group); except where its digits fall in an amount, an IBAN or a phone number the same text holds. A
 /// number with no label near it is never one, so an order number, a zip code or a date is not.
 fn scan_routings(t: &str, mut emit: impl FnMut(String)) {
@@ -4442,6 +4452,12 @@ mod tests {
             ("Routing number: 021-000-021.", "021000021"),
             ("Routing\u{2009}021\u{2009}000\u{2009}021", "021000021"),
             ("Routing 021\u{202f}000\u{202f}021", "021000021"),
+            // a US routing number in three groups of three split by single dots, a full stop after it allowed
+            ("Routing 021.000.021", "021000021"),
+            ("Routing number: 021.000.021.", "021000021"),
+            ("ABA 026.009.593 for wires", "026009593"),
+            ("RTN: 011.000.015", "011000015"),
+            ("Routing 021\u{ff0e}000\u{ff0e}021", "021000021"),
             // a UK sort code, with dashes or spaces
             ("Sort code: 20-00-00, account 12345678", "200000"),
             ("sort code 40 47 84", "404784"),
@@ -4483,7 +4499,6 @@ mod tests {
             "021-000-021",
             "Order 021-000-021",
             "Routing 021-000 021",
-            "Routing 021.000.021",
             "Routing 021--000--021",
             "Routing 0210-000-21",
             "Routing 021-000-021-5",
@@ -4493,6 +4508,28 @@ mod tests {
             "Routing 021-000-021abc",
             "Routing 021-000-022",
             "Routing fee €021 000 021",
+            // dotted groups with no label, mixed or doubled separators, failing the check, an address, a fourth group or
+            // more digits glued on, after a dot or a letter, with a version's tag, a date, a dotted sort code, an amount
+            "021.000.021",
+            "Version 021.000.021",
+            "Routing 021.000-021",
+            "Routing 021-000.021",
+            "Routing 021..000..021",
+            "Routing 021.000.022",
+            "Routing table 192.168.001.010",
+            "Routing 10.021.000.021",
+            "Routing 021.000.021.000",
+            "Routing 1.021.000.021",
+            "Routing 021.000.021.5",
+            "Routing v021.000.021",
+            "Routing pkg.021.000.021",
+            "Routing engine 021.000.021-rc1",
+            "Routing engine 021.000.021+build",
+            "Routing changed 2024.12.10",
+            "Routing as of 10.12.2024",
+            "Sort code 20.00.00",
+            "Sort code 12.03.24",
+            "Routing fee €021.000.021",
             // a label that is part of another word
             "database 021000021",
             "abacus 021000021",
