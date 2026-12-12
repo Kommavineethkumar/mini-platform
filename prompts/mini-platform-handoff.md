@@ -15926,3 +15926,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Track keyboard selection by tab identity rather than its old position. If that tab disappears, leave the search editable.
 
 **Verification:** 84 Browser tests and TypeScript passed, using the in-pane address UI fixture.
+
+## Prompt 1844: Reject ambiguous Reader page input
+
+**Status:** Verified on main (56513ac7d). Not deployed.
+
+**Prompt:** Accept only positive whole page numbers and keep punctuation visible for correction rather than navigating to an unintended page.
+
+**Verification:** 91 Reader tests and TypeScript passed, including localized digits.
+
+## Prompt 1845: Use the final input method text in Editor Quick Open
+
+**Status:** Verified on main (88f30e3ca). Not deployed.
+
+**Prompt:** Read finalized text on composition end even if no final input event arrives. Only a fresh Enter opens the matching file.
+
+**Verification:** 27 Editor tests and TypeScript passed.
+
+## Prompt 1846: Report when another device already took the Agent task
+
+**Status:** Verified on main (41b0f1fc6). Not deployed.
+
+**Prompt:** On a confirmed Portal ownership conflict, guide the user to check the current task instead of reporting uncommitted state. Do not repeat the write.
+
+**Verification:** 108 Agent tests and TypeScript passed, including three ownership conflicts. No live provider.
+
+## Prompt 1847: Keep a reopened Team Bots editor open during an older save
+
+**Status:** Verified on main (ca23fcd8c). Not deployed.
+
+**Prompt:** A successful save may refresh the list, but only closes the specific editor that submitted it.
+
+**Verification:** 7 Portal tests and scoped TypeScript passed.
+
+## Prompt 1848: Do not announce a Browser popup that already closed
+
+**Status:** Verified on main (ac8bcc886). Not deployed.
+
+**Prompt:** After asynchronous local lookup, confirm the tab still exists before showing a popup notification or action.
+
+**Verification:** 148 focused Browser tests and TypeScript passed.
