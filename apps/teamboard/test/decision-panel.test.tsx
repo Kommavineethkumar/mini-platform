@@ -281,7 +281,8 @@ it("checks Team Board work review history before accepting a record action", asy
   const a = api({ taskDecisions: get });
   await act(() => render(h(WorkDecisionsPanel, { task: workA, api: a as never, tasks: [decision, workA], canEdit: true }), host));
   await vi.waitFor(() => expect(text()).toContain("Synthetic work review unavailable"));
-  const selector = host.querySelector('select[aria-label="Decision this work was reviewed under"]') as HTMLSelectElement;
+  const selector = host.querySelector<HTMLSelectElement>('select[aria-label="Decision this work was reviewed under"]');
+  if (!selector) throw new Error("Expected decision selector");
   await act(() => { selector.value = "dec"; selector.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(btn("Record review")?.disabled).toBe(true);
   await act(() => btn("Record review")?.click());
@@ -295,4 +296,29 @@ it("checks Team Board work review history before accepting a record action", asy
   expect(a.recordDecisionReview).not.toHaveBeenCalled();
   await click(btn("Record review"));
   expect(a.recordDecisionReview).toHaveBeenCalledExactlyOnceWith("dec", "task", "wa");
+});
+
+it.each(["outcome", "rationale"] as const)("only suggests a decision with a completed %s", async field => {
+  const a = api();
+  await showRecord(a);
+  await click(btn("Suggest a change"));
+  const input = host.querySelector<HTMLInputElement | HTMLTextAreaElement>(`#dr-${field}`);
+  if (!input) throw new Error("Expected decision input");
+  const form = host.querySelector<HTMLFormElement>(".dr-form");
+  if (!form) throw new Error("Expected decision form");
+  const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  await act(() => {
+    input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    input.value = "ka";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    submit();
+  });
+  expect(a.suggestDecision).not.toHaveBeenCalled();
+  await act(() => {
+    input.value = "確認";
+    input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    expect(a.suggestDecision).not.toHaveBeenCalled();
+    submit(); submit();
+  });
+  expect(a.suggestDecision).toHaveBeenCalledExactlyOnceWith("dec", expect.objectContaining({ [field]: "確認", baseVersion: 2 }));
 });
