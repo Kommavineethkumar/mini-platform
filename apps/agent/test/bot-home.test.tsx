@@ -3,12 +3,13 @@
 // bot is and offers to make one, blank or from a template; with some it shows one card per bot (the avatar in the
 // bot's state, its name, its line, what it is doing and the last thing it said), in the roster's order, and a card
 // opens that bot's chat.
+import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTrigger } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
-import { BOT_TEMPLATES, templateChoices } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateChoices, templateSeed } from "../src/ui/bots/draft";
 import { Controller } from "../src/ui/controller";
 
 function stub() {
@@ -111,7 +112,7 @@ describe("the Bots page with no bot yet", () => {
     for (const twin of ["board and inbox triage", "ci and build watchdog", "pr and diff reviewer", "research scout"]) expect(names).not.toContain(twin);
   });
 
-  it("draws each template as the bot it makes: one flat disc in its hue with its initial, drawn by CSS (no orb, no text)", async () => {
+  it("draws each template as the bot it makes: the orb drawn from the template's own seed, with no letter and no text", async () => {
     await start();
     await click(bots());
     const rows = all(".bots-template");
@@ -119,8 +120,9 @@ describe("the Bots page with no bot yet", () => {
     rows.forEach((row, i) => {
       const face = row.querySelector<HTMLElement>(".mini-bot");
       const t = TEMPLATES[i];
-      expect(face?.classList.contains("ag-bot-letter")).toBe(true);
-      expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe(`"${t?.title.charAt(0).toUpperCase()}"`);
+      expect(face?.className).toBe("mini-bot ag-orb");
+      expect(face?.hasAttribute("data-plain")).toBe(false); // md: the kit's full orb
+      expect(face?.style.getPropertyValue("--bot-h")).toBe(String(botLook(templateSeed(t?.id ?? "")).hue));
       expect(face?.querySelector(".mini-bot-glyph")).toBeNull();
       expect(face?.textContent ?? "").toBe("");
       expect(row.querySelector("b")?.textContent).toBe(t?.title);
@@ -181,6 +183,10 @@ describe("the Bots page with bots", () => {
     expect(names()).toEqual(expect.arrayContaining(["Scout", "Relay"]));
     const card = all(".bots-card").find((x) => x.querySelector(".bots-card-name")?.textContent === "Scout");
     expect(card?.querySelector(".mini-bot")?.getAttribute("data-state")).toBe("idle");
+    // The bot's own orb (40px: the kit's full orb from its seed), not a lettered disc.
+    expect(card?.querySelector(".mini-bot")?.className).toBe("mini-bot ag-orb");
+    expect(card?.querySelector(".mini-bot")?.hasAttribute("data-plain")).toBe(false);
+    expect(card?.querySelector<HTMLElement>(".mini-bot")?.style.getPropertyValue("--bot-h")).toBe(String(botLook(scout).hue));
     expect(card?.querySelector(".bots-card-byline")?.textContent).toBe("Finds things out");
     expect(card?.querySelector(".bots-card-status")?.textContent).toBe("No runs yet");
     expect(card?.querySelector(".bots-card-said")?.textContent).toBe("Two releases shipped today.");

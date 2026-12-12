@@ -225,8 +225,8 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
  */
 export function FleetFace({ s, b }: { s: Pick<UiState, "botPictures">; b: BotRuntimeState }) {
   const src = b.look?.picture ? s.botPictures?.[b.id]?.src : undefined;
-  // The shared face (BotFace.tsx): the same orb or disc, tone and initial the chat list draws for this bot.
-  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} title={b.title} state={runtimeStanding(b).state} size="sm" />;
+  // The shared face (BotFace.tsx): the same orb the chat list draws for this bot.
+  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} state={runtimeStanding(b).state} size="sm" />;
 }
 
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */

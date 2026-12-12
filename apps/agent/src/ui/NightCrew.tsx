@@ -88,15 +88,15 @@ function Meter({ used, share, label }: { used: number; share: number; label: str
 export const crewSeed = (id: CrewId): string => `nightcrew:${id}`;
 
 /**
- * A colleague's face: a bot's face (BotFace.tsx), one disc in its tone with the first letter of its name at every size,
- * so the card's chip and the crew row show one colleague, with the state dot the sub-agent faces wear (working while a
+ * A colleague's face: a bot's face (BotFace.tsx), the orb drawn from their id at every size, so the card's chip and the
+ * crew row show one colleague, with the state dot the sub-agent faces wear (working while a
  * card of theirs is being worked on, paused off duty, nothing at rest). The kit's own ring and badge are hidden inside
  * `.nc-face`, so the state is one mark at every size.
  */
 export function CrewFace({ id, state, size = "sm", label }: { id: CrewId; state: BotAvatarState; size?: "xs" | "sm" | "md"; label?: string }) {
   return (
     <span class="nc-face" data-size={size}>
-      <BotLookFace look={{ seed: crewSeed(id) }} title={crewMember(id)?.name} state={state} size={size} {...(label ? { label } : {})} />
+      <BotLookFace look={{ seed: crewSeed(id) }} state={state} size={size} {...(label ? { label } : {})} />
       <FaceState state={state} />
     </span>
   );

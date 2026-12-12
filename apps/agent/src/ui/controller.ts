@@ -1537,7 +1537,7 @@ export class Controller {
         const studio = (args.params as { studio?: unknown } | undefined)?.studio === true;
         const launch = parseLaunch(args.params);
         if (typeof id === "string" && id) {
-          void this.open(id).catch(() => false).then((shown) => {
+          void this.open(id, undefined, { fresh: true }).catch(() => false).then((shown) => {
             if (shown && studio && this.state.conv?.id === id && this.state.conv.bot) this.openBotStudio(id);
             // The hand-off is for that chat: if it could not be opened, or the person moved on while it loaded, it is
             // not put into (or sent from) whichever chat is open instead.
@@ -1604,7 +1604,11 @@ export class Controller {
     this.chatCache.set(id, { conv, runs: chatRuns, failedSend, at: Date.now() });
   }
 
-  async open(id: string | undefined, isCurrent = () => true): Promise<boolean> {
+  /**
+   * `fresh`: read the chat from storage even when a copy is cached. A hand-off from another view does, so the chat is
+   * only shown (and the hand-off applied) after a real read, and a chat the person moved to meanwhile is left alone.
+   */
+  async open(id: string | undefined, isCurrent = () => true, opts: { fresh?: boolean } = {}): Promise<boolean> {
     if (!isCurrent()) return false;
     if (!id) {
       this.newChat();
@@ -1615,7 +1619,7 @@ export class Controller {
     const gen = this.failedSendGen;
     const sameBot = this.state.conv?.id === id;
     const summary = this.state.convs.find((c) => c.id === id);
-    const cached = !sameBot ? this.chatCache.get(id) : undefined;
+    const cached = !sameBot && !opts.fresh ? this.chatCache.get(id) : undefined;
     if (
       cached &&
       summary &&

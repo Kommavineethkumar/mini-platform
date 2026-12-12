@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 // A sub-agent's face (src/ui/agents/AgentFace.tsx): a tile wears one state dot at every size, a stack wears none, a
 // bot keeps its own round face under the same dot, and the stylesheet hides the kit's ring and badge inside a face.
-// A small bot face with no glyph and no picture carries the first letter of its name (src/ui/BotFace.tsx).
+// A bot's face is the kit's orb from its seed at every size, simplified (two shapes) up to 24px (src/ui/BotFace.tsx).
 import { readFileSync } from "node:fs";
 import { type ComponentProps, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AgentFace, AgentFaceStack, FaceState } from "../src/ui/agents/AgentFace";
-import { BotFace, botFallbackGlyph } from "../src/ui/BotFace";
+import { botLook } from "@mini/kit";
+import { BotFace, BotLookFace, smallOrbVars } from "../src/ui/BotFace";
 import { CrewFace } from "../src/ui/NightCrew";
 import { PieceDur } from "../src/ui/agents/view";
 import type { StartedState } from "../src/ui/bots/startedWork";
@@ -138,90 +139,130 @@ describe("agents.css", () => {
   });
 });
 
-describe("a small bot face", () => {
-  const look = (el: Element | null) => ({ cls: el?.className, letter: (el as HTMLElement | null)?.style.getPropertyValue("--ag-bot-letter") ?? "" });
+describe("a bot's face is its orb", () => {
   const conv = (over: Record<string, unknown> = {}) => ({ id: "conv_bot", title: "relay", bot: { id: "conv_bot" }, ...over }) as unknown as Parameters<typeof BotFace>[0]["bot"];
+  const face = () => root.querySelector<HTMLElement>(".mini-bot");
+  const shapes = (el: HTMLElement | null) => ["--b1x", "--b1y", "--b1r", "--b1h", "--b2x", "--b2y", "--b2r", "--b2h", "--b3x"].map((v) => el?.style.getPropertyValue(v) ?? "");
 
-  it("falls back to the first letter of the bot's name, upper-cased, at every size", () => {
-    expect(botFallbackGlyph({}, "scout", "xs")).toBe("S");
-    expect(botFallbackGlyph({}, "  édith", "sm")).toBe("É");
-    expect(botFallbackGlyph({}, "scout", "md")).toBe("S"); // the orb wears it too, so chip and row show one bot
-    expect(botFallbackGlyph({}, "scout", "hero")).toBe("S");
-    expect(botFallbackGlyph({ glyph: "✦" }, "scout", "xs")).toBeUndefined();
-    expect(botFallbackGlyph({ src: "blob:x" }, "scout", "xs")).toBeUndefined();
-    expect(botFallbackGlyph({}, "", "xs")).toBeUndefined();
-    expect(botFallbackGlyph({}, "👩‍🚀 crew", "xs")).toBe("👩‍🚀"); // one character as a person sees it
-  });
-
-  it("draws the letter as a mark on the disc, adding no text beside the bot's name", async () => {
-    await act(() => render(<BotFace s={s} bot={conv()} size="sm" />, root));
-    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot ag-bot-letter", letter: '"R"' });
-    expect(root.textContent).toBe("");
-    expect(root.querySelector(".mini-bot-glyph")).toBeNull();
-    expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, \"\");");
-  });
-
-  it("is one lettered disc at every size, and a chosen glyph or picture is kept at any size", async () => {
+  it("draws the kit's orb from the bot's seed at every size, round, with no letter and no text", async () => {
     for (const size of ["xs", "sm", "md", "lg", "xl", "hero"] as const) {
       await act(() => render(<BotFace s={s} bot={conv()} size={size} />, root));
-      const face = root.querySelector(".mini-bot");
-      // The same class and letter at every size: the stylesheet draws them all as the one flat disc.
-      expect(look(face)).toEqual({ cls: "mini-bot ag-bot-letter", letter: '"R"' });
+      const el = face();
+      expect(el?.className).toBe("mini-bot ag-orb");
+      expect(el?.hasAttribute("data-plain") && !el.hasAttribute("data-solid")).toBe(false); // an orb, never a plain glyph disc
+      expect(el?.querySelector(".mini-bot-glyph")).toBeNull();
+      expect(el?.style.getPropertyValue("--ag-bot-letter")).toBe("");
       expect(root.textContent).toBe("");
     }
-    // From 28px the kit still writes its shapes; agents.css paints over them with the flat-disc fill, outranking the
-    // kit's orb rule (.mini-bot:not([data-plain]) .mini-bot-art).
-    expect(css).toContain(".mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }");
+  });
+
+  it("is the same orb for the same seed, every time and on every surface; another seed draws another", async () => {
+    const look = botLook("conv_bot");
+    await act(() => render(<BotFace s={s} bot={conv()} size="lg" />, root));
+    const big = shapes(face());
+    expect(big).toEqual([`${look.shapes[0].x}%`, `${look.shapes[0].y}%`, `${look.shapes[0].r}%`, String(look.shapes[0].shift), `${look.shapes[1].x}%`, `${look.shapes[1].y}%`, `${look.shapes[1].r}%`, String(look.shapes[1].shift), `${look.shapes[2].x}%`]);
+    expect(face()?.style.getPropertyValue("--bot-h")).toBe(String(look.hue));
+    await act(() => render(<BotLookFace look={{ seed: "conv_bot" }} size="lg" />, root));
+    expect(shapes(face())).toEqual(big);
+    await act(() => render(<BotLookFace look={{ seed: "another" }} size="lg" />, root));
+    expect(shapes(face())).not.toEqual(big);
+    // A chosen hue recolours the orb and leaves its shapes alone.
+    await act(() => render(<BotLookFace look={{ seed: "conv_bot", hue: 12 }} size="lg" />, root));
+    expect(shapes(face())).toEqual(big);
+    expect(face()?.style.getPropertyValue("--bot-h")).toBe("12");
+  });
+
+  it("up to 24px is the same orb with fewer details: the seed's deep and light shapes, not its accent", async () => {
+    const look = botLook("conv_bot");
+    for (const size of ["xs", "sm"] as const) {
+      await act(() => render(<BotFace s={s} bot={conv()} size={size} />, root));
+      const el = face();
+      expect(el?.hasAttribute("data-solid")).toBe(true);
+      expect(shapes(el)).toEqual([`${look.shapes[0].x}%`, `${look.shapes[0].y}%`, `${look.shapes[0].r}%`, String(look.shapes[0].shift), `${look.shapes[1].x}%`, `${look.shapes[1].y}%`, `${look.shapes[1].r}%`, String(look.shapes[1].shift), ""]);
+    }
+    expect(smallOrbVars({ seed: "x" }, "md")).toBeUndefined(); // the kit draws the full orb from 28px
+    expect(smallOrbVars({ seed: "x", glyph: "✦" }, "xs")).toBeUndefined();
+    expect(smallOrbVars({ seed: "x", src: "blob:x" }, "xs")).toBeUndefined();
+    expect(smallOrbVars({ seed: "x" }, "xs")).toEqual(smallOrbVars({ seed: "x" }, "sm"));
+    const rule = css.split("\n").find((l) => l.startsWith(".mini-bot.ag-orb[data-solid] .mini-bot-art {")) ?? "";
+    expect(rule).not.toBe("");
+    const body = css.slice(css.indexOf(rule), css.indexOf("}", css.indexOf(rule)));
+    expect(body).toContain("radial-gradient(circle at var(--b2x, 30%) var(--b2y, 30%), oklch(var(--bot-lite-l)");
+    expect(body).toContain("radial-gradient(circle at var(--b1x, 70%) var(--b1y, 70%), oklch(var(--bot-deep-l)");
+    expect(body).not.toContain("--b3");
+  });
+
+  it("keeps a chosen glyph or picture in place of the orb, at any size, and is labelled only where it stands alone", async () => {
     const withPic = { ...s, botPictures: { conv_bot: { src: "blob:pic" } } } as unknown as typeof s;
     await act(() => render(<BotFace s={withPic} bot={conv({ botIdentity: { look: { seed: "x", picture: true } } })} size="lg" />, root));
-    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
     expect(root.querySelector(".mini-bot-pic")).not.toBeNull();
-    await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size="xl" />, root));
-    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
-    expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
+    for (const size of ["xs", "xl"] as const) {
+      await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size={size} />, root));
+      expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
+      expect(face()?.style.getPropertyValue("--b1x")).toBe("");
+    }
+    await act(() => render(<BotFace s={s} bot={conv()} size="md" />, root));
+    expect(face()?.getAttribute("aria-hidden")).toBe("true");
     await act(() => render(<BotFace s={s} bot={conv()} size="md" label="Relay" />, root));
-    expect(root.querySelector(".mini-bot")?.getAttribute("aria-label")).toBe("Relay");
-    expect(root.textContent).toBe("");
-    await act(() => render(<BotFace s={s} bot={conv({ botIdentity: { look: { seed: "x", glyph: "✦" } } })} size="xs" />, root));
-    expect(look(root.querySelector(".mini-bot"))).toEqual({ cls: "mini-bot", letter: "" });
-    expect(root.querySelector(".mini-bot-glyph")?.textContent).toBe("✦");
+    expect(face()?.getAttribute("aria-label")).toBe("Relay");
+    expect(face()?.getAttribute("role")).toBe("img");
+  });
+
+  it("is lit as a sphere, lifted in dark, and drops its light in forced colours; no lettered disc is left", () => {
+    expect(css).toContain(".dark { --ag-orb-deep-l: calc((var(--bot-deep-l) + var(--bot-mid-l)) / 2);");
+    expect(css).toContain(".mini-bot.ag-orb { --bot-deep-l: var(--ag-orb-deep-l); }");
+    expect(css).toContain(".mini-bot.ag-orb:is([data-solid], :not([data-plain])) .mini-bot-art::after {");
+    expect(css).toContain("@media (forced-colors: active) { .mini-bot.ag-orb .mini-bot-art::after { display: none; } }");
+    expect(css).not.toContain("ag-bot-letter");
+    expect(css).not.toMatch(/animation:[^;]*ag-orb/);
   });
 });
 
-describe("one bot, one identity at every size", () => {
-  const rule = (start: string) => css.split("\n").find((l) => l.startsWith(start)) ?? "";
-  it("draws the small disc and the orb's base from one face tone, the tile's too", () => {
+describe("one bot, one face on every surface", () => {
+  it("a tile keeps its own tone; a bot's orb is not toned", () => {
     expect(css).toContain(":root { --ag-bot-tone-l: var(--bot-deep-l); --ag-bot-tone-lite-l: var(--bot-mid-l); }");
-    // In dark the kit's own base: the deep tone turned yellow and orange hues olive and brown.
     expect(css).toContain(".dark { --ag-bot-tone-l: var(--bot-mid-l); --ag-bot-tone-lite-l: var(--bot-lite-l); }");
-    expect(rule(".mini-bot.ag-bot-letter {")).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
-    expect(rule('.ag-face[data-shape="tile"] .mini-bot {')).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
-    // The letter is not limited to the flat disc, and is white on both.
-    expect(rule(".mini-bot.ag-bot-letter .mini-bot-art::after {")).toContain("color: var(--on-badge)");
-    // One share of the face at every size: no second letter size for the larger faces.
-    expect(rule(".mini-bot.ag-bot-letter .mini-bot-art::after {")).toContain("font-size: calc(var(--bot-size) * .56)");
-    expect(css).not.toMatch(/\.ag-bot-letter:not\(\[data-flat\]\)/);
-    expect(css).not.toMatch(/\.ag-bot-letter\[data-flat\]/);
+    const tile = css.split("\n").find((l) => l.startsWith('.ag-face[data-shape="tile"] .mini-bot {')) ?? "";
+    expect(tile).toContain("--bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l);");
+    for (const line of css.split("\n").filter((l) => l.includes("--ag-bot-tone-l)"))) expect(line).not.toContain("ag-orb");
   });
 
-  it("a night crew colleague is the same lettered disc in the card's chip and the crew row", async () => {
+  it("a night crew colleague is the same orb in the card's chip and the crew row", async () => {
     await act(() => render(<><CrewFace id="wren" size="md" state="idle" /><CrewFace id="wren" size="sm" state="working" /></>, root));
     const faces = [...root.querySelectorAll<HTMLElement>(".nc-face .mini-bot")];
-    expect(faces.map((f) => f.className)).toEqual(["mini-bot ag-bot-letter", "mini-bot ag-bot-letter"]);
-    expect(faces.map((f) => f.style.getPropertyValue("--ag-bot-letter"))).toEqual(['"W"', '"W"']);
+    expect(faces.map((f) => f.className)).toEqual(["mini-bot ag-orb", "mini-bot ag-orb"]);
     expect(faces[0]?.style.getPropertyValue("--bot-h")).toBe(faces[1]?.style.getPropertyValue("--bot-h"));
-    expect(root.textContent).toBe(""); // the initial is drawn by CSS, never text
+    expect(faces[0]?.style.getPropertyValue("--b1x")).toBe(faces[1]?.style.getPropertyValue("--b1x"));
+    expect(faces[0]?.style.getPropertyValue("--b1x")).not.toBe("");
+    expect(root.querySelectorAll(".nc-face .ag-face-state")).toHaveLength(1); // the working one wears the dot
+    expect(root.textContent).toBe("");
   });
 
-  it("a fleet row draws the same face as the chat list: the initial on the bot's own look", async () => {
+  it("a fleet row draws the same orb as the chat list, from the bot's own look", async () => {
     const { FleetFace } = await import("../src/ui/bots/Fleet");
     const b = { id: "bot_1", title: "scout", role: "Research", mode: "ask" as const, enabled: true, paused: false, circuitState: "closed" as const, consecutiveFailures: 0, deadLetterCount: 0, triggerCount: 1, updatedAt: 1, look: { seed: "scout-seed", hue: 200 } };
     await act(() => render(<FleetFace s={{ botPictures: {} }} b={b} />, root));
-    const face = root.querySelector<HTMLElement>(".mini-bot");
-    expect(face?.className).toBe("mini-bot ag-bot-letter");
-    expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe('"S"');
-    expect(face?.style.getPropertyValue("--bot-h")).toBe("200");
+    const fleet = root.querySelector<HTMLElement>(".mini-bot");
+    expect(fleet?.className).toBe("mini-bot ag-orb");
+    expect(fleet?.style.getPropertyValue("--bot-h")).toBe("200");
+    const chat = { id: "bot_1", title: "scout", bot: { id: "bot_1" }, botIdentity: { look: { seed: "scout-seed", hue: 200 } } } as unknown as Parameters<typeof BotFace>[0]["bot"];
+    const fleetVars = fleet?.getAttribute("style");
+    await act(() => render(<BotFace s={s} bot={chat} size="sm" still />, root));
+    expect(root.querySelector(".mini-bot")?.getAttribute("style")).toBe(fleetVars);
     expect(root.textContent).toBe("");
+  });
+
+  it("a bot working as a sub-agent is a round orb under the state dot; a helper is a square tile with its mark", async () => {
+    const sb = { ...s, convs: [{ id: "conv_bot", title: "Relay", bot: true }] } as unknown as typeof s;
+    await act(() => render(<>{agentFace({ s: sb, role: "bot:conv_bot", state: "running", size: "md" })}{agentFace({ s: sb, role: "explore", id: "a", state: "waiting", size: "md" })}</>, root));
+    const [bot, tile] = [...root.querySelectorAll<HTMLElement>(".ag-face")];
+    expect(bot?.dataset.shape).toBe("round");
+    expect(bot?.querySelector(".mini-bot")?.className).toBe("mini-bot ag-orb");
+    expect(bot?.querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("working");
+    expect(tile?.dataset.shape).toBe("tile");
+    expect(tile?.querySelector(".mini-bot")?.classList.contains("ag-orb")).toBe(false);
+    expect(tile?.querySelector(".ag-face-mark")).not.toBeNull();
+    expect(tile?.querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("needs-you");
   });
 });
 

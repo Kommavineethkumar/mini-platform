@@ -370,6 +370,7 @@ export async function findInterruptedRuns(store: AgentStore, now = Date.now()): 
       if (summary.status !== run.status) await store.refreshRunIndex(run.id);
       if (now - run.resume.heartbeatAt <= OWNER_TIMEOUT_MS) continue;
       // The run ended when its owner was last seen, not when the loss was noticed: the silence after it is not run time.
+      // Its steps keep their state: resuming reads a step still waiting on a request, and discarding says how each was left.
       const next: Run = { ...run, status: "interrupted", reason: "interrupted", endedAt: lastAlive(run), resume: { ...run.resume, generation: run.resume.generation + 1 } };
       if (!await cas(K.run(run.id), run, next)) continue;
       await publishStatus(store, next);

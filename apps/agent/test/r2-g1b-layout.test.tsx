@@ -122,7 +122,7 @@ describe("inspector", () => {
     expect(rule('.ag-insp-tabrow[data-cut="both"] .mini-tabs')).toContain("transparent var(--ag-tabs-start-cut), black var(--ag-tabs-start-full), black calc(100% - var(--ag-tabs-end-full)), transparent calc(100% - var(--ag-tabs-end-cut))");
     const { tabRowCuts } = await import("../src/ui/Inspector");
     // Five tabs, gap 10: the 269px row shows them all whole; the sixth starts past the edge, so nothing is cut.
-    const row = [[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]].map(([left, width]) => ({ left: left!, width: width! }));
+    const row = ([[0, 25], [35, 77], [122, 28], [160, 56], [226, 32], [268, 60], [338, 54]] as const).map(([left, width]) => ({ left, width }));
     expect(tabRowCuts(0, 269, row)).toEqual({ startCut: 0, startFull: 0, endCut: 1, endFull: 11 });
     // Narrower: the edge cuts Files 20px in, so it is not drawn at all (clear from its start); Changes ends whole.
     expect(tabRowCuts(0, 246, row)).toEqual({ startCut: 0, startFull: 0, endCut: 20, endFull: 30 });

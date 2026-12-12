@@ -151,14 +151,13 @@ const replyWords = (r: Pick<StreamReply, "summary" | "text">) => `${r.summary}\n
 
 /**
  * A companion's face, drawn as the Agent draws the bot everywhere else (BotLookFace): its picture or its chosen glyph,
- * else one flat disc in its hue with its initial (CSS-drawn, so no text beside its name). A reply whose companion is
- * gone keeps that disc, from the bot's id and the name the reply was signed with. Beside the name, so it is decoration
- * to a screen reader.
+ * else the orb its look's seed draws. A reply whose companion is gone keeps an orb, drawn from the bot's id. Beside the
+ * name, so it is decoration to a screen reader.
  */
-function Face({ id, name, c, state = "idle" }: { id: string; name: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
+function Face({ id, c, state = "idle" }: { id: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
   const look = c?.look;
   const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, src: c?.src };
-  return <BotLookFace look={face} title={c?.name ?? name} state={state} size="sm" />;
+  return <BotLookFace look={face} state={state} size="sm" />;
 }
 
 interface ReplyCtx {
@@ -185,7 +184,7 @@ function Reply({ r, c, tools, item, later }: { r: StreamReply; c?: CompanionView
   const name = c?.name ?? r.botName;
   return (
     <article class="st-reply" aria-labelledby={`${id}-who`}>
-      <Face id={r.botId} name={name} c={c} />
+      <Face id={r.botId} c={c} />
       <div class="st-reply-main">
         <div class="st-reply-head">
           <span class="st-reply-who" id={`${id}-who`}>{name}</span>
@@ -221,7 +220,7 @@ function CompanionsRail({ mini, companions, onAdd }: { mini: CompanionMini; comp
         <ul class="st-comp-list">
           {companions.map((c) => (
             <li key={c.id} class="st-comp">
-              <Face id={c.id} name={c.name} c={c} state={c.avatar} />
+              <Face id={c.id} c={c} state={c.avatar} />
               <div class="st-comp-main">
                 <span class="st-comp-name">{c.name}</span>
                 <span class="st-comp-state" data-state={c.state}>{c.state}</span>

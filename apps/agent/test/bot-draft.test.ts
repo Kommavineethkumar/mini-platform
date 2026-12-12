@@ -5,7 +5,7 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftFaceTitle, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, TEMPLATE_PAIRS, archetypeTemplate, choiceKey, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -246,14 +246,13 @@ describe("draftCreate", () => {
   });
 });
 
-describe("a draft's initial", () => {
-  it("takes its initial from the name as typed, and from the template's name while there is none", () => {
+describe("a draft's preview face", () => {
+  it("wears its template's look while the name is typed, and the person's own once they choose one", () => {
     const d = pickTemplate(fresh(), "reviewer");
-    expect(draftFaceTitle(editDraft(d, { name: "  " }))).toBe(templateById("reviewer").title);
-    expect(draftFaceTitle(editDraft(d, { name: "Hawk" }))).toBe("Hawk");
-    expect(draftBot(editDraft(d, { name: "Hawk" }))).toMatchObject({ title: "Hawk", faceTitle: "Hawk" });
-    expect(draftBot(editDraft(d, { name: "" }))).toMatchObject({ title: "", faceTitle: templateById("reviewer").title });
-    expect(draftFaceTitle(fresh())).toBe("");
+    expect(draftBot(editDraft(d, { name: "Hawk" }))).toMatchObject({ title: "Hawk", botIdentity: { look: { seed: templateSeed("reviewer") } } });
+    expect(draftBot(editDraft(d, { name: "" })).botIdentity?.look?.seed).toBe(templateSeed("reviewer"));
+    expect(draftBot(editDraft(d, { seed: "mine" })).botIdentity?.look?.seed).toBe("mine");
+    expect(draftBot(editDraft(d, { name: "Hawk" }))).not.toHaveProperty("faceTitle");
   });
 });
 

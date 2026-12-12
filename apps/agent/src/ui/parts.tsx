@@ -42,6 +42,7 @@ import { LiveDur, RunClock, isLiveRun } from "./run/RunClock";
 import { useFlowedText } from "./flow";
 import { runSummaryLine } from "./run/summary";
 import { ledgerParams, markWords, useTrustMarks, type TrustMark } from "./trustMark";
+import { appIconSrc, appOfAction, batchGlyph, StepLead, stepGlyph } from "./stepIcons";
 
 export { TodoList, TodoStrip, attIcon, dur, kTokens, openInEditor, openModelSettings, openRequests, openRun, openView, toast, todoProgress, useCtl } from "./common";
 export { chatMarkdown, runMarkdown } from "./export";
@@ -64,9 +65,8 @@ export function StatusPill({ status, label }: { status: string; label?: string }
 
 /**
  * Rows inside something that already spins (the side panel's live line, a sub-agent's card, an opened explore batch)
- * show a call in hand as a static dot, not a second spinner. The kit's spinner sets its `display` inline, so no rule can
- * hide it: the row leaves it out, and the stylesheets draw the dot (`.sicon[data-quiet]::before`, and the nested rows'
- * `.step.running .sicon::before`).
+ * show a call in hand with a still mark, not a second spinner. The kit's spinner sets its `display` inline, so no rule can
+ * hide it: the row leaves it out, and its icon carries a still ring instead (`StepLead`, `.smark[data-m="quiet"]`).
  */
 export const QuietLiveSteps = createContext(false);
 
@@ -79,14 +79,16 @@ export const QuietLiveSteps = createContext(false);
 const NO_STEPS: ReadonlySet<string> = new Set();
 export const CardBelow = createContext<ReadonlySet<string>>(NO_STEPS);
 
-export function StepIcon({ s }: { s: Step["status"] }) {
+/**
+ * A step's leading icon (stepIcons.tsx): the app's own icon when the step belongs to an installed app that has one, else
+ * the glyph of what it did, with its state as a mark on the corner. `small` is the size of the side panel's and a
+ * sub-agent card's rows. The colours are the stylesheet's (`.sicon[data-s]`, `.smark`).
+ */
+export function StepIcon({ s, step, c, small }: { s: Step["status"]; step?: Step; c?: Controller; small?: boolean }) {
   const quiet = useContext(QuietLiveSteps);
-  // The colours are the stylesheet's (`.sicon[data-s]`): a finished check is faint, only failure and "needs you" are coloured.
-  if (s === "running") return quiet
-    ? <span class="sicon" data-s={s} data-quiet="" aria-hidden="true" />
-    : <span class="sicon" data-s={s}><Spinner size={11} color="var(--muted)" /></span>;
-  const name = s === "ok" ? "check" : s === "denied" ? "x" : s === "error" ? "warn" : "minus";
-  return <span class="sicon" data-s={s} aria-hidden="true">{s === "waiting" ? <span class="sdot" /> : <Icon name={name} size={12} />}</span>;
+  const appId = step && step.kind === "tool" && !step.virtual ? appOfAction(step.action, c?.state?.actions) : undefined;
+  const host = c?.init?.hostUrl;
+  return <StepLead glyph={step ? stepGlyph(step) : "tool"} status={s} quiet={quiet} small={small} src={appId && host ? appIconSrc(host, appId) : undefined} />;
 }
 
 const shortAction = (id = "") => id.replace(/\.v\d+$/, "");
@@ -697,7 +699,7 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   return (
     <>
       <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
-        <StepIcon s={shownStatus} />
+        <StepIcon s={shownStatus} step={step} c={c} small={compact} />
         <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
         {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
@@ -743,9 +745,8 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
   return (
     <div class={`explore${live ? " live" : ""}`} role="group" aria-label={`${live ? "Exploring" : "Explored"} ${counts}`}>
       <button type="button" class="explore-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setOpen(!open)}>
-        {live && quiet
-          ? <span class="sicon" data-s="running" data-quiet="" aria-hidden="true" />
-          : <span class="sicon">{live ? <Spinner size={11} color="var(--muted)" /> : <Icon name="search" size={12} />}</span>}
+        {/* The reads' own glyph when they share one (searches), else a stack; a spinner on it while they go. */}
+        <StepLead glyph={batchGlyph(steps)} status={live ? "running" : "ok"} quiet={quiet} small={compact} />
         {/* The time is part of the line's text (" · 2s"), not a flex item of its own: the head's gap would stand before the dot as a double space. */}
         <span class="t">{live ? "Exploring" : "Explored"} {counts}<span class="muted num"> · {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span></span>
         <Icon name={open ? "down" : "right"} size={10} />

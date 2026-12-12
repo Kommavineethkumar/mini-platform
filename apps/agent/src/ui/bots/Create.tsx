@@ -209,7 +209,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
                 <div ref={templates} class="bot-create-templates" role="radiogroup" aria-label="Start from" onKeyDown={onTemplateKey}>
                   {choices.map((t) => (
                     <button key={t.id} type="button" role="radio" aria-checked={d.template === t.id} tabIndex={d.template === t.id ? 0 : -1} data-template={t.id} class="bot-create-template" onClick={() => pick(t.id)}>
-                      <BotLookFace look={{ seed: templateSeed(t.id) }} title={t.title} size="md" />
+                      <BotLookFace look={{ seed: templateSeed(t.id) }} size="md" />
                       <span class="bot-create-template-text">
                         <b>{t.title}</b>
                         <span>{t.tagline}</span>

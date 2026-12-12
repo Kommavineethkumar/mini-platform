@@ -14,6 +14,10 @@ import { Inspector } from "../src/ui/Inspector";
 import { MailView } from "../src/ui/MailView";
 import { SubagentCard } from "../src/ui/parts";
 import { WorkView } from "../src/ui/WorkView";
+import { Chat } from "../src/ui/Chat";
+import { CrewCard } from "../src/ui/CrewCard";
+import { PanelSwitcher } from "../src/ui/Panel";
+import { AgentFaceStack } from "../src/ui/agents/AgentFace";
 
 type Listener = (v: unknown) => void;
 type CasArg = { key: string; expected: { present: boolean; value?: unknown }; replacement: { present: boolean; value?: unknown } };
@@ -152,5 +156,65 @@ describe("a bot's avatar where the app names it", () => {
     await act(() => render(<MailView c={c} s={s} />, root));
     expect(root.querySelector(".ag-mail-bot header .mini-bot")).toBeNull();
     expect(root.querySelector(".ag-mail-bot header svg")).not.toBeNull();
+  });
+});
+
+/** Every bot face in `el` is the bot's orb; a sub-agent's tile (`.ag-face[data-shape="tile"]`) is the only other avatar. */
+function orbsIn(el: ParentNode | null | undefined): HTMLElement[] {
+  const faces = [...(el?.querySelectorAll<HTMLElement>(".mini-bot") ?? [])];
+  for (const f of faces) {
+    if (f.closest('.ag-face[data-shape="tile"]')) expect(f.classList.contains("ag-orb")).toBe(false);
+    else expect(f.className).toBe("mini-bot ag-orb");
+    expect(f.style.getPropertyValue("--ag-bot-letter")).toBe("");
+  }
+  return faces.filter((f) => f.classList.contains("ag-orb"));
+}
+
+describe("a bot is its orb on every surface", () => {
+  it("in the chat list, beside the bot's name", async () => {
+    const { c, scout } = await workspace();
+    await act(() => render(<Chat c={c} />, root));
+    const orbs = orbsIn(root);
+    expect(orbs.some((f) => f.style.getPropertyValue("--bot-h") === hue(scout))).toBe(true);
+  });
+
+  it("in the side panel's switcher, on its button and in its menu", async () => {
+    const { c, scout } = await workspace();
+    await act(async () => { await c.open(scout); });
+    await act(() => render(<PanelSwitcher c={c} s={c.state} />, root));
+    const button = root.querySelector(".ag-switch-btn");
+    expect(orbsIn(button).map((f) => f.style.getPropertyValue("--bot-h"))).toEqual([hue(scout)]);
+    await act(() => (button as HTMLButtonElement).click());
+    const item = [...root.querySelectorAll('[role="menuitemradio"]')].find((r) => r.textContent?.includes("Scout"));
+    expect(orbsIn(item).map((f) => f.style.getPropertyValue("--bot-h"))).toEqual([hue(scout)]);
+  });
+
+  it("on a delegate's card and a hand-off's, round, where a role is a square tile", async () => {
+    const { c, scout } = await workspace();
+    for (const virtual of ["delegate", "handoff"]) {
+      const step = { id: `st_${virtual}`, kind: "tool", title: "Ask Scout", status: "ok", startedAt: 1, virtual, subBotId: scout, subBotTitle: "Scout", subRole: `bot:${scout}` } as unknown as Step;
+      await act(() => render(<SubagentCard step={step} c={c} />, root));
+      expect(orbsIn(root.querySelector(".sub-card")).map((f) => f.style.getPropertyValue("--bot-h"))).toEqual([hue(scout)]);
+    }
+  });
+
+  it("in a crew card's member row", async () => {
+    const { c, scout } = await workspace();
+    const step = { id: "crew", kind: "tool", title: "Crew", status: "running", startedAt: 1, virtualKind: "fanout", children: [
+      { id: "k1", task: "Ask Scout", role: `bot:${scout}`, status: "running", startedAt: 1 },
+      { id: "k2", task: "Look around", role: "explore", status: "done", startedAt: 1, endedAt: 2 },
+    ] } as unknown as Step;
+    await act(() => render(<CrewCard step={step} c={c} />, root));
+    const [bot, role] = [...root.querySelectorAll(".crew-mhead")];
+    expect(orbsIn(bot).map((f) => f.style.getPropertyValue("--bot-h"))).toEqual([hue(scout)]);
+    expect(orbsIn(role)).toEqual([]);
+    expect(role?.querySelector('.ag-face[data-shape="tile"]')).not.toBeNull();
+  });
+
+  it("in a stack of faces (the agents strip and the panel's results), a bot round among the tiles", async () => {
+    const { c, scout } = await workspace();
+    await act(() => render(<AgentFaceStack s={c.state} agents={[{ id: "a", role: "explore", state: "running" }, { id: "b", role: `bot:${scout}`, state: "done" }]} />, root));
+    expect(orbsIn(root).map((f) => f.style.getPropertyValue("--bot-h"))).toEqual([hue(scout)]);
+    expect(root.querySelectorAll('.ag-face[data-shape="tile"]')).toHaveLength(1);
   });
 });

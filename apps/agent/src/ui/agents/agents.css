@@ -7,13 +7,12 @@
 .ag-face-stack > .mini-bot { border-radius: var(--r-round); }
 .ag-face-more { margin-left: var(--sp-1); font-size: var(--fs-micro); color: var(--muted); }
 
-/* One tone for a face's colour, shared by a sub-agent's tile and a bot's lettered disc (one flat fill at every size,
-   below), so one bot reads as one bot at every size. In light it is the kit's deep tone (--bot-deep-l .58): the mark and the initial,
-   white in both themes (--on-badge: ink on a coloured fill, never recomputed from the accent), hold about 4.3:1 on it;
-   the kit's base (.74) is the highlight. In dark it is the kit's own base (--bot-mid-l .6, about 3.9:1 for white), with
-   the kit's light tone (.8) as the highlight: the deep tone (.42) turned yellow and orange hues olive and brown there.
-   Lightness only, from the kit's own tokens; chroma and hue stay the bot's (--bot-art-c, --bot-h). Computed where the
-   theme sets the kit's tones, so a face inside reads plain numbers. */
+/* One tone for a sub-agent's tile (one flat fill at every size, below). In light it is the kit's deep tone (--bot-deep-l
+   .58): the role's mark, white in both themes (--on-badge: ink on a coloured fill, never recomputed from the accent),
+   holds about 4.3:1 on it; the kit's base (.74) is the highlight. In dark it is the kit's own base (--bot-mid-l .6, about
+   3.9:1 for white), with the kit's light tone (.8) as the highlight: the deep tone (.42) turned yellow and orange hues
+   olive and brown there. Lightness only, from the kit's own tokens; chroma and hue stay the face's (--bot-art-c,
+   --bot-h). Computed where the theme sets the kit's tones, so a face inside reads plain numbers. */
 :root { --ag-bot-tone-l: var(--bot-deep-l); --ag-bot-tone-lite-l: var(--bot-mid-l); }
 .dark { --ag-bot-tone-l: var(--bot-mid-l); --ag-bot-tone-lite-l: var(--bot-lite-l); }
 
@@ -22,17 +21,28 @@
 .ag-face, .nc-face { position: relative; display: inline-flex; flex: none; vertical-align: middle; }
 .ag-face[data-shape="tile"] .mini-bot { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
 .ag-face[data-shape="tile"] .mini-bot, .ag-face[data-shape="tile"] .mini-bot-art { border-radius: var(--r-sm); }
-/* A bot with no glyph and no picture (BotFace.tsx) is one flat disc in the face tone above, with the first letter of
-   its name on it, at every size: the kit draws its generated shapes from 28px up, which made a bot's large face a
-   different thing from its chip (and, in dark, its deep shape at --bot-deep-l .42 turned yellow and orange hues brown).
-   Here they are hidden: the fill is the kit's own flat-disc fill (--bot-mid-l, set to the face tone), so the 16px chip
-   and the 64px header are the same colour and the same mark. The second selector outranks the kit's orb rule
-   (.mini-bot:not([data-plain]) .mini-bot-art) whatever order the sheets load in. The letter is white (--on-badge) and
-   one share of the face at every size. A bot with a chosen glyph or picture is not .ag-bot-letter and keeps it. */
-.mini-bot.ag-bot-letter { --bot-mid-l: var(--ag-bot-tone-l); --bot-lite-l: var(--ag-bot-tone-lite-l); }
-.mini-bot.ag-bot-letter .mini-bot-art, .mini-bot.ag-bot-letter:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
-.mini-bot.ag-bot-letter .mini-bot-art::after { content: var(--ag-bot-letter, ""); font-size: calc(var(--bot-size) * .56); font-weight: var(--fw-semibold); line-height: 1; color: var(--on-badge); }
-@media (forced-colors: active) { .mini-bot.ag-bot-letter .mini-bot-art::after { color: CanvasText; } }
+
+/* A bot's face is the kit's orb (BotFace.tsx, .ag-orb): three soft shapes from the bot's seed over its hue, round, where
+   a sub-agent's helper is a square tile. The same seed draws the same orb on every surface and at every size.
+   In dark the orb's deep shape is lifted halfway to the base (.42 to .51): at the kit's .42 yellow and orange hues
+   went brown and olive. Computed where the theme sets the kit's tones, like the tile's tone above. */
+:root { --ag-orb-deep-l: var(--bot-deep-l); --ag-orb-rim: color-mix(in oklch, var(--ink) 14%, transparent); }
+.dark { --ag-orb-deep-l: calc((var(--bot-deep-l) + var(--bot-mid-l)) / 2); --ag-orb-rim: transparent; }
+.mini-bot.ag-orb { --bot-deep-l: var(--ag-orb-deep-l); }
+/* Up to 24px the kit draws one flat disc. A bot's small face is the same orb with fewer details: the seed's deep and
+   light shapes at their places (BotFace.tsx writes them: smallOrbVars), without the small accent, so a 16px chip is
+   the bot's orb at a glance and not a dot of colour. A chosen glyph or picture is not [data-solid] and keeps its disc. */
+.mini-bot.ag-orb[data-solid] .mini-bot-art {
+  background:
+    radial-gradient(circle at var(--b2x, 30%) var(--b2y, 30%), oklch(var(--bot-lite-l) var(--bot-art-c) calc(var(--bot-h, 250) + var(--b2h, 0))), transparent var(--b2r, 50%)),
+    radial-gradient(circle at var(--b1x, 70%) var(--b1y, 70%), oklch(var(--bot-deep-l) var(--bot-art-c) calc(var(--bot-h, 250) + var(--b1h, 0))), transparent var(--b1r, 60%)),
+    oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250));
+}
+/* A soft light from the top left turns the disc into a sphere at every size, in both themes (white, --on-badge, is the
+   light in both); in light a faint rim at its foot keeps a pale orb off a pale ground. Not on a glyph's pale disc or a
+   picture. */
+.mini-bot.ag-orb:is([data-solid], :not([data-plain])) .mini-bot-art::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: radial-gradient(circle at 34% 26%, color-mix(in oklch, var(--on-badge) 42%, transparent), transparent 46%); box-shadow: inset 0 -1px 0 var(--ag-orb-rim); pointer-events: none; }
+@media (forced-colors: active) { .mini-bot.ag-orb .mini-bot-art::after { display: none; } }
 /* Larger tiles round their corners more. */
 .ag-face[data-shape="tile"][data-size="md"] .mini-bot, .ag-face[data-shape="tile"][data-size="md"] .mini-bot-art { border-radius: var(--r-md); }
 .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot, .ag-face[data-shape="tile"]:is([data-size="lg"], [data-size="xl"], [data-size="hero"]) .mini-bot-art { border-radius: var(--r-xl); }
@@ -42,7 +52,7 @@
 :is(.ag-face, .nc-face) .mini-bot[data-ring] .mini-bot-art { transform: none; animation: none; }
 /* A tile is one flat colour at every size: the kit draws its three soft shapes from 28px up, which made a large tile
    a different (and for some hues muddy) thing from its small one. The fill is the kit's own for a flat disc, in the
-   face tone above. A bot keeps its orb. */
+   tile's tone above. A bot keeps its orb (.ag-orb). */
 .ag-face[data-shape="tile"] .mini-bot:not([data-plain]) .mini-bot-art { background: oklch(var(--bot-mid-l) var(--bot-art-c) var(--bot-h, 250)); }
 .ag-face-mark { position: absolute; inset: 0; display: grid; place-items: center; color: var(--on-badge); pointer-events: none; }
 .ag-face:has(.mini-bot[data-state="paused"]) .ag-face-mark { opacity: .7; }
@@ -67,7 +77,7 @@
 .ag-face-state[data-state="paused"] .ag-face-pip { background: var(--muted); }
 .ag-face-state[data-state="thinking"] { border: 1px solid var(--agent); }
 .ag-face-state[data-state="thinking"] .ag-face-pip { display: none; }
-/* At chip size (16 and 20px) a dot sitting in on the disc's edge covered the foot of the initial or the role's mark:
+/* At chip size (16 and 20px) a dot sitting in on the disc's edge covered the foot of the role's mark:
    there it is smaller and pushed out to the corner, on round faces and tiles alike, its ground ring keeping it apart. */
 :is(.ag-face, .nc-face):is([data-size="xs"], [data-size="sm"]) .ag-face-state { right: calc(var(--sp-05) * -1); bottom: calc(var(--sp-05) * -1); width: 30%; height: 30%; }
 /* On a face of 28px and below (xs 16, sm 20, md 28) the needs-you dot is only a little larger than the working pip

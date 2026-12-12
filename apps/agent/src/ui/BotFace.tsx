@@ -1,50 +1,42 @@
-// The one way the Agent app draws a bot: the kit's avatar, from the bot's own look, in the state the bot is in now.
-import { BotAvatar, type BotAvatarSize, type BotAvatarState } from "@mini/kit";
-import { firstGrapheme } from "../core/bot-limits";
+// The one way the Agent app draws a bot: the kit's orb, from the bot's own look, in the state the bot is in now.
+import { BOT_AVATAR_FLAT_MAX, BOT_AVATAR_SIZES, BotAvatar, botLook, type BotAvatarSize, type BotAvatarState } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { botAvatarOf } from "./bot";
 import type { UiState } from "./uiState";
-
-/**
- * `faceTitle`: the name the initial is taken from when it is not the title. Only a bot being drafted has one (draft.ts,
- * `draftBot`): with no name typed yet it wears its template's initial. Everywhere else the initial is the bot's name's.
- */
-type BotOfFace = Parameters<typeof botAvatarOf>[1] & { title?: string | undefined; faceTitle?: string | undefined };
 
 /** What a bot's face is drawn from: its seed, hue, glyph and picture (the kit's avatar props, without the state). */
 export interface BotFaceLook { seed: string; hue?: number | undefined; glyph?: string | undefined; src?: string | undefined }
 
 /**
- * The bot's initial: the first letter of its name, upper-cased, drawn on its face at every size when it chose no glyph
- * and no picture. Such a face is one flat disc in the bot's tone at every size (agents.css hides the kit's generated
- * shapes from 28px up), and the letter tells two bots of near hues apart. Nothing when the bot chose a glyph or a
- * picture: that is its mark. `size` is kept for callers; the initial does not depend on it.
+ * The shapes the kit leaves off a small face. From 28px the kit draws the seed's orb: three soft shapes over the bot's
+ * hue. Up to 24px it draws one flat disc, so a bot's chip was a plain dot of colour beside its orb. Here the small face
+ * is the same orb with fewer details: the seed's deep and light shapes (not its small accent), at the same places,
+ * painted by agents.css (`.ag-orb[data-solid]`). Nothing for a face with a chosen glyph or picture: that is its mark.
  */
-export function botFallbackGlyph(look: { glyph?: string | undefined; src?: string | undefined }, title: string | undefined, _size?: BotAvatarSize): string | undefined {
-  if (look.glyph || look.src) return undefined;
-  const first = firstGrapheme((title ?? "").trim());
-  return first ? first.toUpperCase() : undefined;
+export function smallOrbVars(look: BotFaceLook, size: BotAvatarSize): Record<string, string> | undefined {
+  if (look.glyph?.trim() || look.src || BOT_AVATAR_SIZES[size] > BOT_AVATAR_FLAT_MAX) return undefined;
+  const vars: Record<string, string> = {};
+  botLook(look.seed, look.hue).shapes.slice(0, 2).forEach((shape, i) => {
+    const n = i + 1;
+    vars[`--b${n}x`] = `${shape.x}%`;
+    vars[`--b${n}y`] = `${shape.y}%`;
+    vars[`--b${n}r`] = `${shape.r}%`;
+    vars[`--b${n}h`] = String(shape.shift);
+  });
+  return vars;
 }
 
-/** A letter as a CSS string, for `content`. */
-const cssString = (text: string): string => `"${text.replace(/[\\"]/g, "\\$&")}"`;
-
 /**
- * A bot's face from its look and name, without a conversation record: the fleet's rows draw the runtime's look this
- * way, so they wear the same identity (one disc in one tone, with the initial, at every size) as the chat list. The
- * night crew's colleagues are drawn this way too (NightCrew.tsx: CrewFace).
- *
- * The initial is drawn by the stylesheet (`.ag-bot-letter`, from `--ag-bot-letter`), not given to the kit as a glyph:
- * it is a mark on the picture, so it adds no text beside the bot's name (a glyph is an element with text, and "SScout"
- * is what a copy or a reader of the row's text would get), and the face keeps the bot's colour where the kit sets a
- * glyph on a pale disc.
+ * A bot's face from its look, without a conversation record: the fleet's rows, the templates, the create flow, the
+ * stream's companions and the night crew draw it this way, so every bot wears one orb on every surface. The same seed
+ * (and hue) draws the same orb everywhere; a chosen glyph or picture stands in for it, as the kit draws them.
+ * Round, where a sub-agent's helper is a square tile (agents/AgentFace.tsx).
  */
-export function BotLookFace({ look, title, size = "sm", label, state }: { look: BotFaceLook; title: string | undefined; size?: BotAvatarSize; label?: string | undefined; state?: BotAvatarState | undefined }) {
-  const letter = botFallbackGlyph(look, title);
+export function BotLookFace({ look, size = "sm", label, state }: { look: BotFaceLook; size?: BotAvatarSize; label?: string | undefined; state?: BotAvatarState | undefined }) {
+  const small = smallOrbVars(look, size);
   return (
     <BotAvatar seed={look.seed} {...(look.hue !== undefined ? { hue: look.hue } : {})} {...(look.glyph ? { glyph: look.glyph } : {})} {...(look.src ? { src: look.src } : {})}
-      {...(state ? { state } : {})} size={size} {...(label ? { label } : {})}
-      {...(letter ? { class: "ag-bot-letter", style: { "--ag-bot-letter": cssString(letter) } } : {})} />
+      {...(state ? { state } : {})} size={size} {...(label ? { label } : {})} class="ag-orb" {...(small ? { style: small } : {})} />
   );
 }
 
@@ -54,9 +46,9 @@ export function BotLookFace({ look, title, size = "sm", label, state }: { look: 
  * rest whatever the bot is doing now: beside something it said earlier, where its state today is not the point.
  * `state` draws it in a state other than its own chat's: that of one piece of work it is doing for another run.
  */
-export function BotFace({ s, bot, size = "sm", label, still, state }: { s: Parameters<typeof botAvatarOf>[0]; bot: BotOfFace; size?: BotAvatarSize; label?: string; still?: boolean; state?: BotAvatarState | undefined }) {
+export function BotFace({ s, bot, size = "sm", label, still, state }: { s: Parameters<typeof botAvatarOf>[0]; bot: Parameters<typeof botAvatarOf>[1]; size?: BotAvatarSize; label?: string; still?: boolean; state?: BotAvatarState | undefined }) {
   const { state: own, ...look } = botAvatarOf(s, bot);
-  return <BotLookFace look={look} title={bot.faceTitle ?? bot.title} size={size} state={still ? "idle" : state ?? own} {...(label ? { label } : {})} />;
+  return <BotLookFace look={look} size={size} state={still ? "idle" : state ?? own} {...(label ? { label } : {})} />;
 }
 
 /**

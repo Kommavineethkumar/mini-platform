@@ -97,10 +97,9 @@
 .ag-panel .pn-act-steps .step .a { display: none; }
 .ag-panel .pn-act-steps .explore-head { padding: 0 var(--sp-15) 0 0; min-height: var(--hit-sm); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .ag-panel .pn-act-steps .explore-body { margin-left: var(--sp-4); padding-left: 0; border-left: 0; }
-/* The live line holds the one spinner: the call in hand shows a static muted dot in the opened list. The rows draw no
-   spinner there (`QuietLiveSteps` in parts.tsx: the kit's spinner sets its display inline, so a rule cannot hide it);
-   the dot is drawn here. */
-.ag-panel .pn-act-steps .sicon[data-quiet]::before { content: ""; width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: var(--muted); }
+/* The live line holds the one spinner: the call in hand in the opened list keeps its icon with a still ring on it
+   (`QuietLiveSteps` in parts.tsx, `.smark[data-m="quiet"]` in agent.css). The rows' icons are the small size
+   (`.sicon[data-size="sm"]`, 12px) to sit with the list's small type. */
 @keyframes pn-breathe { from { opacity: 1; } to { opacity: .6; } }
 
 /* What an ended run left: one compact card each for its files and its sources. Each is a button. */

@@ -285,21 +285,10 @@ export function profileSave(d: IdentityDraft): { name: string; identity: BotIden
   return { name: d.name.trim(), identity: identityOf(d, false) };
 }
 
-/**
- * The name a bot's face takes its initial from: its own name, as typed so far. A draft with no name yet wears its
- * template's initial (the one the template's row showed), and Blank's none.
- */
-export function draftFaceTitle(d: Pick<BotDraft, "name" | "template">): string {
-  const name = d.name.trim();
-  if (name) return name;
-  const t = templateById(d.template);
-  return t.kind === "blank" ? "" : t.title;
-}
-
-/** The draft as the bot its chat will show, before it exists. Its face's initial follows `draftFaceTitle`. */
-export function draftBot(d: BotDraft): Conversation & { faceTitle: string } {
+/** The draft as the bot its chat will show, before it exists. Its face is the draft's look: the template's until the person chooses one. */
+export function draftBot(d: BotDraft): Conversation {
   return {
-    id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), faceTitle: draftFaceTitle(d), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
+    id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
     botRole: d.role.trim() || "Assistant", botInstructions: d.instructions, botMode: d.mode, botIdentity: identityOf(d, true),
   };
 }

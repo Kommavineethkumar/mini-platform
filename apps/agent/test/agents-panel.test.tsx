@@ -156,6 +156,7 @@ describe("the Agents list", () => {
     const bot = must(must(row("Relay")).closest(".ag-agent-row"));
     expect(bot.querySelector(".mini-bot")).not.toBeNull();
     expect(bot.querySelector(".ag-face")?.getAttribute("data-shape")).toBe("round"); // a bot is round, not a tile
+    expect(bot.querySelector(".mini-bot")?.classList.contains("ag-orb")).toBe(true); // the bot's own orb
     expect(bot.querySelector(".ag-face-mark")).toBeNull();
     expect(root.textContent).not.toContain("bot:");
     expect(root.textContent).not.toContain(relay);
@@ -471,6 +472,8 @@ describe("the transcript cards", () => {
     expect(nth(kids, 1).querySelector(".mini-bot")).not.toBeNull();
     expect(nth(kids, 0).querySelector(".ag-face")?.getAttribute("data-shape")).toBe("tile");
     expect(nth(kids, 1).querySelector(".ag-face")?.getAttribute("data-shape")).toBe("round");
+    expect(nth(kids, 1).querySelector(".mini-bot")?.classList.contains("ag-orb")).toBe(true);
+    expect(nth(kids, 0).querySelector(".mini-bot")?.classList.contains("ag-orb")).toBe(false);
     // The bot is working on this piece, whatever its own chat is doing: the shared dot says so.
     expect(nth(kids, 1).querySelector(".ag-face-state")?.getAttribute("data-state")).toBe("working");
     expect(the(".fan-card").textContent).not.toContain("bot:");

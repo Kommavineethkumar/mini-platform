@@ -97,6 +97,29 @@ it("names a run's notes as notes in the receipt, its Undo question and its label
   }
 });
 
+it("names notes as notes in the Review panel's partial restore, as the receipt does", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => opts?.dryRun
+    ? { restored: 0, errors: [], steps: [{ path: "n1", op: "restore", action: "notes.create.v1" }], conflicts: [{ path: "n2", reason: "modified_since_run" }] }
+    : { restored: 1, errors: [] });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const note = (id: string): FileSnapshot => ({ action: "notes.create.v1", app: "notes", id, existed: false, at: 1 });
+  const checkpoint = { id: "receipt-notes-review", runId: "fixture", label: "Notes review", itemCount: 0, historyLength: 0, createdAt: 0, files: [note("n1"), note("n2")] };
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(() => must(el.querySelector<HTMLButtonElement>('button[aria-label^="Review what undoing"]'), "review").click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("1 note was changed after this run and is left alone"));
+    const restoreButton = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === "Restore files");
+    await act(() => restoreButton?.click());
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Put back 1 note."));
+    expect(document.body.textContent).not.toContain("Put back 1 file");
+  } finally {
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
+
 it("does not restore files from a dismissed Agent receipt review", async () => {
   const el = document.createElement("div");
   document.body.append(el);

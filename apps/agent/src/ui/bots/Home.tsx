@@ -15,7 +15,7 @@ const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and
 
 /**
  * The templates a new bot can start from, each name once; starting blank is the New bot button. Each row's face is the
- * one the bot it makes starts with: the template's colour, and the initial of its name (the bot's own name's, once typed).
+ * one the bot it makes starts with: the orb drawn from the template's seed, which a bot made from it keeps (draft.ts).
  */
 const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 
@@ -89,7 +89,7 @@ export function BotsHome({ c, s, onOpen, onNew }: { c: Controller; s: UiState; o
           <div class="bots-template-grid">
             {TEMPLATES.map((t) => (
               <button key={t.id} type="button" class="bots-template" data-template={t.id} aria-haspopup="dialog" onClick={() => onNew(t.id)}>
-                <BotLookFace look={{ seed: templateSeed(t.id) }} title={t.title} size="md" />
+                <BotLookFace look={{ seed: templateSeed(t.id) }} size="md" />
                 <span class="bots-template-text">
                   <b>{t.title}</b>
                   <span>{t.tagline}</span>

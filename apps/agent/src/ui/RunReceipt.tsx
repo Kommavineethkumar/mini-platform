@@ -14,6 +14,9 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const flight = useRef(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
+  // Named as the receipt names them: "1 note was changed after this run", "Put back 2 notes."
+  const words = useMemo(() => receiptWords(cp.files, runReceipt(cp.files).files), [cp.files]);
+  const thing = (m: number) => (words.since === "Anything" ? `item${m === 1 ? "" : "s"}` : words.noun(m));
   useEffect(() => {
     let live = true;
     void c.restoreCheckpointFiles(cp.id, { dryRun: true }).then((r) => { if (live) setPlan(r); });
@@ -34,7 +37,7 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
     setBusy(true);
     try {
       const r = await c.restoreCheckpointFiles(cp.id, { targets, ...(confirmed.length ? { reviewed: confirmed } : {}) });
-      setNote(undoNote(r));
+      setNote(undoNote(r, 0, words.noun));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
     }
@@ -55,11 +58,11 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
           {changed.length > 0 && (
             <div class="ag-rewind-conflict" role="alert">
               <Icon name="warn" size={13} />
-              <span>{changed.length} file{changed.length === 1 ? " was" : "s were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
+              <span>{changed.length} {thing(changed.length)} {changed.length === 1 ? "was" : "were"} changed after this run and {changed.length === 1 ? "is" : "are"} left alone, so that work is not lost.</span>
             </div>
           )}
-          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label="Overwrite the files changed since" />}
-          {other > 0 && <div class="muted">{other} file{other === 1 ? "" : "s"} cannot be put back here.</div>}
+          {reviewed.length > 0 && <Checkbox checked={force} onChange={(on) => { overwrite.current = on; setForce(on); }} label={`Overwrite the ${thing(2)} changed since`} />}
+          {other > 0 && <div class="muted">{other} {thing(other)} cannot be put back here.</div>}
         </>
       )}
       {note && <div role="status">{note}</div>}

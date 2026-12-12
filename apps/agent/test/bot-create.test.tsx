@@ -2,6 +2,7 @@
 // Making a bot: one guided flow (Start, Identity, Behaviour, First words) with the real empty chat beside it as a live
 // preview. Only the name is required. A description can draft the fields with one model call, the instructions can
 // be written the same way, and a ready-made bot whose name is taken asks before it replaces anything.
+import { botLook } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -638,15 +639,16 @@ describe("where a bot is made", () => {
 });
 
 describe("the templates to start from", () => {
-  it("draws each as the bot it makes: one flat disc in its hue with its initial, drawn by CSS and adding no text", async () => {
+  it("draws each as the bot it makes: the orb drawn from the template's seed, adding no text", async () => {
     await flow();
     const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
     expect(radios).toHaveLength(templateChoices().length);
     radios.forEach((r, i) => {
       const t = templateChoices()[i];
       const face = r.querySelector<HTMLElement>(".mini-bot");
-      expect(face?.classList.contains("ag-bot-letter")).toBe(true);
-      expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe(`"${t?.title.charAt(0).toUpperCase()}"`);
+      expect(face?.className).toBe("mini-bot ag-orb");
+      expect(face?.hasAttribute("data-plain")).toBe(false);
+      expect(face?.style.getPropertyValue("--bot-h")).toBe(String(botLook(templateSeed(t?.id ?? "")).hue));
       expect(face?.textContent ?? "").toBe("");
       expect(r.querySelector("b")?.textContent).toBe(t?.title);
     });
@@ -663,15 +665,19 @@ describe("the templates to start from", () => {
     expect(row.map((r) => [r.getAttribute("data-template"), r.getAttribute("aria-checked")])).toEqual([["archetype:morning-briefing", "true"]]);
   });
 
-  it("gives the preview the initial of the name as it is typed, and the template's while there is none", async () => {
+  it("gives the live preview the template's orb, kept while the name is typed, until a new look is chosen", async () => {
     await flow(stub(), "reviewer");
-    const letter = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.style.getPropertyValue("--ag-bot-letter");
-    const row = one<HTMLElement>('[role="radio"][data-template="reviewer"] .mini-bot')?.style.getPropertyValue("--ag-bot-letter");
-    expect(letter()).toBe(row);
+    const orb = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot");
+    const hue = () => orb()?.style.getPropertyValue("--bot-h");
+    const row = one<HTMLElement>('[role="radio"][data-template="reviewer"] .mini-bot')?.style.getPropertyValue("--bot-h");
+    expect(orb()?.className).toBe("mini-bot ag-orb");
+    expect(hue()).toBe(row);
+    expect(hue()).toBe(String(botLook(templateSeed("reviewer")).hue));
     await step("Identity");
     await type("Bot name", "hawkeye");
-    expect(letter()).toBe('"H"');
+    expect(hue()).toBe(row);
+    expect(orb()?.style.getPropertyValue("--ag-bot-letter")).toBe("");
     await type("Bot name", "");
-    expect(letter()).toBe(row);
+    expect(hue()).toBe(row);
   });
 });
