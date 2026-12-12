@@ -427,7 +427,8 @@ export function App() {
     if (toPrivate === s.private) { await source.update(s.id, value, { ifSeq: seq }); return; }
     const destination = roomFor(toPrivate);
     if (!destination) throw new Error("Your Only me events are not available right now.");
-    await destination.update(s.id, value);
+    if (destination.get(s.id)) throw new Error("That audience already has a copy of this event. Check both copies before moving it.");
+    await destination.update(s.id, value, { ifSeq: 0 });
     try { await source.remove(s.id, { ifSeq: seq }); } catch (e) { throw new Error(`The event was copied, but the old one could not be removed: ${explain(e)}`); }
   };
 
