@@ -357,6 +357,7 @@ it("a delayed result reply cannot restore details after a fresh unavailable chec
     if (p.endsWith("/review")) return verifiedProposal;
     if (p.endsWith("/result-status") && ++calls === 1) return new Promise(resolve => { resolveOld = resolve; });
     if (p.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+    if (p.endsWith("/result-versions")) throw { status: 404, code: "not_found", message: "No such endpoint." };
     throw new Error("Only read-only routes are needed");
   });
   await show();
@@ -403,7 +404,7 @@ it.skipIf(!process.env.MINI_P69_RESULT_VISIT)("recipient reads exact result stat
   const mode = process.env.MINI_P69_RESULT_VISIT;
   const revision = mode === "available-v1" ? 1 : 2;
   request.mockImplementation((_a, m, p, b) => {
-    if (!p.endsWith("/review") && !p.endsWith("/counter-status") && !p.endsWith("/result-status") && !p.endsWith("/result-open")) {
+    if (!p.endsWith("/review") && !p.endsWith("/counter-status") && !p.endsWith("/result-status") && !p.endsWith("/result-open") && !p.endsWith("/result-versions")) {
       throw new Error("Only read-only routes are needed");
     }
     return receiver(base, m, p, b);
@@ -1384,3 +1385,33 @@ it.each(["empty", "late approval", "new local marker", "offline"] as const)(
     }
   },
 );
+
+it("does not claim a partner artifact is gone while its revised status cannot be checked", async () => {
+  const v = verified(); v.proposal.accepted = true;
+  const agreement = { revision: 1, digest: v.proposal.reviewDigest };
+  const artifact = { title: "Recovered revised fixture", kind: "report", expiresAt: Date.now() + 60_000 };
+  let fail = true;
+  request.mockImplementation(async (_account, _method, path) => {
+    if (path.endsWith("/review")) return v;
+    if (path.endsWith("/counter-status")) return { messageId, counter: null };
+    if (path.endsWith("/result-status")) return { messageId, result: { state: "unavailable" } };
+    if (path.endsWith("/result-versions")) {
+      if (fail) { fail = false; throw { status: 503, code: "upstream_error", message: "Fixture temporarily unavailable" }; }
+      return { messageId, protocolVersion: 2, current: {
+        version: 2, resultDigest: "d".repeat(64), agreement, attachedAt: 1,
+        reviewState: "awaitingReview", available: true, artifact,
+      } };
+    }
+    throw new Error("Unexpected partner result action");
+  });
+  await show();
+  await click("Check for partner proposal");
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain("Portal could not verify the current revised result."));
+  expect(topic()).not.toContain("The attached result is no longer available.");
+  expect(button("Open revised artifact")).toBeUndefined();
+  await click("Check attached result");
+  await vi.waitFor(() => expect(topic()).toContain("Recovered revised fixture"));
+  expect(request.mock.calls.filter(([, , path]) => path.endsWith("/result-versions"))).toHaveLength(2);
+  expect(request.mock.calls.some(([, , path]) => /result-version-open|approval|feedback/.test(path))).toBe(false);
+});

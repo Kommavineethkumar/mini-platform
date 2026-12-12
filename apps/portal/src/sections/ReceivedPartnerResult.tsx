@@ -92,11 +92,19 @@ export function ReceivedPartnerResultPanel({ account, org, recipientId, conversa
     return a?.revision === agreement.revision && a.digest === agreement.digest;
   }
   async function checkRevision(epoch: number, mayBeLegacy: boolean) {
-    const reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId).catch(() => null);
+    let reply: Awaited<ReturnType<typeof api.receivedPartnerResultVersions>>;
+    try {
+      reply = await api.receivedPartnerResultVersions(account, org, conversationId, messageId);
+    } catch (error) {
+      if (epoch !== version.current) return;
+      const failure = toPortalError(error);
+      if (mayBeLegacy && failure.status === 404 && failure.message === "No such endpoint.") setResult({ state: "unavailable" });
+      else setProblem("Portal could not verify the current revised result. Check the attached result again.");
+      return;
+    }
     if (epoch !== version.current) return;
     if (!reply) {
-      if (mayBeLegacy) setResult({ state: "unavailable" });
-      else setProblem("Portal could not verify the current revised result.");
+      setProblem("Portal could not verify the current revised result. Check the attached result again.");
       return;
     }
     if (reply.messageId !== messageId || ![1, 2].includes(reply.protocolVersion)) {
