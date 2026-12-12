@@ -12,7 +12,7 @@
     "lint/a11y/noSvgWithoutTitle": 34,
     "lint/a11y/useAnchorContent": 1,
     "lint/a11y/useAriaActivedescendantWithTabindex": 2,
-    "lint/a11y/useAriaPropsSupportedByRole": 99,
+    "lint/a11y/useAriaPropsSupportedByRole": 98,
     "lint/a11y/useButtonType": 48,
     "lint/a11y/useFocusableInteractive": 28,
     "lint/a11y/useHtmlLang": 2,
