@@ -54,13 +54,13 @@ describe("Labs: The night crew view", () => {
     expect(root.textContent).toContain("The board is empty");
     await addTask("Compare three Lisbon venues");
     await addTask("Write the invite for 12 people");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(2);
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
     expect(root.textContent).toContain("Wren · Wren will take it.");
     // Nothing ran while tasks were added.
     expect(p.requests).toHaveLength(0);
     expect(button("Run the night")?.disabled).toBe(false);
     await act(() => must(button("Run the night")).click());
-    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.done .nc-card").length === 2, "the night to end");
+    await until(() => !!button("Run the night") && root.querySelectorAll(".nc-col.is-done .nc-card").length === 2, "the night to end");
     const paper = must(root.querySelector(".nc-paper"));
     expect(paper.textContent).toContain("Overnight: 2 done, 2 need you.");
     const needs = [...paper.querySelectorAll(".nc-needs li")].map((li) => li.textContent);
@@ -89,14 +89,14 @@ describe("Labs: The night crew view", () => {
     await addTask("Find train times");
     await addTask("Total the budget");
     await act(() => must(button("Run the night")).click());
-    await until(() => root.querySelectorAll(".nc-col.working .nc-card").length === 2, "both to work");
+    await until(() => root.querySelectorAll(".nc-col.is-working .nc-card").length === 2, "both to work");
     // While it runs, who is on duty and the budget cannot change.
     expect([...root.querySelectorAll<HTMLInputElement>(".nc-member input[type=checkbox]")].every((i) => i.disabled)).toBe(true);
     expect(must(root.querySelector<HTMLInputElement>("#nc-budget")).disabled).toBe(true);
     await act(() => must(button("Stop the night")).click());
     release();
     await until(() => !!button("Run the night"), "the night to stop");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(2);
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(2);
     expect(must(root.querySelector(".nc-paper")).textContent).toContain("You stopped the night early.");
   });
 
@@ -113,7 +113,7 @@ describe("Labs: The night crew view", () => {
     await until(() => !!root.querySelector(".nc-page h2"), "the board");
     await addTask("Find train times");
     await act(() => must(button("Run the night")).click());
-    await until(() => root.querySelectorAll(".nc-col.working .nc-card").length === 1, "the card to be worked on");
+    await until(() => root.querySelectorAll(".nc-col.is-working .nc-card").length === 1, "the card to be worked on");
     const before = p.requests.length;
     on = false;
     await act(() => { for (const fn of watchers) fn(); });
@@ -128,8 +128,8 @@ describe("Labs: The night crew view", () => {
     on = true;
     await act(() => { for (const fn of watchers) fn(); });
     await until(() => !!button("Run the night"), "the board again");
-    expect(root.querySelectorAll(".nc-col.queue .nc-card")).toHaveLength(1);
-    expect(root.querySelectorAll(".nc-col.working .nc-card")).toHaveLength(0);
+    expect(root.querySelectorAll(".nc-col.is-queue .nc-card")).toHaveLength(1);
+    expect(root.querySelectorAll(".nc-col.is-working .nc-card")).toHaveLength(0);
     const after = p.requests.length;
     await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(p.requests.length).toBe(after);

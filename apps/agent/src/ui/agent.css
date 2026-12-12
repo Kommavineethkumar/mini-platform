@@ -1604,7 +1604,7 @@ button.todo-strip:hover { background: var(--hover); }
 .nc-colh { display: flex; align-items: center; gap: var(--sp-15); margin: 0 0 var(--sp-15); font-size: var(--fs-meta); text-transform: uppercase; }
 .nc-none { font-size: var(--fs-meta); margin: 0; }
 .nc-card { padding: var(--sp-2); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, inset 0 0 0 var(--bw) var(--hair)); display: flex; flex-direction: column; gap: var(--sp-1); }
-.nc-card.need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
+.nc-card.is-need { box-shadow: inset 0 0 0 var(--bw) var(--warn); }
 .nc-ctitle { display: flex; align-items: center; gap: var(--sp-15); flex-wrap: wrap; overflow-wrap: anywhere; }
 .nc-cwhy { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); }
 .nc-cact { display: flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }

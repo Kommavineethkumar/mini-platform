@@ -84,7 +84,7 @@ function Card({ desk, card, view, live }: { desk: NightCrewDesk; card: CrewCard;
   const [open, setOpen] = useState(false);
   const label = card.kind === "question" ? "Question" : card.kind === "review" ? "Draft to read" : undefined;
   return (
-    <li class={`nc-card ${card.state} ${card.kind}`} data-card={card.id}>
+    <li class={`nc-card is-${card.state} is-${card.kind}`} data-card={card.id}>
       <div class="nc-ctitle">
         {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
         <span>{card.title}</span>
@@ -116,7 +116,7 @@ function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; v
         const cards = board.cards.filter((c) => c.state === state);
         if (state === "working" && !cards.length) return null;
         return (
-          <section class={`nc-col ${state}`} aria-label={name}>
+          <section class={`nc-col is-${state}`} aria-label={name}>
             <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <Button size="sm" kind="ghost" onClick={() => desk.clearDone()}>Clear</Button>}</h3>
             {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} />)}</ul> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : "Nothing yet."}</p>}
           </section>
