@@ -34,9 +34,9 @@
     "chat narrow, mid-run, its own run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send: choose steer or queue\",\"note\":null}",
     "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t num\",\"pressable\":true}",
     "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
-    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxkuufntze26i6\",\"agents\":\"1\",\"agentRun\":\"run_mxkuupugmxdmlx\"},\"mini\":1,\"type\":\"openView\"}",
-    "full view wide on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in another view. Send once it ends, or stop it.\"}",
-    "full view narrow on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in another view. Send once it ends, or stop it.\"}"
+    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxkwdbrj2vzcze\",\"agents\":\"1\",\"agentRun\":\"run_mxkwdm0dnt4u19\"},\"mini\":1,\"type\":\"openView\"}",
+    "full view wide on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in the side panel. Send once it ends, or stop it.\"}",
+    "full view narrow on the panel's live run: {\"stop\":\"Stop\",\"disabled\":false,\"then\":\"Send\",\"note\":\"This task is running in the side panel. Send once it ends, or stop it.\"}"
   ],
   "modelCalls": 45
 }
