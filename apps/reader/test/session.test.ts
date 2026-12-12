@@ -69,6 +69,37 @@ describe("ReaderSession", () => {
     expect(h.saved[0]).toMatchObject({ path: "docs/a.pdf", page: 1, pages: 1 });
   });
 
+  it("keeps bookmarks from the current PDF when the old outline resolves during current text extraction", async () => {
+    type Node = { title: string; dest: [number, { name: string }]; items: Node[] };
+    const outline = (title: string): Node[] => [{ title, dest: [0, { name: "Fit" }], items: [] }];
+    let finishOldOutline: (rows: Node[]) => void = () => { throw new Error("Old outline was not held"); };
+    const oldOutline = new Promise<Node[]>(resolve => { finishOldOutline = resolve; });
+    let releaseCurrentText: () => void = () => { throw new Error("Current text was not held"); };
+    const currentText = new Promise<void>(resolve => { releaseCurrentText = resolve; });
+    const oldDoc = await openFixture("structured-fixture.pdf");
+    const currentDoc = await openFixture("structured-fixture.pdf");
+    const oldLookup = vi.fn(() => oldOutline);
+    const currentLookup = vi.fn(async (n: number) => { await currentText; return currentDoc.getPage(n); });
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(oldDoc), { getOutline: oldLookup, destroy: () => oldDoc.destroy() }));
+    h.openPdf.mockResolvedValueOnce(Object.assign(Object.create(currentDoc), {
+      getOutline: async () => outline("Current PDF bookmark"), getPage: currentLookup, destroy: () => currentDoc.destroy(),
+    }));
+    const session = new ReaderSession();
+    try {
+      await session.openBytes(new Uint8Array([1]), "old.pdf");
+      expect(oldLookup).toHaveBeenCalledOnce();
+      await session.openBytes(new Uint8Array([2]), "current.pdf");
+      await vi.waitFor(() => expect(currentLookup).toHaveBeenCalledOnce());
+      finishOldOutline(outline("Previous PDF bookmark"));
+      await tick();
+      releaseCurrentText();
+      await session.ensureModel();
+      expect(session.state.outline).toEqual([expect.objectContaining({ title: "Current PDF bookmark", page: 1, source: "pdf" })]);
+    } finally {
+      session.close();
+    }
+  });
+
   it("resumes at the saved page when the page count still matches, and a requested page wins", async () => {
     h.files.set("${workspace}/docs/a.pdf", fixture("two-column-fixture.pdf"));
     h.openPdf.mockImplementation(() => openFixture("two-column-fixture.pdf"));
