@@ -23,6 +23,11 @@ export interface PopupFrom {
   tabId: string; opener: string; from?: AskFrom; at: number; origin?: string;
   /** Round fifty-seven: the tab that opened it and the address it was on, so the opener's site information can list it. */
   openerTabId?: string; openerUrl?: string;
+  /**
+   * Round sixty-six: when the pop-up's first page finished loading (its opening is over a moment later), and the origin it asked
+   * for first when it was sent on to another site as it opened (`origin` is then where it landed).
+   */
+  landedAt?: number; via?: string;
 }
 export type PopupFroms = readonly PopupFrom[];
 
@@ -64,13 +69,18 @@ export function popupFromLine(p: Pick<PopupFrom, "opener" | "from">): string {
 }
 
 /** Keep where a pop-up tab came from (replacing an earlier entry for that tab). Nothing for a private tab or without a host. */
-export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean; url?: string; openerTabId?: string; openerUrl?: string }, now: number): PopupFroms {
+export function notePopupIn(list: PopupFroms, e: { tabId: string; opener: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean; url?: string; openerTabId?: string; openerUrl?: string; openedUrl?: string; landed?: boolean }, now: number): PopupFroms {
   if (e.private || !e.tabId || !e.opener) return list;
   const from = askFromOf(e.anchor && e.anchor.kind === "element" ? e.anchor : null, null, e.agent);
   const origin = e.url ? webOrigin(e.url) : "";
+  // Round sixty-six: `url` is where the tab is now and `openedUrl` the address the page asked for, so a redirect that already
+  // happened while Mini looked at the opener is kept as `via`.
+  const asked = e.openedUrl ? webOrigin(e.openedUrl) : "";
   const next: PopupFrom = {
     tabId: e.tabId, opener: e.opener, at: now, ...(from ? { from } : {}), ...(origin ? { origin } : {}),
     ...(e.openerTabId && e.openerUrl ? { openerTabId: e.openerTabId, openerUrl: e.openerUrl } : {}),
+    ...(origin && asked && asked !== origin ? { via: asked } : {}),
+    ...(e.landed ? { landedAt: now } : {}),
   };
   return [...list.filter((x) => x.tabId !== e.tabId), next].slice(-MAX_POPUP_FROMS);
 }
@@ -153,4 +163,61 @@ export function popupOpenedLine(p: Pick<PopupFrom, "origin" | "from">): string {
   if (p.from?.kind !== "control") return `${what}. Mini couldn't tell which part of the page opened it.`;
   const who = p.from.agent ? "the agent" : "you";
   return `${what}, opened when ${who} used ${quoted(p.from.name)}`;
+}
+
+// Round sixty-six, a pop-up keeps its mark through its own redirects (round fifty-four's "Not built: a pop-up that redirects to
+// another site loses its mark"). Many pop-ups ask for one address and are sent on as they open: "Sign in with…" opens the
+// opener's own /auth/start, which sends the tab to the sign-in site; an ad's link goes through a tracker. The mark showed only on
+// the origin first asked for, so it was gone before the pop-up's page was even drawn, which is exactly when it matters most (a
+// sign-in page that is really a pop-up from an ad). Now the entry follows the tab's address while the pop-up is still opening:
+// until its first page has finished loading and a moment after (a page that sends itself on at once), and never past a hard limit.
+// After that its site is fixed, so a link the person follows inside the pop-up is still a page they went to, and the mark goes as
+// before. Site information says where it was sent on from. It only shows: nothing is held, blocked, answered or widened.
+
+/** The longest the pop-up's opening is followed, from when its entry was kept, however slowly its page loads. */
+export const POPUP_FOLLOW_MS = 15_000;
+/** After the first page finished loading, a move this soon is still the page sending itself on, not the person. */
+export const POPUP_SETTLE_MS = 1_000;
+
+/** Whether this pop-up is still opening, so a move of its tab is the pop-up's own (a redirect) rather than the person's. */
+export function popupStillOpening(p: Pick<PopupFrom, "at" | "landedAt">, now: number): boolean {
+  if (now - p.at > POPUP_FOLLOW_MS) return false;
+  return p.landedAt === undefined || now - p.landedAt <= POPUP_SETTLE_MS;
+}
+
+/** One thing the pop-up's tab did: moved to `url`, and/or finished loading. */
+export interface PopupStep { url?: string; loaded?: boolean }
+
+/**
+ * Follow a pop-up tab while it opens: a move to another web origin becomes its site (keeping the first origin as `via`), and the
+ * first finished load starts the short settle. Same array when nothing changed, when the tab is no pop-up, or once it has settled.
+ */
+export function followPopupIn(list: PopupFroms, tabId: string, step: PopupStep, now: number): PopupFroms {
+  const p = list.find((x) => x.tabId === tabId);
+  if (!p?.origin || !popupStillOpening(p, now)) return list;
+  let next: PopupFrom = p;
+  const origin = step.url ? webOrigin(step.url) : "";
+  if (origin && origin !== p.origin) next = { ...next, origin, via: p.via ?? p.origin };
+  if (step.loaded && next.landedAt === undefined) next = { ...next, landedAt: now };
+  return next === p ? list : list.map((x) => (x === p ? next : x));
+}
+
+/** What an engine event says about a tab for `followPopupIn`; null for anything else. */
+export function popupStepOf(e: { event: string; url?: string; loading?: boolean }): PopupStep | null {
+  if (e.event === "navigated") return { ...(e.url ? { url: e.url } : {}), ...(e.loading === false ? { loaded: true } : {}) };
+  if (e.event === "loaded") return { loaded: true };
+  if (e.event === "loading" && e.loading === false) return { loaded: true };
+  return null;
+}
+
+/**
+ * Site information's line on a pop-up that was sent on as it opened: "It first opened go.example, which sent it on to
+ * accounts.example." Empty when it was not, or when it came back to where it started.
+ */
+export function popupViaLine(p: Pick<PopupFrom, "origin" | "via">): string {
+  if (!p.via || !p.origin || p.via === p.origin) return "";
+  const first = hostOfOrigin(p.via);
+  const here = hostOfOrigin(p.origin);
+  if (!first || !here) return "";
+  return `It first opened ${first}, which sent it on to ${here}.`;
 }

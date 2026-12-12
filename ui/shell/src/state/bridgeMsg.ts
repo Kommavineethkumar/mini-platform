@@ -24,6 +24,7 @@ import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDi
 import { GRAVITY_FRONT, parseGravityFront, type GravityFrontMessage } from "./gravityFrontMsg";
 import { GRAVITY_SOON, parseGravitySoon, type GravitySoonMessage } from "./gravitySoonMsg";
 import { GRAVITY_PLACE, parseGravityPlace, type GravityPlaceMessage } from "./gravityPlacePaneMsg";
+import { GRAVITY_SPOTS, parseGravitySpots, type GravitySpotsMessage } from "./gravitySpotsMsg";
 
 export interface FrameCommandReply {
   output?: unknown;
@@ -103,6 +104,8 @@ export type AppMessage =
   | GravitySoonMessage
   /** Gravity (labs): the pinned item a Notes, Editor or Reader pane shows, its row id only (state/gravityPlacePaneMsg.ts). */
   | GravityPlaceMessage
+  /** Gravity (labs): how far down its page each place the Browser keeps is, a coarse share only (state/gravitySpotsMsg.ts). */
+  | GravitySpotsMessage
   /** Kin (labs): a press on a "Found in" or "Cited in" line of the Browser's Highlights rail, the tab and the shell's token only (frame/kinBrowser.ts). */
   | { type: "kin.open"; tabId: string; ref: string }
   /** The bar knows the pane: whether the app drew the dry run the shell asked for (`@mini/types/barPreview`, CONTRACT § 5). */
@@ -368,6 +371,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       return parseGravitySoon(d);
     case GRAVITY_PLACE: // Gravity (labs): the pinned item a pane shows, read only from Notes, the Editor and the Reader with the lab on (frame/gravityBrowser.ts)
       return parseGravityPlace(d);
+    case GRAVITY_SPOTS: // Gravity (labs): how far down its page each kept spot is, read only from the Browser with the lab on (frame/gravityBrowser.ts)
+      return parseGravitySpots(d);
     case "bar.preview.shown": // the bar knows the pane: the app drew (or did not draw) the dry run the bar asked for; only shown
       return parseBarPreviewShown(d);
     case "hand.target": // Phone as a remote hand (labs): what is at the point the shell asked about; the shell decides on it

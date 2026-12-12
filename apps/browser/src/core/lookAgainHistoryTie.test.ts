@@ -1,7 +1,7 @@
 // Look again (Labs): kept page text goes once History has no visit to the page any more (core/lookAgainHistoryTie.ts), and the
 // store's two ways to forget by row and by profile.
 import { describe, expect, it } from "vitest";
-import { HISTORY_TIE_GRACE_MS, tieVerdict, visitBook, visitFor } from "./lookAgainHistoryTie";
+import { HISTORY_TIE_GRACE_MS, clearCovers, clearedVerdict, readHistoryCleared, tieVerdict, visitBook, visitFor } from "./lookAgainHistoryTie";
 import { LOOK_KV, createSnapshotStore, snapshotKey, type SnapshotKv } from "./lookAgain";
 import type { HistoryEntry } from "./types";
 
@@ -179,5 +179,44 @@ describe("the store", () => {
     expect(await store.read("https://a.example/")).toBeDefined();
     expect(await store.read("https://c.example/", "project-other")).toBeDefined();
     expect(await store.count()).toBe(2);
+  });
+});
+
+describe("the shell's word that browsing data was deleted", () => {
+  const now = 10_000_000;
+  const hour = 3_600_000;
+
+  it("reads a range of times, and nothing else", () => {
+    expect(readHistoryCleared({ until: now })).toEqual({ until: now });
+    expect(readHistoryCleared({ since: now - hour, until: now, url: "https://a.example/" })).toEqual({ since: now - hour, until: now });
+    for (const bad of [undefined, null, 5, "x", {}, { until: "now" }, { until: Number.NaN }, { since: "x", until: now }, { since: now + 1, until: now }]) {
+      expect(readHistoryCleared(bad)).toBeNull();
+    }
+  });
+
+  it("covers readings inside the range only", () => {
+    const lastHour = { since: now - hour, until: now };
+    expect(clearCovers(lastHour, now - 1)).toBe(true);
+    expect(clearCovers(lastHour, now - hour)).toBe(true);
+    expect(clearCovers(lastHour, now - hour - 1)).toBe(false);
+    expect(clearCovers(lastHour, now + 1)).toBe(false); // read after the clear was asked
+    expect(clearCovers({ until: now }, 0)).toBe(true);
+  });
+
+  it("forgets a page read in the range whatever History says, and judges the rest as before", () => {
+    const book = must(visitBook([visit("https://kept.example/", { visitedAt: now - 2 * hour })]));
+    const lastHour = { since: now - hour, until: now };
+    // Read a moment ago with its visit still on its way: the ordinary check would wait.
+    expect(tieVerdict({ k: key("https://new.example/"), seen: now - 1_000 }, book, now)).toBe("wait");
+    expect(clearedVerdict({ k: key("https://new.example/"), seen: now - 1_000 }, book, now, lastHour)).toBe("forget");
+    // Its visit still listed, but read inside the range.
+    expect(clearedVerdict({ k: key("https://kept.example/"), seen: now - 10 }, book, now, lastHour)).toBe("forget");
+    // Read before the range, with its visit kept.
+    expect(clearedVerdict({ k: key("https://kept.example/"), seen: now - 2 * hour }, book, now, lastHour)).toBe("keep");
+    // Read before the range, with no visit left.
+    expect(clearedVerdict({ k: key("https://gone.example/"), seen: now - 2 * hour }, book, now, lastHour)).toBe("forget");
+    // A list that can't be read: only the range decides.
+    expect(clearedVerdict({ k: key("https://gone.example/"), seen: now - 2 * hour }, null, now, lastHour)).toBe("keep");
+    expect(clearedVerdict({ k: key("https://gone.example/"), seen: now - 10 }, null, now, lastHour)).toBe("forget");
   });
 });

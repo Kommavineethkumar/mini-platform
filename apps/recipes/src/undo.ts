@@ -116,3 +116,64 @@ export function restoreProblem(kept: KeptRoutine | null, keptAt: unknown, caller
   if (caller !== "you" && kept.deletedBy !== caller) return { code: "forbidden", message: "Only the person can put back a routine they deleted (Recipes, or Bot Studio in Agent)." };
   return null;
 }
+
+// Ways back for deleting a recipe and saving over one (agent.html#replay, "an inverse per action class"; round sixty-two's
+// not built). The recipe's text is never in the hint: the worker keeps the recipe as it was in its own storage for
+// `KEPT_DAYS` (`kept-recipe:<id>:<keptAt>`), and the hint names only its id, when it was kept and, for a save over one, the
+// time of the save it would undo.
+//
+// - Delete a recipe of one's own: put it back as it was, only while no recipe has its id.
+// - Hide a built-in recipe: show it again (with the changes saved over it, if any), only while it is still hidden.
+// - Save over a recipe of one's own: put back the version it replaced, only while the recipe is as that save left it. The
+//   put back keeps the version it replaces in turn, so its own answer can put that back again.
+// - Only the person, or the caller that deleted or saved over it, may put it back. Saving over a built-in recipe answers
+//   with none.
+
+/** A recipe as the worker keeps it for `recipes.restore.v1`. */
+export interface KeptRecipe<R = unknown> {
+  id: string;
+  /** The recipe as it was: one's own, or the changes saved over a built-in one. Null for a built-in one with none. */
+  recipe: R | null;
+  keptAt: number;
+  /** Who deleted or saved over it, as Recipes names callers. */
+  by: string;
+  /** Deleted (or hidden, when built in), or replaced by a later save. */
+  kind: "deleted" | "replaced";
+  builtin?: boolean;
+}
+
+/** The part of a recipe the hint needs. */
+export interface RecipeState { id: string; title?: string; updatedAt?: number }
+
+/** Where kept recipes are stored, and the storage key of one. */
+export const KEPT_RECIPE = "kept-recipe:";
+export const keptRecipeKey = (id: string, keptAt: number) => `${KEPT_RECIPE}${id}:${keptAt}`;
+/** The most earlier versions kept per recipe; a save past them lets go of the oldest, whose way back then says so. */
+export const KEPT_VERSIONS = 5;
+
+/** A recipe just deleted (or a built-in one just hidden) and kept at `keptAt`: put it back. */
+export function undoRecipeDeleted(deleted: RecipeState, keptAt: number): RecipesUndo {
+  return { action: "recipes.restore.v1", input: { id: deleted.id, keptAt }, title: `Put the recipe ${routineName(deleted.title)} back` };
+}
+
+/** A recipe just saved over (`saved` as that save left it), its earlier version kept at `keptAt`: put that version back. */
+export function undoRecipeReplaced(earlier: RecipeState, saved: RecipeState, keptAt: number): RecipesUndo {
+  return { action: "recipes.restore.v1", input: { id: saved.id, keptAt, expectedUpdatedAt: saved.updatedAt ?? 0 }, title: `Put the recipe ${routineName(earlier.title)} back as it was before` };
+}
+
+/** What is there now under the kept recipe's id: whether a recipe shows with it, and its `updatedAt` if stored. */
+export interface RecipeNow { shown: boolean; updatedAt?: number }
+
+/**
+ * Why a kept recipe must not be put back for `caller`, or null when it may: nothing kept at that time, past its time, a
+ * caller other than the person or the one that changed it, and then by kind: a deleted recipe whose id shows again, or a
+ * replaced one whose recipe changed since the save (`expectedUpdatedAt`) or is gone.
+ */
+export function recipeRestoreProblem(kept: KeptRecipe | null, keptAt: unknown, expectedUpdatedAt: unknown, caller: string, now: RecipeNow, at: number): { code: string; message: string } | null {
+  if (!kept || typeof keptAt !== "number" || kept.keptAt !== keptAt) return { code: "not_found", message: "That recipe is no longer kept, so it can't be put back." };
+  if (keptExpired(kept, at)) return { code: "not_found", message: `That recipe was changed more than ${KEPT_DAYS} days ago, so it can't be put back.` };
+  if (caller !== "you" && kept.by !== caller) return { code: "forbidden", message: "Only the person can put back a recipe they changed (Recipes)." };
+  if (kept.kind === "deleted") return now.shown ? { code: "conflict", message: "A recipe with that id is there now, so nothing was put back." } : null;
+  if (!now.shown || typeof expectedUpdatedAt !== "number" || (now.updatedAt ?? 0) !== expectedUpdatedAt) return { code: "conflict", message: "That recipe changed since, so it was left as it is." };
+  return null;
+}

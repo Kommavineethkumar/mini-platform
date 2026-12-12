@@ -163,18 +163,18 @@ describe("deleting a routine keeps it, and its way back puts it back as it was",
 describe("saving a new recipe answers with deleting it again", () => {
   const recipe = { title: "Q3 check", mode: "ask", actions: ["notes.create.v1"], steps: [{ label: "save", action: "notes.create.v1", input: { text: "y" } }] };
 
-  it("deletes it while it is as saved; saving over it answers with none", async () => {
+  it("deletes it while it is as saved; saving over it answers with putting the earlier version back", async () => {
     const c = fakeCtx({ actor: AGENT });
     const first = await worker["recipes.save.v1"]({ recipe: recipe as never }, c.ctx);
     const undo = must(first.undo);
     expect(undo.title).toBe("Delete the recipe “Q3 check” again");
     await new Promise((r) => setTimeout(r, 2)); // a later save has a later time, as it would outside a test
     const again = await worker["recipes.save.v1"]({ recipe: { ...recipe, id: first.recipe.id } as never }, c.ctx);
-    expect(again.undo).toBeUndefined();
+    expect(must(again.undo).action).toBe("recipes.restore.v1");
     // Saved over since: the first save's way back leaves it alone.
     await expect(worker["recipes.delete.v1"](undo.input as never, c.ctx)).rejects.toMatchObject({ code: "conflict", message: "That recipe changed since, so it was left as it is." });
     expect(c.store.has(`recipe:${first.recipe.id}`)).toBe(true);
-    expect(await worker["recipes.delete.v1"](must(undoRecipeSaved(again.recipe)).input as never, c.ctx)).toEqual({ deleted: true });
+    expect(await worker["recipes.delete.v1"](must(undoRecipeSaved(again.recipe)).input as never, c.ctx)).toMatchObject({ deleted: true, undo: { action: "recipes.restore.v1" } });
     expect(c.store.has(`recipe:${first.recipe.id}`)).toBe(false);
   });
 

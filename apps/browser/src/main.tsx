@@ -31,7 +31,9 @@ import { startPdfLinks } from "./pdfLinks";
 import { startLoginOffer } from "./loginOffer";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
-import { watchGravity } from "./gravity";
+import { gravityOn, watchGravity } from "./gravity";
+import { watchPlaceMarks } from "./placeMarks";
+import { postShell } from "./shell";
 import { watchPagePlaceUndo } from "./pagePlaceRun";
 import { watchKinPage } from "./kinPage";
 
@@ -41,6 +43,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // Gravity (gravity.ts): whether the page menu offers Pin this place, and the Undo on its toast (pagePlaceRun.ts).
 watchGravity(mini);
+// Pins as places (placeMarks.ts): with Gravity on, tell the shell roughly how far down its page each kept spot is, for Places.
+watchPlaceMarks({ tabs: () => tabs.value.tabs, on: () => gravityOn.value, post: postShell });
 watchPagePlaceUndo(mini);
 // Kin (kinPage.ts): which Agent chat found the page in front and which note cites it, for the Highlights rail; in memory only.
 watchKinPage(mini);

@@ -373,6 +373,9 @@ describe("Board view in a local workspace", () => {
     const card = await firstCard();
     await act(async () => { card.click(); });
     await vi.waitFor(() => expect(document.querySelector('.mini-sheet button.mini-listbox[aria-label^="Assignee"]')).not.toBeNull());
+    // The sheet is a lazy chunk: the first time, it mounts outside act and moves the focus in only after paint. Opened before
+    // that, the assignee menu closes again when the focus moves (a person cannot click within that frame).
+    await vi.waitFor(() => expect(document.querySelector(".mini-sheet")?.contains(document.activeElement)).toBe(true));
     await whoPick("Another agent…");
     const name = document.querySelector('input[aria-label="Agent name"]') as HTMLInputElement;
     name.value = "Claude Code";

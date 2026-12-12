@@ -445,25 +445,45 @@ export function dockNames(dock: { id: string; name: string }, above: readonly { 
 // The hub: "drag glow needs a pointer". While a pane's frame has a drag under way (seamsCrossed.ts `seamDragFrom`), the
 // seams a drop from it could cross glow softly: the dividers beside it and, when it borders the dock's top edge, that edge.
 // A divider beside an empty slot does not glow: a drop there opens no pane on the other side, so nothing would cross.
+//
+// Round sixty-six, the glow on far seams: since round forty-eight a drop into a pane further away is drawn on every divider
+// it went over (`dividerSeams`), so the glow now lights those too, the same way: from the left column of three, both
+// dividers; from a dock under the first column, the dividers out of that column as well as its top edge. A divider that only
+// a drop further away would cross is named in `far`, so it can glow more quietly than the one right beside the pane.
 
-/** Where a drag from pane `from` could cross: the dividers beside it (by index) and whether the dock's top edge borders it. */
-export interface SeamReach { dividers: number[]; dock: boolean }
+/** Where a drag from pane `from` could cross: the dividers (by index), which of them are far, and the dock's top edge. */
+export interface SeamReach {
+  dividers: number[];
+  dock: boolean;
+  /** The dividers in `dividers` that are not beside the dragging pane's column: only a drop further away crosses them. */
+  far?: number[];
+}
 
 /**
- * The seams beside pane `from` among the columns `slots` (as drawn, null for an empty slot) and, with a dock, its top edge
- * (`above` as for `dockSeam`). Null when `from` is null or is not on screen.
+ * The seams a drop from pane `from` could be drawn on, among the columns `slots` (as drawn, null for an empty slot) and,
+ * with a dock, its top edge (`above` as for `dockSeam`). `dockFirst` is the dock when it sits under the first column only:
+ * it then counts as that column, as in `dividerSeams`. Null when `from` is null or is not on screen.
  */
-export function seamReach(from: string | null, slots: readonly (ShownPane | null)[], dock: ShownPane | null, above: readonly (ShownPane | null)[]): SeamReach | null {
+export function seamReach(from: string | null, slots: readonly (ShownPane | null)[], dock: ShownPane | null, above: readonly (ShownPane | null)[], dockFirst: ShownPane | null = null): SeamReach | null {
   if (!from) return null;
   const inCols = slots.some((p) => p?.id === from);
   const isDock = dock?.id === from;
   if (!inCols && !isDock) return null;
-  const dividers: number[] = [];
-  for (let i = 0; i + 1 < slots.length; i++) {
-    const l = slots[i], r = slots[i + 1];
-    if (l && r && (l.id === from || r.id === from)) dividers.push(i);
+  // The dragging pane's column as `dividerSeams` places it; a dock under every column has none (its top edge borders them).
+  const col = inCols ? slots.findIndex((p) => p?.id === from) : dockFirst?.id === from ? 0 : -1;
+  const lit = new Set<number>();
+  if (col >= 0) {
+    // Every other pane a drop could land in, by column: a filled column, and the first one's dock under it.
+    const targets = slots.flatMap((p, i) => (p && p.id !== from ? [i] : []));
+    if (dockFirst && dockFirst.id !== from) targets.push(0);
+    for (const t of targets) {
+      const [lo, hi] = t < col ? [t, col] : [col, t];
+      for (let i = lo; i < hi; i++) if (slots[i] && slots[i + 1]) lit.add(i);
+    }
   }
+  const dividers = [...lit].sort((x, y) => x - y);
+  const far = dividers.filter((i) => i !== col && i + 1 !== col);
   const ups = above.filter((p): p is ShownPane => !!p && p.id !== dock?.id);
   const dockEdge = !!dock && (isDock ? ups.length > 0 : ups.some((p) => p.id === from));
-  return { dividers, dock: dockEdge };
+  return far.length ? { dividers, dock: dockEdge, far } : { dividers, dock: dockEdge };
 }

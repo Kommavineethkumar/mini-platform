@@ -6,7 +6,7 @@ import { Button, Checkbox, Dialog, Field, Icon, MenuItem, Pill } from "@mini/kit
 import { ASK_GUARD_MS, embeddedAsker, originLabel, originParts, permissionKey, permissionPhrase, permissionsPhrase, siteOfAddress, type AuthPrompt, type DialogPrompt, type FilePrompt, type PermissionPrompt, type TaskTab } from "../core/prompts";
 import { agentNoesOf, askWhereOn, downloadFroms, dropAgentNoes, dropOnceAnswer, forgetTaskAnswer, noteOnceAnswer, noteTaskAnswer, onceAnswersOf, popupFromOf, popupFroms, taskAnswersOf } from "../askWhere";
 import { agentNoNote } from "../core/agentNo";
-import { popupFromLine, popupOpenedLine, popupsOpenedFrom } from "../core/askPopup";
+import { popupFromLine, popupOpenedLine, popupsOpenedFrom, popupViaLine } from "../core/askPopup";
 import { downloadFromLine, downloadsStartedFrom } from "../core/askDownload";
 import { ASK_ANCHOR_FRESH_MS, ASK_HELD_LINE, anchorLine, holdsPage, ringKeyOf, askFromOf, askedFromLine, anchorTip, cardAt, engineAnswered, locateScript, measureScript, permissionsOfKey, readAnchor, readMeasured, readRenewed, type AskAnchor, type AskFrom } from "../core/askAnchor";
 import { keepPageMark, keptPageMark, noteNo, noteYes } from "../askPageMarks";
@@ -391,6 +391,8 @@ export function TaskPermissions({ tab, name }: { tab: { id: string; url: string;
         <div data-popup-from="">
           <div class="sec-title" style={{ padding: rows.length + once.length + noes.length > 0 ? "var(--sp-2) 0 var(--sp-1)" : "0 0 var(--sp-1)" }}>Opened as a pop-up</div>
           <div class="ask-sub muted" title={popupFromLine(popup)}>{popupFromLine(popup)}</div>
+          {/* Round sixty-six: a pop-up sent on to another site as it opened says from where. Shown only. */}
+          {popupViaLine(popup) && <div class="ask-sub muted" data-popup-via="">{popupViaLine(popup)}</div>}
         </div>
       )}
       {opened.length > 0 && (

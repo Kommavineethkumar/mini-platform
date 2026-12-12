@@ -24,7 +24,7 @@ import { fetchIcon } from "./icons";
 import { dropExpiredPrompts, dropTabPrompts, failDownloadsFor, noteDownload, permitFor, prompts, queuePrompt, quietToast, rememberedAnswer } from "./live";
 import { forgetNotes, noteForAgent } from "./agentNotes";
 import { allowedForTask, askWhereOn, endFinishedTasks, noteAnsweredAsBefore } from "./askWhere";
-import { notePopup } from "./askPopup";
+import { followPopupEvent, notePopup } from "./askPopup";
 import { noteDownloadStart } from "./askDownload";
 import { endPopupOpenerMarks } from "./askPopupMarks";
 import { endPageMarks } from "./askPageMarks";
@@ -2135,6 +2135,12 @@ function afterLoad(tabId: string) {
 
 // ---------------------------------------------------------------- events
 
+/** Labs, Ask from where it asked (askPopup.ts): where a pop-up tab is now and whether its page has finished loading. */
+function popupTabAt(tabId: string): { url: string; loaded: boolean } | null {
+  const t = tabs.peek().tabs.find((x) => x.id === tabId);
+  return t ? { url: t.url, loaded: (pages.peek()[tabId]?.loadCompletion ?? 0) > 0 } : null;
+}
+
 /** True while an agent drives the tab: its prompts are the agent's to answer or hand to the person. */
 const agentDriven = (t: { agent: boolean; control?: string }) => t.agent && t.control !== "person";
 
@@ -2164,6 +2170,8 @@ function onEvent(e: WebviewEvent) {
       commitPending(tabId);
     }
   }
+  // Labs, Ask from where it asked (askPopup.ts `followPopupEvent`): a pop-up still opening follows its own redirects, so its mark stays.
+  if (askWhereOn.peek()) followPopupEvent(tabId, e);
   switch (e.event) {
     case "navigated":
       if (e.loading === false) { bumpLoad(e.id); pendingLoads.delete(e.id); fire(tabId); setPage(tabId, { loading: false }); }
@@ -2220,7 +2228,7 @@ function onEvent(e: WebviewEvent) {
         const action = front ? { label: "Back", run: () => { void dispatch({ type: "activate", id: tabId, now: Date.now() }); } } : { label: "Show", run: () => { void dispatch({ type: "activate", id, now: Date.now() }); } };
         // Labs, Ask from where it asked (askPopup.ts): the note also says what on the opener page was just used, or that Mini
         // couldn't tell. The pop-up itself opened above exactly as before.
-        if (askWhereOn.peek()) void notePopup({ opener: tab, tabId: id, url: e.url, front, plain, action, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast, tabOpen: (t) => tabs.peek().tabs.some((x) => x.id === t) });
+        if (askWhereOn.peek()) void notePopup({ opener: tab, tabId: id, url: e.url, front, plain, action, at: Date.now() }, { run: evalIn, engine: anchorIn, toast: quietToast, tabOpen: (t) => tabs.peek().tabs.some((x) => x.id === t), tabAt: popupTabAt });
         else quietToast(plain, action);
       }
       break;

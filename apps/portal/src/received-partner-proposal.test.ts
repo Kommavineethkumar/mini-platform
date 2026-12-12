@@ -562,7 +562,7 @@ it.each([1, 2])("retries a saved original result decision marker of type %i with
   const response = verified(); response.proposal.accepted = true;
   const workspace = context.workspace;
   const digest = createHash("sha256").update(JSON.stringify(["recipient", orgId, userId, conversationId, messageId, 1, response.proposal.reviewDigest])).digest("hex");
-  const key = "partner-result-approval:" + digest;
+  const key = `partner-result-approval:${digest}`;
   const saved = { v, resultDigest: "d".repeat(64), nonce: "2c481242-1e2a-4226-ac90-f7cf899fcbae",
     ...(v === 2 ? { noteDigest: "e".repeat(64) } : {}) };
   let reads = 0;
@@ -579,7 +579,7 @@ it.each([1, 2])("retries a saved original result decision marker of type %i with
   request.mockImplementation(async (_a, _m, p) => {
     if (p.endsWith("/review")) return response;
     if (p.endsWith("/counter-status")) return { messageId, counter: null };
-    throw new Error("Unexpected Portal call: " + p);
+    throw new Error(`Unexpected Portal call: ${p}`);
   });
   await show();
   await click("Check for partner proposal");
@@ -596,7 +596,7 @@ it("retries a saved revised approval locally without opening or approving an art
   const v = verified(); v.proposal.accepted = true;
   const workspace = context.workspace;
   const digest = createHash("sha256").update(JSON.stringify(["recipient", orgId, userId, conversationId, messageId, 1, v.proposal.reviewDigest, 2])).digest("hex");
-  const key = "partner-revision-approval:" + digest;
+  const key = `partner-revision-approval:${digest}`;
   const saved = { version: 2, resultDigest: "d".repeat(64), nonce: "2c481242-1e2a-4226-ac90-f7cf899fcbae", publishedAt: 4 };
   let reads = 0;
   device.kv = {
@@ -611,7 +611,7 @@ it("retries a saved revised approval locally without opening or approving an art
   request.mockImplementation(async (_a, _m, p) => {
     if (p.endsWith("/review")) return v;
     if (p.endsWith("/counter-status")) return { messageId, counter: null };
-    throw new Error("Unexpected Portal call: " + p);
+    throw new Error(`Unexpected Portal call: ${p}`);
   });
   await show();
   await click("Check for partner proposal");

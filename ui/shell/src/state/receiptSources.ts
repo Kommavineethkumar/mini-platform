@@ -4,6 +4,7 @@
 // way to open it. Nothing here sends anything anywhere.
 import { api, type RetentionView } from "../api/client";
 import { AGENT_APP, BROWSER_APP, labById, labCairn, readLab } from "./labs";
+import { clearBrowsingHistory } from "./historyCleared";
 import { keptLayouts, forgetLayoutHistory } from "./layoutRecallStore";
 import { RECALL_DAYS } from "./layoutRecall";
 import { daysWord, deviceWord, forgetJournal, journal, journalPrefs } from "./journalStore";
@@ -50,7 +51,7 @@ export const historySource: ReceiptSource = {
       where: onDevice(ctx), keepsFor: keepsForDays(ret?.classes.history.days, "until you delete it"),
       undoable: false, forgetWhat: "today's browsing history",
       note: "Visits by you and by the agent. Passwords and bookmarks are not part of it.",
-      forget: async () => { await api.clearBrowsingHistory({ since: startOfDay(Date.now()) }); return { forgot: true }; },
+      forget: async () => { await clearBrowsingHistory({ since: startOfDay(Date.now()) }); return { forgot: true }; },
     };
   },
 };
