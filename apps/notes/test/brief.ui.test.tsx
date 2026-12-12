@@ -125,6 +125,27 @@ describe("brief screen", () => {
     expect(portal.log).toHaveLength(before + 1);
   });
 
+  it("keeps composing brief text private even when the old Save or Cancel is clicked", async () => {
+    const { ada, ben, portal } = await team();
+    const a = await mount(ada), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    const heading = must(a.host.querySelector<HTMLInputElement>(".brief-editor input"));
+    const body = must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea"));
+    const fire = (field: HTMLElement, name: string) => field.dispatchEvent(new Event(name, { bubbles: true }));
+    const save = button(a.host, "Save"), cancel = button(a.host, "Cancel");
+    await act(async () => { fire(heading, "compositionstart"); save.click(); cancel.click(); });
+    expect(a.host.querySelector(".brief-editor")).not.toBeNull();
+    expect(portal.log).toHaveLength(before);
+    await act(() => { heading.value = "共同計画"; fire(heading, "compositionend"); });
+    await act(async () => { fire(body, "compositionstart"); save.click(); cancel.click(); });
+    expect(portal.log).toHaveLength(before);
+    await act(() => { body.value = "ベータ版を共有する"; fire(body, "compositionend"); });
+    await act(async () => button(a.host, "Save").click());
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]).toMatchObject({ heading: "共同計画", body: "ベータ版を共有する" }));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("shares both fields from a same-turn brief edit exactly once", async () => {
     const { ada, ben, portal } = await team();
     const a = await mount(ada), b = await mount(ben);
