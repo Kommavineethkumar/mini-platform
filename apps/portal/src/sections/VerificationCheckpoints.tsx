@@ -119,11 +119,11 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
     return () => { active.current = false; off?.(); };
   }, []);
 
-  const finish = (action: Pending, record: Checkpoint) => {
+  const finish = (action: Pending, record: Checkpoint, next?: Pending) => {
     setSnapshot(old => old?.acceptedRevision?.number === record.revision ? ({
       ...old, checkpoints: [...old.checkpoints.filter(p => p.id !== record.id), record],
     }) : old);
-    setPending(undefined); allowRetry(false); allowDismiss(false); pick(""); setProposalReview(false); setSelectedReview(undefined);
+    setPending(next); allowRetry(false); allowDismiss(false); pick(""); setProposalReview(false); setSelectedReview(undefined);
     setNotice(action.kind === "review" && record.review?.by.id !== viewer ? "Another reviewer already reviewed this report. Your review was not recorded."
       : action.kind === "review" || record.state === "reviewed" ? "Verification review recorded separately."
       : "Verification report saved; awaiting its own review.");
@@ -185,15 +185,20 @@ export function VerificationCheckpoints({ account, order, viewer, onClose }: {
         await unresolved("No review is recorded for this exact report. Nothing was sent again.");
         return;
       }
+      let next: Pending | undefined;
       try {
-        if (store && !await store.exchange(action, undefined) && await store.read() !== undefined) {
-          throw new Error("Receipt changed");
+        if (store && !await store.exchange(action, undefined)) {
+          next = await store.read();
+          if (next && next.kind === action.kind && next.id === action.id && next.outcome === action.outcome &&
+              next.revision.binding === action.revision.binding && next.revision.number === action.revision.number) {
+            throw new Error("Receipt still saved");
+          }
         }
       } catch {
         if (current()) setError("Portal confirmed the outcome, but Mini could not clear the local receipt. Check again before sending another.");
         return;
       }
-      if (current()) finish(action, record);
+      if (current()) finish(action, record, next);
     } catch (e) {
       if (current()) {
         const failure = toPortalError(e);
