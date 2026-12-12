@@ -113,9 +113,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
       <div class="actions">
         <Button disabled={busy} onClick={() => void run(async () => {
           const paused = c.status === "active";
-          const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
-          if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
-          return paused ? "Check paused." : "Check resumed.";
+          try {
+            const result = await call<{ note?: string }>("checkin.check.pause.v1", { checkId: c.id, paused });
+            if (result?.note) return (paused ? "Pause saved. " : "Resume saved. ") + result.note;
+            return paused ? "Check paused." : "Check resumed.";
+          } catch (e) {
+            await reload();
+            throw new Error(`Could not confirm ${paused ? "pausing" : "resuming"} the check. ${explain(e)}`);
+          }
         })}>{c.status === "active" ? "Pause" : "Resume"}</Button>
         <Button disabled={busy} onClick={() => void run(async () => runMessage(await call<RunResult>("checkin.check.run.v1", { checkId: c.id, trigger: "manual" })))}>Run this week now</Button>
         <Button disabled={busy} onClick={() => {
@@ -129,9 +134,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
           <Button disabled={busy} onClick={() => {
             if (removalRef.current !== removal) return;
             void run(async () => {
-              const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
-              if (result?.removed !== true) throw new Error("Could not confirm check removal.");
-            }, "Check removed.");
+              let detail = "";
+              try {
+                const result = await call<{ removed: boolean }>("checkin.check.remove.v1", { checkId: removal.checkId });
+                if (result?.removed === true) return "Check removed.";
+              } catch (e) { detail = ` ${explain(e)}`; }
+              await reload();
+              throw new Error(`Could not confirm check removal.${detail}`);
+            });
           }}>Remove check</Button>
         </div>
       </section>}
@@ -197,9 +207,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
-            const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
-            if (active.current) setReview((current) => current === review ? null : current);
-            return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            invalidateReview();
+            try {
+              const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+              return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            } catch (e) {
+              await reload();
+              throw new Error(`Could not confirm scheduling. ${explain(e)}`);
+            }
           });
         }}>Schedule</Button>
       </section> : null}
