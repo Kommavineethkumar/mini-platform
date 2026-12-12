@@ -17070,3 +17070,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Retry the local receipt check first. If an existing receipt is pending, keep the existing exact check and do not load or submit a new draft; otherwise reload the submission context.
 
 **Verification:** f49fdd5ae; both new cases failed as expected before the fix, then 14 focused synthetic tests and scoped Portal TypeScript passed. No live submission.
+
+## Prompt 1986: Reader Undo preserves distinct saved spots
+
+**Status:** Verified on main (ed93f59ff). Not deployed.
+
+**Prompt:** If the same place was saved again as the primary or an extra spot, do not create a duplicate on Undo. Continue restoring a different forgotten spot.
+
+**Verification:** ed93f59ff; both duplicate cases reproduced, then 35 focused unit/rendered tests and full Reader TypeScript passed. No native runtime change verified.
