@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { FollowUpPreparation } from "./PrepareRehearsalShare";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill } from "@mini/kit";
 import { mini, toPortalError } from "../host";
 import { agentRehearsals, agentServices, getAccount, type OpenRehearsal, type RehearsalPublication, type PilotReadiness, type PilotReadinessBlocker, type PilotPlanPreview, type PilotStopCondition, type PilotPlanRole, type PilotPlanChoice, type SharedPilotPlan,
@@ -117,7 +117,10 @@ function SharedPilotReview({ account, publication, pilotRole: role, draft }: {
   const [saved, setSaved] = useState<SharedPilotPlan>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [choice, setChoice] = useState<{ action: "share" | PilotPlanChoice; digest: string }>();
+  const [choice, paintChoice] = useState<{ action: "share" | PilotPlanChoice; digest: string }>();
+  const activeChoice = useRef<typeof choice>();
+  const setChoice = (next?: typeof choice) => { activeChoice.current = next; paintChoice(next); };
+  useLayoutEffect(() => () => { activeChoice.current = undefined; }, []);
   const [uncertain, setUncertain] = useState<{ digest: string; action: "share" | PilotPlanChoice }>();
   const running = useRef(false);
   const live = useRef(true);
@@ -133,12 +136,12 @@ function SharedPilotReview({ account, publication, pilotRole: role, draft }: {
     return () => { live.current = false; off?.(); };
   }, []);
 
-  const act = async (action: "read" | "share" | PilotPlanChoice) => {
+  const act = async (action: "read" | "share" | PilotPlanChoice, reviewed?: typeof choice) => {
     if (running.current || !current()) return;
     const digest = action === "share" ? draft?.planDigest
       : action === "read" ? uncertain?.digest ?? saved?.plan.planDigest
       : saved?.plan.planDigest;
-    if (action !== "read" && (!digest || choice?.action !== action || choice.digest !== digest || uncertain ||
+    if (action !== "read" && (!digest || activeChoice.current !== reviewed || reviewed?.action !== action || reviewed.digest !== digest || uncertain ||
       (action === "share" ? role !== "owner" || !!saved : !saved?.canDecide))) return;
     running.current = true; setBusy(true); setError(""); setChoice(undefined);
     const previous = uncertain;
@@ -197,10 +200,10 @@ function SharedPilotReview({ account, publication, pilotRole: role, draft }: {
     {choice && choice.digest === (choice.action === "share" ? draft?.planDigest : saved?.plan.planDigest) && <fieldset class="portal-fieldset" aria-label="Confirm pilot plan action">
       <p>{choice.action === "share" ? `Share this exact draft with ${publication.reviewer.name}?` :
         `Record ${planChoiceLabel(choice.action)} on this exact plan? You cannot change the recorded decision.`}</p>
-      <Button size="sm" disabled={busy} onClick={() => void act(choice.action)}>
+      <Button size="sm" disabled={busy} onClick={() => void act(choice.action, choice)}>
         {choice.action === "share" ? "Confirm pilot plan share" : `Confirm pilot ${planChoiceLabel(choice.action)}`}
       </Button>
-      <Button size="sm" kind="ghost" disabled={busy} onClick={() => setChoice(undefined)}>Cancel</Button>
+      <Button size="sm" kind="ghost" disabled={busy} onClick={() => { if (!running.current && activeChoice.current === choice) setChoice(undefined); }}>Cancel</Button>
     </fieldset>}
   </section>;
 }
