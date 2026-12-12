@@ -14,6 +14,7 @@ import { synthPdf } from "./synth-pdf";
 
 const fx = vi.hoisted(() => ({
   listeners: new Map<string, (data: never) => void>(),
+  workspace: "ws-a",
   disk: new Map<string, { bytes: Uint8Array; mtime: number }>(),
   toasts: [] as string[],
   handled: [] as string[],
@@ -42,7 +43,7 @@ vi.mock("@mini/sdk", () => {
   const strip = (p: string) => p.replace(/^\$\{workspace\}\//, "");
   return {
     mini: {
-      context: { workspace: "ws-a" }, theme: "light", view: { params: {}, slot: "full-page" },
+      get context() { return { workspace: fx.workspace }; }, theme: "light", view: { params: {}, slot: "full-page" },
       on: (name: string, cb: (data: never) => void) => { fx.listeners.set(name, cb); return () => { fx.listeners.delete(name); }; },
       handle: (id: string) => { fx.handled.push(id); return () => {}; },
       ui: { setTitle: () => {}, toast: (t: string) => { fx.toasts.push(t); } },
@@ -131,7 +132,7 @@ beforeAll(async () => {
   await (await openPdf(synthPdf([{ lines: ["Warm-up."] }]))).destroy();
 }, 30_000);
 beforeEach(async () => {
-  kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
+  fx.workspace = "ws-a"; kvHost.data.clear(); sidebar.handlers.clear(); sidebar.set.mockClear(); stub.scrollToPage.mockClear();
   fx.toasts.length = 0; fx.disk.clear(); stub.at = { page: 1, y: 0 };
   stub.picked = null; stub.light.mockClear(); gravityLab.set(false);
   fx.disk.set("papers/paper.pdf", { bytes: synthPdf(PAPER), mtime: 1000 });
@@ -176,6 +177,24 @@ it("pins the open PDF with its spot, and goes back to the page, the point and th
   expect(kept()?.pins).toEqual([]);
   expect(lastRows()).toEqual([]);
 }, 30_000);
+
+it("ignores an old PDF pin control as soon as its workspace changes", async () => {
+  await open("papers/paper.pdf");
+  await more();
+  const oldControl = must(item("Pin to the sidebar"));
+  await act(() => {
+    fx.workspace = "ws-b";
+    oldControl.click();
+  });
+  await flush();
+  expect(kept()).toBeUndefined();
+  expect(kvHost.data.has("ws-b|"+placesKey("ws-b"))).toBe(false);
+  expect(sidebar.set).not.toHaveBeenCalled();
+  expect(fx.toasts).toEqual([]);
+  fx.workspace = "ws-a";
+  await press("Pin to the sidebar");
+  expect(kept()?.pins).toMatchObject([{ path:"papers/paper.pdf" }]);
+});
 
 it("does not replace a different PDF pin saved by another Reader pane", async () => {
   await open("papers/paper.pdf");
