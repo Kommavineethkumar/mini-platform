@@ -239,11 +239,11 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
             shell_true(ready, "window.__MINI_SHELL__.command('openPalette')").await,
             "The shell did not accept the palette command"
         );
-        wait_for("open palette and hidden native page", || async {
+        wait_for("palette mask above the live native page", || async {
             shell_true(ready, dialog).await
-                && page_frame(ready, id)
-                    .await
-                    .is_some_and(|f| f["visible"] == false)
+                && ready.frames().await.is_some_and(|probe| {
+                    probe["overlayAbovePage"] == true && probe["frames"][0] == before
+                })
         })
         .await?;
         ensure!(
@@ -252,7 +252,11 @@ async fn palette_over_native_page(ready: &mini_desktop::Ready) -> anyhow::Result
         );
         wait_for("closed palette and restored native frame", || async {
             !shell_true(ready, dialog).await
-                && page_frame(ready, id).await.as_ref() == Some(&before)
+                && ready.frames().await.is_some_and(|probe| {
+                    probe["overlayAbovePage"] == false
+                        && probe["occlusion"]["active"] == false
+                        && probe["frames"][0] == before
+                })
         })
         .await?;
     }

@@ -1648,13 +1648,20 @@ impl Native {
             .collect();
         out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
         let m = &self.windows[MAIN_WINDOW];
-        json!({
+        let report = json!({
             "frames": out,
             "occluded": m.occlusion.hiding(),
             "occlusion": { "active": m.occlusion.active(), "seq": m.occlusion.generation() },
             "viewport": { "zoom": m.viewport.zoom, "topInset": m.viewport.top_inset },
             "windows": self.windows_json(),
-        })
+        });
+        #[cfg(all(feature = "desktop-rehearsal", target_os = "macos"))]
+        let report = {
+            let mut report = report;
+            report["overlayAbovePage"] = json!(crate::lift::rehearsal_overlay(&m.main.webview()));
+            report
+        };
+        report
     }
 
     /// Run a script in a window's shell and hand its JSON result to `done` (tests and tools only).
