@@ -62,6 +62,18 @@ describe("Files actions", () => {
     expect(found.truncated).toBe(false);
   });
 
+  it("returns known Files matches but flags an unchecked file or vanished folder", async () => {
+    const { ctx, unreadable } = fakeCtx({ "docs/readable.txt": "A needle here.", "docs/unknown.txt": "A second needle." });
+    unreadable.add("docs/unknown.txt");
+    const found = await worker["files.search.v1"]({ query: "needle", path: "docs" }, ctx);
+    expect(found).toMatchObject({ results: [expect.objectContaining({ path: "docs/readable.txt" })], truncated: true });
+    expect(await worker["files.search.v1"]({ query: "needle", path: "docs/vanished" }, ctx))
+      .toMatchObject({ results: [], truncated: true });
+    unreadable.clear();
+    expect(await worker["files.search.v1"]({ query: "absent", path: "docs" }, ctx))
+      .toMatchObject({ results: [], truncated: false });
+  });
+
   it("does not follow workspace symlinks for reads or writes", async () => {
     const { ctx, files } = fakeCtx();
     files.set("private-link", { content: "linked secret", kind: "symlink", mtime: 1 });

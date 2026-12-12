@@ -188,7 +188,13 @@ export default defineWorker<FilesActions>({
       const dir = todo.pop();
       if (!dir) break;
       let entries: EntryWire[];
-      try { if (dir.path) { const folder = await stat(ctx, dir.path); if (!folder.exists || folder.kind !== "dir") continue; } entries = await listWire(ctx, dir.path); } catch { continue; }
+      try {
+        if (dir.path) {
+          const folder = await stat(ctx, dir.path);
+          if (!folder.exists || folder.kind !== "dir") { truncated = true; continue; }
+        }
+        entries = await listWire(ctx, dir.path);
+      } catch { truncated = true; continue; }
       const toRead: { rel: string; entry: EntryWire }[] = [];
       for (const entry of entries) {
         if (filesScanned >= MAX_SEARCH_FILES || results.length >= 200) { truncated = true; break; }
@@ -224,7 +230,7 @@ export default defineWorker<FilesActions>({
           catch { return null; }
         }));
         for (const read of reads) {
-          if (!read) continue;
+          if (!read) { truncated = true; continue; }
           bytesScanned += encoder.encode(read.content).byteLength;
           if (!read.content.includes("\0")) {
             const at = foldSearchCase(read.content).indexOf(query);
