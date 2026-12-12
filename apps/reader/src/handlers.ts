@@ -113,10 +113,11 @@ export function makeHandlers(session: SessionLike, ui: Ui) {
 
     async "reader.selection.v1"(input: { path?: string }) {
       const { s, model } = await modelFor(input?.path);
-      requireDocument(s.generation);
-      const page = model.pages[s.page - 1];
+      // Read the page alongside the live selection, not from before waiting for text extraction.
+      const current = requireDocument(s.generation);
+      const page = model.pages[current.page - 1];
       const selected = ui.selectionText().trim().slice(0, 4000);
-      return { ...meta(s), page: s.page, label: page?.label ?? String(s.page), chapter: chapterAt(session.state.outline, s.page)?.title ?? null, view: ui.view(), selection: selected || null, pageText: (page?.text ?? "").slice(0, 12_000) };
+      return { ...meta(current), page: current.page, label: page?.label ?? String(current.page), chapter: chapterAt(current.outline, current.page)?.title ?? null, view: ui.view(), selection: selected || null, pageText: (page?.text ?? "").slice(0, 12_000) };
     },
 
     async "reader.cite.v1"(input: { path?: string; page: number; quote?: string }) {
