@@ -221,6 +221,21 @@ describe("useBoardRoom", () => {
     expect(api.roomRef.current).toBe(b);
   });
 
+  it("opens the first workspace again when the scope returns to it while another one is still opening", async () => {
+    const first = stubRoom(), elsewhere = stubRoom(), back = stubRoom();
+    const opening = deferred<Stub>();
+    collab?.room.mockResolvedValueOnce(first).mockReturnValueOnce(opening.promise).mockResolvedValueOnce(back);
+    await mount();
+    await act(async () => { rescope({ ...scope, key: "ws:2" }); });
+    await act(async () => { rescope(scope); });
+    await act(async () => { opening.resolve(elsewhere); });
+    expect(collab?.room).toHaveBeenCalledTimes(3);
+    expect(elsewhere.close).toHaveBeenCalledTimes(1);
+    expect(host.setRoom).not.toHaveBeenCalledWith(elsewhere);
+    expect(host.setRoom).toHaveBeenLastCalledWith(back);
+    expect(api.roomRef.current).toBe(back);
+  });
+
   it("unmount stops listening and closes the room", async () => {
     await mount();
     const room = api.roomRef.current as unknown as Stub;
