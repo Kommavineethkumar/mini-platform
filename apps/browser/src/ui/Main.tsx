@@ -843,10 +843,11 @@ export function Main() {
           <OffscreenPages interactive={!agentDriving} onContextMenu={(m) => { setMenu(null); setPageMenu(m); }} shownId={!covered && !info?.failed && !info?.askEngine && !blockedInfo ? tab?.id ?? null : null} />
           {/* Visible hands (Labs): only over a page the Browser paints itself; a native page would cover it. Empty with the switch off. */}
           {tab?.agent && offscreenTab && info?.wvId && !covered && !info.failed && !info.askEngine && !blockedInfo && <HandsLayer tab={tab} wvId={info.wvId} />}
-          {internal === "newtab" && <StartPage privateTab={!!tab?.private} onOpen={go} />}
+          {internal === "newtab" && <StartPage privateTab={!!tab?.private} viewer={tab} onOpen={go} onOpenAtChange={(u) => go(u, true)} />}
           {internal === "history" && <HistoryPage viewer={tab} onOpen={(u, profile) => void openTab(u, { after: tab?.id, profile: profile ?? null })}
             onOpenAtChange={(u, profile) => void openNewTabAtChange(u, profile, () => openTab(u, { after: tab?.id, profile: profile ?? null })).catch(toastErr)} />}
-          {internal === "bookmarks" && <BookmarksPage onOpen={(u) => void openTab(u, { after: tab?.id })} />}
+          {internal === "bookmarks" && <BookmarksPage viewer={tab} onOpen={(u) => void openTab(u, { after: tab?.id })}
+            onOpenAtChange={(u) => void openNewTabAtChange(u, tab?.profile, () => openTab(u, { after: tab?.id })).catch(toastErr)} />}
           {internal === "extensions" && <LazyExtensionsPage />}
           {/* Gathered highlights (Labs): marking passages in Reader, never on a private tab. Nothing changes with the switch off. */}
           {/* Typeset Reader (Labs): the same article set as a typeset page with notes in the margin; never marks a private tab. It scales

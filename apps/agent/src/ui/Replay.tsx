@@ -13,6 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { AppTakeBackDone, AppStop } from "../core/replay-to-step-apps";
 import { stepUndoHeadline, stepUndoSub } from "../core/replay-step-undo";
 import { pendingTell } from "../core/replay-tell";
+import { LEASH_BEFORE, leashHeadline, leashSub } from "../core/replay-leash";
 import type { Controller } from "./controller";
 import { inverseLine } from "./ReplayInverse";
 import { appsUndoneLine, stopLine } from "./ReplayToStep";
@@ -157,6 +158,7 @@ export function ReplayPanel({ c, itemId, locked, current, onDone, turn }: { c: C
               <b>Can't be taken back:</b> {outside.slice(0, OUTSIDE_SHOWN).join(", ")}{outside.length > OUTSIDE_SHOWN ? `, and ${outside.length - OUTSIDE_SHOWN} more` : ""}.
             </div>
           )}
+          {!turn && back + chosen.length > 0 && <div class="muted" data-leash-before>{LEASH_BEFORE}</div>}
           {p.error && <div role="alert" style={{ color: "var(--danger-ink)" }}>{p.error}</div>}
         </>
       )}
@@ -239,6 +241,8 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
   const hear = tell ? { label: "What the agent hears", run: () => setNote({ id: Date.now(), text: tell }) } : undefined;
   // With an Undo note up, the line rides on it; otherwise it stands alone, behind the others.
   const told = tell && hear && (step || u) ? " Your next message also tells the agent what went back, so it checks again." : "";
+  const leash = lab && s.replayLeash && s.replayLeash.convId === s.conv?.id ? s.replayLeash : undefined;
+  const leashText = leashHeadline(leash);
   const items = [
     ...(tell && hear && !step && !u && tell !== hidTell ? [{
       id: "replay-tell", icon: "info", kind: "neutral" as const,
@@ -270,8 +274,10 @@ export function ReplayUndoToast({ c, s, lab = true }: { c: Controller; s: UiStat
       sub: st.reason,
     }] : []),
     ...(note ? [{ id: `replay-note-${note.id}`, text: note.text, kind: "neutral" as const }] : []),
+    // What Trust did with the last take-back: a lasting yes that let a step run without asking now asks again.
+    ...(leash && leashText ? [{ id: `replay-leash-${leash.n}`, icon: "shield", kind: "neutral" as const, text: leashText, sub: leashSub(leash) }] : []),
   ];
   // With the lab off the toast is there only for the picker's rewinds: nothing at all while it has nothing to say.
   if (!lab && !items.length) return null;
-  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
+  return <ToastStack items={items} label="Rewind" center onDismiss={(id) => { if (String(id).startsWith("replay-note-")) setNote(undefined); else if (id === "replay-tell") setHidTell(tell); else if (String(id).startsWith("replay-leash-")) c.dismissReplayLeash(); else if (String(id).startsWith("replay-step-")) void c.replayForgetStepUndo(); else void c.forgetRewind(); }} />;
 }

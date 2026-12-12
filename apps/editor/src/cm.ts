@@ -6,6 +6,7 @@ import { gotoLine, highlightSelectionMatches, search, searchKeymap } from "@code
 import { Compartment, EditorState, type Extension, Prec, type Text } from "@codemirror/state";
 import { crosshairCursor, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from "@codemirror/view";
 import { tags as t } from "@lezer/highlight";
+import { placeLitExtension } from "./placeLitField";
 
 export const langCompartment = new Compartment();
 /** "Wrap long lines" (the Editor's `wrapLines` setting): reconfigured in place when the setting changes. */
@@ -81,6 +82,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean } = {
     rectangularSelection(), crosshairCursor(), highlightActiveLine(), highlightSelectionMatches(), search({ top: true }),
     EditorState.tabSize.of(2),
     theme,
+    placeLitExtension,
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

@@ -214,6 +214,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .ask-mark-p.no::after { content: ""; position: absolute; left: -1px; right: -1px; top: 50%; height: 1.5px; background: currentColor; transform: rotate(-45deg); }
 .ask-mark-note { font-size: var(--fs-meta); white-space: nowrap; }
 .ask-mark-site.as-before { color: var(--info-ink); background: var(--info-wash); }
+/* Round fifty-four: a pop-up's mark names the site that opened it, cut short so the address keeps its room. */
+.ask-mark-from { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
 .cut-mark { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
 
 .dl-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2) var(--sp-2); font-size: var(--fs-body); }
@@ -267,6 +269,8 @@ button.omni-ind:hover { color: var(--ink); background: var(--hover); }
 .qtile .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .qtile span.n { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-body); font-weight: var(--fw-medium); letter-spacing: -0.006em; }
 .qtile span.d { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--muted); }
+/* Look again (Labs): a tile whose page changed since the person looked wears the count in place of its host. */
+.qtile .qtile-changes { align-self: flex-start; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .site-badge { width: 26px; height: 26px; flex: none; border-radius: var(--c-tile-r, var(--r-sm)); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); background: var(--fill2); }
 .site-badge img { width: 16px; height: 16px; object-fit: contain; border-radius: 3px; }
 

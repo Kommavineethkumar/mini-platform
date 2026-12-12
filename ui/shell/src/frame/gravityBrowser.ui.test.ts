@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { labGravity } from "../state/labSignals";
 import { markReady, registerFrame } from "./bridge";
-import { BROWSER_APP, GRAVITY_COMMAND, wireGravityBrowser } from "./gravityBrowser";
+import { BROWSER_APP, EDITOR_APP, GRAVITY_COMMAND, wireGravityBrowser } from "./gravityBrowser";
 
 const HOST = "http://127.0.0.1:7410";
 const regs: { unregister(): void }[] = [];
@@ -45,5 +45,15 @@ describe("the shell tells the Browser whether Gravity is on", () => {
     markReady(late.ctx); // a reload: the new document hears again
     expect(late.calls()).toEqual([{ on: true }, { on: true }]);
     expect(recorder("dev.mini.agent", "a-1").calls()).toEqual([]);
+  });
+
+  it("tells the Editor too (the light on a place gone back to), on a change and to a new document while on", () => {
+    const editor = recorder(EDITOR_APP, "e-1");
+    labGravity.value = true;
+    expect(editor.calls()).toEqual([{ on: true }]);
+    expect(recorder(EDITOR_APP, "e-late").calls()).toEqual([{ on: true }]);
+    labGravity.value = false;
+    expect(editor.calls()).toEqual([{ on: true }, { on: false }]);
+    expect(recorder(EDITOR_APP, "e-off").calls()).toEqual([]);
   });
 });

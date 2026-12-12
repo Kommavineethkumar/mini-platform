@@ -71,6 +71,8 @@ export interface LiveHooks {
   onFileLink?(link: FileLink, cwd: string, id: string): void;
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
+  /** Living seams (labs): a paste from the clipboard (not a drop, a snippet or a history entry) reached this session's shell. */
+  onPasted?(text: string, id: string): void;
 }
 
 export interface LiveOptions {
@@ -451,7 +453,37 @@ export class LiveSession {
   setScheme(id: SchemeId): void { this.scheme = id; this.setTheme(this.dark); }
 
   /** Write raw input as if typed (broadcast from another pane, snippets). */
-  type(data: string): void { if (!this.ended && !this.offline && data) this.conn?.send(data); }
+  type(data: string): void { if (!this.ended && !this.offline && data && this.conn?.send(data)) this.sent++; }
+
+  // ---- Living seams (labs; seams.ts). A paste into this shell can be taken back out with Backspace on the person's press.
+
+  /** How many times input went to the shell through any path; a seam landing is unchanged only while this is. */
+  private sent = 0;
+
+  /** How this session stands, for a seam landing (seams.ts `ShellNow`, without `front`, which the app knows). */
+  seamNow(): { accepting: boolean; fullscreen: boolean; running: boolean; secret: boolean; sent: number; link: unknown } {
+    const buf = this.term.buffer.active;
+    const prompt = buf.getLine(buf.baseY + buf.cursorY)?.translateToString(true) ?? "";
+    return {
+      accepting: this.accepting, fullscreen: buf.type === "alternate", running: this.marks.running,
+      secret: isSecretPrompt(prompt), sent: this.sent, link: this.conn,
+    };
+  }
+
+  /** Send keys to this shell only (never broadcast), followed like typing; returns whether they went. */
+  seamKeys(data: string): boolean {
+    if (!this.accepting || !data || !this.conn?.send(data)) return false;
+    this.sent++;
+    this.tracker.feed(data);
+    return true;
+  }
+
+  /** Put one line at this shell's prompt as a paste (bracketed when the shell asked for it), never with Enter. */
+  seamPaste(text: string): boolean {
+    const clean = sanitizePaste(text);
+    if (!clean || /[\r\n]/.test(clean)) return false;
+    return this.seamKeys(this.term.modes.bracketedPasteMode ? `\x1b[200~${clean}\x1b[201~` : clean);
+  }
 
   /** All of the scrollback as plain text (for export). */
   fullText(): string { return bufferTail(this.term.buffer.active, this.term.buffer.active.length); }
@@ -476,7 +508,7 @@ export class LiveSession {
     const text = e.clipboardData?.getData("text/plain") ?? "";
     if (!text) return;
     e.preventDefault(); e.stopPropagation();
-    void this.pasteText(text);
+    void this.pasteText(text, this.pasteScope(), true);
   };
 
   // ---- Labs: Drop files to paste paths (drop.ts). The drop is read here and handed to the app, which pastes through `pasteText`.
@@ -530,10 +562,11 @@ export class LiveSession {
 
   async pasteFromClipboard(read = () => navigator.clipboard.readText()): Promise<boolean> {
     const valid = this.pasteScope();
-    return valid() && this.pasteText(await read(), valid);
+    return valid() && this.pasteText(await read(), valid, true);
   }
 
-  async pasteText(raw: string, valid = this.pasteScope()): Promise<boolean> {
+  /** `clipboard`: a paste from the clipboard, which Living seams reports (`onPasted`); a drop or a snippet is not one. */
+  async pasteText(raw: string, valid = this.pasteScope(), clipboard = false): Promise<boolean> {
     if (!valid()) return false;
     const text = sanitizePaste(raw);
     if (!text) return false;
@@ -541,6 +574,7 @@ export class LiveSession {
     if (needsPasteConfirm(text, { guard: this.settings.pasteGuard, bracketed }) && !(await this.o.hooks.onConfirmPaste(text, valid))) return false;
     if (!valid()) return false;
     this.term.paste(text);
+    if (clipboard) this.o.hooks.onPasted?.(text, this.id);
     return true;
   }
 
@@ -688,6 +722,7 @@ export class LiveSession {
   /** Send input to the shell. Typed text also feeds the command history and the tab's other panes (broadcast). */
   private accept(data: string | Uint8Array): void {
     if (!this.conn?.send(data)) return;
+    this.sent++;
     if (typeof data === "string") { this.track(data); this.o.hooks.onInput?.(data, this.id); this.o.hooks.onActivity?.(this.id); }
   }
 

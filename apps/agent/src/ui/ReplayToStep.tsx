@@ -12,6 +12,7 @@ import { Button, Checkbox } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ReapplyResult } from "../core/replay";
 import type { RewindToStep } from "../core/replay-to-step";
+import { LEASH_BEFORE } from "../core/replay-leash";
 import type { AppStop, AppTakeBackCheck, AppTakeBackDone, AppTakeBackRun, AppUndoRun } from "../core/replay-to-step-apps";
 import type { WorldStep } from "../core/replay-world";
 import type { Conversation, RewindFilesResult, RewindPlanStep } from "../core/types";
@@ -229,6 +230,7 @@ export function ReplayToStep({ c, conv, step }: { c: ToStepSource; conv: Convers
           )}
           <Stays scope={phase.scope} apps={phase.apps} />
           {going(phase.plan) === 0 && !phase.apps?.ready.length && <span>No file a later step changed can go back.</span>}
+          {going(phase.plan) + chosen(phase.apps).length > 0 && <span class="muted" data-leash-before>{LEASH_BEFORE}</span>}
           <div style={row}>
             {going(phase.plan) + chosen(phase.apps).length > 0 && (
               <Button size="sm" kind="primary" disabled={phase.at === "doing"} onClick={() => void confirm()}>

@@ -66,6 +66,30 @@ describe("brief screen", () => {
     expect(host.querySelector(".brief-editor")?.getAttribute("aria-label")).toBe("Editing Decision");
   });
 
+  it("keeps a brief edit private when Back to notes precedes its old Save", async () => {
+    const { ada, ben, portal } = await team();
+    const onClose = vi.fn();
+    const remembered = vi.fn<NonNullable<Parameters<typeof BriefPanel>[0]["onEditChange"]>>();
+    const a = await mount(ada, { onClose, onEditChange: remembered }), b = await mount(ben);
+    const before = portal.log.length;
+    await act(() => button(a.host, "Edit Goal").click());
+    await type(must(a.host.querySelector<HTMLTextAreaElement>(".brief-editor textarea")), "Unsent pilot detail.");
+    const save = button(a.host, "Save");
+    await act(async () => { button(a.host, "Back to notes").click(); save.click(); });
+    await settle();
+    expect(onClose).toHaveBeenCalledOnce();
+    expect(orderedSections(b.room())[0]?.body).toBe("Ship the beta.");
+    expect(portal.log).toHaveLength(before);
+    const draft = must(remembered.mock.lastCall?.[1], "preserved draft");
+    expect(draft.body).toBe("Unsent pilot detail.");
+
+    await act(() => render(null, a.host));
+    const reopened = await mount(ada, { initialEdit: draft });
+    await act(async () => { button(reopened.host, "Save").click(); });
+    await vi.waitFor(() => expect(orderedSections(b.room())[0]?.body).toBe(draft.body));
+    expect(portal.log).toHaveLength(before + 1);
+  });
+
   it("shares both fields from a same-turn brief edit exactly once", async () => {
     const { ada, ben, portal } = await team();
     const a = await mount(ada), b = await mount(ben);

@@ -793,6 +793,31 @@ describe("hand-offs to an open view", () => {
     expect(requests).toHaveLength(1);
     await done();
   });
+
+  // Tide (labs): the person pressed Write in its chat on a lapsed request whose run had ended. The line lands in that run's
+  // chat as a draft and is never sent, whatever the hand-off says.
+  it("a Tide hand-off opens the run's chat with the line as a draft, never sent", async () => {
+    const { c, requests, emit, done } = await make();
+    const off = c.watchHandoffs();
+    await c.send("Push the release", { literal: true });
+    await dispatched(requests, 1);
+    await c.session.idle();
+    const conv = c.state.conv;
+    if (!conv) throw new Error("no conversation");
+    const chat = conv.id;
+    c.newChat();
+    expect(c.state.conv?.id).not.toBe(chat);
+    const line = "I missed your request (git push to harbour/api) before it expired, so it was not allowed. If it is still needed, ask me again.";
+    emit("command", { name: "view.params", args: { params: { conversationId: chat, prefill: line, source: "tide", send: true } } });
+    for (let i = 0; i < 100 && c.state.conv?.id !== chat; i++) await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 10));
+    expect(c.state.conv?.id).toBe(chat);
+    expect(c.state.prefill?.text).toBe(line);
+    await c.session.idle();
+    expect(requests).toHaveLength(1);
+    off();
+    await done();
+  });
 });
 
 
