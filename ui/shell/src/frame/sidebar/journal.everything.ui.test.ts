@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Journal's Everything (flow TAB-20, Journal.tsx, state/journal.ts `everythingRows`): every tab and note in the entries as
 // plain rows, newest first, one per page; a press opens it; gaps and empty panes never become rows.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { everythingRows, type JournalEntry } from "../../state/journal";
@@ -21,6 +21,8 @@ const opened = vi.hoisted(() => [] as { url: string; appId?: string }[]);
 vi.mock("../../state/openUrl", () => ({ openUrl: (url: string, appId?: string) => { opened.push({ url, appId }); return true; } }));
 
 const app = (id: string, name: string) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name, capabilities: [], views: [{ id: "main", title: name, slots: ["pane"] }] } }) as never;
+// A fixed midday, so "an hour ago" is still today when the suite runs just after midnight.
+vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 5, 15, 12, 0) });
 const base = Date.now();
 const en = (id: string, at: number, panes: JournalEntry["panes"], kind: JournalEntry["kind"] = "split"): JournalEntry => ({
   id, at, until: at + 60_000, kind, panes, sig: id, sentence: id, state: "draft",
@@ -75,3 +77,5 @@ describe("Everything in the Journal sidebar", () => {
     expect(root.querySelector(".jr-list")).not.toBeNull();
   });
 });
+
+afterAll(() => { vi.useRealTimers(); });
