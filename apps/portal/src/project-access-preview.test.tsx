@@ -41,7 +41,7 @@ it("does not apply a Project Access preview after its parent dialog is canceled"
   const root = document.body.appendChild(document.createElement("div"));
   const button = (label: string) => {
     const found = [...document.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
-    if (!found) throw new Error("Missing button " + label);
+    if (!found) throw new Error(`Missing button ${label}`);
     return found;
   };
   const prepare = async () => {

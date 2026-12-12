@@ -231,7 +231,7 @@ describe("saving a test case", () => {
     if (!writeGuard) throw new Error("Missing safety assertion");
     const change = (label: string, value: string) => {
       const input = label === "At most this many steps" ? root.querySelector<HTMLInputElement>('input[placeholder="No limit"]') : field(label);
-      if (!input) throw new Error("Missing " + label);
+      if (!input) throw new Error(`Missing ${label}`);
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };

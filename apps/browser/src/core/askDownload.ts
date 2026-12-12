@@ -93,3 +93,53 @@ export function downloadsStartedFrom(list: DownloadFroms, tab: { id: string; url
 function webPage(url: string): boolean {
   try { const u = new URL(url); return u.protocol === "http:" || u.protocol === "https:"; } catch { return false; }
 }
+
+// Round sixty, a from line in the Downloads list (browse.html#ask-where, "so you can see who is asking and why"; round fifty-eight's
+// "Not built: a from line in the Downloads list"). Round fifty-eight named what started a download in the quiet note and in site
+// information, but both go: the note fades, and site information lists it only while the tab stays on that page. The Downloads list
+// is where a person looks for the file later, and its row said only the file and its state. Now, with the lab on, the row also says
+// where the download came from: "From “Download” on files.example", "From files.example, when the agent used “Export”", or that Mini
+// couldn't tell. The same look as the note, kept by the list's row id in this view's memory for as long as the row is in the list,
+// never stored, never for a private tab, gone when the switch goes off. It only tells: nothing to press, nothing answered or widened.
+
+/** Where one row in the Downloads list came from: the host of the page it started on and what was used there, if found. */
+export interface DownloadOrigin { rowId: string; page: string; from?: AskFrom; at: number }
+export type DownloadOrigins = readonly DownloadOrigin[];
+
+/** The most rows kept; the Downloads list itself keeps at most 30. */
+export const MAX_DOWNLOAD_ORIGINS = 30;
+
+const hostOfUrl = (url: string) => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return ""; } };
+
+/** Keep where a row came from (replacing an earlier entry for that row). Nothing for a private tab, without a row, or without a web page. */
+export function noteDownloadOriginIn(
+  list: DownloadOrigins,
+  e: { rowId: string; pageUrl: string; anchor: Pick<AskAnchor, "kind" | "name"> | null; agent: boolean; private: boolean },
+  now: number,
+): DownloadOrigins {
+  if (e.private || !e.rowId || !webPage(e.pageUrl)) return list;
+  const page = hostOfUrl(e.pageUrl);
+  if (!page) return list;
+  const from = askFromOf(e.anchor && e.anchor.kind === "element" ? e.anchor : null, null, e.agent);
+  const next: DownloadOrigin = { rowId: e.rowId, page, at: now, ...(from ? { from } : {}) };
+  return [...list.filter((x) => x.rowId !== e.rowId), next].slice(-MAX_DOWNLOAD_ORIGINS);
+}
+
+/** The entries whose row left the Downloads list (removed, cleared, or pushed out). Same array when none did. */
+export function endDownloadOrigins(list: DownloadOrigins, rowIds: readonly string[]): DownloadOrigins {
+  if (list.length === 0) return list;
+  const rows = new Set(rowIds);
+  const keep = list.filter((x) => rows.has(x.rowId));
+  return keep.length === list.length ? list : keep;
+}
+
+/**
+ * The row's from line: "From “Download” on files.example", "From files.example, when the agent used “Export”", or "From
+ * files.example. Mini couldn't tell what started it."
+ */
+export function downloadOriginLine(o: Pick<DownloadOrigin, "page" | "from">): string {
+  const page = o.page || "a page";
+  if (o.from?.kind !== "control") return `From ${page}. Mini couldn't tell what started it.`;
+  if (o.from.agent) return `From ${page}, when the agent used ${quoted(o.from.name)}`;
+  return `From ${quoted(o.from.name)} on ${page}`;
+}

@@ -17,6 +17,7 @@ import { askedFromOf, grantFor, rememberAnswer, settlePrompt } from "../live";
 import { wv, type AnchorArgs } from "../webview";
 import { mini } from "../mini";
 import { useOcclusion } from "../tabActions";
+import { signedInThrough } from "../signIns";
 
 /** "Sam's task is waiting for you" line for a prompt an agent run handed to the person. */
 const waitingLine = (p: { waiting?: { label: string } }) => (p.waiting ? <span class="muted"> · {p.waiting.label} is waiting for your answer</span> : null);
@@ -439,12 +440,15 @@ export function AuthDialog({ prompt }: { prompt: AuthPrompt }) {
   }, [host]);
   const send = async (cancel: boolean) => {
     settlePrompt(prompt.requestId, cancel ? "cancelled" : "signed in");
-    await wv.answerAuth(prompt.wvId, prompt.requestId, cancel ? { cancel: true } : { username: user, password: pass }).catch(failed("The site didn't get your answer."));
+    let sent = true;
+    await wv.answerAuth(prompt.wvId, prompt.requestId, cancel ? { cancel: true } : { username: user, password: pass }).catch((e) => { sent = false; failed("The site didn't get your answer.")(e); });
+    // Signed in through the Browser's own dialog: Look again keeps that site's pages no more (signIns.ts). Never for a proxy.
+    if (sent && !cancel && !prompt.isProxy) signedInThrough(prompt.tabId, host);
   };
   // The vault answers the challenge for this request (CONTRACT § 3.1.1: `vault/fill` with `requestId`). If it cannot, say so and keep the dialog.
   const useLogin = async (l: Login) => {
     setBusy(true); setMsg(null);
-    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); }
+    try { await mini.cap("vault", "fill", { webviewId: prompt.wvId, itemId: l.id, requestId: prompt.requestId, host: authHost(prompt.host) }); settlePrompt(prompt.requestId, "signed in from the vault"); if (!prompt.isProxy) signedInThrough(prompt.tabId, host); }
     catch (e) { setBusy(false); if (l.username) setUser(l.username); setMsg(`Mini couldn't sign in with “${l.title}” here (${(e as Error).message}). Type the password instead.`); }
   };
   const what = prompt.isProxy ? `the network proxy at ${originLabel(host)}` : originLabel(host);

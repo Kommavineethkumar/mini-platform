@@ -1,7 +1,7 @@
 // The bars and dialogs for what a page asks: each answer goes back through the matching op (CONTRACT § 3.1.1), the queue
 // forgets the question, and the sign-in password is sent to the engine and stored nowhere.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { h, render } from "preact";
+import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
@@ -122,6 +122,35 @@ describe("HTTP sign-in", () => {
     expect(document.body.textContent).toContain("couldn't sign in with “Staging admin” here (The vault is locked.)");
     expect(Live.prompts.value).toHaveLength(1);
     expect((document.body.querySelector("input") as HTMLInputElement).value).toBe("root");
+  });
+  it("says a sign-in that went through, typed or from the vault, for the tab and host, never a cancel, a failure or a proxy", async () => {
+    const { onSignedIn } = await import("../signIns");
+    const heard: [string, string][] = [];
+    const stop = onSignedIn((tabId, host) => heard.push([tabId, host]));
+    const fresh = async (vnode: ComponentChild) => { await act(() => { render(null, root); }); await mount(vnode); };
+    try {
+      await fresh(h(AuthDialog, { prompt: prompt() }));
+      await click("Cancel");
+      wv.answerAuth.mockRejectedValueOnce(new Error("gone"));
+      await fresh(h(AuthDialog, { prompt: prompt() }));
+      await type(document.body.querySelector("input") as HTMLInputElement, "sam");
+      await click("Sign in");
+      expect(heard).toEqual([]);
+      await fresh(h(AuthDialog, { prompt: prompt() }));
+      await type(document.body.querySelector("input") as HTMLInputElement, "sam");
+      await click("Sign in");
+      expect(heard).toEqual([["t1", "staging.example"]]);
+      vaultList.mockResolvedValue([{ id: 7, title: "Staging admin", username: "root" }]);
+      await fresh(h(AuthDialog, { prompt: { ...prompt(), tabId: "t2" } }));
+      await click(/Staging admin/);
+      expect(heard).toEqual([["t1", "staging.example"], ["t2", "staging.example"]]);
+      await fresh(h(AuthDialog, { prompt: { ...prompt(), isProxy: true } }));
+      await click(/Staging admin/);
+      await fresh(h(AuthDialog, { prompt: { ...prompt(), isProxy: true } }));
+      await type(document.body.querySelector("input") as HTMLInputElement, "sam");
+      await click("Sign in");
+      expect(heard).toHaveLength(2);
+    } finally { stop(); vaultList.mockResolvedValue([]); }
   });
   it("says when a proxy is asking", async () => {
     await mount(h(AuthDialog, { prompt: { ...prompt(), isProxy: true, realm: "" } }));

@@ -519,10 +519,45 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.restore.v1",
+      "title": "Put an hour back",
+      "description": "Put back an hour as an earlier change or delete left it. Refused when the hour changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it was, with its id, from an earlier answer's way back."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "hour"
         ]
       },
       "output": {
@@ -546,10 +581,45 @@
           "expectedWorkspace": {
             "type": "string",
             "description": "The workspace that must still be active when saving."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "The updatedAt the record had when this was read; the change is refused if it changed since."
           }
         },
         "required": [
           "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.backlog.restore.v1",
+      "title": "Put an opportunity back",
+      "description": "Put back a backlog opportunity as an earlier change or delete left it. Refused when it changed since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The opportunity as it was, with its id, from an earlier answer's way back."
+          },
+          "expectedUpdatedAt": {
+            "type": "string",
+            "description": "When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "The workspace that must still be active when saving."
+          }
+        },
+        "required": [
+          "item"
         ]
       },
       "output": {
