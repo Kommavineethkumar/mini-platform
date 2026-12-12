@@ -202,9 +202,14 @@ function ScopedCheckPanel({ project }: { project: string }) {
         <Button kind="primary" disabled={busy} onClick={() => {
           if (!review || review.revision !== edits.current) return;
           void run(async () => {
-            const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
-            if (active.current) setReview((current) => current === review ? null : current);
-            return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            invalidateReview();
+            try {
+              const result = await call<{ note?: string }>("checkin.check.save.v1", { ...review.input, previewHash: review.preview.scopeHash });
+              return result?.note ? `Check saved. ${result.note}` : "Scheduled. The first digest will wait for your approval.";
+            } catch (e) {
+              await reload();
+              throw new Error(`Could not confirm scheduling. ${explain(e)}`);
+            }
           });
         }}>Schedule</Button>
       </section> : null}

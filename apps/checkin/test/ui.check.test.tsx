@@ -315,3 +315,40 @@ it.each([false, true])("checks the Weekly Check list without resending an unconf
     ["checkin.check.remove.v1", { checkId: "chk1" }],
   ]);
 });
+
+it("retires the Weekly Check preview when scheduling saves but its reply is lost", async () => {
+  let saved = false;
+  let reads = 0;
+  mocks.call.mockImplementation(async (action: string) => {
+    if (action === "checkin.check.list.v1") {
+      reads++;
+      if (saved && reads === 3) throw new Error("Cannot read schedules yet");
+      return saved ? listed : { checks: [] };
+    }
+    if (action === "checkin.check.preview.v1") return {
+      check, gathered, digest: { title: "Weekly check", body: "## Overdue", health: "at_risk" },
+      audience: check.scope.audience, scopeHash: "reviewed", when: { rule: "Every Monday at 09:00", next: "Mon 30 Nov" }, definitions: {},
+    };
+    if (action === "checkin.check.save.v1") { saved = true; throw new Error("The Schedule reply was lost"); }
+    throw new Error(`Unexpected call: ${action}`);
+  });
+  await act(() => render(<CheckPanel ctx={ctx} />, host));
+  await flush();
+  await act(() => button("Preview").click());
+  await flush();
+  const schedule = button("Schedule");
+  await act(() => { schedule.click(); schedule.click(); });
+  await flush();
+  expect(reads).toBe(3);
+  expect(host.textContent).toContain("Could not confirm scheduling");
+  expect(host.textContent).not.toContain("Scheduled. The first digest");
+  expect(button("Schedule")).toBeUndefined();
+  await act(() => button("Retry loading checks").click());
+  await flush();
+  expect(host.textContent).toContain("Every Monday at 09:00");
+  expect(button("Schedule")).toBeUndefined();
+  expect(reads).toBe(4);
+  expect(mocks.call.mock.calls.filter(([action]) => action === "checkin.check.save.v1")).toEqual([
+    ["checkin.check.save.v1", { weekday: 1, time: "09:00", timeZone: expect.any(String), previewHash: "reviewed" }],
+  ]);
+});
