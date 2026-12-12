@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "17eae7fbbccb1ce425ab8db5e404c86e303d24b25e1e95638b91904dfcaabbc4",
-    "size": 1295240,
+    "sha256": "3468793e2b6174f82c8b7b06c9aef03bb1151de5b44d0454eca3e6ca0717643d",
+    "size": 1295800,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3794,6 +3794,47 @@
           },
           "sideEffect": "none",
           "handler": "worker"
+        },
+        {
+          "id": "agent.kept.item.v1",
+          "title": "One thing the Agent keeps, in full",
+          "description": "For Notes (kept.items 1.1): one row of agent.kept.list.v1 in full, with its whole text and a few facts (for a memory note: its kind, where it applies, who wrote it and where, how often it is used). The same rule as the list: memory only for the Notes app showing it to the person; any other caller, an agent run included, gets item null for a memory note. A skill gives its description, never its instructions. Read-only.",
+          "input": {
+            "type": "object",
+            "required": [
+              "source",
+              "id"
+            ],
+            "properties": {
+              "source": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "id": {
+                "type": "string",
+                "maxLength": 128
+              }
+            }
+          },
+          "output": {
+            "type": "object",
+            "properties": {
+              "item": {
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "text": {
+                "type": "string"
+              },
+              "facts": {
+                "type": "array"
+              }
+            }
+          },
+          "sideEffect": "none",
+          "handler": "worker"
         }
       ],
       "widgets": [
@@ -4705,10 +4746,11 @@
       "provides": [
         {
           "id": "kept.items",
-          "version": "1.0.0",
+          "version": "1.1.0",
           "features": [
             "list",
-            "about"
+            "about",
+            "item"
           ]
         }
       ]
@@ -12020,8 +12062,8 @@
   {
     "packageId": "dev.mini.notes",
     "version": "1.5.0",
-    "sha256": "c72af39333ccf6e7c2933f1b9739546be2d30f872de96a3548c411be614e8309",
-    "size": 263902,
+    "sha256": "ac2756bcc2455c370d68dce33d50c13178d0ae6892768339cbfb5e7a553c5bc9",
+    "size": 270799,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.notes",
@@ -12887,10 +12929,11 @@
         },
         {
           "id": "actions.invoke",
-          "reason": "Show what your other apps keep about a page or chat beside your notes, in Kept about this. Read only, nothing is copied into Notes",
+          "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, nothing is copied into Notes",
           "actions": [
             "*.kept.list.v1",
-            "*.kept.about.v1"
+            "*.kept.about.v1",
+            "*.kept.item.v1"
           ]
         }
       ],
@@ -12938,8 +12981,8 @@
   {
     "packageId": "dev.mini.portal",
     "version": "0.3.0",
-    "sha256": "cd560ce564b29eddeedea74c73da5d67e3ef90fe69860452d70af30a7b0ac3f2",
-    "size": 567944,
+    "sha256": "030b6ddea5c2756f601e4593630149158256ce9112c13e0c0558a7cf7384ddcb",
+    "size": 567970,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.portal",
@@ -13410,8 +13453,8 @@
   {
     "packageId": "dev.mini.reader",
     "version": "1.1.0",
-    "sha256": "cd02ac0e377adb9c540ffc3ecb9bb24ac3fadcb8c6081f6dd1b99109b88188d9",
-    "size": 731865,
+    "sha256": "86b72461b82f7c60f0eb5463e9ec9d31fbf1ce1a90953091cd9383c3582b76c9",
+    "size": 731894,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.reader",
