@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { CANVAS_ROOM, type CanvasRoom } from "./collab";
 import type { ShapeId } from "./model";
-import { type BoardRef, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, savePlaces, sidebarEntries, spotAt, spotNote, withPin, withoutPin, withoutSpot } from "./place";
+import { type BoardRef, type Places, type PlaceState, type PlacesKv, loadPlaces, pinnable, placeStateOf, resolveSpot, sidebarEntries, spotAt, spotNote, updatePlaces, withPin, withoutPin, withoutSpot } from "./place";
 import type { Layout } from "./spatial";
 import type { Mode, Viewport } from "./tools";
 import type { ViewportApi } from "./useViewport";
@@ -148,10 +148,7 @@ export function usePins(host: PinsHost): PinsApi {
     const ws = workspaceNow(), kv = kvApi();
     return inTurn(async () => {
       if (!kv || !ws) throw new Error("Canvas can't keep places here.");
-      const { places } = await loadPlaces(kv, ws);
-      if (workspaceNow() !== ws) throw new Error("The workspace changed. Try again.");
-      const next = change(places);
-      await savePlaces(kv, ws, next);
+      const next = await updatePlaces(kv, ws, () => workspaceNow() === ws, change);
       if (workspaceNow() !== ws) return false;
       setPinnedKeys(new Set(next.pins.map((p) => p.key)));
       await publishPlaces(next, ws);
