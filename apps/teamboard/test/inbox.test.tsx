@@ -582,3 +582,35 @@ it("keeps the next conversation and its draft when an earlier channel leave sett
     expect(fake.sent).toEqual([]);
   } finally { spy.mockRestore(); }
 });
+
+it.each(["body", "subject"] as const)("waits for composed %s text before sending an existing Inbox reply", async field => {
+  seedTeam();
+  const send = vi.fn();
+  const open = sdk.mini.messages.open;
+  const spy = vi.spyOn(sdk.mini.messages, "open").mockImplementation(id => {
+    const conversation = open(id);
+    return { ...conversation, send: async message => { send(message); return conversation.send(message); } };
+  });
+  try {
+    await mount(TEAM);
+    await click(need(rows()[field === "body" ? 0 : 2]));
+    const message = need(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]'));
+    const input = field === "body" ? message : need(host.querySelector<HTMLInputElement>('input[aria-label="Subject"]'));
+    if (field === "subject") await type(message, "Reply body");
+    const form = need(message.closest("form"));
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "候補";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(() => { btn("Send")?.click(); submit(); });
+    expect(send).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "確認済み";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+    });
+    await act(() => { submit(); submit(); });
+    expect(send).toHaveBeenCalledExactlyOnceWith(field === "body" ? { body: "確認済み" } : { body: "Reply body", subject: "確認済み" });
+  } finally { spy.mockRestore(); }
+});
