@@ -17344,3 +17344,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Distinguish an extraction failure from work in progress or a scanned file. Tell the agent that Page view remains usable instead of giving a misleading state.
 
 **Verification:** 8e439810d; reproduced the wrong pending state, then 40 scoped tests and Reader TypeScript passed, with no new lint diagnostics. No live PDF or native run.
+
+## Prompt 2020: Team Board retains a view chosen during preference loading
+
+**Status:** Verified on main (2fa19b947). Not deployed.
+
+**Prompt:** Keep the view the user explicitly chose while saved preferences were loading. Restore other untouched preferences and save the resulting view once under the original workspace and project.
+
+**Verification:** 2fa19b947; reproduced late saved Timeline replacing the chosen Table, then eight focused tests and strict Team Board TypeScript passed. No live Portal.
