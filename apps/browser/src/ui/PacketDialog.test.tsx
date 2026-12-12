@@ -1501,3 +1501,21 @@ it("P168 checks a lost preparation outside the composer without changing a newer
   expect(await readPacketDraft(client.kv, scope)).toEqual(newer);
   expect(await readDraftPreparation(client.kv, scope)).toEqual(marker);
 });
+
+it("retries the private packet send marker in the composer without sending", async () => {
+  const read = vi.spyOn(client.kv, "get").mockRejectedValueOnce(new Error("Synthetic send marker unavailable"));
+  try {
+    await openDialog(false);
+    await vi.waitFor(() => expect(document.body.textContent).toContain("couldn't read the previous packet check"));
+    const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry previous packet check"), "previous check retry");
+    const firstKey = read.mock.calls[0]?.[0];
+    expect(firstKey).toBeTruthy();
+    const before = request.mock.calls.length;
+    await act(() => { retry.click(); retry.click(); });
+    await vi.waitFor(() => expect(document.body.textContent).not.toContain("couldn't read the previous packet check"));
+    expect(read.mock.calls.filter(([key]) => key === firstKey)).toHaveLength(2);
+    expect(request.mock.calls).toHaveLength(before);
+    expect(posts()).toHaveLength(0);
+    expect(stored.size).toBe(0);
+  } finally { read.mockRestore(); }
+});
