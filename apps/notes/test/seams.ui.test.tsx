@@ -161,6 +161,18 @@ describe("Undo one item: what landed in a note, taken back out on the seam's Und
       expect(out).toEqual({ ok: false, reason: "Notes no longer knows where that went." });
     });
 
+    it("does not undo the wrong copy when pasted text appears twice after an edit", async () => {
+      const ta = must(host.querySelector("textarea"), "textarea");
+      await paste(ta, "abc ", 5);
+      const landing = must(sent[0], "sent seam").landing;
+      const revised = "Plan\nabc reminder\nabc first line";
+      await act(async () => { ta.value = revised; ta.dispatchEvent(new Event("input", { bubbles: true })); });
+      let out: unknown;
+      await act(async () => { out = await must(handlers.get(SEAM_UNDO), "undo handler")({ landing }); });
+      expect(out).toMatchObject({ ok: false });
+      expect(must(host.querySelector("textarea"), "textarea").value).toBe(revised);
+    });
+
     it("leaves the note as it is when the text was changed since", async () => {
       const ta = must(host.querySelector("textarea"), "textarea");
       await paste(ta, "abc ", 5);
