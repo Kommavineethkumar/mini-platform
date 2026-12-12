@@ -52,7 +52,9 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
   const [at, setAt] = useState<MomentId | null>(null);
   const [playing, setPlaying] = useState(false);
   const [picked, setPicked] = useState<readonly ShapeId[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<{ id: MomentId } | null>(null);
+  const pendingRestore = useRef<typeof confirming>(null);
+  const retireRestore = () => { pendingRestore.current = null; setConfirming(null); };
   const [busy, setBusy] = useState(false);
   const [vp, setVp] = useState<Viewport>(viewport);
   const [size, setSize] = useState("");
@@ -64,6 +66,9 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
   const found = at === null ? -1 : moments.findIndex((m) => m.id === at);
   const index = found >= 0 ? found : moments.length - 1;
   const moment = moments[index];
+  const reviewedMoment = !readOnly && confirming ? moments.find((m) => m.id === confirming.id) : undefined;
+  useLayoutEffect(() => { if (confirming && !reviewedMoment) retireRestore(); }, [confirming, reviewedMoment]);
+  useLayoutEffect(() => () => { pendingRestore.current = null; }, []);
   const doc = useMemo(() => (moment ? timeline.docAt(moment.id) : null) ?? NONE, [timeline, moment?.id]);
   const before = useMemo(() => { const prev = moments[index - 1]; return (prev ? timeline.docAt(prev.id) : null) ?? NONE; }, [timeline, moments[index - 1]?.id]);
   const layout = useMemo(() => new Layout(doc), [doc]);
@@ -175,9 +180,10 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
     setVp(fitViewport(b, { width: el.clientWidth, height: el.clientHeight, pad: 40, zoomMin: zoom.min, zoomMax: Math.min(zoom.max, 1) }));
   };
   const restore = async () => {
-    if (!moment || busy) return;
+    if (!reviewedMoment || !confirming || pendingRestore.current !== confirming) return;
+    pendingRestore.current = null;
     setBusy(true);
-    try { await onRestore(moment.id); } finally { setBusy(false); setConfirming(false); }
+    try { await onRestore(reviewedMoment.id); } finally { setBusy(false); setConfirming(null); }
   };
 
   const position = moment ? `Moment ${index + 1} of ${moments.length}` : "";
@@ -200,7 +206,13 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
           </Button>
         )}
         {moment && (
-          <Button size="sm" kind="primary" disabled={readOnly || isLive || busy} title={cannot ?? (isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => { setPlaying(false); setConfirming(true); }}>
+          <Button size="sm" kind="primary" disabled={readOnly || isLive || busy} title={cannot ?? (isLive ? "The board is already as it was at this moment." : undefined)} onClick={() => {
+            if (readOnly || isLive || busy || pendingRestore.current) return;
+            setPlaying(false);
+            const review = { id: moment.id };
+            pendingRestore.current = review;
+            setConfirming(review);
+          }}>
             Restore this moment
           </Button>
         )}
@@ -230,10 +242,10 @@ export function HistoryMode({ timeline, state, problem, live, readOnly, paused, 
         </div>
       )}
       {paused && <p class="canvas-history-paused" role="status">This board's history is full, so new moments are not being recorded.</p>}
-      {confirming && moment && (
-        <Dialog alert width={420} title="Restore this moment?" sub={label} onClose={() => { if (!busy) setConfirming(false); }}
+      {reviewedMoment && (
+        <Dialog alert width={420} title="Restore this moment?" sub={momentLabel(reviewedMoment)} onClose={() => { if (!busy) retireRestore(); }}
           footer={<>
-            <Button kind="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button kind="ghost" disabled={busy} onClick={retireRestore}>Cancel</Button>
             <Button kind="primary" disabled={busy} onClick={() => { void restore(); }}>Restore</Button>
           </>}>
           <p class="canvas-history-note">
