@@ -130,6 +130,17 @@ describe("the block's head line", () => {
   });
 });
 
+describe("an explore batch's head", () => {
+  it("says the time inside the line's own text, so no flex gap stands before its dot", async () => {
+    const { ExploreBatch } = await import("../src/ui/parts");
+    const reads = [step({ id: "x1", action: "notes.search.v1", title: "Search", startedAt: 1, endedAt: 300 }), step({ id: "x2", action: "notes.search.v1", title: "Search", startedAt: 2, endedAt: 400 })];
+    await act(() => render(<ExploreBatch steps={reads} c={c} />, root));
+    const t = root.querySelector(".explore-head > .t");
+    expect(t?.textContent).toBe("Explored 2 searches · under 1s");
+    expect(root.querySelector(".explore-head > .muted")).toBeNull();
+  });
+});
+
 describe("rows inside something that already spins", () => {
   it("show a call in hand as a static dot, with no second spinner", async () => {
     const { QuietLiveSteps } = await import("../src/ui/parts");

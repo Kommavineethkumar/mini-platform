@@ -100,3 +100,42 @@ export function childAskLine(req: Pick<ChildRequest, "name" | "step">): string {
   }
   return `${req.name} needs your approval`;
 }
+
+/** A step's title as a request card heads it ("Create a note", not "Create a note · Notes"). */
+const askedFor = (step: Pick<Step, "title">): string => step.title.split(" · ")[0]!.replace(/\s+/g, " ").trim();
+
+/**
+ * What the person said to a request or a question, once it is answered, as one quiet line for the thread: "You answered:
+ * Work", "You allowed: Create a note", "You declined: Send the mail", "You cancelled: Which folder?". Read only from what
+ * the run records (core/loop.ts): a question answered is `ok` with the answer in its summary, one cancelled is `denied`;
+ * a request allowed goes on (`running`, then `ok`), one the person denied is `denied` with "The person denied it" as its
+ * error. Nothing for a step still waiting, one that expired or nobody answered, one stopped, a request whose action
+ * failed after it (allowed or not is then not on record), and a step that never asked the person.
+ */
+export function answeredLine(step: Pick<Step, "kind" | "status" | "title" | "request" | "virtual" | "ask" | "summary" | "error">): string | undefined {
+  if (step.kind !== "tool") return undefined;
+  if (step.virtual === "ask" || step.ask) {
+    if (step.status === "denied") return `You cancelled: ${(step.ask?.prompt ?? step.title).replace(/\s+/g, " ").trim()}`;
+    if (step.status !== "ok") return undefined;
+    const said = (step.summary ?? "").replace(/\s+/g, " ").trim();
+    if (!said) return undefined;
+    // A hand-off (sign in, then Done) is answered with "Done": nothing was picked or written.
+    if (said === "Done" && step.ask?.waitFor && !step.ask.choices?.length && step.ask.allowText !== true) return "You marked it done";
+    return `You answered: ${said}`;
+  }
+  if (!step.request) return undefined;
+  if (step.status === "ok" || step.status === "running") return `You allowed: ${askedFor(step)}`;
+  // Only the person's own "no" (core/loop.ts words it "The person denied it"): an expiry, or the host refusing the call
+  // after it was allowed, is not their answer.
+  if (step.status === "denied" && /^The person denied it/.test(step.error ?? "")) return `You declined: ${askedFor(step)}`;
+  return undefined;
+}
+
+/**
+ * The step a request card is showing for right now, so the row above it ("Wants to: Create a note") can step aside: the
+ * step a run is held on (`heldStep`). The list without it; the list itself when the run holds nothing.
+ */
+export function withoutHeldStep<T extends Pick<Step, "id">>(steps: readonly T[], run: Pick<Run, "status" | "steps"> | undefined, now = Date.now()): T[] {
+  const held = heldStep(run, now);
+  return held ? steps.filter((x) => x.id !== held.id) : [...steps];
+}

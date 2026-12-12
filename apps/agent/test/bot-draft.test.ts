@@ -5,7 +5,7 @@ import { BOT_ARCHETYPES } from "../src/core/bot-pack";
 import { BOT_LIMITS } from "../src/core/bot-limits";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import type { Conversation } from "../src/core/types";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, templateSeed } from "../src/ui/bots/draft";
+import { BLANK_TEMPLATE, BOT_TEMPLATES, DRAFT_BOT_ID, archetypeSpec, draftBot, draftCreate, draftFaceTitle, draftProblem, editDraft, editIdentity, fillDraft, freeTitle, identityProblem, newDraft, pickTemplate, profileBot, profileDraft, profileSave, sameIdentity, templateById, templateChoices, templateKey, templateSeed } from "../src/ui/bots/draft";
 
 const fresh = () => newDraft("seed1");
 
@@ -37,6 +37,19 @@ describe("templates", () => {
 
   it("falls back to blank for an id it does not know", () => {
     expect(templateById("nope").id).toBe(BLANK_TEMPLATE);
+  });
+
+  it("lists each name once to choose from: the first of a name keeps its place, unless the draft is on a later one", () => {
+    const keys = templateChoices().map(templateKey);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(new Set(BOT_TEMPLATES.map(templateKey))).toEqual(new Set(keys));
+    // Morning Briefing is a blueprint and an archetype: listed once, as the blueprint, where the blueprint is.
+    const at = templateChoices().findIndex((t) => templateKey(t) === "morning briefing");
+    expect(templateChoices()[at]?.id).toBe("morning");
+    const on = templateChoices("archetype:morning-briefing");
+    expect(on[at]?.id).toBe("archetype:morning-briefing");
+    expect(on).toHaveLength(templateChoices().length);
+    expect(templateById("archetype:morning-briefing").kind).toBe("archetype");
   });
 });
 
@@ -192,6 +205,17 @@ describe("draftCreate", () => {
 
   it("falls back to Assistant when the role is cleared", () => {
     expect(draftCreate(editDraft(fresh(), { name: "Scout", role: " " })).role).toBe("Assistant");
+  });
+});
+
+describe("a draft's face", () => {
+  it("takes its initial from the name as typed, and from the template's name while there is none", () => {
+    const d = pickTemplate(fresh(), "reviewer");
+    expect(draftFaceTitle(editDraft(d, { name: "  " }))).toBe(templateById("reviewer").title);
+    expect(draftFaceTitle(editDraft(d, { name: "Hawk" }))).toBe("Hawk");
+    expect(draftBot(editDraft(d, { name: "Hawk" }))).toMatchObject({ title: "Hawk", faceTitle: "Hawk" });
+    expect(draftBot(editDraft(d, { name: "" }))).toMatchObject({ title: "", faceTitle: templateById("reviewer").title });
+    expect(draftFaceTitle(fresh())).toBe("");
   });
 });
 

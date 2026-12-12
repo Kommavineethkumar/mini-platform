@@ -154,7 +154,16 @@ describe("the panel's live line and Jump to latest", () => {
 });
 
 describe("the chat thread's foot", () => {
-  it("fades into the strip under a mask no taller than the thread's foot padding", () => {
-    expect(rule(agentCss, ".ag-thread-pane > .ag-scroll")).toMatch(/--ag-foot-fade: var\(--sp-4\);[^}]*mask-image: linear-gradient\(to top, transparent, black var\(--ag-foot-fade\)\)/);
+  it("fades into the strip only while there is more of the thread below, so its last line is never faded", () => {
+    const base = rule(agentCss, ".ag-thread-pane > .ag-scroll");
+    expect(base).toContain("--ag-foot-fade: var(--sp-4)");
+    expect(base).not.toContain("mask-image");
+    expect(rule(agentCss, '.ag-thread-pane > .ag-scroll[data-more="below"]')).toMatch(/mask-image: linear-gradient\(to top, transparent, black var\(--ag-foot-fade\)\)/);
+    expect(rule(agentCss, '.ag-thread-pane > .ag-scroll.mini-scroll-fade-top[data-more="both"]')).toMatch(/black calc\(100% - var\(--ag-foot-fade\)\), transparent\)/);
+    expect(agentCss).not.toMatch(/\.ag-thread-pane > \.ag-scroll[^{,]*\[data-more="above"\][^{]*\{/);
+  });
+
+  it("holds what is placed inside the thread, so a hidden span never overflows the page below the composer", () => {
+    expect(rule(agentCss, ".ag-thread-pane > .ag-scroll")).toContain("position: relative");
   });
 });

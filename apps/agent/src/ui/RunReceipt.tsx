@@ -106,14 +106,14 @@ function receiptKinds(files: readonly FileSnapshot[]): (readonly [ReceiptKind, n
  */
 export function receiptWords(files: readonly FileSnapshot[], n: number): { these: string; counted: (m: number) => string; noun: (m: number) => string; since: string } {
   const kinds = receiptKinds(files);
-  const one = kinds.length === 1 ? kinds[0]![0] : kinds.length === 0 ? "file" : undefined;
+  const one: ReceiptKind | undefined = kinds.length === 1 ? kinds[0]?.[0] : kinds.length === 0 ? "file" : undefined;
   if (!one) return { these: `the ${receiptWhat(files)}`, counted: () => `${n} (${receiptWhat(files)})`, noun: (m) => `change${m === 1 ? "" : "s"}`, since: "Anything" };
   const noun = (m: number) => `${one}${m === 1 ? "" : "s"}`;
   return {
     these: n === 1 ? `this ${one}` : `these ${n} ${noun(n)}`,
     counted: (m) => `${m} ${noun(m)}`,
     noun,
-    since: `${one[0]!.toUpperCase()}${one.slice(1)}s`,
+    since: `${one.charAt(0).toUpperCase()}${one.slice(1)}s`,
   };
 }
 

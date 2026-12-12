@@ -18,7 +18,7 @@ import { BotFirstWordsFields, BotWhoFields } from "./IdentityFields";
 import { ScopePicker } from "./ScopePicker";
 import { BotWelcome } from "./Thread";
 import { BotNameTaken, createBotFromDraft, errText } from "./actions";
-import { BLANK_TEMPLATE, BOT_TEMPLATES, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, templateSeed } from "./draft";
+import { BLANK_TEMPLATE, type BotDraft, DRAFT_BOT_ID, type DraftField, type DraftPatch, draftBot, draftProblem, editDraft, fillDraft, newDraft, pickTemplate, templateChoices, templateSeed } from "./draft";
 import { PERSONAS, TRIAGE_HINT, botModelOptions } from "./options";
 
 type Step = "start" | "identity" | "behaviour" | "first";
@@ -76,14 +76,16 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
   useEffect(() => { if (template && template !== latest.current.template) pick(template); }, [template]);
   useEffect(() => { onTemplate?.(d.template); }, [d.template]);
   const at = STEPS.findIndex((x) => x.value === step);
+  // Each template name once; the one the draft is on is the one listed under its name.
+  const choices = templateChoices(d.template);
   const focus = (field: string) => requestAnimationFrame(() => document.getElementById(`${id}-${field}`)?.focus());
 
   const onTemplateKey = (e: KeyboardEvent) => {
     const move = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
     if (!move) return;
     e.preventDefault();
-    const i = Math.max(0, BOT_TEMPLATES.findIndex((t) => t.id === d.template));
-    const next = BOT_TEMPLATES[(i + move + BOT_TEMPLATES.length) % BOT_TEMPLATES.length];
+    const i = Math.max(0, choices.findIndex((t) => t.id === d.template));
+    const next = choices[(i + move + choices.length) % choices.length];
     if (!next) return;
     pick(next.id);
     requestAnimationFrame(() => templates.current?.querySelector<HTMLElement>(`[data-template="${next.id}"]`)?.focus());
@@ -205,7 +207,7 @@ export function BotCreate({ c, s, template, onTemplate, onCreated, onCancel }: {
               <div class="bot-create-field">
                 <div class="lbl" id={`${id}-from`}>Or start from a template</div>
                 <div ref={templates} class="bot-create-templates" role="radiogroup" aria-label="Start from" onKeyDown={onTemplateKey}>
-                  {BOT_TEMPLATES.map((t) => (
+                  {choices.map((t) => (
                     <button key={t.id} type="button" role="radio" aria-checked={d.template === t.id} tabIndex={d.template === t.id ? 0 : -1} data-template={t.id} class="bot-create-template" onClick={() => pick(t.id)}>
                       <BotLookFace look={{ seed: templateSeed(t.id) }} title={t.title} size="md" />
                       <span class="bot-create-template-text">

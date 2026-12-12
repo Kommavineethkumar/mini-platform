@@ -8,7 +8,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BotTrigger } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateChoices } from "../src/ui/bots/draft";
 import { Controller } from "../src/ui/controller";
 
 function stub() {
@@ -63,7 +63,7 @@ const button = (name: string) => all<HTMLButtonElement>(".bots-home button").fin
 const bots = () => one<HTMLButtonElement>('header button[aria-label="Bots"]');
 const names = () => all(".bots-card .bots-card-name").map((n) => n.textContent?.trim());
 
-const TEMPLATES = BOT_TEMPLATES.filter((t) => t.kind !== "blank");
+const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 const DAILY: BotTrigger = { id: "t1", kind: "schedule", label: "Morning", enabled: true, scheduleHint: "Weekdays at 09:00" } as BotTrigger;
 
 /** A controller with the whole chat drawn, and no bot yet. */
@@ -102,6 +102,10 @@ describe("the Bots page with no bot yet", () => {
     expect(says.split(". ")).toHaveLength(1);
     expect(button("New bot")).toBeDefined();
     expect(all(".bots-template b").map((b) => b.textContent)).toEqual(TEMPLATES.map((t) => t.title));
+    // A blueprint and an archetype share the name Morning Briefing: it is listed once.
+    const names = all(".bots-template b").map((b) => b.textContent?.trim().toLowerCase());
+    expect(names.filter((n) => n === "morning briefing")).toHaveLength(1);
+    expect(new Set(names).size).toBe(names.length);
   });
 
   it("draws each template as the bot it makes: one flat disc in its hue with its initial, drawn by CSS (no orb, no text)", async () => {

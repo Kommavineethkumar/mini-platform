@@ -12,7 +12,7 @@ import type { CompleteRequest, ModelChunk } from "../src/core/types";
 import { ALL_BLUEPRINTS } from "../src/ui/bot";
 import { BotStudioModal } from "../src/ui/BotStudio";
 import { BotCreate, BotCreateSheet } from "../src/ui/bots/Create";
-import { BOT_TEMPLATES, templateSeed } from "../src/ui/bots/draft";
+import { BOT_TEMPLATES, templateChoices, templateSeed } from "../src/ui/bots/draft";
 import { BotWelcome } from "../src/ui/bots/Thread";
 import { Chat } from "../src/ui/Chat";
 import { useCtl } from "../src/ui/common";
@@ -116,7 +116,7 @@ describe("the create flow", () => {
     expect(all('[role="tablist"][aria-label="Steps"] [role="tab"]').map((b) => b.textContent?.trim())).toEqual(["Start", "Identity", "Behaviour", "First words"]);
     expect(ctl<HTMLTextAreaElement>("Describe your bot").tagName).toBe("TEXTAREA");
     const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
-    expect(radios).toHaveLength(BOT_TEMPLATES.length);
+    expect(radios).toHaveLength(templateChoices().length);
     expect(radios.every((r) => r.querySelector(".mini-bot"))).toBe(true);
     expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
     expect(radios[0].getAttribute("aria-checked")).toBe("true"); // blank
@@ -469,7 +469,8 @@ describe("write the instructions for me", () => {
 });
 
 describe("a ready-made bot", () => {
-  const first = BOT_ARCHETYPES[0];
+  // The first archetype the template list offers under its own name (Morning Briefing's name is the blueprint's there).
+  const first = BOT_ARCHETYPES.find((a) => templateChoices().some((t) => t.id === `archetype:${a.slug}`))!;
   const pick = () => click(one(`[role="radio"][data-template="archetype:${first.slug}"]`));
 
   it("comes with its triggers and test cases", async () => {
@@ -638,14 +639,37 @@ describe("the templates to start from", () => {
   it("draws each as the bot it makes: one flat disc in its hue with its initial, drawn by CSS and adding no text", async () => {
     await flow();
     const radios = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]');
-    expect(radios).toHaveLength(BOT_TEMPLATES.length);
+    expect(radios).toHaveLength(templateChoices().length);
     radios.forEach((r, i) => {
-      const t = BOT_TEMPLATES[i];
+      const t = templateChoices()[i];
       const face = r.querySelector<HTMLElement>(".mini-bot");
       expect(face?.classList.contains("ag-bot-letter")).toBe(true);
       expect(face?.style.getPropertyValue("--ag-bot-letter")).toBe(`"${t?.title.charAt(0).toUpperCase()}"`);
       expect(face?.textContent ?? "").toBe("");
       expect(r.querySelector("b")?.textContent).toBe(t?.title);
     });
+  });
+
+  it("lists each template name once (Morning Briefing is a blueprint and an archetype), and the one the draft is on in its place", async () => {
+    await flow();
+    const titles = () => all('[role="radiogroup"][aria-label="Start from"] [role="radio"] b').map((b) => b.textContent?.trim().toLowerCase());
+    expect(titles().filter((t) => t === "morning briefing")).toHaveLength(1);
+    expect(new Set(titles()).size).toBe(titles().length);
+    await act(() => render(null, root));
+    await flow(stub(), "archetype:morning-briefing");
+    const row = all('[role="radiogroup"][aria-label="Start from"] [role="radio"]').filter((r) => r.querySelector("b")?.textContent === "Morning Briefing");
+    expect(row.map((r) => [r.getAttribute("data-template"), r.getAttribute("aria-checked")])).toEqual([["archetype:morning-briefing", "true"]]);
+  });
+
+  it("gives the preview the initial of the name as it is typed, and the template's while there is none", async () => {
+    await flow(stub(), "reviewer");
+    const letter = () => preview()?.querySelector<HTMLElement>(".bot-welcome .mini-bot")?.style.getPropertyValue("--ag-bot-letter");
+    const row = one<HTMLElement>('[role="radio"][data-template="reviewer"] .mini-bot')?.style.getPropertyValue("--ag-bot-letter");
+    expect(letter()).toBe(row);
+    await step("Identity");
+    await type("Bot name", "hawkeye");
+    expect(letter()).toBe('"H"');
+    await type("Bot name", "");
+    expect(letter()).toBe(row);
   });
 });

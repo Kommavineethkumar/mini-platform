@@ -726,9 +726,14 @@ function InspectorTabs({ tabs, tab, onChange }: { tabs: { value: InspectorTab; l
     for (const b of list.querySelectorAll<HTMLElement>(':scope > [role="tab"]')) ro?.observe(b);
     return () => { list.removeEventListener("scroll", measure); ro?.disconnect(); };
   }, [tabs.length]);
+  // `.ag-insp-tabrow` draws a quiet chevron outside the row on a side with more tabs past it (agent.css, from the kit's
+  // data-more-x on the row): the cut tab is not drawn, so without it nothing said there were more. It is drawn by CSS,
+  // so it is neither read nor focused; the arrow keys already move through every tab. With no overflow it is not there.
   return (
-    <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
-      <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+    <div class="ag-insp-tabrow">
+      <div ref={ref} class="ag-insp-tabs" style={{ flex: 1, minWidth: 0, overflowX: "auto" }}>
+        <Tabs label="Inspector sections" items={tabs} value={tab} onChange={onChange} />
+      </div>
     </div>
   );
 }

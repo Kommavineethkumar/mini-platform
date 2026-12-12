@@ -85,6 +85,28 @@ const BLANK = BOT_TEMPLATES[0] as BotTemplate;
 
 export const templateById = (id: string): BotTemplate => BOT_TEMPLATES.find((t) => t.id === id) ?? BLANK;
 
+/** What makes two templates the same choice to a person: the name they are listed under (case and spacing aside). */
+export const templateKey = (t: Pick<BotTemplate, "title">): string => t.title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/**
+ * The templates as a list to choose from: each name once. A blueprint and an archetype can share a name ("Morning
+ * Briefing" is both), and listing both read as the same template twice. The first of a name keeps its place, unless
+ * `current` (the template a draft is on) is a later one of that name: then that one stands in its place, so the choice
+ * the draft is on is always listed. Every template is still reachable by id (`templateById`).
+ */
+export function templateChoices(current?: string): BotTemplate[] {
+  const chosen = current ? BOT_TEMPLATES.find((t) => t.id === current) : undefined;
+  const seen = new Set<string>();
+  const out: BotTemplate[] = [];
+  for (const t of BOT_TEMPLATES) {
+    const key = templateKey(t);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(chosen && templateKey(chosen) === key ? chosen : t);
+  }
+  return out;
+}
+
 /** What an avatar shown for a template is drawn from: its own, the same every time. */
 export const templateSeed = (id: string): string => `tpl:${id}`;
 
@@ -241,10 +263,21 @@ export function profileSave(d: IdentityDraft): { name: string; identity: BotIden
   return { name: d.name.trim(), identity: identityOf(d, false) };
 }
 
-/** The draft as the bot its chat will show, before it exists. */
-export function draftBot(d: BotDraft): Conversation {
+/**
+ * The name a bot's face takes its initial from: its own name, as typed so far. A draft with no name yet wears its
+ * template's initial (the one the template's row showed), and Blank's none.
+ */
+export function draftFaceTitle(d: Pick<BotDraft, "name" | "template">): string {
+  const name = d.name.trim();
+  if (name) return name;
+  const t = templateById(d.template);
+  return t.kind === "blank" ? "" : t.title;
+}
+
+/** The draft as the bot its chat will show, before it exists. Its face's initial follows `draftFaceTitle`. */
+export function draftBot(d: BotDraft): Conversation & { faceTitle: string } {
   return {
-    id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
+    id: DRAFT_BOT_ID, bot: true, title: d.name.trim(), faceTitle: draftFaceTitle(d), titleSet: true, createdAt: 0, updatedAt: 0, items: [], history: [],
     botRole: d.role.trim() || "Assistant", botInstructions: d.instructions, botMode: d.mode, botIdentity: identityOf(d, true),
   };
 }

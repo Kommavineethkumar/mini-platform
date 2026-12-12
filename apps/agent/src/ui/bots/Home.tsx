@@ -7,14 +7,17 @@ import type { Conversation } from "../../core/types";
 import { BotFace, BotLookFace } from "../BotFace";
 import type { Controller, UiState } from "../controller";
 import { errText, loadBots } from "./actions";
-import { BOT_TEMPLATES, templateSeed } from "./draft";
+import { templateChoices, templateSeed } from "./draft";
 import { botRoster, recentBots } from "./roster";
 
 /** What a bot is, in one sentence, for someone who has none. */
 const WHAT_A_BOT_IS = "A bot is an assistant with its own name, instructions and limits that you can chat with, and that can also work on a schedule or when something happens.";
 
-/** The templates a new bot can start from; starting blank is the New bot button. */
-const TEMPLATES = BOT_TEMPLATES.filter((t) => t.kind !== "blank");
+/**
+ * The templates a new bot can start from, each name once; starting blank is the New bot button. Each row's face is the
+ * one the bot it makes starts with: the template's colour, and the initial of its name (the bot's own name's, once typed).
+ */
+const TEMPLATES = templateChoices().filter((t) => t.kind !== "blank");
 
 interface Loaded { bots?: Conversation[]; error?: string }
 

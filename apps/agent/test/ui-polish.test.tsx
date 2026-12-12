@@ -10,7 +10,7 @@ import { botLook } from "@mini/kit";
 import { Chat } from "../src/ui/Chat";
 import { Composer, ensembleText } from "../src/ui/parts";
 import { Controller, REMOTE_PROMPT_EVENT, STREAM_NOTIFY_MS } from "../src/ui/controller";
-import { BOT_TEMPLATES } from "../src/ui/bots/draft";
+import { templateChoices } from "../src/ui/bots/draft";
 import { BLUEPRINTS, LOCK_QUIET_MS, accessLine, configOf, quietLine, recoveryView, routinesFor, whenText } from "../src/ui/bot";
 import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPollDelay, viewVisible } from "../src/ui/livesync";
 
@@ -104,7 +104,7 @@ describe("Bot Studio: blueprints", () => {
     expect(sheet.getAttribute("aria-label")).toBe("New bot");
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
-    expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(BOT_TEMPLATES.map((t) => t.title));
+    expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
     expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning Briefing", "Board Triage", "Repo & Build Watcher", "Research Digest"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });

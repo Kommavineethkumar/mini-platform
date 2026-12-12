@@ -5,7 +5,11 @@ import type { ComponentChildren } from "preact";
 import { botAvatarOf } from "./bot";
 import type { UiState } from "./uiState";
 
-type BotOfFace = Parameters<typeof botAvatarOf>[1] & { title?: string | undefined };
+/**
+ * `faceTitle`: the name the initial is taken from when it is not the title. Only a bot being drafted has one (draft.ts,
+ * `draftBot`): with no name typed yet it wears its template's initial. Everywhere else the initial is the bot's name's.
+ */
+type BotOfFace = Parameters<typeof botAvatarOf>[1] & { title?: string | undefined; faceTitle?: string | undefined };
 
 /** What a bot's face is drawn from: its seed, hue, glyph and picture (the kit's avatar props, without the state). */
 export interface BotFaceLook { seed: string; hue?: number | undefined; glyph?: string | undefined; src?: string | undefined }
@@ -52,7 +56,7 @@ export function BotLookFace({ look, title, size = "sm", label, state }: { look: 
  */
 export function BotFace({ s, bot, size = "sm", label, still, state }: { s: Parameters<typeof botAvatarOf>[0]; bot: BotOfFace; size?: BotAvatarSize; label?: string; still?: boolean; state?: BotAvatarState | undefined }) {
   const { state: own, ...look } = botAvatarOf(s, bot);
-  return <BotLookFace look={look} title={bot.title} size={size} state={still ? "idle" : state ?? own} {...(label ? { label } : {})} />;
+  return <BotLookFace look={look} title={bot.faceTitle ?? bot.title} size={size} state={still ? "idle" : state ?? own} {...(label ? { label } : {})} />;
 }
 
 /**

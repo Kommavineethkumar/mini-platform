@@ -91,9 +91,18 @@ body { background: var(--ground); overflow: hidden; }
 .req { border-radius: var(--r-xl); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: var(--sp-3) var(--sp-35); display: flex; gap: var(--sp-25); align-items: flex-start; }
 .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .req .sub { color: var(--muted); font-size: 12.5px; margin-top: var(--sp-05); }
-/* The approval card (kit .mini-approval) wears .req for its wash; it stays the kit's grid, not .req's row, or its head,
-   cells, inputs and actions squeeze side by side. */
-.req.mini-approval { display: grid; align-items: stretch; }
+/* The approval card (kit .mini-approval) wears .req; it stays the kit's grid, not .req's row, or its head, cells, inputs
+   and actions squeeze side by side. In the Agent it is calm, like the steps around it: a plain raised card with the kit's
+   hairline shadow and no wash, who asks as plain words (not a mono chip in capitals), and its field labels in sentence
+   case, muted. The risk keeps its word and colour; the title and the Review button are the kit's. Other apps keep the
+   kit's card as it is: every rule here is under .req. A question card in the thread is the same raised card. */
+.req.mini-approval { display: grid; align-items: stretch; background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.req.ask-card:not(.surface-card) { background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.req.mini-approval .mini-approval-badge { padding: 0; border-radius: 0; background: transparent; color: var(--ink2); font-family: inherit; font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.req.mini-approval .mini-approval-who { text-transform: none; }
+.req.mini-approval .mini-approval-risk { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.req.mini-approval .mini-approval-cell dt { text-transform: none; letter-spacing: normal; font-size: var(--fs-meta); font-weight: var(--fw-regular); color: var(--muted); }
+.req.mini-approval .mini-approval-cell dd { font-weight: var(--fw-regular); }
 /* A request in the thread (TRUST-SPEC 5.11): the compact card, then what it would change (diff, stained values, preview). */
 .req-thread { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 /* Agent IDs (Labs): who an MCP call signs in as, on its own line above the card's note. Information only. */
@@ -579,6 +588,8 @@ button.bot-working-open:hover { background: var(--wash); }
 .ask-note { font-size: 11.5px; display: flex; align-items: center; gap: 5px; }
 .ask-error { font-size: var(--fs-sm); color: var(--danger-ink); }
 .ask-note.ask-warn { color: var(--warn-ink); }
+/* What the person answered a question or request with, once its card went away (`answeredLine`): one muted line. */
+.ask-answered { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh); }
 .run-limit { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-3); border-radius: var(--c-card-r, var(--r-lg)); background: var(--wash); box-shadow: var(--canvas-shadow); font-size: 12.5px; flex-wrap: wrap; }
 .run-limit > svg { color: var(--muted); flex: none; }
 .run-failed { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }

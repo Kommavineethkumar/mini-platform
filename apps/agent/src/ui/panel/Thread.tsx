@@ -4,7 +4,7 @@
 // with a request still open only points at it. An ended run leaves its outcome as compact cards (panel/Results.tsx);
 // one still writing shows the reply as it comes.
 import { Button, Icon, LinkButton, Pill, Skeleton, Spinner, ago } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
 import type { Conversation, Run, Step } from "../../core/types";
 import { AgentFaceStack } from "../agents/AgentFace";
@@ -13,7 +13,7 @@ import { reviewRequest } from "../askBridge";
 import { BotFace } from "../BotFace";
 import { starterLive } from "../bots/startedWork";
 import { botName } from "../bots/Thread";
-import { childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
+import { answeredLine, childRequest, shownRunStatus, type ChildRequest } from "../childRequests";
 import { dur } from "../common";
 import type { Controller, UiState } from "../controller";
 import { useFlowedText } from "../flow";
@@ -196,7 +196,9 @@ export function Activity({ c, run, open: shown, onOpen }: { c: Controller; run: 
   const waits = status === "waiting";
   const text = going ? liveLine({ status }, tools) : tools.length ? activitySummary(run, tools) : (STATUS_LABEL[run.status] ?? run.status);
   const named = live ? [...tools].reverse().find((t) => t.status === "running") : undefined;
-  const listed = named ? tools.filter((t) => t !== named) : tools;
+  // Nor, while the run waits, the step its handoff card shows: "Wants to: Create a note" would only repeat the card.
+  const carded = waits && view?.session ? handoffStep(view, run) : undefined;
+  const listed = tools.filter((t) => t !== named && t !== carded);
   const held = waits && view?.runs ? childRequest(view, run)?.run : undefined;
   const since = going ? liveSince(view, run, status, tools, held) : run.startedAt;
   const inner = (
@@ -263,6 +265,48 @@ export function replySplit(run: Pick<Run, "segments" | "steps">): { before: stri
   return { before: replyOf({ segments: run.segments.slice(0, at) }), after: replyOf({ segments: run.segments.slice(at) }) };
 }
 
+/** A run's reply cut at some of its steps: its text pieces in order, with a mark where each of those steps stood. */
+export type ReplyPiece = { text: string } | { stepId: string };
+
+/** The reply as pieces, cut at each step in `at` (in the order the run took them). Empty text between cuts is left out. */
+export function replyPieces(run: Pick<Run, "segments">, at: ReadonlySet<string>): ReplyPiece[] {
+  const out: ReplyPiece[] = [];
+  let text: string[] = [];
+  const flush = () => {
+    const t = text.join("\n\n").trim();
+    if (t) out.push({ text: t });
+    text = [];
+  };
+  for (const seg of run.segments) {
+    if (seg.type === "text") text.push((seg as { text: string }).text);
+    else if (seg.type === "step" && at.has(seg.stepId)) {
+      flush();
+      out.push({ stepId: seg.stepId });
+    }
+  }
+  flush();
+  return out;
+}
+
+/**
+ * What the person answered, per step of the run it came up through: the step's own question or request, and those of the
+ * sub-agents it started (their runs as loaded), so a card that went away leaves one quiet line where it was.
+ */
+export function answeredBy(run: Pick<Run, "steps">, runs: Readonly<Record<string, Pick<Run, "steps"> | undefined>> | undefined): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  const sub = (id: string | undefined) => (id ? runs?.[id]?.steps ?? [] : []).flatMap((x) => answeredLine(x) ?? []);
+  for (const st of run.steps) {
+    const lines = [answeredLine(st) ?? [], sub(st.subRunId), ...(st.children ?? []).map((ch) => sub(ch.subRunId))].flat();
+    if (lines.length) out.set(st.id, lines);
+  }
+  return out;
+}
+
+/** One answered request or question, as a muted line of its own (`answeredLine`). */
+function Answered({ lines }: { lines: readonly string[] | undefined }) {
+  return <>{lines?.map((t, i) => <div key={i} class="ask-answered" title={t}>{t}</div>)}</>;
+}
+
 /**
  * One run of a turn: who answers, the activity line, anything it showed, what it left, and the reply. An ended run's
  * sub-agents are one quiet line placed after the words that led to them. What it waits on you for (`needs`, the
@@ -272,16 +316,34 @@ export function RunBlock({ c, s, run, conv, needs }: { c: Controller; s: UiState
   const [stepsOpen, setStepsOpen] = useState(false);
   const tools = toolsOf(run);
   const live = run.status === "running";
-  const { before, after } = live ? { before: "", after: "" } : replySplit(run);
+  // What the person answered stays as a quiet line where its card was: after the words that led to it. The sub-agents
+  // the run used are one line after the words that led to the first of them.
+  // A sub-agent's answer is read from its own run, so those not in memory are read once.
+  const unread = run.steps.flatMap((st) => [st.subRunId, ...(st.children ?? []).map((ch) => ch.subRunId)]).filter((id): id is string => !!id && !s.runs[id]).join(",");
+  useEffect(() => {
+    if (!unread || typeof c.loadRun !== "function") return;
+    for (const id of unread.split(",")) void c.loadRun(id).catch(() => undefined);
+  }, [unread]);
+  const answered = answeredBy(run, s.runs);
+  const agentSteps = new Set(run.steps.filter(startsAgents).map((st) => st.id));
+  const agentAt = run.segments.flatMap((x) => (x.type === "step" && agentSteps.has(x.stepId) ? [x.stepId] : []))[0];
+  const cuts = new Set([...answered.keys(), ...(agentAt ? [agentAt] : [])]);
+  const pieces = live ? [] : replyPieces(run, cuts);
+  const placed = new Set(pieces.flatMap((p) => ("stepId" in p ? [p.stepId] : [])));
+  const used = <AgentsUsed c={c} s={s} run={run} stepsShown={stepsOpen} />;
   return (
     <div class="pn-run" data-run={run.id} data-status={run.status}>
       <ReplyBy s={s} conv={conv} live={live || run.status === "waiting"} />
       <Activity c={c} run={run} open={stepsOpen} onOpen={setStepsOpen} />
       {tools.map((st) => (st.surface ? <SurfaceCard key={st.id} step={st} run={run} c={c} /> : null))}
       <ResultCards c={c} run={run} />
-      {live ? <StreamingReply c={c} run={run} /> : before && <div class="msg-agent pn-reply"><Markdown text={before} /></div>}
-      <AgentsUsed c={c} s={s} run={run} stepsShown={stepsOpen} />
-      {after && <div class="msg-agent pn-reply"><Markdown text={after} /></div>}
+      {live && [...answered].map(([id, lines]) => <Answered key={id} lines={lines} />)}
+      {live && <StreamingReply c={c} run={run} />}
+      {pieces.map((p, i) => ("text" in p
+        ? <div key={i} class="msg-agent pn-reply"><Markdown text={p.text} /></div>
+        : <Fragment key={p.stepId}><Answered lines={answered.get(p.stepId)} />{p.stepId === agentAt && used}</Fragment>))}
+      {(live || !agentAt || !placed.has(agentAt)) && used}
+      {!live && [...answered].filter(([id]) => !placed.has(id)).map(([id, lines]) => <Answered key={id} lines={lines} />)}
       {needs}
       {run.status === "error" && run.error && <div class="pn-error" role="alert">{run.error}</div>}
     </div>

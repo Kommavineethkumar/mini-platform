@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, ModelMessage, Run, Step } from "../src/core/types";
 import { requestSource } from "../src/ui/AskCard";
 import { botStanding } from "../src/ui/bot";
-import { childAskLine, childRequest, childRequests, heldStep, shownRunStatus, stepHeldOnPerson } from "../src/ui/childRequests";
+import { answeredLine, childAskLine, childRequest, childRequests, heldStep, shownRunStatus, stepHeldOnPerson, withoutHeldStep } from "../src/ui/childRequests";
 import { Controller } from "../src/ui/controller";
 import { Panel } from "../src/ui/Panel";
 import { RunBody, childLine, fanoutChildState } from "../src/ui/parts";
@@ -442,5 +442,43 @@ describe("a sub-agent's row and its card, and the run's own request", () => {
     expect(card.getAttribute("aria-label")).toBe("The agent needs your approval");
     expect(one(".child-ask-lead", card).textContent).toBe("The agent needs your approval");
     expect(maybe(".child-ask")).toBeNull();
+  });
+});
+
+describe("what the person answered, as a line", () => {
+  it("names the answer to a question, from the step's summary", () => {
+    expect(answeredLine(question({ status: "ok", summary: "Work" }))).toBe("You answered: Work");
+    expect(answeredLine(question({ status: "ok", summary: "1. Which folder?:\n  Work" }))).toBe("You answered: 1. Which folder?: Work");
+    expect(answeredLine(question({ status: "denied", error: "You cancelled the question." }))).toBe("You cancelled: Which folder should I use?");
+    // A hand-off (sign in, then Done) has nothing picked or written.
+    expect(answeredLine(question({ status: "ok", summary: "Done", ask: { prompt: "Sign in to the shop", waitFor: { kind: "sign-in" } } }))).toBe("You marked it done");
+  });
+
+  it("names an allowed or declined request by its title", () => {
+    expect(answeredLine(approval({ status: "ok", title: "Create a note · Notes" }))).toBe("You allowed: Create a note");
+    expect(answeredLine(approval({ status: "running" }))).toBe("You allowed: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it." }))).toBe("You declined: Create a note");
+    expect(answeredLine(approval({ status: "denied", error: "The person denied it: not now" }))).toBe("You declined: Create a note");
+  });
+
+  it("says nothing it cannot read from the record", () => {
+    expect(answeredLine(approval())).toBeUndefined();
+    expect(answeredLine(question())).toBeUndefined();
+    expect(answeredLine(approval({ status: "denied", error: "The request expired before anyone answered." }))).toBeUndefined();
+    expect(answeredLine(approval({ status: "error", error: "Failed" }))).toBeUndefined();
+    expect(answeredLine(approval({ status: "stopped" }))).toBeUndefined();
+    expect(answeredLine(question({ status: "error", error: "Nobody answered in time." }))).toBeUndefined();
+    // A step that never asked: no request on it.
+    expect(answeredLine(step("x", { status: "ok" }))).toBeUndefined();
+    expect(answeredLine(step("x", { status: "denied", error: "Not allowed by a rule." }))).toBeUndefined();
+    expect(answeredLine(step("m", { kind: "model", status: "ok", request: "r" }))).toBeUndefined();
+  });
+
+  it("leaves out of a list the step a card is showing for", () => {
+    const held = child();
+    const steps = [step("a"), approval()];
+    expect(withoutHeldStep(steps, { ...held, steps }, NOW).map((x) => x.id)).toEqual(["a"]);
+    expect(withoutHeldStep(steps, run("done", { steps }), NOW).map((x) => x.id)).toEqual(["a", "cw"]);
+    expect(withoutHeldStep(steps, undefined, NOW).map((x) => x.id)).toEqual(["a", "cw"]);
   });
 });

@@ -287,6 +287,49 @@ describe("the panel's transcript, drawn", () => {
     expect(one(".pn-allowed-body").textContent).toContain("Review requests");
   });
 
+  it("while the card shows a step, the opened activity list leaves that step out (the card says it)", async () => {
+    const { c } = await setup();
+    const ask = step("q", "Which folder", { status: "waiting", endedAt: undefined, virtual: "ask", request: "req_1", ask: { prompt: "Which folder should I use?", choices: [{ id: "a", label: "Work" }] } });
+    await seed(c, chat({ lastStatus: "waiting" }), [run("r1", { status: "waiting", endedAt: undefined, segments: [{ type: "step", stepId: "q" }], steps: [step("a", "Read the page"), ask] })]);
+    await show(c);
+    expect(one(".pn-handoff .ask-card")).not.toBeNull();
+    await click(one("button.pn-act-line"));
+    const rows = all(".pn-act-steps .step").map((x) => x.textContent ?? "");
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toContain("Read the page");
+    expect(one(".pn-act-steps").textContent).not.toContain("Asking you");
+  });
+
+  it("an answered question or request leaves one quiet line where its card was", async () => {
+    const { c } = await setup();
+    const asked = step("q", "Which list", { virtual: "ask", action: "agent.ask_user.v1", request: "req_1", summary: "Shopping", ask: { prompt: "Which list should I tidy?", choices: [{ id: "a", label: "Shopping" }] } });
+    const allowed = step("w", "Create a note · Notes", { request: "req_2" });
+    const declined = step("x", "Send the mail", { action: "mail.send.v1", request: "req_3", status: "denied", error: "The person denied it." });
+    await seed(c, chat(), [run("r1", {
+      steps: [asked, allowed, declined],
+      segments: [{ type: "text", text: "Before I start I need one thing from you." }, { type: "step", stepId: "q" }, { type: "text", text: "Thanks. I will start with that list." }, { type: "step", stepId: "w" }, { type: "step", stepId: "x" }, { type: "text", text: "All done." }],
+    })]);
+    await show(c);
+    const lines = all(".pn-run .ask-answered");
+    expect(lines.map((x) => x.textContent)).toEqual(["You answered: Shopping", "You allowed: Create a note", "You declined: Send the mail"]);
+    expect(lines[0]!.getAttribute("title")).toBe("You answered: Shopping");
+    // In the run's order: the lead-in, what was answered, then the words after it.
+    const order = all(".pn-run > *").map((x) => x.className.includes("ask-answered") ? x.textContent : x.className.includes("pn-reply") ? (x.textContent ?? "").trim() : null).filter(Boolean);
+    expect(order).toEqual(["Before I start I need one thing from you.", "You answered: Shopping", "Thanks. I will start with that list.", "You allowed: Create a note", "You declined: Send the mail", "All done."]);
+    expect(maybe(".pn-handoff")).toBeNull();
+  });
+
+  it("a sub-agent's answered request leaves its line under the step that started it", async () => {
+    const { c } = await setup();
+    const sub = run("sub", { parentRunId: "r1", steps: [step("w", "Create a note", { request: "req_2" })], segments: [] });
+    const delegate = step("d", "Worker · File one note", { action: "agent.delegate.v1", virtual: "delegate", subRunId: "sub" });
+    await seed(c, chat(), [sub, run("r1", { steps: [delegate], segments: [{ type: "text", text: "A helper will file it." }, { type: "step", stepId: "d" }, { type: "text", text: "Filed." }] })]);
+    await show(c);
+    // The sub-agent's run is not in memory: the panel reads it, then draws the line.
+    await act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+    expect(all(".pn-run .ask-answered").map((x) => x.textContent)).toEqual(["You allowed: Create a note"]);
+  });
+
   it("a bot's chat: the reply carries the bot's face and name, and the handoff card names the bot", async () => {
     const { c } = await setup();
     await act(async () => { await c.createBot("Atlas"); });
