@@ -132,7 +132,7 @@ How the rules above apply:
 5. **Degrade:** see the table below.
 6. **Time-boxed:** 2.5 s per call; the consumer shows its own content at once and each provider's as it answers.
 7. **No shared state:** the consumer keeps answers in memory for seconds, never on disk, and never returns them from its own actions (`notes.about.v1`, `notes.list.v1`, `notes.search.v1` stay Notes-only), so no agent or app can read another app's kept things through Notes.
-8. **Additive:** unknown fields are dropped at the boundary; optional fields can be added within v1.
+8. **Additive:** unknown fields are dropped at the boundary; optional fields can be added within v1. 1.1 adds one optional read-only action, `<ns>.kept.item.v1` (feature `item`): one row's fuller plain text and a few labelled facts, asked only when the person opens that row in Notes' sources rail; the consumer's narrowed `actions.invoke` lists `*.kept.item.v1` too, and a provider without it shows the row alone.
 9. **Tested in the mix:** `apps/notes/test/kept.contract.test.ts` runs the real Notes client against fake providers built to the spec (absent, disabled, slow, failing, refusing, asking, malformed, oversized, two at once); `apps/notes/test/kept-contract.ts` takes a real provider's raw reply.
 
 | situation | what happens |

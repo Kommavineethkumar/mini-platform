@@ -26,6 +26,8 @@ export interface FakeProvider {
   list?: (input: unknown) => unknown;
   /** Answers `<ns>.kept.about.v1`. Left out: the app has no about action (feature `about` not provided). */
   about?: (input: unknown) => unknown;
+  /** Answers `<ns>.kept.item.v1` (kept.items 1.1). Left out: the app has no item action. */
+  item?: (input: unknown) => unknown;
   /** Switched off: Mini's catalogue leaves it out, and a call to it is `not_found`. */
   disabled?: boolean;
   /** How long each answer takes. */
@@ -40,11 +42,12 @@ export interface FakeProvider {
 }
 
 /** A provider that answers with fixed raw replies: what a real provider's worker returned. */
-export function replying(app: { appId: string; appName: string; ns: string }, replies: { about?: unknown; list?: unknown }, extra: Partial<FakeProvider> = {}): FakeProvider {
+export function replying(app: { appId: string; appName: string; ns: string }, replies: { about?: unknown; list?: unknown; item?: unknown }, extra: Partial<FakeProvider> = {}): FakeProvider {
   return {
     ...app,
     ...("list" in replies ? { list: () => structuredClone(replies.list) } : { list: () => ({ sources: [], items: [] }) }),
     ...("about" in replies ? { about: () => structuredClone(replies.about) } : {}),
+    ...("item" in replies ? { item: () => structuredClone(replies.item) } : {}),
     ...extra,
   };
 }
@@ -68,18 +71,19 @@ export function fakeHost(providers: readonly FakeProvider[], opts: { otherAction
         const def = { appId: p.appId, appName: p.appName, sideEffect: p.sideEffect ?? "none", handler: p.handler ?? "worker" };
         if (p.list) actions.push({ ...def, id: `${p.ns}.kept.list.v1`, title: "List kept things" });
         if (p.about) actions.push({ ...def, id: `${p.ns}.kept.about.v1`, title: "Kept about this" });
+        if (p.item) actions.push({ ...def, id: `${p.ns}.kept.item.v1`, title: "One kept thing" });
       }
       return { actions };
     },
     async invoke(action, input) {
       calls.push({ action, input });
-      const p = providers.find((x) => !x.disabled && (action === `${x.ns}.kept.list.v1` && x.list || action === `${x.ns}.kept.about.v1` && x.about));
+      const p = providers.find((x) => !x.disabled && (action === `${x.ns}.kept.list.v1` && x.list || action === `${x.ns}.kept.about.v1` && x.about || action === `${x.ns}.kept.item.v1` && x.item));
       if (!p) throw Object.assign(new Error(`No action ${action}.`), { code: "not_found" });
       if (p.rule === "deny") return { status: "denied", error: { code: "denied_by_rule", message: `A rule blocks ${action}.` }, invocation: "inv_1" };
       if (p.rule === "ask") return { status: "pending", request: "req_1", expiresAt: 0, invocation: "inv_1" };
       if (p.delayMs) await sleep(p.delayMs);
       if (p.throws) throw Object.assign(new Error(p.throws.message), { code: p.throws.code });
-      const handler = action.endsWith(".kept.list.v1") ? p.list : p.about;
+      const handler = action.endsWith(".kept.list.v1") ? p.list : action.endsWith(".kept.item.v1") ? p.item : p.about;
       // The host hands back the worker's output as JSON: what cannot cross is lost, as it would be.
       const output = await handler?.(structuredClone(input));
       return { status: "ok", output: output === undefined ? null : JSON.parse(JSON.stringify(output)), invocation: "inv_1" };

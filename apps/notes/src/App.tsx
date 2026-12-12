@@ -35,6 +35,12 @@ import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
 import { type DeleteReview, type LinkReview, type Mode, type NotesRefs, type PurgeChoice, type SaveState, type Sel } from "./ui/types";
+import type { KeptItem } from "@mini/sdk/kept";
+import { useShelf } from "./shelf/useShelf";
+import { findKept, railGroups, shelfItemParam, shelfParam, type RailEntry } from "./shelf/model";
+import { ShelfPicker, ShelfRail } from "./shelf/ShelfRail";
+import { ShelfItems, ShelfListHead } from "./shelf/ShelfList";
+import { ShelfDetail } from "./shelf/ShelfDetail";
 const UNDO = "Undo";
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
@@ -119,6 +125,10 @@ export function App() {
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
   const compact = width < 560 || mini.view.slot === "sidebar-panel";
+  /** The sources rail beside the list where there is room; a menu button above the list where there is not. */
+  const railOn = !compact && width >= 760;
+  // Other apps' things (kept.items): shown here, held in this view's memory only, never handed to Notes' worker.
+  const shelf = useShelf();
 
   // Refs mirror state so the serialized save queue always sees the latest values.
   const selRef = useRef(sel); selRef.current = sel;
@@ -447,10 +457,18 @@ export function App() {
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview. */
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview, `{ source: "<app id>/<source id>", item? }` shows another app's source from the rail (one that is not here shows every note). */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown; source?: unknown; item?: unknown };
+    // `{ source: "dev.mini.agent/memory", item? }`: another app's source in the rail; one not here shows every note.
+    if (a.source !== undefined && typeof a.noteId !== "string") {
+      const want = shelfParam(a.source), item = shelfItemParam(a.item);
+      // An open note is saved and closed first, as picking the source in the rail does.
+      if (selRef.current.kind === "none") shelf.want(want, item);
+      else void acts.current.back().then((ok) => { if (ok) shelf.want(want, item); });
+    }
+    else if (a.noteId !== undefined || a.tag !== undefined || a.kind !== undefined || a.query !== undefined || a.trash === true) shelf.leave();
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
     if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
@@ -460,7 +478,11 @@ export function App() {
   }
 
   const trashedForTitle = sel.kind === "trash" ? trash?.find((n) => n.id === sel.id) : undefined;
-  const [docTitle, docSubtitle] = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  const notesTitles = notesTitle(sel.kind, sel.kind === "trash" ? (trashedForTitle?.text ?? "Deleted note") : draft, notes?.length);
+  const shelfProvider = shelf.key ? shelf.provider(shelf.key.appId) : undefined;
+  const shelfSource = shelf.key ? shelf.rail?.find((r) => r.provider.appId === shelf.key!.appId)?.sources?.find((x) => x.id === shelf.key!.source) : undefined;
+  // Looking at another app's source: the title band names it and the app that keeps it.
+  const [docTitle, docSubtitle] = sel.kind === "none" && shelfProvider && shelfSource ? [shelfSource.label, `${shelfProvider.appName}, shown in ${APP_NAME}`] : notesTitles;
   useEffect(() => { try { mini.ui?.setTitle?.(docTitle, docSubtitle); } catch { /* not hosted */ } }, [docTitle, docSubtitle]);
 
   // ---- search (through notes.search.v1)
@@ -810,12 +832,29 @@ export function App() {
   const editing = sel.kind !== "none";
   // Hosted, the shell's title band already names the open note, so the editor bar keeps only its actions.
   const shell = inShell();
-  const showList = !compact || !editing;
-  const showEditor = !compact || editing;
+  // ---- the sources rail: Notes' own groupings, then each app's sources (shelf/). A note opened leaves another app's source.
+  useEffect(() => { if (sel.kind !== "none") shelf.leave(); }, [sel.kind, selId]);
+  const groups = useMemo(() => railGroups(notes ?? [], kind, shelf.rail ?? []), [notes, kind, shelf.rail]);
+  const keptEntry = findKept(groups, shelf.key);
+  const railCurrent = keptEntry ? keptEntry.id : kind ? `kind:${kind}` : "all";
+  const offersApps = groups.some((g) => g.id.startsWith("app:"));
+  const pickEntry = async (e: RailEntry) => {
+    if (e.kind === "notes") { shelf.leave(); setViewScope("notes"); setKind(e.filter); return; }
+    if (selRef.current.kind !== "none" && !await back()) return;
+    setViewScope("notes");
+    shelf.open(e.key);
+  };
+  // Another app's row opens in that app's own view: the app Notes asked, never one named in its answer.
+  const openKept = (item: KeptItem) => {
+    if (keptEntry) mini.ui.openView({ app: keptEntry.provider.appId, view: item.open.view, ...(item.open.params ? { params: item.open.params } : {}) });
+  };
+  const shelfOpen = !!keptEntry && !!shelf.selected;
+  const showList = !compact || (!editing && !shelfOpen);
+  const showEditor = !compact || editing || shelfOpen;
   const list: NoteListProps = {
     inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
-    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow,
+    sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow, railOn,
   };
 
   return (
@@ -830,20 +869,25 @@ export function App() {
       )}
       <BriefSlot shown={team && briefOpen} briefMod={briefMod} brief={brief} announce={announce} />
       <div class="notes-main" style={team && briefOpen ? { display: "none" } : undefined}>
+      {railOn && <ShelfRail groups={groups} current={railCurrent} loading={shelf.railLoading && !shelf.rail} onPick={(e) => void pickEntry(e)} />}
       {showList && (
-        <section class="list" aria-label="Notes list" data-mini-region="note-list" data-mini-region-label="Notes list">
-          {inTrash ? (
+        <section class={keptEntry?.private ? "list shelf-wide" : "list"} aria-label={keptEntry ? `${keptEntry.label} from ${keptEntry.provider.appName}` : "Notes list"} data-mini-region="note-list" data-mini-region-label="Notes list">
+          {!railOn && (keptEntry || offersApps) && <ShelfPicker groups={groups} current={railCurrent} loading={false} onPick={(e) => void pickEntry(e)} />}
+          {keptEntry ? (
+            <div class="list-head shelf-list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header"><ShelfListHead shelf={shelf} entry={keptEntry} /></div>
+          ) : inTrash ? (
             <div class="list-head trash-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{TrashListHead(list)}</div>
           ) : (
             <div class="list-head" data-mini-region="note-list/header" data-mini-region-label="Notes list header">{NoteListHead(list)}</div>
           )}
-          <NoteListNotices {...list} />
-          <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes"><NoteListItems {...list} /></div>
-          <NoteListFoot {...list} />
+          {!keptEntry && <NoteListNotices {...list} />}
+          <div class="scroll" data-mini-region="note-list/items" data-mini-region-label="Notes">{keptEntry ? <ShelfItems shelf={shelf} entry={keptEntry} /> : <NoteListItems {...list} />}</div>
+          {!keptEntry && <NoteListFoot {...list} />}
         </section>
       )}
 
-      {showEditor && (
+      {showEditor && keptEntry && <ShelfDetail shelf={shelf} entry={keptEntry} compact={compact} onOpen={openKept} />}
+      {showEditor && !keptEntry && (
         <NoteEditor refs={refs} sel={sel} compact={compact} shell={shell} inTrash={inTrash} readOnly={readOnly} team={team} personalCopy={personalCopy}
           notes={notes} room={room} ctx={ctx} error={error} setError={setError}
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}

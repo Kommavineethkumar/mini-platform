@@ -2,7 +2,7 @@
 // keep only what the spec names, drop what cannot be trusted, cut what can be cut and cap every count.
 import { describe, expect, it } from "vitest";
 import {
-  KEPT_LIMITS, boundedJson, findKeptProviders, keptLine, parseKeptAbout, parseKeptItem, parseKeptList, parseKeptOpen, parseKeptSource, parseKeptSubject,
+  KEPT_LIMITS, boundedJson, findKeptProviders, keptLine, keptText, parseKeptAbout, parseKeptDetail, parseKeptItem, parseKeptItemInput, parseKeptList, parseKeptOpen, parseKeptSource, parseKeptSubject,
 } from "../src/kept";
 import * as sdk from "../src/index";
 
@@ -264,5 +264,52 @@ describe("keptLine", () => {
     const t = performance.now();
     expect(keptLine(`${"a ".repeat(5_000_000)}`, 10)).toBe("a a a a a");
     expect(performance.now() - t).toBeLessThan(100);
+  });
+});
+
+describe("parseKeptDetail (1.1, the optional item action)", () => {
+  it("keeps the row, its fuller text with line breaks and the facts", () => {
+    const raw = { item: item({ badge: "Fact" }), text: "First line\r\nsecond\u0007line\n\n\n\nthird \u202Eline", facts: [{ label: "Applies to", value: "This project" }, { label: "Used", value: "6 times" }], extra: 1 };
+    expect(parseKeptDetail(raw, { source: "memory", id: "m_1" })).toEqual({
+      item: { id: "m_1", source: "memory", title: "Prefers metric units", badge: "Fact", open: { view: "memory", params: { id: "m_1" } } },
+      text: "First line\nsecond line\n\nthird line",
+      facts: [{ label: "Applies to", value: "This project" }, { label: "Used", value: "6 times" }],
+    });
+  });
+  it("item null, an unusable row, or another row than the one asked is no row", () => {
+    expect(parseKeptDetail({ item: null })).toEqual({ item: null });
+    expect(parseKeptDetail({ item: item({ open: { view: "bad view" } }), text: "x" })).toEqual({ item: null });
+    expect(parseKeptDetail({ item: item(), text: "x" }, { source: "memory", id: "m_2" })).toEqual({ item: null });
+    expect(parseKeptDetail({ item: item(), text: "x" }, { source: "skills", id: "m_1" })).toEqual({ item: null });
+  });
+  it("nonsense is null, never a throw", () => {
+    for (const raw of [undefined, null, "x", [], { item: "m_1" }, { item: [] }, { text: "x" }, new Date()]) expect(parseKeptDetail(raw), String(raw)).toBeNull();
+    const evil = { get item(): unknown { throw new Error("boom"); } };
+    expect(parseKeptDetail(evil)).toBeNull();
+  });
+  it("cuts text and facts, and drops a fact missing a part", () => {
+    const facts = [...Array.from({ length: 20 }, (_, i) => ({ label: `L${i}${"x".repeat(80)}`, value: "v".repeat(500) })), { label: "only" }];
+    const d = parseKeptDetail({ item: item(), text: "t".repeat(50_000), facts: [{ value: "no label" }, ...facts] });
+    expect(d?.text?.length).toBe(KEPT_LIMITS.itemText);
+    expect(d?.facts).toHaveLength(KEPT_LIMITS.facts);
+    expect(d?.facts?.[0]?.label.length).toBe(KEPT_LIMITS.factLabel);
+    expect(d?.facts?.[0]?.value.length).toBe(KEPT_LIMITS.factValue);
+    expect(parseKeptDetail({ item: item(), text: 5, facts: "x" })).toEqual({ item: parseKeptItem(item()) });
+  });
+  it("keptText keeps line breaks and nothing that is not text", () => {
+    expect(keptText("a\u2028b\tc", 100)).toBe("a\nb c");
+    expect(keptText("   \n\n ", 100)).toBeNull();
+    expect(keptText(4, 100)).toBeNull();
+  });
+  it("parseKeptItemInput takes a source id and an exact item id", () => {
+    expect(parseKeptItemInput({ source: "memory", id: "m_1", x: 1 })).toEqual({ source: "memory", id: "m_1" });
+    for (const raw of [null, {}, { source: "Memory", id: "m_1" }, { source: "memory", id: " m_1" }, { source: "memory", id: "x".repeat(129) }, { source: "memory", id: 5 }]) expect(parseKeptItemInput(raw)).toBeNull();
+  });
+  it("findKeptProviders names the item action of the same namespace, held to the same rules", () => {
+    const act = (appId: string, id: string, o: Record<string, unknown> = {}) => ({ appId, appName: "A", id, sideEffect: "none", handler: "worker", ...o });
+    expect(findKeptProviders([act("a.b", "x.kept.list.v1"), act("a.b", "x.kept.item.v1")])).toEqual([{ appId: "a.b", appName: "A", list: "x.kept.list.v1", item: "x.kept.item.v1" }]);
+    expect(findKeptProviders([act("a.b", "x.kept.list.v1"), act("a.b", "y.kept.item.v1")])[0]?.item).toBeUndefined();
+    expect(findKeptProviders([act("a.b", "x.kept.list.v1"), act("a.b", "x.kept.item.v1", { sideEffect: "local" })])[0]?.item).toBeUndefined();
+    expect(findKeptProviders([act("a.b", "x.kept.item.v1")])).toEqual([]);
   });
 });

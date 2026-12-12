@@ -19,8 +19,9 @@ const items = [
   item({ id: "m_task", type: "episode", text: "Drafted the release notes", expiresAt: Date.now() + 86_400_000 }),
 ];
 
+let openInNotes = vi.fn();
 function ui(focus?: string) {
-  const c = { mini: { settings: {}, updateSettings: vi.fn(async () => {}) }, closeMemory: vi.fn(), exportMemory: vi.fn(async () => "") };
+  const c = { mini: { settings: {}, updateSettings: vi.fn(async () => {}) }, closeMemory: vi.fn(), exportMemory: vi.fn(async () => ""), openMemoryInNotes: openInNotes };
   const s = { memory: { open: true, loading: false, items, files: [], commits: [], personWide: true, ctx: {}, ...(focus ? { focus } : {}) }, convs: [] };
   return <MemorySheet c={c as unknown as Controller} s={s as unknown as UiState} />;
 }
@@ -47,5 +48,21 @@ describe("the Memory sheet opened at a note", () => {
     await act(() => render(ui("m_nope"), root));
     expect(selected()).toBe("Items · 2");
     expect(marked()).toEqual([]);
+  });
+});
+
+describe("the way from the Memory sheet into Notes", () => {
+  let root: HTMLElement;
+  beforeEach(() => { root = document.createElement("div"); document.body.appendChild(root); openInNotes = vi.fn(); });
+  afterEach(() => { render(null, root); root.remove(); });
+
+  it("Open in Notes hands over the note in focus, and the sheet stays the editor", async () => {
+    await act(() => render(ui("m_how"), root));
+    const b = [...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => x.textContent?.trim() === "Open in Notes");
+    expect(b).toBeTruthy();
+    await act(() => { b!.click(); });
+    expect(openInNotes).toHaveBeenCalledWith("m_how");
+    // nothing about the sheet changed: its own buttons are all still here
+    expect([...root.querySelectorAll("button")].some((x) => x.textContent?.trim() === "Export")).toBe(true);
   });
 });

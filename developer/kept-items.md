@@ -65,6 +65,20 @@ interface KeptItem   { id: string;        // at most 128 characters, stable, you
 * `open` must lead to a view of your own app that shows the item: an existing view id and the params it already takes, or the smallest new param needed.
 * Ignore unknown input fields; bad input is an error in your app's usual wording.
 
+### 3. Optionally, one item in full (1.1, feature `item`)
+
+**`<ns>.kept.item.v1`**, same rules as the other two (`"sideEffect": "none"`, `"handler": "worker"`, your own namespace). Notes asks it only when a person opens one of your rows in its sources rail, to show a read-only detail.
+
+Input: `{ source: string, id: string }` (one of your rows; read it with `parseKeptItemInput`).
+
+```ts
+{ item: KeptItem | null;   // the row again, exactly as your list gives it; null: no such row FOR THIS CALLER
+  text?: string;           // the fuller plain text the title and snippet had to cut; line breaks kept, at most 4000 characters
+  facts?: { label: string; value: string }[] } // at most 8: "Applies to" / "This project"; label 40, value 200 characters
+```
+
+Apply exactly the rule your list applies: a caller that would not see the row in your list gets `{ item: null }`, the same answer as an id that never existed, so nothing can be learned by asking. Declare `"features": ["list", "about", "item"]` and `"version": "1.1.0"`. Notes checks the answer with `parseKeptDetail` (an `item` whose source or id is not the one asked for counts as `null`). Without this action, Notes shows the row's own fields.
+
 ## What Notes does with your answer
 
 Notes checks every answer at the boundary with `parseKeptList` and `parseKeptAbout`. They never throw, and they are strict so that a provider bug cannot break Notes or mislead the person:

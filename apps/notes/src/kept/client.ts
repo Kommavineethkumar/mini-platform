@@ -6,8 +6,8 @@
 // Provider rows live in this view's memory only, so `notes.about.v1`, `notes.list.v1` and `notes.search.v1` (the
 // worker) cannot return them, and no agent or app can read another app's kept things through Notes.
 import {
-  KEPT_LIMITS, findKeptProviders, parseKeptAbout, parseKeptList,
-  type KeptAbout, type KeptList, type KeptListInput, type KeptProvider, type KeptSource, type KeptSubject,
+  KEPT_LIMITS, findKeptProviders, parseKeptAbout, parseKeptDetail, parseKeptList,
+  type KeptAbout, type KeptDetail, type KeptList, type KeptListInput, type KeptProvider, type KeptSource, type KeptSubject,
 } from "@mini/sdk/kept";
 
 /** How long one call may take. A provider that has not answered by then shows nothing this time. */
@@ -48,10 +48,12 @@ export interface KeptDeps {
 export interface KeptClient {
   /** The providers that apply here now, sorted by app name. Never rejects. */
   providers(): Promise<KeptProvider[]>;
-  /** `<ns>.kept.list.v1`, for a later "sources" rail: one call per provider. Never rejects. */
+  /** `<ns>.kept.list.v1`, for the sources rail and a source's rows: one call per provider. Never rejects. */
   list(provider: KeptProvider, input?: KeptListInput): Promise<KeptResult<KeptList>>;
   /** `<ns>.kept.about.v1`; a provider without the action is `absent`. Never rejects. */
   about(provider: KeptProvider, subject: KeptSubject, limit?: number): Promise<KeptResult<KeptAbout>>;
+  /** `<ns>.kept.item.v1` (kept.items 1.1): one row in full; a provider without the action is `absent`. Never rejects. */
+  item(provider: KeptProvider, source: string, id: string): Promise<KeptResult<KeptDetail>>;
   /** The provider's sources (labels, icons, which are private), from a one-row list, reused for a while. Never rejects. */
   sources(provider: KeptProvider): Promise<KeptSource[] | null>;
   /** Forget every answer and the catalogue (the workspace changed). */
@@ -154,6 +156,18 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
     }
   };
 
+  const item = async (provider: KeptProvider, source: string, id: string): Promise<KeptResult<KeptDetail>> => {
+    try {
+      if (!provider.item) return { ok: false, reason: "absent" };
+      const r = await memoCall(provider, provider.item, { source, id });
+      if (!r.ok) return r;
+      const parsed = parseKeptDetail(r.value, { source, id });
+      return parsed ? { ok: true, value: parsed } : { ok: false, reason: "malformed" };
+    } catch {
+      return { ok: false, reason: "error" };
+    }
+  };
+
   const sources = (provider: KeptProvider): Promise<KeptSource[] | null> => {
     const hit = sourcesMemo.get(provider.appId);
     if (hit && now() - hit.at < SOURCES_MS) return hit.value;
@@ -168,5 +182,5 @@ export function createKeptClient(deps: KeptDeps): KeptClient {
 
   const forget = () => { epoch++; catalog = null; memo.clear(); sourcesMemo.clear(); };
 
-  return { providers, list, about, sources, forget };
+  return { providers, list, about, item, sources, forget };
 }

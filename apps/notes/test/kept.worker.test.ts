@@ -64,7 +64,7 @@ describe("Notes' own actions stay Notes-only when a kept.items provider is insta
     const workerSrc = readFileSync(new URL("worker.ts", src), "utf8");
     expect(workerSrc).not.toMatch(/kept\//);
     expect(workerSrc).not.toMatch(/@mini\/sdk\/kept|actions\.invoke/);
-    // The kept modules are imported by the panel's lookup and the panel alone.
+    // The kept modules are imported by views alone.
     const importers = (dir: URL, out: string[] = []): string[] => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const u = new URL(e.name + (e.isDirectory() ? "/" : ""), dir);
@@ -73,6 +73,8 @@ describe("Notes' own actions stay Notes-only when a kept.items provider is insta
       }
       return out;
     };
-    expect(importers(src).sort()).toEqual(["about/AboutPanel.tsx", "about/sources.ts"]);
+    // The panel, and the sources rail of the main view (shelf/), which holds rows in the view's memory only.
+    expect(importers(src).sort()).toEqual(["about/AboutPanel.tsx", "about/sources.ts", "shelf/model.ts", "shelf/useShelf.ts"]);
+    expect(workerSrc).not.toMatch(/shelf\//);
   });
 });

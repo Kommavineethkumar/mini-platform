@@ -42,7 +42,7 @@ import { AgentSession, errMessage, loadEngine, type Admit, type FollowUp, type Q
 import { playbookRunOptions } from "../core/playbook-run";
 import type { PreparedPlaybookRun } from "../core/playbooks";
 import { MAX_PREFILL, hasLaunch, mergeAttachments, parseLaunch, stricterMode, type Launch } from "../core/launch";
-import { keptMemoryParam } from "../core/kept";
+import { keptMemoryParam, notesMemoryView } from "../core/kept";
 import { claimCrossing } from "../core/customs-arrival";
 import { CABLE_SOURCE, cableText } from "../core/cable";
 import { SEAM_SOURCE_DRAFT } from "../core/seam-box";
@@ -3456,6 +3456,14 @@ export class Controller {
     const id = keptMemoryParam({ memory: focus });
     this.set({ memory: { ...this.state.memory, open: true, loading: true, error: undefined, notice: undefined, focus: id } });
     await this.loadMemory();
+  }
+
+  /**
+   * Memory in Notes: Notes' main view on Agent › Memory, the one place to look at kept things, with `focus` (a note id)
+   * open there when given. The sheet stays the place where memory is changed; Notes only shows it and keeps no copy.
+   */
+  openMemoryInNotes(focus?: string) {
+    try { this.mini.ui.openView(notesMemoryView(focus) as never); } catch { this.mini.ui.toast?.("Notes is not available here."); }
   }
 
   closeMemory() {
