@@ -181,6 +181,9 @@ it("routes a restricted request to the named bot before offering follow-up app a
   expect(childId).toBeTruthy();
   expect(p.invocations.map(i => [i.task, i.action])).toEqual([[childId, "release.lookup.v1"], [turn.run.id, "notes.read.v1"]]);
   expect(p.requests[0].tools?.some(t => t.name === "release__lookup__v1")).toBe(false);
+  expect(p.requests[0].tools?.find(t => t.name === "handoff_to_bot")?.inputSchema).toMatchObject({
+    properties: { botId: { enum: ["desk"] } },
+  });
   expect(p.requests[4].tools?.some(t => t.name === "notes__read__v1")).toBe(true);
 });
 

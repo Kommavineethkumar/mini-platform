@@ -176,7 +176,11 @@ it.skipIf(process.env.STELLAR_CONTEXT_TEST !== "1")("keeps Qwen4's tool calls an
     children: run.steps.filter(step => step.virtual === "handoff").map(step =>
       calls.filter(call => call.task === step.subRunId).length),
   }));
-  expect(counts).toEqual(recipients.map(() => ({ parent: 0, children: [1] })));
+  const outcomes = handed.map(({ run }) => ({
+    status: run.status,
+    steps: run.steps.map(s => [s.virtual ?? s.kind, s.status]),
+  }));
+  expect(counts, JSON.stringify(outcomes)).toEqual(recipients.map(() => ({ parent: 0, children: [1] })));
   expect(calls).toHaveLength(recipients.length);
   for (const [i, turn] of handed.entries()) {
     const t = recipients[i];
