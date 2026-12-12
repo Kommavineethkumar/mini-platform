@@ -15,3 +15,11 @@
 .about .about-foot { flex: none; display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-25) var(--sp-3) calc(var(--sp-25) + var(--safe-bottom)); border-top: 1px solid var(--hair); }
 .about .about-foot .about-acts { display: flex; align-items: center; gap: var(--sp-2); }
 .about .about-foot .said { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* Other apps' sections (`kept.items`, kept/KeptGroups.tsx): a small heading naming the app, then its sections. */
+.about .about-app { margin-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.about .about-app-head { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-25) var(--sp-3) 0; font-size: var(--fs-sm); font-weight: 600; color: var(--ink2); }
+.about .about-app-head .name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.about .about-app h4 { display: flex; align-items: baseline; gap: var(--sp-15); margin: 0; padding: var(--sp-2) var(--sp-3) var(--sp-1); }
+.about .about-app h4 .num { color: var(--faint); }
+.about .lock { display: inline-flex; align-self: center; color: var(--muted); flex: none; }
+.about .kept-item .sub.meta { margin-top: 0; }

@@ -92,6 +92,11 @@ pub fn manifest_json_schema() -> Value {
                         "type": "array", "minItems": 1, "maxItems": APPS_MAX, "uniqueItems": true,
                         "items": { "type": "string", "pattern": r"^[A-Za-z0-9._-]+$", "maxLength": BUNDLE_ID_MAX },
                         "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard."
+                    },
+                    "actions": {
+                        "type": "array", "minItems": 1, "maxItems": crate::invoke_scope::MAX, "uniqueItems": true,
+                        "items": { "type": "string", "pattern": r"^(\*\.[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*\.v[0-9]+|[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+\.v[0-9]+)$", "maxLength": 120 },
+                        "description": "For actions.invoke: the only actions of other apps it may call, by id or by `*.` and the id's tail (*.kept.list.v1). Left out, it may call any."
                     }
                 },
                 "allOf": [{ "if": { "properties": { "id": { "const": "host.desktop" } }, "required": ["id"] }, "then": { "required": ["apps"] } }],

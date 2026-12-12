@@ -1,0 +1,493 @@
+// `kept.items` v1 (docs/INTEGRATION.md "kept.items", developer/kept-items.md): how an app lists the things it keeps so
+// Notes can show them, without Notes ever storing them. It is an ACTION-based interface, not a frame link: a provider
+// answers two read-only worker actions, `<ns>.kept.list.v1` and `<ns>.kept.about.v1`, headlessly, and the consumer calls
+// them through the dispatcher (`actions.invoke`), so the provider's own rules apply and nothing needs a frame open.
+//
+//   // the consumer (Notes)
+//   const providers = findKeptProviders(await mini.cap("actions.invoke", "list", {}), { exclude: mini.app.id });
+//   const out = await mini.invoke(providers[0].about!, { subject: { kind: "page", url, title } }, { waitMs: 0 });
+//   const about = out.status === "ok" ? parseKeptAbout(out.output) : null;   // never throws; null = nonsense
+//
+//   // a provider's worker
+//   const subject = parseKeptSubject(input?.subject);                          // null: answer `{ sections: [] }`
+//
+// Everything here is pure (no SDK, no DOM, no `URL`), so a worker, a view, the shell and the tests share one copy. The
+// parsers are the boundary (INTEGRATION rule 4): they never throw, keep only what the spec names, drop what cannot be
+// trusted, cut what can be cut, and cap every count. See `KEPT_LIMITS` for the numbers and each parser for the rules.
+import { isRecord } from "./protocol";
+
+export const KEPT_INTERFACE = "kept.items";
+export const KEPT_VERSION = "1.0.0";
+export const KEPT_RANGE = "^1.0.0";
+/** The action ids a provider answers, by convention: its own action namespace, then these. */
+export const KEPT_LIST_SUFFIX = ".kept.list.v1";
+export const KEPT_ABOUT_SUFFIX = ".kept.about.v1";
+
+export const KEPT_LIMITS = {
+  // a source
+  sourceId: 32, sourceLabel: 40, iconName: 40, sources: 16,
+  // an item
+  itemId: 128, title: 200, snippet: 300, badge: 24, scope: 60, view: 64, openParamsBytes: 1024, openParamsDepth: 8,
+  // a list answer
+  listItems: 100, listDefault: 50, cursor: 512,
+  // an about answer
+  sections: 16, sectionId: 32, sectionLabel: 60, sectionItems: 50, aboutDefault: 5,
+  // a subject
+  subjectUrl: 2048, subjectPath: 1024, subjectChatId: 200, subjectTitle: 200,
+  // a list input
+  query: 200,
+} as const;
+
+// ---------------------------------------------------------------- shapes
+
+export interface KeptSource {
+  /** `[a-z0-9-]{1,32}`, e.g. "memory", "skills", "bookmarks". */
+  id: string;
+  /** At most 40 characters, sentence case, plural: "Memory", "Bookmarks". */
+  label: string;
+  /** A name from ui/kit/src/icons.ts. */
+  icon?: string;
+  /** Items in this source in the current workspace or scope. */
+  count?: number;
+  /** True when only the person can ever read it (Agent memory). */
+  private?: boolean;
+}
+
+export interface KeptOpen {
+  /** A view of the PROVIDER's own app. */
+  view: string;
+  /** The params that view already takes; at most 1 KB of JSON. */
+  params?: Record<string, unknown>;
+}
+
+export interface KeptItem {
+  /** At most 128 characters, stable, the provider's own id. */
+  id: string;
+  /** A `KeptSource` id. */
+  source: string;
+  /** Plain text, one line, at most 200 characters. */
+  title: string;
+  snippet?: string;
+  badge?: string;
+  scope?: string;
+  /** Milliseconds since the epoch. */
+  updatedAt?: number;
+  pinned?: boolean;
+  open: KeptOpen;
+}
+
+export interface KeptList {
+  /** All of the app's sources, even when `source` filtered the items. */
+  sources: KeptSource[];
+  items: KeptItem[];
+  /** How many match in all ("and N more"). */
+  total?: number;
+  /** Opaque; absent when there is no more. */
+  nextCursor?: string;
+}
+
+export interface KeptSection {
+  id: string;
+  label: string;
+  total: number;
+  items: KeptItem[];
+}
+
+export interface KeptAbout {
+  /** Only non-empty sections. */
+  sections: KeptSection[];
+}
+
+export type KeptSubject =
+  | { kind: "page"; url: string; title?: string }
+  | { kind: "chat"; chatId: string; title?: string }
+  | { kind: "document"; path: string; title?: string };
+
+export interface KeptListInput { source?: string; query?: string; limit?: number; cursor?: string }
+export interface KeptAboutInput { subject: KeptSubject; limit?: number }
+
+/** The action map a provider declares (for `mini.typed<KeptActions<"agent">>()` and worker typing). */
+export type KeptActions<NS extends string> = {
+  [K in `${NS}.kept.list.v1`]: { input: KeptListInput; output: KeptList };
+} & {
+  [K in `${NS}.kept.about.v1`]: { input: KeptAboutInput; output: KeptAbout };
+};
+
+// ---------------------------------------------------------------- text
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
+const CONTROL_G = /[\u0000-\u001f\u007f-\u009f]+/g;
+/** Characters that change how the text around them reads (bidi overrides and isolates, zero-width marks, BOM). */
+const INVISIBLE_G = /[​-‏‪-‮⁠-⁩﻿]/g;
+const SOURCE_ID = /^[a-z0-9-]{1,32}$/;
+const ICON_NAME = /^[a-z0-9-]{1,40}$/;
+const VIEW_ID = /^[A-Za-z0-9._-]{1,64}$/;
+
+/** Own data properties only: a key on the prototype (`__proto__`, `constructor`, `toString`) is never read. */
+function own(o: Record<string, unknown>, k: string): unknown {
+  return Object.hasOwn(o, k) ? o[k] : undefined;
+}
+
+/** A plain object: `{}` or `Object.create(null)`, never an array, a class instance, a Map or a Date. */
+function plain(v: unknown): v is Record<string, unknown> {
+  if (!isRecord(v)) return false;
+  const p = Object.getPrototypeOf(v);
+  return p === Object.prototype || p === null;
+}
+
+/** Cut to `max` UTF-16 units without leaving half of a surrogate pair. */
+function cut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const c = s.charCodeAt(max - 1);
+  return s.slice(0, c >= 0xd800 && c <= 0xdbff ? max - 1 : max).trimEnd();
+}
+
+/**
+ * One line of plain text: control characters and line breaks become spaces, invisible direction marks are removed,
+ * runs of white space become one space, and the result is cut to `max`. Not a string, or nothing left: null.
+ * Markup is not removed: it is text, and whoever draws it draws it as text.
+ */
+export function keptLine(v: unknown, max: number): string | null {
+  if (typeof v !== "string") return null;
+  // A string far over the limit is cut before it is scanned, so a megabyte of text costs no more than its first part.
+  const head = v.length > max * 4 + 64 ? v.slice(0, max * 4 + 64) : v;
+  const s = head.replace(INVISIBLE_G, "").replace(CONTROL_G, " ").replace(/\s+/g, " ").trim();
+  const out = cut(s, max);
+  return out ? out : null;
+}
+
+/** An id that must arrive as it is: a string of 1..max characters with no control characters. Never cut. */
+function exactId(v: unknown, max: number): string | null {
+  return typeof v === "string" && v.length > 0 && v.length <= max && !CONTROL.test(v) && v.trim() === v ? v : null;
+}
+
+const count = (v: unknown): number | undefined => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : undefined);
+/** A time a person could mean: 0 up to the year 9999. */
+const time = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 253_402_300_799_999 ? Math.floor(v) : undefined);
+
+// ---------------------------------------------------------------- open params
+
+const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** UTF-8 bytes of `s` (a lone surrogate counts as the three bytes of U+FFFD, as `TextEncoder` writes it). */
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) { n += 4; i++; }
+    else n += 3;
+  }
+  return n;
+}
+
+/**
+ * `params` as JSON of at most `maxBytes` UTF-8 bytes, or null. Only plain JSON values: plain objects, arrays, strings,
+ * finite numbers, booleans and null, at most `KEPT_LIMITS.openParamsDepth` deep, with no `__proto__`, `constructor` or
+ * `prototype` key. The walk stops as soon as the budget is spent, so a huge or deeply nested value costs little.
+ */
+export function boundedJson(value: unknown, maxBytes: number, maxDepth: number = KEPT_LIMITS.openParamsDepth): string | null {
+  let left = maxBytes;
+  /** Take `n` bytes from the budget: `out`, or null when it is spent. */
+  const spend = (n: number, out: string): string | null => {
+    left -= n;
+    return left < 0 ? null : out;
+  };
+  const enc = (s: string): string | null => {
+    if (s.length > left) return null; // every character is at least one byte
+    const j = JSON.stringify(s);
+    return spend(utf8Length(j), j);
+  };
+  const walk = (v: unknown, depth: number): string | null => {
+    if (left < 0) return null;
+    if (v === null) return spend(4, "null");
+    if (typeof v === "boolean") return spend(v ? 4 : 5, String(v));
+    if (typeof v === "number") {
+      if (!Number.isFinite(v)) return null;
+      const s = JSON.stringify(v);
+      return spend(s.length, s);
+    }
+    if (typeof v === "string") return enc(v);
+    if (depth >= maxDepth) return null;
+    if (Array.isArray(v)) {
+      if (Object.getPrototypeOf(v) !== Array.prototype || v.length > maxBytes) return null;
+      left -= 2;
+      const parts: string[] = [];
+      for (let i = 0; i < v.length; i++) {
+        if (!Object.hasOwn(v, i)) return null; // a hole is not JSON
+        const p = walk(v[i], depth + 1);
+        if (p === null) return null;
+        parts.push(p);
+        if (i) left -= 1;
+      }
+      return left < 0 ? null : `[${parts.join(",")}]`;
+    }
+    if (!plain(v)) return null;
+    left -= 2;
+    const parts: string[] = [];
+    for (const k of Object.keys(v)) {
+      if (BAD_KEYS.has(k)) return null;
+      const d = Object.getOwnPropertyDescriptor(v, k);
+      if (!d || !("value" in d)) return null; // a getter is not data
+      const key = enc(k);
+      if (key === null) return null;
+      const p = walk(d.value, depth + 1);
+      if (p === null) return null;
+      left -= 1 + (parts.length ? 1 : 0);
+      parts.push(`${key}:${p}`);
+    }
+    return left < 0 ? null : `{${parts.join(",")}}`;
+  };
+  try {
+    return walk(value, 0);
+  } catch {
+    return null;
+  }
+}
+
+/** Where a row opens, or null: a view id the provider's app could have, and params as at most 1 KB of plain JSON. */
+export function parseKeptOpen(raw: unknown): KeptOpen | null {
+  if (!plain(raw)) return null;
+  const view = own(raw, "view");
+  if (typeof view !== "string" || !VIEW_ID.test(view)) return null;
+  const params = own(raw, "params");
+  if (params === undefined || params === null) return { view };
+  if (!plain(params)) return null;
+  const json = boundedJson(params, KEPT_LIMITS.openParamsBytes);
+  if (json === null) return null;
+  // A fresh copy: nothing the provider handed over (a prototype, a getter, a shared reference) reaches the caller.
+  return { view, params: JSON.parse(json) as Record<string, unknown> };
+}
+
+// ---------------------------------------------------------------- sources and items
+
+/**
+ * A source, or null when it cannot be used. Dropped: an `id` that is not `[a-z0-9-]{1,32}`, a `label` that is not
+ * text. Cut: `label` to 40. Left out: an `icon` that is not a plain icon name, a `count` that is not a whole number
+ * from 0. `private` is true for anything but absent or `false`: a lock shown by mistake costs nothing, a lock missing
+ * by mistake misleads.
+ */
+export function parseKeptSource(raw: unknown): KeptSource | null {
+  try {
+    if (!plain(raw)) return null;
+    const id = own(raw, "id");
+    if (typeof id !== "string" || !SOURCE_ID.test(id)) return null;
+    const label = keptLine(own(raw, "label"), KEPT_LIMITS.sourceLabel);
+    if (!label) return null;
+    const out: KeptSource = { id, label };
+    const icon = own(raw, "icon");
+    if (typeof icon === "string" && ICON_NAME.test(icon)) out.icon = icon;
+    const n = count(own(raw, "count"));
+    if (n !== undefined) out.count = n;
+    const p = own(raw, "private");
+    if (p !== undefined && p !== false) out.private = true;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * An item, or null when it cannot be used. Dropped: an `id` that is not 1..128 characters without control characters
+ * or surrounding spaces (an id cut short would name another thing), a `source` that is not a source id (or, when
+ * `sources` is given, not one of them), a `title` that is not text, an `open` that `parseKeptOpen` refuses (no view,
+ * params that are not plain JSON or over 1 KB: cutting them would open the wrong thing). Cut to one line: `title`
+ * (200), `snippet` (300), `badge` (24), `scope` (60). Left out: optional fields of the wrong type, an `updatedAt` that
+ * is not a time, a `pinned` that is not `true`. Unknown fields are not copied.
+ */
+export function parseKeptItem(raw: unknown, sources?: ReadonlySet<string>): KeptItem | null {
+  try {
+    if (!plain(raw)) return null;
+    const id = exactId(own(raw, "id"), KEPT_LIMITS.itemId);
+    if (!id) return null;
+    const source = own(raw, "source");
+    if (typeof source !== "string" || !SOURCE_ID.test(source) || (sources && !sources.has(source))) return null;
+    const title = keptLine(own(raw, "title"), KEPT_LIMITS.title);
+    if (!title) return null;
+    const open = parseKeptOpen(own(raw, "open"));
+    if (!open) return null;
+    const out: KeptItem = { id, source, title, open };
+    const snippet = keptLine(own(raw, "snippet"), KEPT_LIMITS.snippet);
+    if (snippet) out.snippet = snippet;
+    const badge = keptLine(own(raw, "badge"), KEPT_LIMITS.badge);
+    if (badge) out.badge = badge;
+    const scope = keptLine(own(raw, "scope"), KEPT_LIMITS.scope);
+    if (scope) out.scope = scope;
+    const at = time(own(raw, "updatedAt"));
+    if (at !== undefined) out.updatedAt = at;
+    if (own(raw, "pinned") === true) out.pinned = true;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** At most `max` usable entries of `raw` (an array), each parsed, duplicates by `key` dropped (the first wins). */
+function many<T>(raw: unknown, max: number, parse: (v: unknown) => T | null, key: (t: T) => string): T[] {
+  if (!Array.isArray(raw)) return [];
+  const out: T[] = [];
+  const seen = new Set<string>();
+  // Only so many entries are even looked at: an answer of a million rows costs no more than one of a few hundred.
+  const look = Math.min(raw.length, max * 4);
+  for (let i = 0; i < look && out.length < max; i++) {
+    const t = parse(raw[i]);
+    if (!t) continue;
+    const k = key(t);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(t);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- answers
+
+/**
+ * A `<ns>.kept.list.v1` answer, or null when it is not one (not a plain object, or `sources`/`items` not arrays).
+ * `sources`: at most 16, bad ones dropped, a repeated id dropped. `items`: at most `max` (100, or fewer when the
+ * caller asked for fewer), only items whose `source` is one of the kept sources, a repeated source and id dropped.
+ * `total`: a whole number, never fewer than the items kept; left out otherwise. `nextCursor`: 1..512 characters
+ * without control characters; left out otherwise. Never throws.
+ */
+export function parseKeptList(raw: unknown, max: number = KEPT_LIMITS.listItems): KeptList | null {
+  try {
+    if (!plain(raw)) return null;
+    const rs = own(raw, "sources");
+    const ri = own(raw, "items");
+    if (!Array.isArray(rs) || !Array.isArray(ri)) return null;
+    const sources = many(rs, KEPT_LIMITS.sources, parseKeptSource, (s) => s.id);
+    const ids = new Set(sources.map((s) => s.id));
+    const limit = Math.max(0, Math.min(KEPT_LIMITS.listItems, Math.floor(max) || 0));
+    const items = many(ri, limit, (v) => parseKeptItem(v, ids), (i) => `${i.source}\n${i.id}`);
+    const out: KeptList = { sources, items };
+    const total = count(own(raw, "total"));
+    if (total !== undefined) out.total = Math.max(total, items.length);
+    const cursor = exactId(own(raw, "nextCursor"), KEPT_LIMITS.cursor);
+    if (cursor) out.nextCursor = cursor;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function parseSection(raw: unknown, perSection: number): KeptSection | null {
+  if (!plain(raw)) return null;
+  const id = own(raw, "id");
+  if (typeof id !== "string" || !SOURCE_ID.test(id)) return null;
+  const label = keptLine(own(raw, "label"), KEPT_LIMITS.sectionLabel);
+  if (!label) return null;
+  const items = many(own(raw, "items"), perSection, (v) => parseKeptItem(v), (i) => `${i.source}\n${i.id}`);
+  if (!items.length) return null;
+  return { id, label, total: Math.max(count(own(raw, "total")) ?? 0, items.length), items };
+}
+
+/**
+ * A `<ns>.kept.about.v1` answer, or null when it is not one (not a plain object, or `sections` not an array).
+ * `sections`: at most 16; one is dropped when its `id` is not `[a-z0-9-]{1,32}`, its `label` is not text, or no item
+ * in it is usable; a repeated id is dropped. Each keeps at most `perSection` items (50, or fewer when the caller asked
+ * for fewer), parsed as in `parseKeptItem`. `total` is never fewer than the items kept. Never throws.
+ */
+export function parseKeptAbout(raw: unknown, perSection: number = KEPT_LIMITS.sectionItems): KeptAbout | null {
+  try {
+    if (!plain(raw)) return null;
+    const rs = own(raw, "sections");
+    if (!Array.isArray(rs)) return null;
+    const limit = Math.max(0, Math.min(KEPT_LIMITS.sectionItems, Math.floor(perSection) || 0));
+    return { sections: many(rs, KEPT_LIMITS.sections, (v) => parseSection(v, limit), (s) => s.id) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The subject of an about call, or null when it names nothing usable (the provider then answers `{ sections: [] }`).
+ * `kind` must be page, chat or document, with its field: `url` an http(s) address of at most 2048 characters with no
+ * white space or control characters, `chatId` 1..200 characters with neither, `path` 1..1024 characters with no
+ * control characters. These are names and are never cut: one over the limit is refused. `title` is one line cut to
+ * 200, and left out when it is not text. Other fields are ignored. Never throws.
+ */
+export function parseKeptSubject(raw: unknown): KeptSubject | null {
+  try {
+    if (!plain(raw)) return null;
+    const kind = own(raw, "kind");
+    const title = keptLine(own(raw, "title"), KEPT_LIMITS.subjectTitle);
+    const t = title ? { title } : {};
+    if (kind === "page") {
+      const url = own(raw, "url");
+      if (typeof url !== "string" || url.length > KEPT_LIMITS.subjectUrl || /\s/.test(url) || CONTROL.test(url)) return null;
+      const authority = /^https?:\/\/([^/?#]*)/i.exec(url)?.[1];
+      if (!authority || authority.includes("@")) return null;
+      return { kind, url, ...t };
+    }
+    if (kind === "chat") {
+      const chatId = exactId(own(raw, "chatId"), KEPT_LIMITS.subjectChatId);
+      if (!chatId || /\s/.test(chatId)) return null;
+      return { kind, chatId, ...t };
+    }
+    if (kind === "document") {
+      const path = exactId(own(raw, "path"), KEPT_LIMITS.subjectPath);
+      if (!path) return null;
+      return { kind, path, ...t };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- discovery
+
+/** One app that answers `kept.items`, as the action catalogue names it: who was asked is this, never the reply. */
+export interface KeptProvider {
+  appId: string;
+  appName: string;
+  /** `<ns>.kept.list.v1` */
+  list: string;
+  /** `<ns>.kept.about.v1`, when the app has it (feature `about`). */
+  about?: string;
+}
+
+const KEPT_ACTION = /^([a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*)\.kept\.(list|about)\.v1$/;
+const APP_ID = /^[a-z0-9][a-z0-9.-]{1,99}$/;
+
+/**
+ * The apps that provide `kept.items`, from the action catalogue (`actions.invoke` op `list`, or `GET /api/v1/actions`):
+ * `[{appId, appName, id, sideEffect, handler, …}]` or `{actions: [...]}`. The catalogue holds only the enabled apps
+ * that apply in the current workspace, so an app that is absent or switched off is simply not there. An app counts
+ * when it has a `<ns>.kept.list.v1` action that is read-only (`sideEffect: "none"`) and answered by its worker
+ * (`handler: "worker"`); its `<ns>.kept.about.v1` under the same namespace, held to the same two rules, is its about
+ * action. An app with more than one namespace uses the first in sort order. `exclude` leaves the caller itself out.
+ * Sorted by app name, then id, so the order a person sees does not depend on install order. Never throws.
+ */
+export function findKeptProviders(catalog: unknown, opts: { exclude?: string } = {}): KeptProvider[] {
+  try {
+    const list = Array.isArray(catalog) ? catalog : plain(catalog) && Array.isArray(own(catalog, "actions")) ? (own(catalog, "actions") as unknown[]) : [];
+    const byApp = new Map<string, { name: string; lists: Set<string>; abouts: Set<string> }>();
+    for (const a of list.slice(0, 5000)) {
+      if (!plain(a)) continue;
+      const appId = own(a, "appId");
+      const id = own(a, "id");
+      if (typeof appId !== "string" || !APP_ID.test(appId) || appId === opts.exclude || typeof id !== "string") continue;
+      const m = KEPT_ACTION.exec(id);
+      if (!m || own(a, "sideEffect") !== "none" || own(a, "handler") !== "worker") continue;
+      let e = byApp.get(appId);
+      if (!e) {
+        e = { name: keptLine(own(a, "appName"), 60) ?? appId, lists: new Set(), abouts: new Set() };
+        byApp.set(appId, e);
+      }
+      (m[2] === "list" ? e.lists : e.abouts).add(m[1] as string);
+    }
+    const out: KeptProvider[] = [];
+    for (const [appId, e] of byApp) {
+      const ns = [...e.lists].sort()[0];
+      if (!ns) continue;
+      out.push({ appId, appName: e.name, list: `${ns}${KEPT_LIST_SUFFIX}`, ...(e.abouts.has(ns) ? { about: `${ns}${KEPT_ABOUT_SUFFIX}` } : {}) });
+    }
+    return out.sort((a, b) => a.appName.localeCompare(b.appName) || (a.appId < b.appId ? -1 : a.appId > b.appId ? 1 : 0));
+  } catch {
+    return [];
+  }
+}

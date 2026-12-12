@@ -219,6 +219,18 @@
         ],
         "description": "Other keys are constraints of the capability, for example hosts, roots, mode, commands, apps.",
         "properties": {
+          "actions": {
+            "description": "For actions.invoke: the only actions of other apps it may call, by id or by `*.` and the id's tail (*.kept.list.v1). Left out, it may call any.",
+            "items": {
+              "maxLength": 120,
+              "pattern": "^(\\*\\.[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.v[0-9]+|[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+\\.v[0-9]+)$",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "minItems": 1,
+            "type": "array",
+            "uniqueItems": true
+          },
           "apps": {
             "description": "For host.desktop: the bundle ids of the programs the app may read and press in, like com.apple.Notes. Every program is named; there is no wildcard.",
             "items": {
