@@ -570,8 +570,8 @@ impl OverflowMask {
 
     #[inline]
     fn set_words(&self, words: [u64; REGION_WORDS]) {
-        for i in 0..REGION_WORDS {
-            self.0[i].store(words[i], Ordering::Release);
+        for (slot, word) in self.0.iter().zip(words) {
+            slot.store(word, Ordering::Release);
         }
     }
 
@@ -672,6 +672,7 @@ impl CompactScopeTable {
     }
 
     #[inline]
+    #[expect(clippy::len_without_is_empty, reason = "len counts fixed slots, while is_empty(scope_id) checks a single route")]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
@@ -1082,6 +1083,10 @@ impl GlobalRevocationIndex {
     #[inline]
     pub fn len(&self) -> u64 {
         self.count.load(Ordering::Relaxed)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 
     pub fn memory_bytes(&self) -> usize {
