@@ -10,6 +10,7 @@
     ],
     "chat-narrow": [],
     "panel-panel": [],
+    "panel-strip-wide": [],
     "panel-narrow": [],
     "handoff-panel": [],
     "handoff-chat-wide": [],
@@ -26,8 +27,9 @@
   ],
   "notes": [
     "chat wide, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
-    "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t\",\"pressable\":true}",
-    "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}"
+    "panel, mid-run, the activity line: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.pn-act-t num\",\"pressable\":true}",
+    "panel, mid-run, the strip's Show all agents: {\"sameElementAfter1500ms\":true,\"outermostRebuilt\":null,\"underItsMiddle\":\"span.ag-strip-line num\",\"pressable\":true}",
+    "panel strip asked the shell for: {\"view\":\"main\",\"slot\":\"full-page\",\"params\":{\"conversationId\":\"conv_mxklub4ran5h40\",\"agents\":\"1\",\"agentRun\":\"run_mxkluzcs923mpq\"},\"mini\":1,\"type\":\"openView\"}"
   ],
-  "modelCalls": 32
+  "modelCalls": 39
 }

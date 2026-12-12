@@ -2,7 +2,8 @@
 // strip above the composer, the inspector's Agents tab (list and one sub-agent opened), the side panel view (mid-run,
 // finished, waiting on the person), the Bots page (the Fleet list) and the Night crew. Light and dark; the chat and the
 // panel also at a narrow width. It asserts nothing about looks: a scene that cannot be reached is reported and the rest
-// still run. A scripted model answers (tool steps, a `delegate` sub-agent, a `delegate_parallel` fan-out), so no key.
+// still run. A scripted model answers (tool steps, a `delegate` sub-agent, a `delegate_parallel` fan-out, a `delegate`
+// to a bot), so no key. Nothing is added to the pages: they are pictured as built.
 //
 //   MINI_HOST_BIN=/path/to/mini node apps/agent/test/e2e/redesign-shots.mjs
 //   env: SHOTS=docs/design/agent-redesign-shots (where the pictures go)   SCENES=chat,panel,ask,bots,night (default all)
@@ -45,6 +46,8 @@ const gate = (name) => {
   return gates.get(name);
 };
 const release = (name) => gate(name).open();
+/** The id of the bot the `delegate` goes to, once the Bots scene has made it. */
+let scoutId = "";
 
 const textOf = (content) => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c) => c?.text ?? "").join("") : "");
 
@@ -69,6 +72,9 @@ function plan(body) {
   const notesList = find(/^notes__list/) ?? "notes__list__v1";
   const recipesList = find(/^recipes__list__v1/) ?? find(/^recipes__list/) ?? notesList;
   const recipesActivity = find(/^recipes__activity/) ?? recipesList;
+
+  // ---- the night crew's tasks wait until the board has been pictured with the crew at work
+  if (/laptop quotes|team offsite|release announcement/.test(user) && n === 0) return { hold: "night", text: "Done. A short answer for the card." };
 
   // ---- sub-agents (each sees only its task)
   if (/List every note and say which ones are still open/.test(user)) {
@@ -95,7 +101,16 @@ function plan(body) {
     return { text: "None of the recipes has ever run. The list is empty of activity." };
   }
 
+  if (/Read the release notes and list what changed/.test(user)) {
+    if (n === 0) return { tools: [[notesList, {}]] };
+    return { hold: "bot", text: "Two things changed: the release checklist gained a changelog step, and there is a copy of it that can go." };
+  }
+
   // ---- the person's prompts
+  if (/Have Scout read the release notes/.test(user)) {
+    if (n === 0 && has("delegate") && scoutId) return { text: "Scout knows the release notes best, so I will hand it over.", tools: [["delegate", { task: "Read the release notes and list what changed. Keep it to two lines.", botId: scoutId }]] };
+    return { text: scoutId ? "Scout read them: the release checklist gained a changelog step, and its copy can be removed." : "(No bot id was found, so nothing was handed over.)" };
+  }
   if (/Compare my notes and recipes/.test(user)) {
     if (n === 0) return { text: "Let me look at what you have first.", tools: [[notesList, {}]] };
     if (n === 1) return { tools: [[recipesList, {}]] };
@@ -119,6 +134,10 @@ function plan(body) {
     if (n === 0) return { text: "Checking the recipes.", tools: [[recipesList, {}]] };
     if (n === 1 && has("delegate")) return { tools: [["delegate", { task: "Scout the recipes and report which ones have never run. Titles only.", role: "explore" }]] };
     return { text: "None of your recipes has run yet. If you want, I can run the first one now." };
+  }
+  if (/How many notes do I have/.test(user)) {
+    if (n === 0) return { hold: "narrow", text: "Counting them.", tools: [[notesList, {}]] };
+    return { text: "You have three notes." };
   }
   if (/tidy one of my lists/i.test(user)) {
     if (n === 0 && has("ask_user")) return { text: "Before I start I need one thing from you.", tools: [["ask_user", { question: "Which list should I tidy first?", choices: ["Notes", "Recipes", "Both, notes first"] }]] };
@@ -223,8 +242,8 @@ try {
   const approverRun = approver();
 
   // The stand-in for the shell is answered under the host's own address, as in look-shots.mjs.
-  const pageFor = (view, settings) => {
-    const init = { mini: 1, type: "init", hostUrl: host, token: appToken, app: { id: "dev.mini.agent", version: agentVersion }, view: { id: view, instance: "test", slot: "pane" }, context: { workspace }, theme: "light", settings };
+  const pageFor = (view, settings, params) => {
+    const init = { mini: 1, type: "init", hostUrl: host, token: appToken, app: { id: "dev.mini.agent", version: agentVersion }, view: { id: view, instance: "test", slot: "pane", ...(params ? { params } : {}) }, context: { workspace }, theme: "light", settings };
     return `<!doctype html><body style="margin:0"><iframe id="f" style="display:block;border:0;width:100vw;height:100vh" sandbox="allow-scripts allow-forms allow-modals" src="${host}/apps/dev.mini.agent/${agentVersion}/ui/index.html?view=${view}&instance=test"></iframe><script>window.opened=[];addEventListener("message",(e)=>{const m=e.data;if(m?.mini===1&&m.type==="hello")e.source.postMessage({...${JSON.stringify(init)},re:m.id},"*");if(m?.mini===1&&m.type==="openView")window.opened.push(m)})</script>`;
   };
 
@@ -233,19 +252,15 @@ try {
   browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--force-device-scale-factor=2"] });
 
   /** One page on one view at one size; `shot(step)` takes it in light and dark. */
-  // As built, the chat's thread does not scroll inside its pane: `.ag-thread-pane` (Chat.tsx) has no style, so a
-  // thread taller than the window pushes the composer and the strip off the bottom. The chat pictures are taken with
-  // the one rule below added, so the rest can be judged; `asBuilt(step)` takes the same screen without it.
-  const PANE_SHIM = ".ag-thread-pane{flex:1 1 0;min-height:0;display:flex;flex-direction:column;position:relative}";
-  const open = async (scene, view, size, settings = {}) => {
+  const open = async (scene, view, size, settings = {}, params = undefined) => {
     const name = `${scene}-${size}`;
     consoleErrors[name] ??= [];
     const page = await browser.newPage({ viewport: SIZES[size], deviceScaleFactor: 2 });
     page.on("pageerror", (e) => consoleErrors[name].push(`pageerror: ${String(e).slice(0, 400)}`));
     page.on("console", (m) => { if (m.type() === "error") consoleErrors[name].push(m.text().slice(0, 400)); });
     page.on("response", (r) => { if (r.status() >= 400) consoleErrors[name].push(`HTTP ${r.status()} ${r.request().method()} ${r.url().replace(host, "").slice(0, 200)}`); });
-    const key = `${host}/redesign-shots/${view}-${Object.keys(settings).join("-") || "plain"}`;
-    await page.route(key, (r) => r.fulfill({ contentType: "text/html", body: pageFor(view, settings) }));
+    const key = `${host}/redesign-shots/${view}-${Object.keys(settings).join("-") || "plain"}${params ? `-${scene}` : ""}`;
+    await page.route(key, (r) => r.fulfill({ contentType: "text/html", body: pageFor(view, settings, params) }));
     await page.goto(key);
     const f = page.frameLocator("#f");
     const frame = () => page.frames().find((x) => x.url().includes("/apps/dev.mini.agent/"));
@@ -259,21 +274,11 @@ try {
       await sleep(100);
       log("shot", `${scene}-${step}-${size}`);
     };
-    const shim = async (on) => {
-      await frame().evaluate(([css, want]) => {
-        let el = document.getElementById("redesign-shots-shim");
-        if (want && !el) { el = document.createElement("style"); el.id = "redesign-shots-shim"; el.textContent = css; document.head.append(el); }
-        if (!want) el?.remove();
-      }, [PANE_SHIM, on]);
-      await sleep(300);
-    };
-    const asBuilt = async (stepName) => { await shim(false); await shot(`${stepName}-asbuilt`); await shim(true); };
     if (view === "main") {
       for (let i = 0; i < 100 && !frame(); i++) await sleep(100);
       await f.locator("body").waitFor({ timeout: 15000 });
-      await shim(true);
     }
-    return { page, f, frame, shot, asBuilt, size, close: () => page.close() };
+    return { page, f, frame, shot, size, close: () => page.close() };
   };
   /** A step of a scene: a failure is written down and the scene goes on. */
   const step = async (what, go) => {
@@ -322,7 +327,6 @@ try {
       await sleep(3500);
     });
     await t.shot("1-midrun");
-    await t.asBuilt("1-midrun");
     await steady(t, "chat wide, mid-run, the strip's Show all agents", ".ag-strip-open");
     await step("chat: the Agents tab while they work", async () => { await openAgents(t); });
     await t.shot("2-agents-list-midrun");
@@ -336,6 +340,14 @@ try {
     release("fan");
     await step("chat: the run finishes", async () => { await t.f.getByText("Here is what I found across").first().waitFor({ timeout: 60000 }); await sleep(1500); });
     await t.shot("4-agents-list-done");
+    await step("chat: the pointer over one row of the list", async () => {
+      const b = await t.frame().evaluate(() => { const r = document.querySelectorAll(".ag-agent-row")[1]?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
+      if (!b) throw Error("no second row");
+      await t.page.mouse.move(b.x, b.y);
+      await sleep(400);
+    });
+    await t.shot("4b-agents-list-hover");
+    await t.page.mouse.move(2, 2);
     await step("chat: a finished sub-agent opened", async () => {
       await t.f.locator(".ag-agent-row .ag-agent-open").first().click({ timeout: 8000 });
       await t.f.locator(".ag-agent-detail").waitFor({ timeout: 8000 });
@@ -356,7 +368,6 @@ try {
       await sleep(500);
     });
     await t.shot("7-done");
-    await t.asBuilt("7-done");
     await step("chat: the top of the reply, where the cards are", async () => {
       await t.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);
@@ -368,7 +379,6 @@ try {
     const n = await open("chat", "main", "narrow");
     await step("chat narrow: the stored chat opens", async () => { await n.f.getByText("Here is what I found across").first().waitFor({ timeout: 20000 }); await sleep(800); });
     await n.shot("7-done");
-    await n.asBuilt("7-done");
     await step("chat narrow: the cards", async () => {
       await n.frame().evaluate(() => { const el = document.querySelector(".sub-card, .fan-card"); el?.scrollIntoView({ block: "start" }); });
       await sleep(400);
@@ -392,6 +402,9 @@ try {
       const t = await open("panel", "panel", size);
       await step(`panel ${size}: opens`, async () => { await t.f.locator("#ag-input").waitFor({ timeout: 20000 }); await sleep(1200); });
       await t.shot("1-opened");
+      await step(`panel ${size}: something typed, so Send is live`, async () => { await t.f.locator("#ag-input").fill("And which notes are still open?"); await sleep(400); });
+      await t.shot("1b-typed");
+      await step(`panel ${size}: the draft cleared`, async () => { await t.f.locator("#ag-input").fill(""); await sleep(200); });
       if (size === "panel") {
         await step("panel: a run caught mid-way", async () => {
           await send(t, "Which recipes have never run?");
@@ -404,6 +417,51 @@ try {
         await step("panel: the activity line opened mid-run", async () => { await press(t, ".pn-act-line[aria-expanded]"); await sleep(500); if (!(await t.f.locator(".pn-act-steps").count())) throw Error("pressed, and its steps did not open"); });
         await t.shot("3-midrun-steps");
         await step("panel: the activity line closed", async () => { await press(t, ".pn-act-line[aria-expanded]"); });
+        // Mid-run the earlier turns fold to one row each, so at the usual height the thread has nothing to scroll: the
+        // panel is made short (a docked panel in a small window) and the steps opened, and then it is scrolled up.
+        await step("panel: short and scrolled up while it works, so Jump to latest shows", async () => {
+          await t.page.setViewportSize({ width: SIZES.panel.width, height: 380 });
+          await sleep(400);
+          await press(t, ".pn-act-line[aria-expanded]");
+          await sleep(500);
+          const b = await t.frame().evaluate(() => { const r = document.querySelector(".ag-scroll").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+          await t.page.mouse.move(b.x, b.y);
+          await t.page.mouse.wheel(0, -700);
+          await sleep(300);
+          const m = await t.frame().evaluate(() => { const n = document.querySelector(".ag-scroll"); return { scrollHeight: n.scrollHeight, clientHeight: n.clientHeight, scrollTop: n.scrollTop }; });
+          log("panel short thread:", JSON.stringify(m));
+          await t.f.locator(".pn-jump button").waitFor({ timeout: 5000 });
+          await sleep(500);
+        });
+        await t.shot("2b-midrun-scrolled-up-short");
+        await step("panel: Jump to latest pressed", async () => { await press(t, ".pn-jump button"); await sleep(600); if (await t.f.locator(".pn-jump").count()) throw Error("pressed, and it is still there"); });
+        await t.shot("2c-midrun-jumped-short");
+        await step("panel: back to its usual height, the steps closed", async () => {
+          await t.page.setViewportSize(SIZES.panel);
+          await sleep(300);
+          if (await t.f.locator(".pn-act-steps").count()) await press(t, ".pn-act-line[aria-expanded]");
+          await sleep(300);
+        });
+        // The panel has no inspector: its strip asks the shell for the full view on the Agents tab. This page stands in
+        // for the shell, so what was asked for is read back and a full view is opened with exactly those params.
+        let asked;
+        await step("panel: the strip pressed, which asks for the full view", async () => {
+          await press(t, ".ag-strip-open");
+          await sleep(600);
+          asked = (await t.page.evaluate(() => window.opened)).at(-1);
+          notes.push(`panel strip asked the shell for: ${JSON.stringify(asked)}`);
+          log("panel strip openView:", JSON.stringify(asked));
+          await t.page.mouse.move(2, 2);
+          if (!asked) throw Error("no openView reached the shell");
+        });
+        if (asked) {
+          const params = asked.params ?? asked.spec?.params ?? asked.view?.params;
+          const full = await open("panel-strip", "main", "wide", {}, params);
+          const ok = await step("panel strip: the full view opens on its Agents tab", async () => { await full.f.locator(".ag-agents").waitFor({ timeout: 20000 }); await sleep(1200); });
+          if (!ok) await sleep(1500);
+          await full.shot("1-full-view-agents-tab");
+          await full.close();
+        }
         release("panel");
         await step("panel: the run finishes", async () => { await t.f.getByText("None of your recipes has run yet").first().waitFor({ timeout: 60000 }); await sleep(1500); });
         await t.shot("4-done");
@@ -421,6 +479,15 @@ try {
       } else {
         await step("panel narrow: the activity line opened", async () => { await t.f.locator(".pn-act-line[aria-expanded]").last().click({ timeout: 5000 }); await sleep(500); });
         await t.shot("5-done-steps");
+        await step("panel narrow: a run caught mid-way, so Stop shows", async () => {
+          await t.f.locator(".pn-act-line[aria-expanded]").last().click({ timeout: 5000 });
+          await send(t, "How many notes do I have?");
+          await t.f.getByText("How many notes do I have?").first().waitFor({ timeout: 15000 });
+          await sleep(2500);
+        });
+        await t.shot("8-midrun");
+        release("narrow");
+        await step("panel narrow: that run finishes", async () => { await t.f.getByText("You have three notes.").first().waitFor({ timeout: 30000 }); await sleep(800); });
       }
       await t.close();
     }
@@ -443,7 +510,7 @@ try {
       const r = await api("GET", "/requests?status=pending");
       for (const q of Array.isArray(r) ? r : r?.requests ?? []) {
         decided.add(q.id);
-        await api("POST", `/requests/${q.id}/decide`, { decision: "answer", text: "Notes" }).catch(async (e) => { log("(answer refused, cancelling)", String(e).slice(0, 200)); await api("POST", `/requests/${q.id}/decide`, { decision: "deny" }); });
+        await api("POST", `/requests/${q.id}/decide`, { decision: "answer", answer: { choiceId: q.detail?.choices?.[0]?.id } }).catch(async (e) => { log("(answer refused, cancelling)", String(e).slice(0, 200)); await api("POST", `/requests/${q.id}/decide`, { decision: "deny" }); });
       }
       await t.f.getByText("Thanks. I will start with that list.").first().waitFor({ timeout: 30000 });
       await sleep(800);
@@ -505,6 +572,39 @@ try {
     await step("bots: Muse made", () => create("Muse", "Drafts the first version of anything", "Writer"));
     await step("bots: the Bots page with bots on it", async () => { await openBots(); await t.f.getByRole("list", { name: "Your bots" }).waitFor({ timeout: 8000 }); await sleep(800); });
     await t.shot("1-fleet");
+    await step("bots: Scout's id", async () => {
+      const r = await api("POST", "/actions/invoke", { action: "agent.bots.list.v1", input: {} });
+      const bots = r?.output?.bots ?? r?.bots ?? r?.result?.bots ?? [];
+      scoutId = bots.find((b) => b.title === "Scout" || b.name === "Scout")?.id ?? "";
+      if (!scoutId) throw Error(`no Scout in ${JSON.stringify(r).slice(0, 300)}`);
+    });
+    await step("bots: a new chat hands a task to Scout, caught mid-way", async () => {
+      await t.f.getByRole("button", { name: "New chat", exact: true }).first().click({ timeout: 8000 });
+      await t.f.locator("#ag-input").waitFor({ timeout: 8000 });
+      await sleep(400);
+      await send(t, "Have Scout read the release notes and tell me what changed.");
+      await t.f.locator(".ag-strip").waitFor({ timeout: 30000 });
+      await sleep(3000);
+    });
+    await t.shot("4-delegate-to-bot-midrun");
+    await step("bots: the Agents tab with the bot working", async () => { await openAgents(t); });
+    await t.shot("5-delegate-to-bot-agents-list");
+    await step("bots: the bot opened in the sub-agent viewer", async () => {
+      await t.f.locator(".ag-agent-row .ag-agent-open").first().click({ timeout: 8000 });
+      await t.f.locator(".ag-agent-detail").waitFor({ timeout: 8000 });
+      await sleep(800);
+    });
+    await t.shot("6-delegate-to-bot-detail-midrun");
+    release("bot");
+    await step("bots: the hand-over finishes", async () => { await t.f.getByText("Scout read them").first().waitFor({ timeout: 60000 }); await sleep(1500); });
+    await t.shot("7-delegate-to-bot-detail-done");
+    await step("bots: the inspector closed", async () => {
+      await t.page.keyboard.press("Escape");
+      const close = t.f.getByRole("button", { name: /^(Close inspector|Hide inspector|Close)$/ }).first();
+      if (await close.isVisible().catch(() => false)) await close.click({ timeout: 3000 });
+      await sleep(500);
+    });
+    await t.shot("8-delegate-to-bot-done");
     await t.close();
     for (const size of ["narrow"]) {
       const n = await open("bots", "main", size);
@@ -545,9 +645,10 @@ try {
         await t.shot("2-queued");
         await step("night crew: the night runs", async () => {
           await t.f.getByRole("button", { name: "Run the night" }).click({ timeout: 5000 });
-          await sleep(1500);
+          await sleep(3000);
         });
         await t.shot("3-running");
+        release("night");
         await step("night crew: the night ends", async () => { await t.f.getByRole("button", { name: "Run the night" }).waitFor({ timeout: 60000 }); await sleep(1000); });
         await t.shot("4-after");
       } else {
