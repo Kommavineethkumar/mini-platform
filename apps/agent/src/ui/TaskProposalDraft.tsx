@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Section, Select, TextArea } from "@mini/kit";
 import type { Mini } from "@mini/sdk";
 import { activeHandoffScope } from "./handoffScope";
@@ -75,7 +75,14 @@ async function draftWithModel(mini: Services, params: unknown, review: Review, m
   return parseDraft(answer, review.task);
 }
 
-export function TaskProposalDraft({ mini, params }: { mini: Services; params: unknown }) {
+type TaskProposalProps = { mini: Services; params: unknown };
+export function TaskProposalDraft({ mini, params }: TaskProposalProps) {
+  const ref = params as Partial<Ref> | undefined;
+  const key = JSON.stringify([ref?.account, ref?.org, ref?.project, ref?.taskId].map(value => typeof value === "string" ? value : null));
+  return <TaskProposalView key={key} mini={mini} params={params} />;
+}
+
+function TaskProposalView({ mini, params }: TaskProposalProps) {
   const issue = useRef(0);
   const lock = useRef<number>();
   const [review, setReview] = useState<Review>();
@@ -110,7 +117,7 @@ export function TaskProposalDraft({ mini, params }: { mini: Services; params: un
   const attempted = useRef(false);
   const setPublicationAttempted = (value: boolean) => { attempted.current = value; paintPublicationAttempted(value); };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const token = ++issue.current;
     setReview(undefined); setDraft(undefined); setModels([]); setModelChoice(""); setError(""); setStatus(""); setBusy(false); setPublicationAttempted(false);
     const off = mini.on("context", () => {
