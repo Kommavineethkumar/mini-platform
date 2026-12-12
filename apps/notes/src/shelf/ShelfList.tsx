@@ -10,6 +10,14 @@ import type { Shelf } from "./useShelf";
 
 type Kept = Extract<RailEntry, { kind: "kept" }>;
 
+/** What Notes says of a private source. Only Mini's own Agent is known to keep its memory from organization admins
+ * (D19); for any other app Notes repeats the app's word as the app's, since an app can call itself anything. */
+export function privateWords(appId: string, app: string): string {
+  return appId === "dev.mini.agent"
+    ? `Kept in ${app}. Only you can read this; organization admins cannot.`
+    : `Kept in ${app}, which says only you can see this.`;
+}
+
 /** Inside the list header: what is shown and where it lives, and the search box that asks the app. */
 export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
   const app = entry.provider.appName;
@@ -22,7 +30,7 @@ export function ShelfListHead({ shelf, entry }: { shelf: Shelf; entry: Kept }) {
         <span class="grow" />
         <IconButton icon="refresh" label={`Refresh ${entry.label} from ${app}`} onClick={shelf.refresh} />
       </div>
-      <div class="shelf-where">{entry.private ? `Kept in ${app}. Only you can read this; organization admins cannot.` : `${keptIn(app, false)}. Opens there.`}</div>
+      <div class="shelf-where">{entry.private ? privateWords(entry.provider.appId, app) : `${keptIn(app, false)}. Opens there.`}</div>
       <div class="grow">
         <Field value={shelf.query} onInput={shelf.setQuery} placeholder={`Search ${entry.label.toLowerCase()}`} ariaLabel={`Search ${entry.label} in ${app}`} icon="search" />
       </div>
