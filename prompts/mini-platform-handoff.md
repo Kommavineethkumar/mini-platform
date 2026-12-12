@@ -17158,3 +17158,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Skip geometry for destinations that specify only a page. Keep geometry handling for real coordinates.
 
 **Verification:** dc5adefd2; baseline waited on the mocked geometry read, then 53 focused destination tests and full Reader TypeScript passed. No native or real PDF test.
+
+## Prompt 1997: Team Board cancels a Timeline drag after pointer capture loss
+
+**Status:** Verified on main (1d8232c1b). Not deployed.
+
+**Prompt:** Cancel only the affected drag, ignore a late pointer release, and let the next deliberate drag reschedule the task normally.
+
+**Verification:** 1d8232c1b; reproduced the lingering drag, then 34 focused timeline/plan tests and strict TypeScript passed. No real task or native pointer test.
