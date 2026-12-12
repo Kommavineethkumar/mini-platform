@@ -17424,3 +17424,19 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep following a live presenter without calling the previously viewed slide current. Announce that no slide is showing, then follow their next slide normally.
 
 **Verification:** f3afc6502; reproduced the stale title and count, then 82 focused tests and Canvas TypeScript passed, including a synthetic two-member session. No live Portal.
+
+## Prompt 2030: Browser ignores late UI callbacks from dismissed saved-login panels
+
+**Status:** Verified on main (d2fb79afd). Not deployed.
+
+**Prompt:** Do not close a newer panel or show the older panel’s success toast after a dismissed panel finishes. Existing sign-in notification and current panel behavior stay intact.
+
+**Verification:** d2fb79afd; reproduced a second close from old callback, then seven mock tests and full Browser TypeScript passed. No actual login.
+
+## Prompt 2031: Portal Project Check-ins wait for completed input
+
+**Status:** Verified on main (d2cd9a135). Not deployed.
+
+**Prompt:** Do not post while the title or body is being composed. A deliberate Post after completion sends only the final text.
+
+**Verification:** d2cd9a135; reproduced premature mock posts from both fields, then 15 focused tests and strict scoped Portal TypeScript passed; one opt-in skipped. No real posts.
