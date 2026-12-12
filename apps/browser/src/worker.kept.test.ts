@@ -391,3 +391,18 @@ describe("a caller gets nothing through kept.items that browser.bookmarks.list.v
     expect(c.calls).not.toContain(`storage.kv.get:${KV.highlights}`);
   });
 });
+
+describe("browser.bookmarks.list.v1 and a bookmark made in a private tab", () => {
+  const listed = async (actor: Actor, task?: string) => (await worker["browser.bookmarks.list.v1"]({}, ctx({ actor, ...(task ? { task } : {}) }))).bookmarks.map((b) => b.id);
+  it("is listed to the person and to the Browser itself", async () => {
+    expect(await listed({ kind: "user" })).toContain("x6");
+    expect(await listed({ kind: "app", appId: "dev.mini.browser" })).toContain("x6");
+  });
+  it("is never listed to an agent run, a guest agent, another app (Notes too), Mini's background calls or the person inside a run", async () => {
+    for (const [actor, task] of [[{ kind: "agent", appId: "dev.mini.agent" }, "run-1"], [{ kind: "external" }], [NOTES], [{ kind: "app", appId: "dev.example.other" }], [{ kind: "system" }], [{ kind: "user" }, "run-2"]] as [Actor, string?][]) {
+      const ids = await listed(actor, task);
+      expect(ids, JSON.stringify(actor)).not.toContain("x6");
+      expect(ids).toContain("b1"); // the other bookmarks are listed as before
+    }
+  });
+});

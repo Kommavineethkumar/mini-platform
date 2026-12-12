@@ -77,6 +77,12 @@ describe("recentPagesWidget", () => {
     expect(d.footer.text).toBe("1 bookmark");
     expect(d.glance.text).toBe("C");
   });
+  it("does not count a bookmark made in a private tab", () => {
+    const bm = { folders: [], items: [{ id: "1", url: "https://a.example/", title: "A", folder: null, addedAt: 1 }, { id: "2", url: "https://p.example/", title: "P", folder: null, addedAt: 2, private: true }] } as BookmarksState;
+    const d = asRec(recentPagesWidget([h("https://a.example/", 1)], bm, NOW));
+    expect(d.footer.text).toBe("1 bookmark");
+    expect(JSON.stringify(d)).not.toMatch(/p\.example/);
+  });
   it("truncates and survives hostile entries", () => {
     const hist = Array.from({ length: 50 }, (_, i) => h(`https://s.example/p${i}`, i, { title: i === 49 ? "t".repeat(400) : `P${i}` }));
     const d = asRec(recentPagesWidget([...hist, null as any, { url: 5 } as any, h("", 1), h("https://z.example/", Number.NaN)], null, NOW));
