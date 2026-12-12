@@ -133,8 +133,13 @@ function joinSpans(a: Span[], b: Span[]): Span[] {
 }
 /** Drop a leading list marker from a line's spans. */
 function stripMarker(spans: Span[], re: RegExp): Span[] {
-  const copy = spans.map((s) => ({ ...s }));
-  if (copy.length) copy[0]!.t = copy[0]!.t.replace(re, "");
+  // The marker and its separating space can have different styles, so match across all spans.
+  let skip = re.exec(spansText(spans))?.[0].length ?? 0;
+  const copy: Span[] = [];
+  for (const span of spans) {
+    if (skip < span.t.length) copy.push({ ...span, t: span.t.slice(skip) });
+    skip = Math.max(0, skip - span.t.length);
+  }
   return normalizeSpans(copy);
 }
 
