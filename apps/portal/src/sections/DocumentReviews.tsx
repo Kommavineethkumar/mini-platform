@@ -8,10 +8,11 @@ import { Async, useResource } from "../kitx";
 import { fallbackFor, handOffReview, noteWhere, type ReviewNote, type ReviewRef } from "../docReview";
 
 export function DocumentReviews({ projectId }: { projectId: string }) {
-  return <ProjectReviews key={projectId} projectId={projectId} />;
+  const workspace = mini.context?.workspace;
+  return <ProjectReviews key={JSON.stringify([projectId, workspace])} projectId={projectId} workspace={workspace} />;
 }
 
-function ProjectReviews({ projectId }: { projectId: string }) {
+function ProjectReviews({ projectId, workspace }: { projectId: string; workspace?: string }) {
   const list = useResource(() => api.orMissing(api.documentReviews(projectId)), [projectId], !projectId);
   const [open, setOpen] = useState<{ id: string; version: number }>();
   const active = useRef<typeof open>();
@@ -35,7 +36,7 @@ function ProjectReviews({ projectId }: { projectId: string }) {
                   <span class="muted">{r.comments} note{r.comments === 1 ? "" : "s"}</span>
                   {r.onOlderRevisions > 0 && <Pill kind="warn">{r.onOlderRevisions} on an older revision</Pill>}
                 </button>
-                {open?.id === r.id && <ReviewNotes key={`${open.version}:${r.latestRevision}`} id={r.id} projectId={projectId} listedRevision={r.latestRevision} isOpen={() => active.current === open} />}
+                {open?.id === r.id && <ReviewNotes key={`${open.version}:${r.latestRevision}`} id={r.id} projectId={projectId} listedRevision={r.latestRevision} isOpen={() => active.current === open && mini.context?.workspace === workspace} />}
               </li>
             ))}
           </ul>
@@ -84,7 +85,7 @@ function ReviewNotes({ id, projectId, listedRevision, isOpen }: { id: string; pr
     } catch (e) {
       if (current()) setError(e instanceof Error ? e.message : String(e));
     } finally {
-      if (current()) { flight.current = undefined; setOpening(false); }
+      if (flight.current === request) { flight.current = undefined; setOpening(false); }
     }
   };
   const openNote = (n: ReviewNote) => {

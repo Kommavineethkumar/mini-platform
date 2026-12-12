@@ -5,11 +5,11 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], context: { workspace: "review-workspace" }, reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
-  mini: { intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
+  mini: { context: world.context, intents: { send: async (req: unknown) => { world.sent.push(req); if (world.reply) return world.reply; if (!world.reader) return { ok: false, status: "none" }; return { ok: true }; } } },
 }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
@@ -27,7 +27,7 @@ vi.mock("./portal", async (orig) => ({
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.context.workspace = "review-workspace"; world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -157,4 +157,28 @@ it("does not read fallback text after the document review is closed", async () =
     await act(async () => { finish({ ok: false, status: "none" }); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(world.fallbackReads).toBe(0);
   } finally { finish({ ok: false, status: "cancelled" }); }
+});
+
+it("does not forward a stale document-review button after switching workspaces", async () => {
+  const button = await open();
+  await act(async () => { world.context.workspace = "different-workspace"; button.click(); });
+  expect(world.sent).toEqual([]);
+  expect(world.fallbackReads).toBe(0);
+  world.context.workspace = "review-workspace";
+  await act(async () => button.click());
+  expect(world.sent).toHaveLength(1);
+});
+
+it("does not load fallback text from a Reader reply arriving after switching workspaces", async () => {
+  let resolveReader: ((value: { ok: boolean; status: string }) => void) | undefined;
+  world.reply = new Promise(resolve => { resolveReader = resolve; });
+  const button = await open();
+  await act(() => button.click());
+  expect(world.sent).toHaveLength(1);
+  const finish = resolveReader;
+  if (!finish) throw new Error("Missing Reader reply");
+  await act(async () => { world.context.workspace = "different-workspace"; finish({ ok: false, status: "none" }); });
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  expect(world.fallbackReads).toBe(0);
+  expect(root.textContent).not.toContain("Budget revised");
 });
