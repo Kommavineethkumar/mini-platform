@@ -50,7 +50,7 @@ describe("capabilityInfo", () => {
     }
   });
   it("describes the network and files from the request", () => {
-    expect(capabilityInfo("net.fetch", { hosts: [] })).toMatchObject({ sentence: "Asks for the network but names no websites, so it reaches nothing", sensitive: true });
+    expect(capabilityInfo("net.fetch", { hosts: [] })).toMatchObject({ sentence: "Use the network, but it names no websites, so it reaches nothing", sensitive: true });
     expect(capabilityInfo("net.fetch", { hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
     expect(capabilityInfo("net.fetch", { hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
     expect(capabilityInfo("host.fs", { roots: ["/work"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sensitive: true });
@@ -59,7 +59,7 @@ describe("capabilityInfo", () => {
   it("says a network request with no websites reaches nothing, as the provider refuses every request then", () => {
     for (const c of [{}, { hosts: [] }, { hosts: null as unknown as string[] }]) {
       const info = capabilityInfo("net.fetch", c);
-      expect(info.sentence).toBe("Asks for the network but names no websites, so it reaches nothing");
+      expect(info.sentence).toBe("Use the network, but it names no websites, so it reaches nothing");
       expect(info.sentence).not.toMatch(/over the internet|any website/);
       expect(info.sensitive).toBe(true);
     }

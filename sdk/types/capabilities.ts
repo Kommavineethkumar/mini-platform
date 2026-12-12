@@ -73,7 +73,7 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "host.process": return { id, title: "Run programs", sentence: cmds.length ? `Run programs on this computer: ${join(cmds)}` : "Run programs on this computer", sensitive: true };
     case "net.fetch": {
       // No hosts listed: the provider refuses every request, so the line says that instead of promising the internet.
-      if (!hosts.length) return { id, title: "Network", sentence: "Asks for the network but names no websites, so it reaches nothing", sensitive: true };
+      if (!hosts.length) return { id, title: "Network", sentence: "Use the network, but it names no websites, so it reaches nothing", sensitive: true };
       const any = hosts.some((h) => h.trim() === "*");
       const wide = any || hosts.some(isWideHostPattern);
       const sentence = any ? "Send and receive data with any website" : wide ? `Send and receive data with a wide range of websites: ${join(hosts)}` : `Send and receive data with ${join(hosts)}`;

@@ -42,7 +42,7 @@ describe("the install review preview", () => {
   it("describes the network and files from the request, like the shell", () => {
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com"] }).sentence).toBe("Send and receive data with a.com, b.com");
     expect(review({ id: "net.fetch", hosts: ["a.com", "b.com", "c.com", "d.com", "e.com"] }).sentence).toBe("Send and receive data with a.com, b.com, c.com and 2 more");
-    expect(review({ id: "net.fetch", hosts: [] })).toMatchObject({ sentence: "Asks for the network but names no websites, so it reaches nothing", sensitive: true });
+    expect(review({ id: "net.fetch", hosts: [] })).toMatchObject({ sentence: "Use the network, but it names no websites, so it reaches nothing", sensitive: true });
     expect(review({ id: "net.fetch", hosts: ["*"] })).toMatchObject({ sentence: "Send and receive data with any website", sensitive: true });
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "r" })).toMatchObject({ title: "Files (read)", sentence: "Read files in ${workspace}", sensitive: false });
     expect(review({ id: "host.fs", roots: ["${workspace}"], mode: "rw" })).toMatchObject({ title: "Files (read and change)", sentence: "Read and change files in ${workspace}", sensitive: true });

@@ -57,7 +57,7 @@ describe("the map's model", () => {
     const lines = plainLines("Snippets", areas);
     expect(lines.map((l) => l.text)).toEqual([
       "Snippets could keep its own data on this computer.",
-      "Snippets could send and receive data over the internet.",
+      "Snippets could use the network, but it names no websites, so it reaches nothing.",
       "Snippets could run its own actions on a schedule while Mini is open.",
     ]);
     expect(lines[0]?.notes).toEqual(["Mini allows this without asking", "Why: Keep your snippets"]);

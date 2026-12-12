@@ -1,8 +1,12 @@
 //! `net.fetch` — HTTP(S) requests to allow-listed hosts only.
 //!
 //! * `constraints.hosts`: `example.com` (exact), `*.example.com` (subdomains), `*` (any public host; only when listed).
-//! * Loopback / private / link-local targets need an exact entry (`127.0.0.1`, `localhost`, `10.0.0.5:8080`);
-//!   wildcards never match them, and a wildcard-matched name that *resolves* to such an address is refused.
+//! * Loopback / private / link-local targets need an exact entry that is visibly local itself: an address in such a
+//!   range (`127.0.0.1`, `10.0.0.5:8080`) or a local name (`localhost`, `nas.local`, `build.internal`, `router.lan`,
+//!   `printer.home.arpa`, a name without a dot). Wildcards never match them.
+//! * Every other name, exactly listed or matched by a wildcard, is public: when it *resolves* to a loopback,
+//!   link-local, private or carrier-NAT address the request is refused. Approving `api.vendor.com` approves that
+//!   public service, not whatever the name is later pointed at on this computer or its network.
 //! * Redirects are followed here (max 5) so every hop is checked against the allow-list again.
 use crate::util::*;
 use base64::Engine;
@@ -117,29 +121,24 @@ fn private_v4(v4: &Ipv4Addr) -> bool {
         || o[0] >= 240
 }
 
-/// `localhost`, `*.localhost`, `*.local`, `*.internal` or an IP literal in a non-public range.
+/// A host that is visibly local as written: an IP literal in a non-public range, `localhost`, a name under
+/// `.localhost`, `.local`, `.internal`, `.lan` or `.home.arpa`, or a name without a dot (`nas`, `intranet`),
+/// which only a local resolver can answer.
 pub fn is_local_host(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
-    if h == "localhost"
-        || h.ends_with(".localhost")
-        || h.ends_with(".local")
-        || h.ends_with(".internal")
-    {
-        return true;
+    if let Ok(ip) = h.parse::<IpAddr>() {
+        return is_private_ip(&ip);
     }
-    h.parse::<IpAddr>()
-        .map(|ip| is_private_ip(&ip))
-        .unwrap_or(false)
+    const LOCAL_SUFFIXES: &[&str] = &[".localhost", ".local", ".internal", ".lan", ".home.arpa"];
+    !h.is_empty() && (!h.contains('.') || LOCAL_SUFFIXES.iter().any(|s| h.ends_with(s)))
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Verdict {
-    /// Host is public and matched; resolved addresses must not be private.
+    /// Matched (exactly or by a wildcard) and not visibly local: the addresses it resolves to must not be private.
     Public,
-    /// Listed by an exact entry (loopback/private addresses allowed, no resolver guard). `local` = the name itself is local.
-    Explicit {
-        local: bool,
-    },
+    /// A visibly local host ([`is_local_host`]) listed by an exact entry: reached directly, with no resolver guard.
+    Local,
     Denied,
 }
 
@@ -159,7 +158,9 @@ pub fn check_host(hosts: &[String], host: &str, port: Option<u16>) -> Verdict {
         .iter()
         .any(|p| !p.any && !p.wildcard_sub && p.host == host && port_ok(p))
     {
-        return Verdict::Explicit { local };
+        // What the person approved is what the entry says. Only an entry that is local as written opens
+        // loopback and private addresses; any other exact name is held to public addresses like a wildcard match.
+        return if local { Verdict::Local } else { Verdict::Public };
     }
     if local {
         return Verdict::Denied;
@@ -181,9 +182,44 @@ pub fn check_host(hosts: &[String], host: &str, port: Option<u16>) -> Verdict {
 
 // ------------------------------------------------------------------ agents
 
-/// Refuses to connect to private addresses (DNS rebinding / wildcard-matched names that resolve inward).
+/// Refuses to connect to private addresses (DNS rebinding / public names that resolve inward).
 #[derive(Debug, Default)]
 pub(crate) struct GuardResolver(DefaultResolver);
+
+/// Names tests point at an address of their choice, standing in for DNS.
+#[cfg(test)]
+pub(crate) static TEST_HOSTS: std::sync::Mutex<Vec<(String, IpAddr)>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn test_host(host: &str) -> Option<IpAddr> {
+    lock(&TEST_HOSTS).iter().find(|(h, _)| h.eq_ignore_ascii_case(host)).map(|(_, ip)| *ip)
+}
+
+/// A proxy resolves the name itself, so [`GuardResolver`] is never asked. Look the name up here as well and
+/// refuse when any answer is private: a proxy on this computer or network would reach it. A name that does not
+/// resolve here is left to the proxy.
+fn refuse_private_behind_proxy(agent: &ureq::Agent, t: &Target) -> MiniResult<()> {
+    let proxied = agent.config().proxy().is_some_and(|p| !p.is_no_proxy(&t.uri));
+    if !proxied {
+        return Ok(());
+    }
+    let host = t.host.trim_matches(|c| c == '[' || c == ']');
+    #[cfg(test)]
+    let faked = test_host(host).map(|ip| vec![ip]);
+    #[cfg(not(test))]
+    let faked: Option<Vec<IpAddr>> = None;
+    let ips = match faked {
+        Some(ips) => ips,
+        None => {
+            let port = t.uri.port_u16().unwrap_or(443);
+            std::net::ToSocketAddrs::to_socket_addrs(&(host, port)).map(|a| a.map(|a| a.ip()).collect()).unwrap_or_default()
+        }
+    };
+    if ips.iter().any(is_private_ip) {
+        return Err(MiniError::forbidden(format!("`{}` resolves to a private network address", t.host)));
+    }
+    Ok(())
+}
 
 impl Resolver for GuardResolver {
     fn resolve(
@@ -192,6 +228,12 @@ impl Resolver for GuardResolver {
         config: &ureq::config::Config,
         timeout: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        #[cfg(test)]
+        if let Some(ip) = uri.host().and_then(test_host) {
+            if is_private_ip(&ip) {
+                return Err(ureq::Error::Io(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private network address blocked")));
+            }
+        }
         let addrs = self.0.resolve(uri, config, timeout)?;
         // When a proxy is configured the resolver is asked about the proxy itself; do not block that.
         if config
@@ -240,10 +282,6 @@ fn agent_guarded() -> &'static ureq::Agent {
         )
     })
 }
-fn agent_open() -> &'static ureq::Agent {
-    static A: OnceLock<ureq::Agent> = OnceLock::new();
-    A.get_or_init(|| base_config(true).build().into())
-}
 /// Never goes through a proxy: loopback and LAN targets are reached directly.
 fn agent_local() -> &'static ureq::Agent {
     static A: OnceLock<ureq::Agent> = OnceLock::new();
@@ -284,7 +322,7 @@ fn parse_target(url: &str, hosts: &[String]) -> MiniResult<Target> {
     if verdict == Verdict::Denied {
         let msg = if is_local_host(&host) {
             format!(
-                "`{host}` is a local or private address; the app's grant must list it explicitly"
+                "`{host}` is a local or private address; the app's grant must list exactly that address or name"
             )
         } else {
             format!("`{host}` is not one of the hosts this app may contact")
@@ -319,9 +357,12 @@ fn send_once(
     body: &[u8],
 ) -> MiniResult<(Resp, Option<String>)> {
     let agent = match t.verdict {
-        Verdict::Explicit { local: true } => agent_local(),
-        Verdict::Explicit { local: false } => agent_open(),
-        _ => agent_guarded(),
+        Verdict::Local => agent_local(),
+        _ => {
+            let agent = agent_guarded();
+            refuse_private_behind_proxy(agent, t)?;
+            agent
+        }
     };
     let mut b = http::Request::builder().method(method).uri(t.uri.clone());
     for (k, v) in headers {

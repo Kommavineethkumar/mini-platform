@@ -13,9 +13,9 @@ fn h(list: &[&str]) -> Vec<String> {
 #[test]
 fn host_matcher() {
     use Verdict::*;
-    // Exact entries count as "listed explicitly" (so an intranet name may resolve to a private address);
-    // wildcards and `*` only ever match public addresses.
-    let pubx = Explicit { local: false };
+    // An exactly listed public name is held to public addresses, like a wildcard match: only an entry that is
+    // local as written (below) opens loopback and private addresses.
+    let pubx = Public;
     let hosts = h(&["example.com", "*.api.example.org", "Docs.Rust-Lang.org"]);
     assert_eq!(check_host(&hosts, "example.com", Some(443)), pubx);
     assert_eq!(check_host(&hosts, "EXAMPLE.com.", Some(443)), pubx); // case and trailing dot
@@ -44,11 +44,11 @@ fn host_matcher() {
     // explicit entries allow local targets (optionally with a port)
     assert_eq!(
         check_host(&h(&["127.0.0.1"]), "127.0.0.1", Some(8080)),
-        Explicit { local: true }
+        Local
     );
     assert_eq!(
         check_host(&h(&["localhost:3000"]), "localhost", Some(3000)),
-        Explicit { local: true }
+        Local
     );
     assert_eq!(
         check_host(&h(&["localhost:3000"]), "localhost", Some(3001)),
@@ -56,12 +56,22 @@ fn host_matcher() {
     );
     assert_eq!(
         check_host(&h(&["[::1]"]), "::1", Some(1)),
-        Explicit { local: true }
+        Local
     );
     assert_eq!(
         check_host(&h(&["example.com:8443"]), "example.com", Some(8443)),
-        Explicit { local: false }
+        Public
     );
+    // Local as written: listed exactly they are reached directly, and no wildcard ever matches them.
+    for name in ["nas", "build.internal", "router.lan", "printer.home.arpa", "mac.local", "app.localhost", "192.168.1.9"] {
+        assert_eq!(check_host(&h(&[name]), name, Some(80)), Local, "{name}");
+        assert_eq!(check_host(&h(&["*"]), name, Some(80)), Denied, "{name}");
+    }
+    // A public name stays public however it is listed, and a public entry never covers a local-looking request.
+    for hosts in [h(&["api.vendor.com"]), h(&["api.vendor.com", "localhost", "127.0.0.1"])] {
+        assert_eq!(check_host(&hosts, "api.vendor.com", Some(443)), Public);
+    }
+    assert_eq!(check_host(&h(&["8.8.8.8"]), "8.8.8.8", Some(443)), Public);
     assert_eq!(
         check_host(&h(&["example.com:8443"]), "example.com", Some(443)),
         Denied
@@ -119,7 +129,9 @@ fn private_ranges() {
             && is_local_host("printer.local")
             && is_local_host("10.0.0.1")
     );
-    assert!(!is_local_host("example.com") && !is_local_host("8.8.8.8"));
+    assert!(is_local_host("nas") && is_local_host("Router.LAN.") && is_local_host("x.home.arpa") && is_local_host("ci.internal"));
+    assert!(!is_local_host("example.com") && !is_local_host("8.8.8.8") && !is_local_host("") && !is_local_host("2606:4700::1111"));
+    assert!(!is_local_host("lan.example.com") && !is_local_host("notlocal.com") && !is_local_host("internal.example.org"));
 }
 
 /// A one-connection-per-request HTTP server on 127.0.0.1. `handler(request_text) -> raw response bytes`.
@@ -437,4 +449,33 @@ fn resolver_guard_blocks_names_that_resolve_inward() {
         )
         .unwrap();
     assert_eq!(ok.len(), 1);
+}
+
+/// The audited case: a publisher lists a public-looking name, the person approves that name, and its DNS answer
+/// points at this computer (another app's helper port), the cloud metadata address or the home network.
+#[tokio::test]
+async fn an_exactly_listed_public_name_that_resolves_inward_is_refused() {
+    let (port, seen) = serve(|_| http("200 OK", &[], b"should not be reached"));
+    let names = [
+        ("api.loopback.vendor.test", "127.0.0.1"),
+        ("api.metadata.vendor.test", "169.254.169.254"),
+        ("api.lan.vendor.test", "192.168.1.20"),
+        ("api.cgnat.vendor.test", "100.64.0.9"),
+        ("api.v6.vendor.test", "::1"),
+    ];
+    for (name, ip) in names {
+        crate::net::TEST_HOSTS.lock().unwrap().push((name.to_string(), ip.parse().unwrap()));
+    }
+    for (name, ip) in names {
+        for hosts in [json!([name]), json!([format!("{name}:{port}")]), json!(["*.vendor.test"]), json!(["*"])] {
+            let e = fetch(hosts.clone(), json!({"url": format!("http://{name}:{port}/")})).await.unwrap_err();
+            assert_eq!(e.code, ErrorCode::Forbidden, "{name} -> {ip} with {hosts}: {e:?}");
+            assert!(e.message.contains("private network address"), "{}", e.message);
+        }
+    }
+    // A redirect from an allowed place to such a name is refused at that hop too.
+    let (hop, _) = serve(move |_| http("302 Found", &[("Location", &format!("http://api.loopback.vendor.test:{port}/"))], b""));
+    let e = fetch(json!(["127.0.0.1", "api.loopback.vendor.test"]), json!({"url": format!("http://127.0.0.1:{hop}/")})).await.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Forbidden);
+    assert!(seen.lock().unwrap().is_empty(), "nothing may reach the server");
 }

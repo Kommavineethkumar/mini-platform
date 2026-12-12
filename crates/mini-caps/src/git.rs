@@ -347,9 +347,12 @@ fn git_env(cmd: &mut Command, session: impl Fn(&str) -> Option<std::ffi::OsStrin
 fn run_git_timeout(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration) -> MiniResult<GitOut> {
     #[cfg(test)]
     GIT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // `safe.bareRepository=explicit`: a plain folder that was filled with `HEAD`, `objects`, `refs` and a `config`
+    // is not taken for a repository, so a config written there (filters, aliases, hooks) is never read. A real
+    // repository is found through its `.git`, which `host.fs` does not let an app create or change.
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir)
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat"])
+        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat", "-c", "safe.bareRepository=explicit"])
         .args(args)
         .env_clear()
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -554,7 +557,7 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
             paths.extend(pathspecs(repo, &json!({"paths": [old]}))?);
         }
     }
-    let mut common = vec![s("diff"), s("--no-color"), s("--no-ext-diff"), s("-M")];
+    let mut common = vec![s("diff"), s("--no-color"), s("--no-ext-diff"), s("--no-textconv"), s("-M")];
     if staged { common.push(s("--cached")); }
     if let Some(b) = &base { common.push(b.clone()); }
     let tail = |mut v: Vec<String>| { v.push(s("--")); v.extend(paths.iter().cloned()); v };
