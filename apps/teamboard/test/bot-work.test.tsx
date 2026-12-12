@@ -600,7 +600,9 @@ it("keeps the Bot Run badge on the replacement run when a previous lookup comple
     await act(async () => { finish(); await delayed; });
     await flush();
     expect(host.textContent).toContain("Needs approval");
-    await act(() => host.querySelector("button")!.click());
+    const openRun = host.querySelector("button");
+    if (!openRun) throw new Error("Missing button for the replacement run");
+    await act(() => openRun.click());
     expect(sdk.mini.ui.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.agent", view: "run", params: { runId: "run_new" } });
   } finally { finish(); read.mockReset(); read.mockResolvedValue(undefined); }
 });

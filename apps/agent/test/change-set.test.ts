@@ -279,7 +279,8 @@ describe("Agent change set kept on the run record", () => {
     const h = host();
     const runId = await dryRun(h);
     const w = window(h);
-    const run = (await w.store.getRun(runId))!;
+    const run = await w.store.getRun(runId);
+    if (!run) throw new Error("Missing dry run before project change");
     const scope = { workspace: "fixture/workspace", project: "fixture/original" };
     await w.store.modifyConversation(run.conversationId, c => { c.projectWorkspace = scope.workspace; c.projectId = scope.project; });
     await w.store.saveRun({ ...run, skillsContext: scope });
