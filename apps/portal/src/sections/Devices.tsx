@@ -22,6 +22,7 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
   const [pending, setPending] = useState<string[]>([]);
   const manage = can(s.role, "members.manage");
   const canAct = () => manage && !scope.signal.aborted && api.getAccount() === s.account;
+  const visible = res.loading || res.error ? { ...res, data: undefined } : res;
   const all = res.data ?? [];
   const latest = useRef(all);
   latest.current = all;
@@ -65,12 +66,12 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
 
   return (
     <Page>
-      <PageHead title="Devices" sub={res.data ? `${plural(all.length, "device")} · ${waiting.length} waiting` : s.org.name} />
+      <PageHead title="Devices" sub={visible.data ? `${plural(all.length, "device")} · ${waiting.length} waiting` : s.org.name} />
       {!manage && <Note icon="lock">Only owners and admins can approve or revoke devices.</Note>}
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) 300px", gap: 26, alignItems: "start" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)", minWidth: 0 }}>
-          <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: `Waiting · ${waiting.length}` }, { value: "revoked", label: "Revoked" }]} />
-          <Async res={res} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={f === "all" ? "No devices yet" : "No devices here"} sub="A device appears when someone signs in to this organisation from Mini." />}>
+          <Segmented label="Filter" value={f} onChange={setF} items={[{ value: "all", label: "All" }, { value: "pending", label: visible.data ? `Waiting · ${waiting.length}` : "Waiting" }, { value: "revoked", label: "Revoked" }]} />
+          <Async res={visible} isEmpty={() => rows.length === 0} empty={<EmptyState icon="laptop" title={f === "all" ? "No devices yet" : "No devices here"} sub="A device appears when someone signs in to this organisation from Mini." />}>
             {() => (
               <Table rows={rows} columns={[
                 { key: "n", title: "Device", render: (d) => <span style={{ display: "inline-flex", gap: "var(--sp-2)", alignItems: "center" }}><Icon name="laptop" size={14} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{d.name}</b></span> },
@@ -88,7 +89,11 @@ function ScopedDevices({ s }: { s: ReturnType<typeof useSession> }) {
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-5)" }}>
           <div>
             <div style={{ fontWeight: 650, fontSize: 13.5, marginBottom: "var(--sp-2)" }}>Waiting for approval</div>
-            {waiting.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No devices are waiting.</div> : (
+            {res.loading ? <p role="status">Checking device approvals…</p>
+              : res.error ? <div><p role="status">Mini couldn’t check waiting devices.</p>
+                <Button size="sm" onClick={() => void res.reload()}>Retry device check</Button>
+              </div>
+              : waiting.length === 0 ? <div class="muted" style={{ fontSize: 12.5 }}>No devices are waiting.</div> : (
               <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
                 {waiting.map((d) => (
                   <Card key={d.id} style={{ padding: "var(--sp-3)", display: "flex", gap: "var(--sp-25)", alignItems: "center" }}>
