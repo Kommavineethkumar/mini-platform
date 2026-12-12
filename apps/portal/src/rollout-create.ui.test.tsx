@@ -125,3 +125,110 @@ it("reports the exact latest pilot note even if clicked before repaint", async (
     request.mockReset();
   }
 });
+
+it("requires a fresh pilot selection if a checked workspace disappears during a rollout draft", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  let workspaces = [{ id: "one", name: "One" }, { id: "two", name: "Two" }];
+  request.mockImplementation(async (_account, method, route) => {
+    if (method === "POST") return { rollout: { id: "synthetic" } };
+    return route.endsWith("/workspaces") ? { workspaces } : { rollouts: [] };
+  });
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  const pilots = () => [...root.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const writes = () => request.mock.calls.filter(([, method]) => method === "POST");
+  setAccount("fixture");
+  try {
+    await act(() => render(<Rollouts />, root));
+    await act(() => button("Start a rollout").click());
+    await vi.waitFor(() => expect(pilots()).toHaveLength(2));
+    const [pkg, version, prior] = root.querySelectorAll<HTMLInputElement>("input.inp");
+    const note = root.querySelector<HTMLTextAreaElement>("textarea");
+    if (!pkg || !version || !prior || !note) throw new Error("Missing rollout draft controls");
+    await act(() => {
+      type(pkg, "fixture.app"); type(version, "2.0.0"); type(prior, "1.4.0"); type(note, "Keyboard rehearsal");
+      pilots().forEach(p => p.click());
+    });
+    expect(button("Start pilot").disabled).toBe(false);
+    workspaces = [workspaces[1]];
+    await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+    await vi.waitFor(() => expect(pilots()).toHaveLength(1));
+    expect(button("Start pilot").disabled).toBe(true);
+    await act(() => button("Start pilot").click());
+    expect(writes()).toEqual([]);
+    expect(root.textContent).toContain("A selected pilot workspace is no longer available.");
+    await act(() => button("Reset pilot workspaces").click());
+    expect(pilots()[0]?.checked).toBe(false);
+    expect([pkg.value, version.value, prior.value, note.value]).toEqual(["fixture.app", "2.0.0", "1.4.0", "Keyboard rehearsal"]);
+    await act(() => { pilots()[0]?.click(); });
+    await act(() => button("Start pilot").click());
+    expect(writes()).toEqual([["fixture", "POST", "/orgs/org/rollouts", {
+      subject: { kind: "app", id: "fixture.app" }, toVersion: "2.0.0", fromVersion: "1.4.0", note: "Keyboard rehearsal", pilotWorkspaces: ["two"],
+    }]]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
+
+it("does not start a rollout while the selected pilot roster is refreshing or failed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const roster = { workspaces: [{ id: "one", name: "Pilot" }] };
+  let fail = (): void => {};
+  const held = new Promise<never>((_resolve, reject) => { fail = () => reject(new Error("Fixture roster failed")); });
+  let response: typeof roster | Promise<never> = roster;
+  request.mockImplementation(async (_account, method, route) => {
+    if (method === "POST") return { rollout: { id: "synthetic" } };
+    return route.endsWith("/workspaces") ? response : { rollouts: [] };
+  });
+  const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+  setAccount("fixture");
+  try {
+    await act(() => render(<Rollouts />, root));
+    await act(() => button("Start a rollout")?.click());
+    const pilot = await vi.waitFor(() => {
+      const field = root.querySelector<HTMLInputElement>("input[type=checkbox]");
+      if (!field) throw new Error("Missing pilot checkbox");
+      return field;
+    });
+    const [pkg, version] = root.querySelectorAll<HTMLInputElement>("input.inp");
+    if (!pkg || !version) throw new Error("Missing rollout draft controls");
+    await act(() => {
+      pkg.value = "fixture.app"; pkg.dispatchEvent(new Event("input", { bubbles: true }));
+      version.value = "2.0.0"; version.dispatchEvent(new Event("input", { bubbles: true }));
+      pilot.click();
+    });
+    const start = button("Start pilot");
+    if (!start) throw new Error("Missing Start pilot");
+    expect(start.disabled).toBe(false);
+    response = held;
+    try {
+      await act(() => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
+      expect(start.disabled).toBe(true);
+    } finally {
+      await act(async () => { fail(); await held.catch(() => undefined); });
+    }
+    await vi.waitFor(() => expect(root.textContent).toContain("Fixture roster failed"));
+    expect(start.disabled).toBe(true);
+    await act(() => start.click());
+    expect(request.mock.calls.filter(([, method]) => method === "POST")).toEqual([]);
+    response = roster;
+    await act(() => button("Try again")?.click());
+    await vi.waitFor(() => expect(start.disabled).toBe(false));
+    expect(pilot.checked).toBe(true);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    setAccount("");
+    request.mockReset();
+  }
+});
