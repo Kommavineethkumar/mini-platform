@@ -15566,3 +15566,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block an old confirmation after the review closes or the account changes; retain normal same-scope retraction.
 
 **Verification:** 23 mocked tests, six opt-ins skipped, focused Portal TypeScript; no real withdrawal.
+
+## Prompt 1799: Recover an Agent teammate offer that was never sent
+
+**Status:** Verified on main (278565fe2). Not deployed.
+
+**Prompt:** If the exact local dispatch reservation landed but its reply was lost, release only that unsent marker and require a fresh review; never repeat an ambiguous real send.
+
+**Verification:** 91 focused tests across offers, loop and task graph, one opt-in real Portal test skipped, full Agent TypeScript.
