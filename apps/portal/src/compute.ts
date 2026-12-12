@@ -82,7 +82,7 @@ export const shareFull = (s: ComputeShare): boolean => s.counts.queued >= s.maxQ
 /** What a runner is doing, in words. */
 export function runnerState(r: { status: string; online: boolean; needsCleanup?: boolean }): { label: string; tone: "ok" | "warn" | "danger" | "neutral" } {
   if (r.status === "drained") return { label: "Drained", tone: "neutral" };
-  if (r.status === "draining") return { label: "Draining", tone: "warn" };
+  if (r.status === "draining") return { label: "Finishing up", tone: "warn" };
   if (!r.online) return { label: "Offline", tone: "danger" };
   if (r.needsCleanup) return { label: "Cleaning up", tone: "warn" };
   return { label: "Ready", tone: "ok" };
@@ -142,7 +142,7 @@ export function jobBody(d: JobDraft): { body: { kind: string; input: Record<stri
     return { body: { kind: d.kind, input: { values, op: d.op } } };
   }
   const prompt = d.prompt.trim();
-  if (!prompt) return { error: "Write a prompt for the mock provider." };
+  if (!prompt) return { error: "Write a test prompt first." };
   if ([...prompt].length > MAX_PROMPT_CHARS) return { error: `A prompt is limited to ${MAX_PROMPT_CHARS} characters.` };
   return { body: { kind: d.kind, input: { prompt } } };
 }

@@ -18,8 +18,12 @@ export const SPOTS_APP = "dev.mini.browser";
 export const SPOTS_EDITOR_APP = "dev.mini.editor";
 /** The Reader (its manifest id). */
 export const SPOTS_READER_APP = "dev.mini.reader";
+// Notes tells the shell the same for its pinned notes (apps/notes/src/placeMarks.ts: how far down the note the line its kept
+// spot is found on is), so a pinned note gets the same small page: the hub's "works for Notes (a heading) ... the same way".
+/** Notes (its manifest id). */
+export const SPOTS_NOTES_APP = "dev.mini.notes";
 /** The apps whose pinned items (not tabs) the shell reads spots for. */
-export const SPOTS_ITEM_APPS: readonly string[] = [SPOTS_EDITOR_APP, SPOTS_READER_APP];
+export const SPOTS_ITEM_APPS: readonly string[] = [SPOTS_EDITOR_APP, SPOTS_READER_APP, SPOTS_NOTES_APP];
 /** Every app whose `gravity.spots` the shell reads. */
 export const SPOTS_APPS: readonly string[] = [SPOTS_APP, ...SPOTS_ITEM_APPS];
 
@@ -54,7 +58,7 @@ export function clearPlaceMarks(): void {
 
 /**
  * How far down its page a place's spot is, 0 to 1, or null when the shell does not know: only for a Browser tab's place, or an
- * Editor file's or Reader PDF's, with a kept spot that has not moved, and only what that app said for that very place.
+ * Editor file's, Reader PDF's or pinned note's, with a kept spot that has not moved, and only what that app said for that very place.
  */
 export function markOf(p: Pick<Place, "entry" | "more" | "spot" | "moved" | "away">, marks: ReadonlyMap<string, number> = placeMarks.value): number | null {
   const e = p.entry;

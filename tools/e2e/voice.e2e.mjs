@@ -50,8 +50,8 @@ try {
   const settings = async () => { await frame.getByRole("button", { name: "Voice settings" }).click(); await frame.waitForSelector("text=Talk shortcut"); };
   await check("settings: every control is there and Done goes back", async () => {
     await settings();
-    for (const label of ["Send after I stop talking", "Ignore noise and echo", "Say what it is doing", "Spoken replies"]) await frame.getByRole("switch", { name: label }).waitFor();
-    for (const text of ["When a session starts", "After Mini answers", "Input device", "Recognition", "Language", "Voice"]) await frame.waitForSelector(`text=${text}`);
+    for (const label of ["Send after I stop talking", "Ignore noise and echo", "Say what it is doing", "Speak replies"]) await frame.getByRole("switch", { name: label }).waitFor();
+    for (const text of ["When a session starts", "After Mini answers", "Input device", "Speech recognition", "Language", "Voice"]) await frame.waitForSelector(`text=${text}`);
     await frame.getByRole("button", { name: "Done" }).click();
     await mic(frame).waitFor();
   });

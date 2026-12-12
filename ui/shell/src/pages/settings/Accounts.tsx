@@ -28,7 +28,7 @@ export function Accounts(props: PageProps) {
 
   return (
     <>
-      <SectionHead title="Accounts and organisations" sub="Portals this Mac is connected to" />
+      <SectionHead title="Accounts and organisations" sub="Portals this computer is connected to" />
       <SettingGroup id="connect-portal-group">
         <Setting id="connect-portal" title="Connect a portal" sub="Sign in or join an organisation."
           help="A portal is where your organisation's workspaces and apps live. You get its shared workspaces and apps, and it can manage settings like agent rules."
@@ -36,7 +36,7 @@ export function Accounts(props: PageProps) {
       </SettingGroup>
       {!t ? <Loading rows={3} /> : t.accounts.length === 0 ? (
         <SettingGroup id="no-accounts">
-          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this Mac" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
+          <div style={{ padding: "var(--sp-35) 0" }}><Empty icon="org" title="Just you, on this computer" sub="Connect a portal to join an organisation. You get its shared workspaces and apps, and it can manage settings like agent rules." action={<Button kind="primary" onClick={() => setConnect({})}>Connect a portal</Button>} /></div>
         </SettingGroup>
       ) : t.accounts.map((a, i) => <AccountCard first={i === 0} acct={a} tree={t} orgRules={(rules.data ?? []).filter((r) => r.source !== "local")} onLeave={() => { act.setError(undefined); setLeaving(a); }} onOpen={(ws) => void switchContext(ws)} />)}
 
@@ -45,8 +45,8 @@ export function Accounts(props: PageProps) {
       {connect && <ConnectDialog initial={connect} onClose={() => setConnect(false)} onDone={(label) => { setConnect(false); props.toast(label); void refreshContexts(); void refreshApps(); void rules.reload(); }} />}
       {leaving && (
         <ConfirmDialog title={`Leave ${leaving.portalUrl.replace(/^https?:\/\//, "")}?`} confirm="Sign out and leave" danger busy={act.busy} error={act.error} onClose={() => setLeaving(undefined)}
-          onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this Mac."); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this Mac after you confirm. Your personal data and local workspaces stay.</div>
+          onConfirm={async () => { const ok = await act.run(async () => { await api.removeAccount(leaving.id); await Promise.all([refreshContexts(), refreshApps()]); }); if (ok !== undefined) { setLeaving(undefined); props.toast("Signed out. Organisation data was removed from this computer."); } }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>Its workspaces, organisation apps and org rules are removed from this computer after you confirm. Your personal data and local workspaces stay.</div>
         </ConfirmDialog>
       )}
     </>
@@ -58,7 +58,7 @@ export function DemoOrg({ connected, onConnect }: { connected: boolean; onConnec
   return (
     <SettingGroup id="demo-org-group" title="Try the demo organisation">
       <Setting id="demo-org" title="Acme demo organisation"
-        sub={connected ? "This Mac is signed in to the demo portal. Switch between Personal and Acme › Engineering › Mini 1.4 with the workspace switcher in the sidebar."
+        sub={connected ? "This computer is signed in to the demo portal. Switch between Personal and Acme › Engineering › Mini 1.4 with the workspace switcher in the sidebar."
           : "Run this in a terminal. It starts a portal with the Acme demo org and prints each demo account's password once. Then sign in as its admin."}
         help="The demo is made up: nothing in it is real, and it keeps its data in its own folder. Mini does not start it or read its passwords. Your personal workspace stays separate."
         control={connected ? <Pill kind="ok" dot>Connected</Pill> : <Button onClick={onConnect}>Sign in to the demo</Button>} />
@@ -74,7 +74,7 @@ function AccountCard({ first, acct, tree, orgRules, onLeave, onOpen }: { first: 
   const who = acct.orgs.length === 1 ? acct.orgs[0]!.name : "your organisation";
   return (
     <SettingGroup id={first ? "account" : `account-${acct.id}`} title={acct.user.name || acct.user.email} sub={`${acct.user.email} · ${acct.portalUrl.replace(/^https?:\/\//, "")}`}>
-      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this Mac.")}
+      <Setting id={first ? "account-status" : `account-status-${acct.id}`} title="Signed in" sub={shown.hint ?? (acct.orgs.length === 0 ? "This account is not in an organisation yet." : "Leaving removes this organisation's data from this computer.")}
         control={<div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}><Pill kind={shown.kind} dot>{shown.label}</Pill><Button kind="danger" onClick={onLeave}>Leave...</Button></div>} />
       {acct.orgs.map((o) => (
         <div style={{ padding: "var(--sp-1) 0 var(--sp-2)" }}>

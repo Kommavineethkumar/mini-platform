@@ -3,7 +3,7 @@
 // it (crates/mini-host/src/proactive.rs); this page reads `GET /api/v1/proactive` and writes the core settings.
 import { useEffect } from "preact/hooks";
 import { Banner, Button, EmptyPanel, Locked, Select, Toggle, textPx } from "@mini/kit";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 import { dnd, dndEnds, dndNow, overview, refreshOverview, setAppAlerts, setDnd, setDndUntil, setTrigger, wireProactive } from "../../state/proactive";
 import { describeTrigger, dndChoices, dndEndText, droppedLine, type DndChoiceId } from "../../state/proactiveModel";
 import { activityLabel } from "./topbarAlertsModel";
@@ -47,6 +47,9 @@ function DndSetting() {
 export function TopbarAlerts() {
   useEffect(() => { wireProactive(); void refreshOverview(); }, []);
   const o = overview.value;
+  // Simple first: the per-app switches wait under "More options", which opens by itself once one of them was changed (an app
+  // muted, a single alert switched off, urgent alerts allowed) or Mini held alerts back.
+  const changed = !!o?.apps.some((a) => a.muted || (!a.urgent.builtIn && a.urgent.allowed) || !!droppedLine(a.dropped) || a.activities.some((x) => x.triggers.some((t) => t.off)));
   return (
     <SettingGroup id="topbar-alerts" data-testid="topbar-alerts" title="Alerts in the top bar" sub="Short alerts from apps that asked when you added them. Each goes away by itself.">
       <DndSetting />
@@ -54,6 +57,7 @@ export function TopbarAlerts() {
         <div class="muted" style={{ padding: "var(--sp-15) 0 var(--sp-3)", fontSize: textPx(12.5) }}><Locked text="Your organization has turned alerts from apps off" /></div>
       )}
       {o && o.apps.length === 0 && <EmptyPanel size="compact" icon={null} title="No app asks to show alerts yet." />}
+      {!!o?.apps.length && <MoreOptions name="topbar-alert-apps" summary={`More options · top-bar alerts from each app (${o.apps.length})`} open={changed}>
       {o?.apps.map((a) => {
         const held = droppedLine(a.dropped);
         return (
@@ -75,6 +79,7 @@ export function TopbarAlerts() {
           </div>
         );
       })}
+      </MoreOptions>}
     </SettingGroup>
   );
 }

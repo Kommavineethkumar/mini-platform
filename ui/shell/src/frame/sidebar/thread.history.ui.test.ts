@@ -11,7 +11,7 @@ import { apps, focusedId, layout } from "../../state/store";
 import { closedRows, entries, folded, lensByApp, now, seedSidebar, sidebarEntries } from "../../state/sidebar";
 import type { SbEntry } from "../../state/sidebarModel";
 import { labClosedTabs } from "../../state/labSignals";
-import { ThreadList } from "./Thread";
+import { ThreadList, tabTools } from "./Thread";
 import { ArcList } from "./Arc";
 import { DayList } from "./Day";
 import { sidebarCommand } from "./commands";
@@ -26,6 +26,7 @@ const closedTab = (id: string, opened: number, closedAt: number, extra: Partial<
 
 let root: HTMLElement;
 beforeEach(() => {
+  tabTools.from = 0; // these tests are about the filter and sort themselves, on short lists
   root = document.createElement("div"); document.body.appendChild(root);
   apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [] } }] as never;
   layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] }; focusedId.value = "browser-view";
@@ -42,7 +43,7 @@ beforeEach(() => {
   labClosedTabs.value = true;
   cmd.mockClear();
 });
-afterEach(() => { act(() => render(null, root)); root.remove(); labClosedTabs.value = false; });
+afterEach(() => { tabTools.from = 8; act(() => render(null, root)); root.remove(); labClosedTabs.value = false; });
 
 const list = () => act(() => render(h(ThreadList, { onMenu: vi.fn() }), root));
 const byLabel = (start: string) => [...root.querySelectorAll<HTMLElement>("button")].find((b) => b.getAttribute("aria-label")?.startsWith(start));

@@ -260,7 +260,7 @@ function Detail({ r, now, onDecided, getCheck, setCheck }: {
           {check?.state === "check" && <Button disabled={busy} onClick={() => void checkCurrent()}>Check request status</Button>}
           <Field label="Reason" disabled={busy || !!check} value={note} onInput={(v) => { setNote(v); if (err) setErr(null); }} placeholder="Required when denying" error={err ?? undefined} hint={`${who} sees your decision and this reason.`} />
           <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end", alignItems: "center", marginTop: "auto" }}>
-            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the audit log"}</span>
+            <span class="muted" style={{ fontSize: "var(--fs-sm)", marginRight: "auto" }}>{check?.state !== "recorded" && "Decided by you · written to the activity log"}</span>
             {card.offers.map((o) => (
               <Button key={o} kind={o === "once" ? "primary" : undefined} disabled={busy || needsAdmin || !!check} onClick={() => void decide(o)}>
                 {o === "task" ? card.taskLabel ?? PORTAL_OFFER_LABEL.task : PORTAL_OFFER_LABEL[o]}

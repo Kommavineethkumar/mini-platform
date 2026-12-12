@@ -8,7 +8,7 @@ import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { expandSlashTemplate, slashMatches, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
+import { expandSlashTemplate, slashSuggestions, usable, type SlashSuggestion } from "../core/skills";
 import { withSkill } from "../core/paletteSkills";
 import { UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { INTERACTION_MODES, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate } from "../core/types";
@@ -32,6 +32,7 @@ import { followUpChoiceOf, needsHow, runningWords, sendWhileRunning } from "./st
 import { PortholeCard, usePorthole } from "./Porthole";
 import { BoardStrip } from "./BoardStrip";
 import { stainFlavourOf } from "./copy";
+import { useCustomsPaste } from "./CustomsPaste";
 
 /** The context review above the composer, fetched when a review is first shown: a chat without one never loads it. */
 const LazyContextReviewPanel = lazyModule(() => import("./ContextReviewPanel").then((m) => m.ContextReviewPanel));
@@ -699,13 +700,15 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
 
 // ---------------------------------------------------------------- composer
 
-/** A prompt offered under the hero card, shown as `/slug`. One that ends in a space goes into the composer to be finished; any other is sent as it is. */
-export interface HeroStarter { slug: string; prompt: string }
+/** A prompt offered under the hero card, shown in plain words (its label, or the prompt itself). One that ends in a space goes into the composer to be finished; any other is sent as it is. */
+export interface HeroStarter { slug: string; prompt: string; label?: string }
 /** What the hero card of a new chat says about the agent, and the prompts offered under it. */
 /** What the screen with no chat open adds to the composer: its line, its starters, and anything it offers under them. */
 export interface ComposerHero { tagline: string; starters: HeroStarter[]; below?: ComponentChildren }
-/** How many chips fit under the hero card: skills first, then starters, then the built-in commands. */
-const HERO_CHIPS = 8;
+/** How many chips fit under the hero card: the person's skills first, then starters. Built-in commands stay behind "/" in the box. Few, so a new person reads them all. */
+const HERO_CHIPS = 6;
+/** A starter's chip in plain words: its label, or its prompt without the trailing space or colon. */
+export const starterLabel = (st: HeroStarter): string => st.label ?? st.prompt.trim().replace(/[:\s]+$/, "");
 
 const UI_COMMANDS = new Set(UI_SLASH_COMMANDS.map((x) => x.name));
 const SLASH_LINE = /^\/([a-z0-9][a-z0-9_-]{0,63})(?:\s+([\s\S]*))?$/i;
@@ -759,6 +762,13 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
   }, [text, !!hero]);
   const pre = s.prefill;
   const convId = s.conv?.id;
+  // Customs (labs), round seventy-one: a paste that carries words the wall keeps in another Room says so under the box.
+  const pasteCheck = useCustomsPaste(!!s.customsLab, convId, text, (w) => c.customsPaste(w), (next) => {
+    edits.current++;
+    setText(next);
+    setCaret(next.length);
+    c.saveDraft(convId, next);
+  });
   useEffect(() => {
     let live = true;
     const editAtLoad = edits.current;
@@ -1173,15 +1183,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
     </>
   );
   const pickImages = () => picker.current?.click();
-  // Under the hero card, all as `/name` chips: the skills a "/" would list, the starters for this workspace, the built-in commands.
-  const heroChips: { slug: string; title?: string; run: () => void }[] = [];
+  // Under the hero card: the person's own skills as `/name` chips, then starters for this workspace in plain words.
+  // Built-in commands (compact, model, context…) are not offered here; typing "/" in the box still lists them.
+  const heroChips: { slug: string; text: string; title?: string; skill: boolean; run: () => void }[] = [];
   if (hero) {
-    const add = (slug: string, title: string | undefined, run: () => void) => {
-      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, title, run });
+    const add = (slug: string, text: string, title: string | undefined, skill: boolean, run: () => void) => {
+      if (heroChips.length < HERO_CHIPS && !heroChips.some((x) => x.slug === slug)) heroChips.push({ slug, text, title, skill, run });
     };
-    for (const sk of usable(s.skills ?? [])) add(sk.name, sk.description || undefined, () => offer(`/${sk.name} `));
-    for (const st of hero.starters) add(st.slug, st.prompt.trim(), () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
-    for (const cmd of slashMatches("/", [])) add(cmd.name, cmd.description, () => offer(`/${cmd.name} `));
+    for (const sk of usable(s.skills ?? [])) add(sk.name, `/${sk.name}`, sk.description || undefined, true, () => offer(`/${sk.name} `));
+    for (const st of hero.starters) add(st.slug, starterLabel(st), st.prompt.trim(), false, () => (st.prompt.endsWith(" ") ? offer(st.prompt) : sendText(st.prompt)));
   }
   return (
     <div class={`composer-wrap${hero ? " hero" : ""}`} data-mini-region="composer" data-mini-region-label="Message box">
@@ -1267,6 +1277,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
               // sites, in a private flavour; the values the pasted words hold stay marked "by way of the clipboard".
               const flavour = words ? stainFlavourOf(e.clipboardData) : "";
               if (words && flavour) c.noteClipboardStain?.(words, flavour);
+              if (words) pasteCheck.check(words);
               const files = imageFiles(e.clipboardData);
               if (!files.length) return;
               // A copied picture has no text to paste; a copied page with pictures keeps its text in the box.
@@ -1334,14 +1345,15 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero }: { c:
             </button>
           </div>
         </div>
+        {pasteCheck.line}
         {s.attachments.length > 0 && <p class="muted ag-attached-total" role="status" title={TOKEN_NOTE} style={{ margin: "var(--sp-05) var(--sp-15) 0", fontSize: "var(--fs-sm)" }}>{attachedLine(s.attachments)}</p>}
         {shades && !hero && <ContextStrip s={s} />}
         {hero && !noModels && (
           <div class="hero-skills">
-            <div class="hero-skills-h">Run a skill or ask anything</div>
+            <div class="hero-skills-h">Try one of these, or type your own</div>
             <div class="hero-chips">
               {heroChips.map((chip) => (
-                <button type="button" key={chip.slug} class="hero-chip" title={chip.title} onClick={chip.run}><Chevrons />/{chip.slug}</button>
+                <button type="button" key={chip.slug} class="hero-chip" data-slug={chip.slug} title={chip.title} onClick={chip.run}>{chip.skill && <Chevrons />}{chip.text}</button>
               ))}
             </div>
           </div>

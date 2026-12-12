@@ -5,14 +5,14 @@
 import { useEffect, useState } from "preact/hooks";
 import { Button, Field, Segmented, Select, Toggle, Range } from "@mini/kit";
 import {
-  batterySaver, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
+  batterySaver, GLASS_DEFAULTS, glassClarity, glassFog, glassMotion, glassReflection, glassStyle, glassSupported, glassTint, glassTintStrength, glassWallpaper, lookPref, reduceTransparency, REFLECTION_MAX,
   REFLECTION_PRESETS, reflectionPreset, setGlassClarity, setGlassFog, setGlassMotion, setGlassReflection, setGlassStyle, setGlassTint, setGlassTintStrength, setGlassWallpaper, setLook,
   transparencyReduced, type GlassMotion, type GlassStyle, type GlassTint, type Look, type ReflectionPreset,
 } from "../../state/glass";
 import { glassContrast, glassContrastMeasured } from "../../state/glassBridge";
 import { glassHere, lowPowerMode, type GlassMaterial } from "../../state/glassCapability";
 import { TEXT_MIN } from "../../state/glassFog";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup } from "./SettingsUi";
 
 const ROW = { display: "flex", alignItems: "center", gap: 8 };
 // A fieldset disables every button in the switch at once (and takes them out of the tab order); the reset drops its default frame.
@@ -124,6 +124,11 @@ export function LiquidGlassGroup() {
   const presets: { value: ReflectionPreset | "custom"; label: string }[] = (Object.keys(REFLECTION_PRESETS) as ReflectionPreset[]).map((p) => ({ value: p, label: PRESET_LABELS[p] }));
   if (preset === "custom") presets.push({ value: "custom", label: "Custom" });
   const pickPreset = (p: ReflectionPreset | "custom") => { if (p !== "custom") setGlassReflection(REFLECTION_PRESETS[p]); };
+  // Simple first: the fine-tuning and the extra light sit under "More options", each open by itself once one of its values
+  // is not the default.
+  const tuned = glassClarity.value !== GLASS_DEFAULTS.clarity || glassFog.value !== GLASS_DEFAULTS.fog || glassMotion.value !== GLASS_DEFAULTS.motion
+    || (tint !== "none" && glassTintStrength.value !== GLASS_DEFAULTS.tintStrength);
+  const lit = preset !== "off";
   return (
     <>
       <SettingGroup title="Liquid Glass">
@@ -131,19 +136,22 @@ export function LiquidGlassGroup() {
           control={<WallpaperControl />} />
         <Setting id="glass-style" title="Glass" sub="Regular frosts; Clear shows more behind it."
           control={<Segmented<GlassStyle> label="Glass" value={glassStyle.value} onChange={setGlassStyle} items={[{ value: "regular", label: "Regular" }, { value: "clear", label: "Clear" }]} />} />
-        <Setting id="glass-clarity" title="Clarity" sub="How much of what is behind the glass shows through." help="At 100% the glass is as clear as it can be while every text stays readable over any picture. Lower frosts it further. Increase Contrast in macOS tints the glass more."
-          control={<Slider label="Clarity" value={glassClarity.value} max={100} unit="%" onInput={setGlassClarity} />} />
-        <Setting id="glass-fog" title="Fog" sub="Thicken by itself when text would get hard to read." help="With a measured wallpaper, Mini clears the glass where the picture is calm and thickens it where text would fall below 4.5:1. Each pane frame fogs over its own patch of the picture. What is inside a pane stays on solid surfaces. Clarity still sets how frosted the glass is."
-          control={<Toggle label="Thicken by itself when text would get hard to read" on={glassFog.value === "auto"} onChange={(on) => setGlassFog(on ? "auto" : "off")} />} />
         <Setting id="glass-contrast" title="Text contrast" sub={contrastSub()}
           control={<ContrastMeter ratio={glassContrast.value} />} />
         <Setting id="glass-tint" title="Tint" sub="Color the glass."
           control={<Select<GlassTint> ariaLabel="Tint" width={180} value={tint} onChange={setGlassTint} options={[{ value: "none", label: "None" }, { value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "accent", label: "Accent" }]} />} />
+        <MoreOptions name="glass-more" summary="More options · clarity, fog, tint strength, motion" open={tuned}>
+        <Setting id="glass-clarity" title="Clarity" sub="How much of what is behind the glass shows through." help="At 100% the glass is as clear as it can be while every text stays readable over any picture. Lower frosts it further. Increase Contrast in macOS tints the glass more."
+          control={<Slider label="Clarity" value={glassClarity.value} max={100} unit="%" onInput={setGlassClarity} />} />
+        <Setting id="glass-fog" title="Fog" sub="Thicken by itself when text would get hard to read." help="With a measured wallpaper, Mini clears the glass where the picture is calm and thickens it where text would fall below 4.5:1. Each pane frame fogs over its own patch of the picture. What is inside a pane stays on solid surfaces. Clarity still sets how frosted the glass is."
+          control={<Toggle label="Thicken by itself when text would get hard to read" on={glassFog.value === "auto"} onChange={(on) => setGlassFog(on ? "auto" : "off")} />} />
         {tint !== "none" && <Setting id="glass-tint-strength" title="Tint strength" sub="How much color the glass takes."
           control={<Slider label="Tint strength" value={glassTintStrength.value} max={100} unit="%" onInput={setGlassTintStrength} />} />}
         <Setting id="glass-motion" title="Glass motion" sub="Reduced stops springs and pulses on glass." help="Mini also stops them whenever your Motion setting or macOS asks for reduced motion."
           control={<Segmented<GlassMotion> label="Glass motion" value={glassMotion.value} onChange={setGlassMotion} items={[{ value: "full", label: "Full" }, { value: "reduced", label: "Reduced" }]} />} />
+        </MoreOptions>
       </SettingGroup>
+      <MoreOptions groups name="glass-light" summary="More options · extra light effects (reflections, rim, sheen, bloom)" open={lit}>
       <SettingGroup title="Extra light effects" sub="Mini uses Apple's glass as it is. These add light of our own on top. Off by default.">
         <Setting id="glass-reflection" title="Reflections" sub="Light on the glass edges and surface." help="Reference matches the look Liquid Glass was designed against. Moving a slider below makes your own mix."
           control={<Segmented<ReflectionPreset | "custom"> label="Reflections" value={preset} onChange={pickPreset} items={presets} />} />
@@ -158,6 +166,7 @@ export function LiquidGlassGroup() {
         <Setting id="glass-follow" title="Follow the pointer" sub="The sheen shifts as the pointer moves." help="Off whenever motion is reduced."
           control={<Toggle label="Follow the pointer" on={r.follow} onChange={(follow) => setGlassReflection({ follow })} />} />
       </SettingGroup>
+      </MoreOptions>
     </>
   );
 }

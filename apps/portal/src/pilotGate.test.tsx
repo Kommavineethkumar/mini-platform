@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// BLD-18: per-workspace "Works" pills and the gate card ("2 of 2 pilots report it works · Gate open"), read from the pilot checks
+// BLD-18: per-workspace "Works" pills and the gate card ("2 of 2 pilots report it works · Pilots passed"), read from the pilot checks
 // the rollout already carries. Nothing new is asked of the Portal.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
@@ -18,8 +18,8 @@ const check = (ok: boolean | null) => (ok === null ? null : { ok, note: null, at
 describe("the gate (pure)", () => {
   it("counts the pilots that report it works and opens only when all do", () => {
     const p = (ok: boolean | null) => ({ workspaceId: String(ok), check: check(ok) });
-    expect(pilotGate([p(true), p(true)])).toMatchObject({ works: 2, total: 2, open: true, line: "2 of 2 pilots report it works", title: "Gate open" });
-    expect(pilotGate([p(true), p(null)])).toMatchObject({ works: 1, open: false, title: "Gate closed" });
+    expect(pilotGate([p(true), p(true)])).toMatchObject({ works: 2, total: 2, open: true, line: "2 of 2 pilots report it works", title: "Pilots passed" });
+    expect(pilotGate([p(true), p(null)])).toMatchObject({ works: 1, open: false, title: "Waiting for pilots" });
     expect(pilotGate([p(true), p(false)]).open).toBe(false);
     expect(pilotGate([p(true)]).line).toBe("1 of 1 pilot reports it works");
     expect(pilotGate([])).toMatchObject({ open: false, line: "No pilot workspaces" });
@@ -46,13 +46,13 @@ describe("Staged rollouts", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("fixture.buddy"));
     const gate = () => root.querySelector("[data-testid=pilot-gate]")?.textContent ?? "";
     expect(gate()).toContain("0 of 2 pilots report it works");
-    expect(gate()).toContain("Gate closed");
+    expect(gate()).toContain("Waiting for pilots");
     expect(root.textContent).toContain("Reports a problem");
     expect(root.textContent).toContain("Not reported yet");
     fx.ok = [true, true]; fx.ready = true;
     await act(async () => { window.dispatchEvent(new CustomEvent("mini:portal.invalidate")); });
     await vi.waitFor(() => expect(gate()).toContain("2 of 2 pilots report it works"));
-    expect(gate()).toContain("Gate open");
+    expect(gate()).toContain("Pilots passed");
     expect(gate()).not.toContain("not cleared");
     expect([...(root.textContent ?? "").matchAll(/✓ Works/g)]).toHaveLength(2);
     expect(fx.request.mock.calls.every((c) => c[1] === "GET")).toBe(true);
@@ -61,7 +61,7 @@ describe("Staged rollouts", () => {
   it("an open gate says when the Portal has not cleared promotion yet", async () => {
     fx.ok = [true, true]; fx.ready = false;
     await act(async () => { render(h(Catalog, {}), root); });
-    await vi.waitFor(() => expect(root.querySelector("[data-testid=pilot-gate]")?.textContent).toContain("Gate open"));
+    await vi.waitFor(() => expect(root.querySelector("[data-testid=pilot-gate]")?.textContent).toContain("Pilots passed"));
     expect(root.querySelector("[data-testid=pilot-gate]")?.textContent).toContain("Portal has not cleared promotion yet.");
   });
 });

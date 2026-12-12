@@ -59,7 +59,7 @@ describe("saved-login offer (BRW-31)", () => {
     const onClose = vi.fn();
     await act(async () => { render(h(LoginOfferPanel, { offer, x: 0, y: 0, onClose }), root); });
     await settle();
-    const choice = button("Example login")!;
+    const choice = button("Example login") as HTMLElement;
     await act(() => { choice.click(); choice.click(); });
     const attempts = fill.mock.calls.length;
     await act(async () => { finish(); });

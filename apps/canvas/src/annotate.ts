@@ -146,7 +146,7 @@ export function launchQueued(items: readonly Pick<Annotation, "text" | "label" |
     const more = "\nRead the rest of the numbered comments in the Canvas · remaining comments attachment.";
     let fit = 0;
     prompt = header;
-    while (fit < lines.length && prompt.length + 1 + lines[fit]!.length + more.length <= MAX_PROMPT) {
+    while (fit < lines.length && prompt.length + 1 + (lines[fit] as string).length + more.length <= MAX_PROMPT) {
       prompt += `\n${lines[fit++]}`;
     }
     prompt += more;

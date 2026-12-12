@@ -14,7 +14,7 @@ import { must } from "../../testSupport";
 describe("the words and the rows", () => {
   it("lists the part's rows in one section, in the part's order", () => {
     const f = must(partFilterFrom({ part: "shell.topband", partName: "Top bar", partAt: 1 }), "filter");
-    expect(partRowsHere(f, "appearance").map((r) => r.row)).toEqual(["look", "transparency", "island"]);
+    expect(partRowsHere(f, "appearance").map((r) => r.row)).toEqual(["topbar-search", "topbar-relay", "topbar-voice", "look", "transparency"]);
     expect(partRowsHere(f, "general").map((r) => r.row)).toEqual(["my-layout"]);
     expect(partRowsHere(f, "privacy")).toEqual([]);
     expect(partRowsHere(null, "appearance")).toEqual([]);
@@ -86,9 +86,11 @@ describe("on the Settings page", () => {
     expect(m).not.toContain("theme");
     expect(m).not.toContain("text-size");
     const words = must(note(), "note").textContent ?? "";
-    expect(words.startsWith("Marked on this page for Top bar: Look, Reduce transparency")).toBe(true);
+    expect(words.startsWith("Marked on this page for Top bar: ")).toBe(true);
+    expect(words.endsWith("Look and Reduce transparency.")).toBe(true);
     // The line names only rows that are on the page.
-    if (!m.includes("island")) expect(words).not.toContain("Top-bar island");
+    if (!m.includes("topbar-search")) expect(words).not.toContain("Search entry");
+    if (!m.includes("island")) expect(words).not.toContain("Live activity in the top bar");
   });
 
   it("follows the part's row to another section, and takes the old marks away", async () => {

@@ -50,7 +50,7 @@
 .bb-tab-scope { border: 0; border-radius: var(--r-md); background: var(--fill); color: var(--ink2); font-size: var(--fs-sm); padding: var(--sp-1) var(--sp-2); }
 .bb-tab-scope:hover { background: var(--hover); }
 .bb-tab-scope[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
-.bb-addr { position: fixed; z-index: 61; }
+.bb-addr { position: fixed; z-index: 61; } /* style-ok: one above .bb-start-cover, over native pages */
 .bb-addr.centered {
   --bb-top: max(44px, calc(.30 * var(--vvh)));
   left: 50%; transform: translateX(-50%); top: var(--bb-top);
@@ -74,7 +74,7 @@
   border-radius: 0; box-shadow: none; max-height: min(420px, calc(var(--vvh) - var(--bb-top) - 64px));
 }
 .bb-sug .bb-note { flex: none; margin-left: var(--sp-1); }
-.bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: calc(11px * var(--text-scale)); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
+.bb-foot { display: flex; flex-wrap: wrap; gap: var(--sp-35); padding: var(--sp-15) var(--sp-25) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); border-top: 1px solid var(--hair); margin-top: var(--sp-1); }
 
 /* Page items. A chip (zoom, reader) shows its text; a dot says something is in progress or unseen. */
 .bb-it { position: relative; display: inline-flex; }

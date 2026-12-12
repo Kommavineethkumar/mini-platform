@@ -5,6 +5,7 @@
 import { act } from "preact/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
+import * as images from "../src/ui/images";
 import { studioHarness } from "./studioHarness";
 
 const h = studioHarness();
@@ -168,6 +169,28 @@ describe("Bot Studio's Profile tab", () => {
     await h.settle(80);
     expect(data.get(K.botPicture(scout))).toBeUndefined();
     expect((await c.store.getConversation(scout))?.botIdentity?.look?.picture).toBeUndefined();
+  });
+
+  it("keeps the newer avatar when the older file finishes reading last", async () => {
+    const { c, scout } = await h.setup();
+    await h.open(c, scout);
+    const first = "data:image/png;base64,b2xk";
+    const second = "data:image/png;base64,bmV3";
+    let finish!: (src: string) => void;
+    const read = vi.spyOn(images, "readBotPicture").mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockResolvedValueOnce(second);
+    const input = profile().querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("Missing avatar file input");
+    const choose = (name: string) => act(async () => {
+      Object.defineProperty(input, "files", { configurable: true, value: [new File(["fixture"], name, { type: "image/png" })] });
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const source = () => preview()?.querySelector(".bot-welcome .mini-bot img")?.getAttribute("src");
+    await choose("old.png");
+    await choose("new.png");
+    expect(read).toHaveBeenCalledTimes(2);
+    await vi.waitFor(() => expect(source()).toBe(second));
+    await act(async () => { finish(first); });
+    expect(source()).toBe(second);
   });
 
   it("says why a picture cannot be used, and keeps the face it had", async () => {

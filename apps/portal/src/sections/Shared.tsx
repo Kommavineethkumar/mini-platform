@@ -32,9 +32,9 @@ export function Shared() {
   }, [params]);
   return (
     <Page>
-      <PageHead title="Shared and skills" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
+      <PageHead title="Shared" sub="Snapshots your teammates shared, partner reviews, and the instructions your organisation, workspaces and projects give their agents." />
       {/* Library's page tabs sit above this section (nav.ts), so its own views are a Segmented control, one level down. */}
-      <div class="portal-subtabs"><Segmented<Tab> label="Shared and skills" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
+      <div class="portal-subtabs"><Segmented<Tab> label="Shared views" value={tab} onChange={setTab} items={[{ value: "snapshots", label: "Shared snapshots" }, { value: "partners", label: "Partner review" }, { value: "skills", label: "Team skills" }]} /></div>
       {tab === "snapshots" ? <Snapshots key={JSON.stringify([s.account, s.org.id])} takeLaunch={takeSnapshotLaunch} /> : tab === "partners" ? <Partners initial={s.nav.params.ref} /> : <Skills />}
     </Page>
   );

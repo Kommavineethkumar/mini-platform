@@ -256,12 +256,12 @@ describe("Portal app settings form", () => {
   it("does not let a read-only user type a setting that cannot be saved", async () => {
     await mount(false);
     expect(field(3).disabled).toBe(true);
-    expect(button("Advanced: edit JSON").disabled).toBe(true);
+    expect(button("Advanced: edit as code").disabled).toBe(true);
   });
 
   it("locks text and open JSON controls while sending one set of app settings", async () => {
     await mount(true);
-    await act(() => button("Advanced: edit JSON").click());
+    await act(() => button("Advanced: edit as code").click());
     await act(() => { field(3).value = "Save this exact message"; field(3).dispatchEvent(new Event("input", { bubbles:true })); });
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
@@ -271,7 +271,7 @@ describe("Portal app settings form", () => {
       await act(() => { save.click(); save.click(); });
       expect(field(3).disabled).toBe(true);
       expect(field(10).disabled).toBe(true);
-      expect(button("Use this JSON").disabled).toBe(true);
+      expect(button("Use this code").disabled).toBe(true);
       expect(ui.put.mock.calls).toEqual([["org", "org_fixture", "dev.example.app", { message:"Save this exact message" }]]);
     } finally { await act(async () => { release(); await gate; }); }
   });

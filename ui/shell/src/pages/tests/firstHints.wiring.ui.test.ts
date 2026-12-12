@@ -67,10 +67,13 @@ describe("the top bar", () => {
   });
 
   it("splitting with the layout buttons shows the split key; going back to one pane does not", async () => {
+    // The top bar keeps one split button (2 panes while one pane shows, 1 pane while split); start split to go back first.
+    await act(async () => { setMode(2); });
     await bar();
     const one = byLabel("1 pane");
     await act(async () => { one.click(); });
     await settle();
+    expect(layout.value.mode).toBe(1);
     expect(chip()).toBeNull();
     await act(async () => { byLabel("2 panes").click(); });
     await settle();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { AREAS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, STAIN_SLA_ERROR, adminWaitMinutes, stainToJson } from "./policy";
+import { AREAS, AREA_GROUPS, ENFORCEMENT, FIELDS, PORTAL_ENFORCEMENT, enforcementNote, enforcerOf, defaultValues, diffPolicy, formToJson, jsonToForm, splitPolicyRows, validate, STAIN_SLA_ERROR, adminWaitMinutes, stainToJson } from "./policy";
 
 describe("policy form <-> json", () => {
   it("round-trips every area's defaults", () => {
@@ -358,5 +358,13 @@ describe("snapshot storage allowance", () => {
     const v = defaultValues("data");
     expect(validate("data", { ...v, snapshotPayloadLimitBytes: -1 }).snapshotPayloadLimitBytes).toBeTruthy();
     expect(validate("data", { ...v, snapshotPayloadLimitBytes: 1.5 }).snapshotPayloadLimitBytes).toBeTruthy();
+  });
+});
+
+describe("policy area groups", () => {
+  it("puts every area under exactly one of a few plain headings", () => {
+    expect(AREA_GROUPS.map((g) => g.label)).toEqual(["Agent and AI", "Apps and publishing", "Devices and data", "Look and alerts"]);
+    expect(AREA_GROUPS.flatMap((g) => g.areas.map((a) => a.id)).sort()).toEqual(AREAS.map((a) => a.id).sort());
+    for (const g of AREA_GROUPS) expect(g.areas.length, g.label).toBeGreaterThan(0);
   });
 });

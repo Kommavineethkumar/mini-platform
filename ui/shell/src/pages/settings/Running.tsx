@@ -46,7 +46,7 @@ export function Running(props: { toast: PageProps["toast"] }) {
 
   return (
     <>
-      <SectionHead title="Running" sub="Services and background tasks, and what they use." />
+      <SectionHead title="Background tasks" sub="Services and tasks that run in the background, and what they use." />
       {banner && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-paused" }}>{banner}</Banner>}
       {list && !list.policy.allowThirdParty && <Banner tone="warn" role="status" attrs={{ "data-testid": "running-blocked" }}>Your organization does not allow services from outside Mini.</Banner>}
       <SettingGroup id="running-list" title="Services and tasks" sub={summaryLine(list)}>

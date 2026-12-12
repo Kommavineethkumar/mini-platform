@@ -12,10 +12,13 @@ const ENTRY_HINT = "One per line: portal.example.com (every org there), portal.e
  * Which portals and orgs this org exchanges mail and direct messages with (docs/design/company-and-federation.md § 3).
  * Everyone reads it; owners and admins edit. Nothing shows on a portal that has no federation routes.
  */
-export function FederationSettings() {
+export function FederationSettings({ onInUse }: { onInUse?: (inUse: boolean) => void } = {}) {
   const s = useSession();
   const org = bare(s.org.id);
   const res = useResource(() => api.orgFederation(org), [org]);
+  const v = res.data;
+  const inUse = !!v && v.portal.enabled && v.policy.enabled && v.policy.allow.length > 0;
+  useEffect(() => { onInUse?.(inUse); }, [inUse]);
   return (
     <Async res={res} rows={2}>
       {(v) => (v === null ? null : !v.portal.enabled ? <Off /> : <>
@@ -29,7 +32,7 @@ export function FederationSettings() {
 function Off() {
   return (
     <Section title="Mail outside the organisation">
-      <Note>This portal does not exchange mail with other organisations. Its operator turns that on with <code>--federation</code> (see Distribution in the docs).</Note>
+      <Note>This portal does not exchange mail with other organisations. The person who runs the server can turn that on (see Distribution in the docs).</Note>
     </Section>
   );
 }
@@ -38,7 +41,7 @@ function Off() {
 function Peers({ v }: { v: OrgFederation }) {
   const rows = peerRows(v.policy);
   return (
-    <Section title="Peers" sub="as saved">
+    <Section title="Organisations you exchange mail with" sub="Peers, as saved">
       {rows.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>No peers yet. Add a portal or organisation to Allow and save.</div> : (
         <Table label="Federation peers" rows={rows.map((r) => ({ ...r, key: r.entry }))} columns={[
           { key: "peer", title: "Peer", render: (r) => <span class="mono">{r.peer}</span> },

@@ -32,7 +32,7 @@ export function fencedCodeBody(text: string): string {
   const lines = text.split("\n");
   const mark = lines[0]?.match(FENCE)?.[1];
   if (!mark) return text;
-  const closed = lines.length > 1 && closesFence(lines[lines.length - 1]!, mark);
+  const closed = lines.length > 1 && closesFence(lines[lines.length - 1] as string, mark);
   return lines.slice(1, closed ? -1 : undefined).join("\n");
 }
 
@@ -65,7 +65,7 @@ export function noteBlocks(text: string): NoteBlock[] {
     if (fence) {
       const mark = fence[1] ?? "```";
       let j = i + 1;
-      while (j < lines.length) { if (closesFence(lines[j++]!, mark)) break; }
+      while (j < lines.length) { if (closesFence(lines[j++] as string, mark)) break; }
       add(i, j, "code"); i = j; continue;
     }
     if (HEADING.test(t)) { add(i, i + 1, "heading"); i++; continue; }

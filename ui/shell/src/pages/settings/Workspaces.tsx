@@ -1,5 +1,5 @@
 // Local workspaces: create, rename, set folder, remove (keeping or deleting its data, flow ACC-08), add a kept one back.
-// They never leave this Mac.
+// They never leave this computer.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Icon, Pill } from "@mini/kit";
 import { api } from "../../api/client";
@@ -34,13 +34,13 @@ export function Workspaces(props: PageProps) {
     const ws = t.local.find((w) => w.id === pick.workspace);
     if (ws) setEdit({ ws, pickFolder: pick.folder });
   }, [pick?.key, t, pickTaken]);
-  if (!t) return <><SectionHead title="Workspaces" sub="Your own workspaces. They never leave this Mac." /><Loading rows={3} /></>;
+  if (!t) return <><SectionHead title="Workspaces" sub="Your own workspaces. They never leave this computer." /><Loading rows={3} /></>;
   const names = t.local.map((w) => w.name);
 
   return (
     <>
-      <SectionHead title="Workspaces" sub="Your own workspaces. They never leave this Mac." />
-      <SettingGroup id="local-workspaces" title="On this Mac">
+      <SectionHead title="Workspaces" sub="Your own workspaces. They never leave this computer." />
+      <SettingGroup id="local-workspaces" title="On this computer">
         <Setting id="new-workspace" title="New workspace" sub="Keep a set of apps and layout together."
           help="A folder lets apps like the Editor and Terminal start there. Organisation workspaces are managed in Accounts and organisations."
           control={<Button icon="plus" onClick={() => setEdit({})}>New workspace</Button>} />
@@ -145,7 +145,7 @@ function RemoveWorkspaceDialog({ ws, only, onClose, onRemoved, toast }: { ws: Lo
   );
 }
 
-/** Removed workspaces whose data is kept on this Mac: Add back, or Forget (with Undo). Hidden when there are none. */
+/** Removed workspaces whose data is kept on this computer: Add back, or Forget (with Undo). Hidden when there are none. */
 function KeptWorkspaces({ toast }: { toast: Toast }) {
   const list = keptWorkspaces.value;
   const [busy, setBusy] = useState<string | undefined>();
@@ -162,7 +162,7 @@ function KeptWorkspaces({ toast }: { toast: Toast }) {
     if (e) toast(`Forgot “${e.name}”. It cannot be added back now.`, { label: "Undo", run: () => restoreKept(e) });
   };
   return (
-    <SettingGroup id="kept-workspaces" title="Removed, kept on this Mac" sub="Their name, folder and layout, so you can add them back. Files in their folders were never touched.">
+    <SettingGroup id="kept-workspaces" title="Removed, kept on this computer" sub="Their name, folder and layout, so you can add them back. Files in their folders were never touched.">
       {list.map((e) => (
         <div class="set-row set-row-inline" data-setting={`kept-${e.key}`}>
           <span style={{ color: "var(--muted)", display: "flex" }}><Icon name="layers" size={16} /></span>

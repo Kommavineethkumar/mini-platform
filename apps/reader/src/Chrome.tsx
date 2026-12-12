@@ -128,7 +128,7 @@ export function Menu({ name, label, opener, focusFirst = false, children }: { na
 const PAGE_ZEROES = [0x660, 0x6f0, 0x966, 0xff10];
 function pageDigits(text: string): string {
   return text.replace(/[^0-9]/gu, (digit) => {
-    const n = digit.codePointAt(0)!;
+    const n = digit.codePointAt(0) ?? 0;
     const zero = PAGE_ZEROES.find((base) => n >= base && n < base + 10);
     return zero === undefined ? "" : String(n - zero);
   });

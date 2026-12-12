@@ -87,8 +87,8 @@ export const MIGRATION_STEPS: readonly { id: MigrationStep; label: string }[] = 
 /** Voice Island's settings that carry over to Voice, by the words Voice's own settings use. History is not one of them. */
 export const CARRIED_SETTINGS: readonly { key: string; label: string }[] = [
   { key: "shortcut", label: "Talk shortcut" },
-  { key: "provider", label: "Speech provider" },
-  { key: "speakReplies", label: "Spoken replies" },
+  { key: "provider", label: "Speech recognition" },
+  { key: "speakReplies", label: "Speak replies" },
   { key: "wake", label: "When a session starts" },
   { key: "afterReply", label: "After Mini answers" },
   { key: "autoSend", label: "Send after I stop talking" },

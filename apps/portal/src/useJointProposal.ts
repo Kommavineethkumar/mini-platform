@@ -41,7 +41,7 @@ export function useJointProposal({ account, person, org }: { account: string; pe
   const load = async () => {
     const turn = ++generation.current;
     setReady(false); setFailedRead(undefined); setBusy(false); setPending(undefined); setReceipt(undefined); setError("");
-    if (!active()) { if (!hostWorkspace) setError("Open Joint runs in a connected Mini workspace to save a private proposal check."); return; }
+    if (!active()) { if (!hostWorkspace) setError("Open Runs with partners in a connected Mini workspace to save a private proposal check."); return; }
     try {
       const record = await read(await key());
       if (current(turn)) { setPending(record); setReady(true); }

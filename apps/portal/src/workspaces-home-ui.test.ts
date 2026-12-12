@@ -423,3 +423,35 @@ it("checks a lost workspace access reply without making a second request", async
   expect(state.requests.filter(s => s === "POST /workspaces/platform/access-requests")).toHaveLength(1);
   expect(root.querySelector('button[aria-label="Withdraw your request to join Platform"]')).not.toBeNull();
 });
+
+it("keeps Edit team in front and every other workspace action one menu away", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  const names = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+  // In front: the main action and two menu openers, not a row of nine buttons.
+  expect(names()).toEqual(expect.arrayContaining(["Edit team", "Agent tools", "More for Product"]));
+  for (const moved of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks", "Rename", "Delete"]) expect(names()).not.toContain(moved);
+  const menuItems = () => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const item = (label: string) => menuItems().find((m) => m.textContent?.startsWith(label));
+  const press = (label: string) => act(() => { const m = item(label); if (!m) throw new Error(`Missing menu item ${label}`); m.click(); });
+
+  await click("Agent tools");
+  await vi.waitFor(() => expect(menuItems().length).toBeGreaterThan(0));
+  // An organisation admin who is a workspace admin sees all six, each with a line that says what it is.
+  for (const tool of ["Agent services", "Goal reviews", "Shared Agent actions", "Rehearsal reviews", "Work orders", "Pilot checks"]) {
+    expect(item(tool), tool).toBeTruthy();
+    expect(item(tool)?.textContent?.length ?? 0, tool).toBeGreaterThan(tool.length + 10);
+  }
+  await press("Pilot checks");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Pilot checks"));
+  expect(menuItems()).toHaveLength(0);
+  await act(() => { [...document.body.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.getAttribute("aria-label") === "Close")?.click(); });
+
+  await act(() => { root.querySelector<HTMLElement>('button[aria-label="More for Product"]')?.click(); });
+  await vi.waitFor(() => expect(item("Rename")).toBeTruthy());
+  expect(item("Delete")).toBeTruthy();
+  await press("Rename");
+  await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+});

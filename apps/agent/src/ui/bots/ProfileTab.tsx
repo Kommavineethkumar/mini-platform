@@ -3,7 +3,7 @@
 // Save. What is held here is only what the person changed, laid over the bot as it is: a field nobody touched follows
 // the bot's record and is never written back as an older copy.
 import { useFieldId } from "@mini/kit";
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import type { Conversation } from "../../core/types";
 import type { Controller, UiState } from "../controller";
 import { readBotPicture } from "../images";
@@ -22,6 +22,7 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
   const id = useFieldId("bs-profile");
   const { draft: patch, waiting, change, discard: dropDraft, save: write, busy, error, setError, saved, alive } = useDraft<IdentityPatch>(conv, NO_CHANGES);
   // A picture that was chosen and not saved yet: shown in the preview, kept on the bot only by Save.
+  const pictureRead = useRef(0);
   const [picture, setPicture] = useState<{ file: Blob; src: string } | undefined>();
 
   const stored = profileDraft(conv);
@@ -32,17 +33,18 @@ export function ProfileTab({ c, s, conv, onDirty }: { c: Controller; s: UiState;
 
   const edit = (p: IdentityPatch) => change((x) => ({ ...x, ...p }));
   const choosePicture = async (file: Blob) => {
+    const chosen = ++pictureRead.current;
     try {
       const src = await readBotPicture(file);
-      if (!alive.current) return;
+      if (!alive.current || pictureRead.current !== chosen) return;
       setPicture({ file, src });
       edit({ picture: true });
     } catch (e) {
-      if (alive.current) setError(errText(e));
+      if (alive.current && pictureRead.current === chosen) setError(errText(e));
     }
   };
-  const removePicture = () => { setPicture(undefined); edit({ picture: false }); };
-  const discard = () => { dropDraft(); setPicture(undefined); };
+  const removePicture = () => { pictureRead.current++; setPicture(undefined); edit({ picture: false }); };
+  const discard = () => { pictureRead.current++; dropDraft(); setPicture(undefined); };
 
   const save = async () => {
     if (busy || !dirty || running) return;

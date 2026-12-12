@@ -147,7 +147,7 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
         <br />Was {amounts(receipt.before)}. Now {amounts(receipt.after)}. No payment was sent.</p>}
       {!receipt && (correct || pending) && <>
         <p>{pending ? "A correction check is saved. Checking does not resend it." : "Open the recorded correction without changing it."}</p>
-        <Button disabled={busy || !ready} onClick={() => void run()}>Check correction receipt</Button>
+        <Button disabled={busy || !ready} onClick={() => void run()}>Check that the correction was saved</Button>
       </>}
       {!correct && (!pending || missing) && !receipt && <Async res={res} rows={2}>{review => {
         if (!review) return <p>This Portal does not offer a review for this booked estimate.</p>;

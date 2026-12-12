@@ -116,7 +116,7 @@ describe("Approvals queue", () => {
   it("counts every kind and opens the first listing with its scan and permissions", async () => {
     mount();
     await findText("4 waiting.");
-    for (const t of ["Listings2", "Agent requests1", "Devices1", "Joint runs0"]) expect(root.textContent?.replace(/\s+/g, "")).toContain(t.replace(/\s+/g, ""));
+    for (const t of ["Listings2", "Agent requests1", "Devices1", "Runs with partners0"]) expect(root.textContent?.replace(/\s+/g, "")).toContain(t.replace(/\s+/g, ""));
     await findText("Focus timer 0.1.0");
     expect(root.textContent).toContain("Tomasz Wren · Platform");
     expect(root.textContent).toContain("api.example.com");

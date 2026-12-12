@@ -50,6 +50,7 @@ import type { ChatForget } from "../core/memory/engine";
 import { lazyMemoryEngine, type LazyMemoryEngine } from "../core/memory/lazy";
 import { HALLWAY_REFUSAL, isHallway, roomFields, roomFromShell, roomOfContext, writeRoom, type RoomTag } from "../core/memory/rooms";
 import { noteCustomsLab } from "../core/customs-lab";
+import { PASTE_MIN_WORDS, PasteProbe, matchSources, pasteCrossing, turnSources, type PasteCrossing, type PasteMatches } from "../core/customs-paste";
 import { notePanes } from "../core/customs-panes";
 import { MAX_DETAIL, MAX_TEXT } from "../core/memory/limits";
 import { admittedFrom, bringKeptAcross, movedTotal, movedWords, sendBack, undoSendBack, type Moved } from "../core/customs-results";
@@ -3950,6 +3951,23 @@ export class Controller {
     this.set({ customs: { ...this.state.customs, [stepId]: { state: "brought", text: "Undone. The next run here reads it again." } } });
     if (this.state.memory.open) await this.loadMemory();
     return { status: "saved" };
+  }
+
+  /**
+   * Customs (labs), round seventy-one: does a paste into the message box carry words the wall keeps in another Room? It
+   * compares the paste with the memory notes and with this chat's turns, on this device, and answers with the Room's name
+   * and counts only (core/customs-paste.ts). Nothing while the lab is off or the window has no Room; it reads only, and the
+   * model never sees the paste or the answer.
+   */
+  async customsPaste(paste: string): Promise<PasteCrossing | undefined> {
+    if (!this.state.customsLab) return undefined;
+    const here = this.customsRoom();
+    if (!here.room) return undefined;
+    const probe = new PasteProbe(paste);
+    if (probe.words.length < PASTE_MIN_WORDS) return undefined;
+    const notes = await this.memory.pasteMatches(paste, { ...this.memoryContext(), ...here }).catch((): PasteMatches => ({ here: 0, hits: [] }));
+    const turns = matchSources(probe, turnSources(this.state.conv?.history ?? [], here.room), "turn");
+    return pasteCrossing([notes, turns], here.room);
   }
 
   /**

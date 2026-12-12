@@ -9,7 +9,9 @@ import { useAction } from "../common/hooks";
 import { Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useCoreSettings } from "./core";
-import { Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { MoreOptions, Setting, SettingGroup, SectionHead } from "./SettingsUi";
+import { palettePins } from "../../frame/palette/pins";
+import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
@@ -42,6 +44,7 @@ export function General(props: PageProps) {
   const mode = LAYOUT_MODES.find((m) => m.id === layoutMode.value);
   const keys = `${formatShortcut("Mod+K")} and ${formatShortcut("Mod+\\")} still reach everything.`;
   const loading = cs.loading && !cs.data;
+  const moreSet = layoutMode.value !== "shell" || hasSavedEdits.value || parseQuicklinks(cs.get<unknown>("palette.quicklinks", [])).length > 0 || (labBar.value && palettePins.value.length > 0);
   return (
     <>
       <SectionHead title="General" sub="Where Mini opens and how it is laid out" />
@@ -57,18 +60,6 @@ export function General(props: PageProps) {
           <Setting id="reopen-windows" title="Reopen windows and tabs" control={
             <Toggle label="Reopen windows and tabs" on={cs.get("general.reopenWindowsAndTabs", true)} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save("general.reopenWindowsAndTabs", on))} />} />
-          <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
-            help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
-            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
-              options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
-          <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
-            help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}
-            control={<span style={{ display: "inline-flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
-              <Button onClick={() => startEdit()}>Edit layout…</Button>
-              {hasSavedEdits.value && (layoutEditSaved.value.enabled
-                ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
-                : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
-            </span>} />
           {labMoving.value && (
             <Setting id="move-in" title="Move in from another browser" sub="Bring bookmarks from a file your old browser exported, one labelled box at a time, with an undo."
               control={<Button onClick={() => props.navigate("moving")}>Start moving in</Button>} />
@@ -89,26 +80,44 @@ export function General(props: PageProps) {
       {!loading && (
         // Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so.
         <SettingGroup title="Window">
-          <Setting id="start-in-strip" title="Start in the launcher strip" sub={`Open Mini as a ${STRIP_WIDTH} px strip when it has no panes to restore. From the next start.`}
-            help="Only the sidebar shows; pick an app and the stage attaches to its right. A window that restores panes opens in full. Setting: shell.startInStrip."
-            control={<Toggle label="Start in the launcher strip" on={cs.get<unknown>(START_IN_STRIP_KEY, false) === true} disabled={act.busy}
+          <Setting id="start-in-strip" title="Start with the sidebar only" sub={`Open Mini as a ${STRIP_WIDTH} px strip when it has no panes to restore. From the next start.`}
+            help="Only the sidebar shows; pick an app and the stage attaches to its right. A window that restores panes opens in full."
+            control={<Toggle label="Start with the sidebar only" on={cs.get<unknown>(START_IN_STRIP_KEY, false) === true} disabled={act.busy}
               onChange={(on) => void act.run(() => cs.save(START_IN_STRIP_KEY, on))} />} />
         </SettingGroup>
       )}
-      {!loading && (
-        <SettingGroup>
-          <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-25)", borderTop: 0 }}>
-            <div>
-              <div class="ti">Quicklinks</div>
-              <div class="su">Open a site from {formatShortcut("Mod+K")} by name; {"{query}"} searches it.</div>
-            </div>
-            <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
-          </div>
-        </SettingGroup>
-      )}
-      {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
-      {!loading && labBar.value && <PalettePins />}
       <Background toast={props.toast} />
+      {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
+          Workspace, an edited layout, a quicklink, a pin); search and links open it too (focusSetting). */}
+      {!loading && (
+        <MoreOptions groups name="general-more" summary={`More options · layout mode, my layout, quicklinks${labBar.value ? ", pinned in the command bar" : ""}`} open={moreSet}>
+          <SettingGroup title="Layout">
+            <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
+            help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}
+            control={<Select<LayoutMode> ariaLabel="Layout mode" width={180} value={layoutMode.value} onChange={setLayoutMode}
+              options={LAYOUT_MODES.filter((m) => m.id === "shell" || m.id === layoutMode.value || surfaceAppFor(m.id, installedApps.value)).map((m) => ({ value: m.id, label: m.label }))} />} />
+            <Setting id="my-layout" title="My layout" sub={!hasSavedEdits.value ? "Change spacing, sizes, order and what shows, anywhere in Mini." : layoutEditSaved.value.enabled ? "On: your edited layout is in use." : "Off: Mini uses its original layout. Your edits are kept."}
+            help={`Press ${formatShortcut("Mod+Shift+E")} anywhere, or the layout button in the top bar.`}
+            control={<span style={{ display: "inline-flex", gap: "var(--sp-2)", flexWrap: "wrap" }}>
+              <Button onClick={() => startEdit()}>Edit layout…</Button>
+              {hasSavedEdits.value && (layoutEditSaved.value.enabled
+                ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
+                : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
+            </span>} />
+          </SettingGroup>
+          <SettingGroup>
+            <div class="set-row" data-setting="quicklinks" style={{ flexDirection: "column", alignItems: "stretch", gap: "var(--sp-25)", borderTop: 0 }}>
+              <div>
+                <div class="ti">Quicklinks</div>
+                <div class="su">Open a site from {formatShortcut("Mod+K")} by name; {"{query}"} searches it.</div>
+              </div>
+              <QuicklinksEditor value={cs.get<unknown>("palette.quicklinks", [])} save={cs.save} />
+            </div>
+          </SettingGroup>
+          {/* Pinned results lead the window's bar, so they are listed while "The bar knows the pane" is on (flow SRC-15). */}
+          {labBar.value && <PalettePins />}
+        </MoreOptions>
+      )}
       <ErrorNote error={act.error ?? cs.error} />
     </>
   );

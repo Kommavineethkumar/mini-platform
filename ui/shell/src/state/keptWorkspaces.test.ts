@@ -82,7 +82,7 @@ describe("deleteConfirmed", () => {
 
 describe("the words", () => {
   it("says what each removal did", () => {
-    expect(removedText("keep", "Recipes")).toBe("Removed “Recipes”. Its data is kept on this Mac.");
+    expect(removedText("keep", "Recipes")).toBe("Removed “Recipes”. Its data is kept on this computer.");
     expect(removedText("delete", "Recipes")).toBe("Removed “Recipes” and deleted its data.");
   });
   it("says how it came back", () => {

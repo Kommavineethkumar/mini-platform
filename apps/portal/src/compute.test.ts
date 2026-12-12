@@ -78,7 +78,7 @@ describe("readings", () => {
     expect(runnerState({ status: "ready", online: true }).label).toBe("Ready");
     expect(runnerState({ status: "ready", online: false }).label).toBe("Offline");
     expect(runnerState({ status: "ready", online: true, needsCleanup: true }).label).toBe("Cleaning up");
-    expect(runnerState({ status: "draining", online: true }).label).toBe("Draining");
+    expect(runnerState({ status: "draining", online: true }).label).toBe("Finishing up");
     expect(runnerState({ status: "drained", online: false }).label).toBe("Drained");
   });
   it("explains why a job is where it is, and never offers another host", () => {

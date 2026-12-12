@@ -11,7 +11,7 @@ import { ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { AGENT_MODES, asMode, useCoreSettings, type AgentMode } from "./core";
 import { ACTOR_KINDS, DECISIONS, draftOf, emptyDraft, isOrgRule, normalise, orderRules, ruleSource, scopeText, validateRule, type RuleDraft } from "./rules";
-import { Choice, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Choice, MoreOptions, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { TrustLedger } from "./TrustLedger";
 
 const PILL: Record<RuleDecision, "ok" | "warn" | "danger"> = { allow: "ok", ask: "warn", deny: "danger" };
@@ -49,7 +49,10 @@ export function AgentAccess(props: PageProps) {
       {rules.data && <TrustLedger rules={rules.data} orgNameOf={(id) => orgName(tree.data, id)} reload={() => void rules.reload()} toast={props.toast}
         focusLine={typeof props.params?.line === "string" ? props.params.line : undefined} />}
 
-      <SettingGroup id="rules" title="Advanced: rules" sub="The patterns behind the ledger, checked before every action. Org rules win and are locked.">
+      {/* Simple first: the rule table is for people who write their own rules. Open by itself once a rule exists (yours or
+          your organisation's), when the rules could not be read, and while a rule is being added or edited. */}
+      <MoreOptions groups name="rules-more" summary="Advanced rules · always allow, ask or deny a kind of action" open={list.length > 0 || !!rules.error || !!editing}>
+      <SettingGroup id="rules" title="Rules" sub="The patterns behind the list above, checked before every action. Your organisation's rules win and are locked.">
         <Setting id="add-rule" title="Add rule" sub="Always allow, ask or deny a kind of action."
           help={<>The first matching rule wins. Use * as a wildcard, like <span class="mono">terminal.*</span>.</>}
           control={<Button size="sm" icon="plus" onClick={() => setEditing({ draft: emptyDraft() })}>Add rule</Button>} />
@@ -75,6 +78,7 @@ export function AgentAccess(props: PageProps) {
         </div>
         <ErrorNote error={del.error} />
       </SettingGroup>
+      </MoreOptions>
 
       {editing && <RuleDialog key={editing.id ?? "new"} id={editing.id} initial={editing.draft} others={rules.data ?? []} onClose={() => setEditing(undefined)}
         onSaved={() => { setEditing(undefined); props.toast(editing.id ? "Rule updated" : "Rule added"); void rules.reload(); }} />}

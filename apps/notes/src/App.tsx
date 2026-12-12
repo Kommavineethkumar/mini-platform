@@ -30,6 +30,7 @@ import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks
 import { KIN_OPEN_WORDS, kinOpenRefusal, kinStoredNote } from "./kinOpen";
 import { gravityLab, useGravityFront } from "./gravityFront";
 import { useGravityPlace } from "./placePane";
+import { useGravityMarks } from "./placeMarks";
 import { BatonReview, BatonStrip } from "./BatonPanel";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
@@ -687,6 +688,11 @@ export function App() {
   useGravityFront(current, draft, keepsSpots());
   // Gravity, Pins as places (placePane.ts): tell the shell which pinned note this pane shows, so going back to it opens here.
   useGravityPlace(current?.pinned && current.trashedAt === undefined && keepsSpots() ? current.id : null, gravityLab);
+  // Gravity, Pins as places (placeMarks.ts): tell the shell how far down each pinned note its kept spots are, while the lab is on.
+  const remarkPlaces = useGravityMarks({
+    notes, openId: current?.id ?? null, draft, personal: keepsSpots(), workspace: workspace.current,
+    read: (key) => mini.kv.get(key, workspace.current), lab: gravityLab,
+  });
   /** Keep where the person is in the open note `id` as its place's spot. Answers the spot, or null when none was kept. */
   async function keepSpot(id: string): Promise<NoteSpot | null> {
     if (!keepsSpots() || selRef.current.kind !== "note" || selRef.current.id !== id) return null;
@@ -697,6 +703,7 @@ export function App() {
   }
   /** Show the sidebar entry's new place state without waiting for the next save (the worker republishes on every change). */
   async function republishPlace(id: string, state?: PlaceState, places?: unknown) {
+    remarkPlaces();
     try {
       const n = notesRef.current?.find((x) => x.id === id);
       const cur = n && (await mini.sidebar.list()).find((e) => e.id === id);

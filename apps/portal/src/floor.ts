@@ -1,6 +1,6 @@
 // The org at a glance (Labs, `labsFloor`; portal.html#floor): the organisation as a floor plan. Teams (workspaces) are
 // rooms, members stand in the rooms of the teams they are in, agents are small figures (team bots, and the shared Agent
-// runs the Run desk lists), and shared compute pools and the AI Gateway are fixtures along the wall. Live state is drawn on
+// runs the Agent runs lists), and shared compute pools and the AI Gateway are fixtures along the wall. Live state is drawn on
 // it: who has a request waiting, which agent run is going, which room is over its AI budget.
 //
 // A view over data the Portal already loads for its own sections, nothing more. No I/O here: the caller hands in what it
@@ -143,7 +143,7 @@ export function buildFloor(input: FloorInput): Floor {
     if (!r) continue;
     r.agents.push({ id: `bot:${b.id}`, name: b.name || "Team bot", kind: "bot", running: false, waiting: false, face: botFace(b), label: `Team bot ${b.name || "without a name"}${b.role ? `, ${b.role}` : ""}.`, open: to("teambots") });
   }
-  // Shared Agent runs the viewer may read (the Run desk's own list). Only runs going or waiting are drawn.
+  // Shared Agent runs the viewer may read (the Agent runs's own list). Only runs going or waiting are drawn.
   for (const o of input.orders ?? []) {
     for (const run of o.runs ?? []) {
       const running = run.outcome === "in_flight";
@@ -202,7 +202,7 @@ export function buildFloor(input: FloorInput): Floor {
     const limit = gateway.gateway.monthlyBudgetMicros;
     const over = limit > 0 && u.spentMicros >= limit;
     const line = limit > 0 ? `${formatUsd(u.spentMicros)} of ${formatUsd(limit)} this month` : `${formatUsd(u.spentMicros)} this month, no monthly limit`;
-    fixtures.push({ id: "gateway", kind: "gateway", name: "AI Gateway", line, alert: over, label: `AI Gateway: ${line}${over ? ", over the monthly budget" : ""}.`, open: to("gateway") });
+    fixtures.push({ id: "gateway", kind: "gateway", name: "AI budgets", line, alert: over, label: `AI budgets: ${line}${over ? ", over the monthly budget" : ""}.`, open: to("gateway") });
   }
 
   // An empty lobby is not drawn.
@@ -232,7 +232,7 @@ function personLabel(name: string, you: boolean, lead: boolean, waiting: number,
   const role = lead ? ", team lead" : "";
   if (!waiting) return `${who}${role}.`;
   const what = `${plural(waiting, "agent request")} waiting for a decision`;
-  return `${who}${role}: ${what}${canApprove ? "" : you ? ", in My requests" : ""}.`;
+  return `${who}${role}: ${what}${canApprove ? "" : you ? ", in Requests" : ""}.`;
 }
 
 function roomLabel(r: FloorRoom): string {

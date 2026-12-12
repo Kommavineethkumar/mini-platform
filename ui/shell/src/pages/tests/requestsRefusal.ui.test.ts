@@ -36,6 +36,10 @@ describe("a refused decision on the Requests page", () => {
   it("says the plain sentence and keeps only what the refusal leaves", async () => {
     decide.mockRejectedValueOnce(refusal("stained"));
     await mount();
+    // Simple first: the longer-lasting choices wait behind one button.
+    expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "More ways to allow"]));
+    expect(button("Always allow")).toBeUndefined();
+    await press("More ways to allow");
     expect(labels()).toEqual(expect.arrayContaining(["Don't allow", "Allow once", "Allow for this task", "Always allow"]));
     await press("Allow for this task");
     expect(root.textContent).toContain("This has text from other sites, so it can only be allowed once.");
@@ -62,6 +66,7 @@ describe("a refused decision on the Requests page", () => {
   it("shows any other error as before", async () => {
     decide.mockRejectedValueOnce(new HostError(409, { code: "conflict" as never, message: "This request is already allowed." }));
     await mount();
+    await press("More ways to allow");
     await press("Always allow");
     expect(root.textContent).toContain("This request is already allowed.");
     expect(button("Always allow")).toBeTruthy();

@@ -45,8 +45,9 @@ describe("partFilterFrom", () => {
 describe("currentPartRow and what it says", () => {
   const f = must(partFilterFrom({ part: "shell.topband", partName: "Top bar" }));
   it("marks the row the page shows, else the part's first row in that section, else none", () => {
-    expect(currentPartRow(f, "appearance", "island")).toBe("island");
-    expect(currentPartRow(f, "appearance", "theme")).toBe("look");
+    expect(currentPartRow(f, "appearance", "transparency")).toBe("transparency");
+    // The whole top bar lists what shows in it first (Search entry), as the hub's Top band panel does.
+    expect(currentPartRow(f, "appearance", "theme")).toBe("topbar-search");
     expect(currentPartRow(f, "general", undefined)).toBe("my-layout");
     expect(currentPartRow(f, "voice", "voice-input")).toBeUndefined();
   });

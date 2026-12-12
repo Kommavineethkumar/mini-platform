@@ -42,7 +42,7 @@ const S = {
   sidebarHover: { section: "appearance", row: "sidebar-hover", title: "Sidebar hover reveal", sub: "Show it when the pointer rests at the edge. Off while presenting, locked or in Glance-safe." },
   sidebarColor: { section: "appearance", row: "sidebar-color", title: "Sidebar color", sub: "Tint the sidebar's glass." },
   sidebarTransparency: { section: "appearance", row: "sidebar-transparency", title: "Sidebar transparency", sub: "How much shows through the sidebar." },
-  island: { section: "appearance", row: "island", title: "Top-bar island", sub: "What the island in the top bar shows." },
+  island: { section: "appearance", row: "island", title: "Live activity in the top bar", sub: "What the island in the top bar shows." },
   islandNotch: { section: "general", row: "island-notch", title: "Show the island at the notch", sub: "Live activity at the notch." },
   layoutMode: { section: "general", row: "layout-mode", title: "Layout mode", sub: "The full workspace, or one surface." },
   myLayout: { section: "general", row: "my-layout", title: "My layout", sub: "Your spacing, sizes, order and what shows." },
@@ -55,7 +55,9 @@ const S = {
 
 /** Every registered part, by its region id. A region not listed here falls back to its nearest registered parent. */
 export const PARTS: Readonly<Record<string, Part>> = {
-  "shell.topband": { name: "Top bar", settings: [S.look, S.transparency, S.island, S.myLayout] },
+  // The whole top bar lists what shows in it first, as the hub's Top band panel does ("a band that is too busy"), then its look. The
+  // island's own row stays on the island, the part that draws it, so the bar keeps to six.
+  "shell.topband": { name: "Top bar", settings: [S.topbarSearch, S.topbarRelay, S.topbarVoice, S.look, S.transparency, S.myLayout] },
   "shell.topband.title": { name: "Title", settings: [S.textSize, S.appLooks] },
   "shell.topband.centre": { name: "Island", settings: [S.island, S.islandNotch, S.topbarVoice] },
   "shell.topband.status": { name: "Status", settings: [S.topbarAlerts, S.island] },
