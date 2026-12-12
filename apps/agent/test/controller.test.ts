@@ -2865,6 +2865,60 @@ describe("Sending before the model list arrives", () => {
     } finally { await c.dispose(); }
   });
 
+  it.each(["available","removed"])("keeps the chosen model of a queued draft when the composer later changes providers (%s)", async (route) => {
+    const { c, mini, requests } = fresh();
+    const stream = mini.capStream;
+    mini.model.models = async () => [
+      { id:"first",provider:"fixture-a",default:true },
+      { id:"second",provider:"fixture-b",default:false },
+    ];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release=resolve; });
+    mini.capStream = async function* (cap,op,req) {
+      const original = stream(cap,op,req);
+      for await (const ev of original) {
+        if (requests.length === 1) await held;
+        yield ev;
+      }
+    };
+    try {
+      await c.load({ openLast:false });
+      c.setModel("fixture-a::first");
+      await c.send("First running message");
+      await dispatched(requests,1);
+      const chat = c.state.conv?.id;
+      c.saveDraft(chat,"Queued with provider A");
+      const attachment = { kind:"file" as const,label:"Fixture note",text:"Private queued attachment" };
+      c.set({ attachments:[attachment] });
+      expect(await c.send("Queued with provider A",{ fromDraft:true,how:"queue" })).toBe(true);
+      expect(c.session.snapshot.queue[0]?.reviewedModelRoute).toBe("fixture-a::first");
+      c.setModel("fixture-b::second");
+      if (route === "removed") {
+        mini.model.models = async () => [{ id:"second",provider:"fixture-b",default:true }];
+        await c.loadModels();
+      }
+      release();
+      await c.session.idle();
+      if (route === "available") {
+        expect(requests).toHaveLength(2);
+        expect(lastUser(requests[1]!)).toContain("Queued with provider A");
+        expect(requests[1]?.provider).toBe("fixture-a");
+      } else {
+        expect(requests).toHaveLength(1);
+        const kept = () => c.state.recovered.find(r=>r.text==="Queued with provider A");
+        await vi.waitFor(() => expect(kept()).toMatchObject({ kind:"failed", attachments:[attachment] }));
+        await c.restoreRecovered(kept()!.id);
+        expect(c.state.prefill?.text).toBe("Queued with provider A");
+        expect(c.state.attachments).toEqual([attachment]);
+        expect(requests).toHaveLength(1);
+        expect(await c.send("Queued with provider A",{ fromDraft:true })).toBe(true);
+        await c.session.idle();
+        expect(requests).toHaveLength(2);
+        expect(requests[1]?.provider).toBe("fixture-b");
+      }
+    } finally { release(); await c.session.idle(); await c.dispose(); }
+  });
+
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");

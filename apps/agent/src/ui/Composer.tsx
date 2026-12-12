@@ -660,7 +660,8 @@ export function Queue({ c, s }: { c: Controller; s: UiState }) {
             <Icon name={steer ? "up" : "clock"} size={13} color="var(--muted)" />
             <span class="muted">{steer ? "Steers next:" : "Queued:"}</span>
             <span class="t" title={q.text}>{q.text}</span>
-            {canSteer && (
+            {q.reviewedModelRoute && <span class="muted">{q.reviewedModelRoute}</span>}
+            {canSteer && !q.reviewedModelRoute && (
               <button type="button" class="pick ag-queue-how" aria-pressed={steer} aria-label={steer ? `Queue “${q.text}” for after this run instead` : `Steer the run with “${q.text}” instead of queueing`}
                 title={steer ? "Steers the run at its next step. Click to wait for the run to finish instead." : "Waits for the run to finish. Click to steer the run with it at its next step."}
                 onClick={() => c.updateQueuedMessage(q.id, { how: steer ? "queue" : "steer" })}>

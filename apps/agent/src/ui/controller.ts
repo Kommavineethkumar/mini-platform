@@ -2857,10 +2857,13 @@ export class Controller {
   }
 
   /** The rest of `send`, for the chat, session and draft version it captured before anything was awaited. */
-  private reviewedModelCurrent(key: string): boolean {
+  private modelRouteAvailable(key: string): boolean {
     const model = this.state.models.find(m => modelKey(m) === key);
-    return this.state.model === key && this.pickedModel === key && !!model &&
-      !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+    return !!model && !this.state.modelProviders?.some(p => p.id === model.provider && !p.available);
+  }
+
+  private reviewedModelCurrent(key: string): boolean {
+    return this.state.model === key && this.pickedModel === key && this.modelRouteAvailable(key);
   }
 
   private async deliver(text: string, t: string, opts: SendOptions, sess: AgentSession, conv: Conversation | undefined, draftRev: number | undefined, fenced: Fence | undefined, sendMode: UiState["interactionMode"], reviewedModel?: string): Promise<boolean | void> {
@@ -2941,7 +2944,8 @@ export class Controller {
       else this.set({ error: `${what}: storage could not confirm that no other view has taken it over. Try again.` });
       return;
     }
-    const admit = r.attempt ? this.admitter(sess, r.attempt) : journalId ? this.botAdmitter(journalId) : undefined;
+    const queuedModel = opts.how === "queue" ? reviewedModel : undefined;
+    const admit = r.attempt ? this.admitter(sess, r.attempt, queuedModel) : journalId ? this.botAdmitter(journalId) : undefined;
     // (Its id is its attempt's, so the session's queue and steering messages name the record that keeps each.)
     // An `@bot` chip hands this message to that bot (with its instructions and limits).
     const target = attachments.find((a) => a.kind === "bot" && a.refId && a.refId !== convId)?.refId;
@@ -2951,7 +2955,7 @@ export class Controller {
     // hand-offs from other views) sends `literal` or without it, so a message that is `fromDraft` and not `literal` is what the
     // person typed, sent unchanged: it may count toward a skill offer (`RunOptions.typed`). Not in a bot's chat: its runs
     // are the bot's work under its own role and limits, and are never counted.
-    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode }, admit);
+    const sent = sess.send(t, attachments, journalId ? "queue" : opts.how, { id: journalId ?? attempt?.id, ...(target ? { targetBotId: target } : {}), ...(opts.contextReview ? { contextReview: opts.contextReview } : {}), ...(opts.fromDraft && !opts.literal && !invokesSkill && !conv?.bot ? { typed: true } : {}), ...(board ? { liveBoard: board } : {}), snapshotInteractionMode: sendMode, ...(queuedModel ? { reviewedModelRoute: queuedModel } : {}) }, admit);
     // The composer's board choice was for this message; the next one starts from the setting again.
     if (board && !opts.board && this.state.boardChoice) this.set({ boardChoice: undefined });
     // Where this went: a new chat's session may have been given its chat while a skill was read (`bind` moved its draft,
@@ -3001,10 +3005,22 @@ export class Controller {
    * over or discarded in another view meanwhile, it is theirs and leaves this view; unconfirmed (storage did not answer),
    * it is not sent and is let go of, kept under Unsent messages.
    */
-  private admitter(sess: AgentSession, id: string): Admit {
+  private admitter(sess: AgentSession, id: string, queuedModel?: string): Admit {
     return async () => {
+      if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
       const r = await this.unsent.commit(id);
-      if (r === "ok") { this.letGo.delete(id); return true; }
+      if (r === "ok") {
+        this.letGo.delete(id);
+        if (queuedModel && this.modelsLoading) await this.waitForModelCatalog();
+        if (queuedModel && (this.disposed || !this.modelRouteAvailable(queuedModel))) {
+          const rec = this.takePending(sess, id);
+          if (rec) this.unsent.release(rec.id, { kind:"failed", text:rec.text, attachments:rec.attachments,
+            ...(rec.fromConv ? { fromConv:rec.fromConv } : {}) });
+          if (!this.disposed) this.note("A queued message was not sent: its chosen model is unavailable. It is kept under Unsent messages.");
+          return false;
+        }
+        return true;
+      }
       const rec = this.takePending(sess, id);
       if (this.letGo.delete(id)) this.note("A message sent to steer a run that had already ended was not sent: it is kept under Unsent messages.");
       else if (r === "lost") this.note("A message was not sent: another view took it over or discarded it while it waited to go out.");
