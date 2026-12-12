@@ -20,7 +20,7 @@ import { siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, noteSnoozed, refreshTabs, tabs, uid } from "./state";
-import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
+import { closedList, closeTab, copyAndToast, duplicateTab, keptKinTabs, loadClosed, reopenClosed, reopenKinTab, reopenOrNavigate, sleepNow, splitTab, trackSidebarClose, UNDO_CLOSE_ACTION, undoCloseTab, windowTab } from "./tabActions";
 import { CLOSED_CAP, isClosedId } from "./core/closed";
 import { closedTabsOn } from "./closedTabsLab";
 import { thumbs } from "./thumbs";
@@ -261,7 +261,12 @@ async function perform(e: Effect): Promise<{ undo?: string } | undefined> {
 }
 
 /** One sidebar command from the shell. Returns what the shell gets back in `commandResult`. */
-export async function handleSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
+export function handleSidebarCommand(name: string, args: unknown) {
+  const command = runSidebarCommand(name, args);
+  return name === "sidebar.close" ? trackSidebarClose(command) : command;
+}
+
+async function runSidebarCommand(name: string, args: unknown): Promise<{ ok: true; groupId?: string; ids?: string[]; undo?: string; kept?: string[] }> {
   // Another Browser view may have changed the tab list since this one looked.
   await refreshTabs().catch(() => {});
   const a = args && typeof args === "object" ? (args as Record<string, unknown>) : {};
