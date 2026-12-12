@@ -429,12 +429,17 @@ export function clearHistorySince(since: number): Promise<RangeClear> {
 }
 
 /** Undo of a range deletion that touched only the Browser's own list: those entries go back where they were. */
-export function restoreHistory(back: HistoryEntry[]): Promise<void> {
+export function restoreHistory(back: HistoryEntry[], workspace = mini.context?.workspace): Promise<void> {
   return enqueue(async () => {
-    const cur = readHistory(await mini.kv.get<unknown>(KV.history));
+    const requireWorkspace = () => {
+      if (mini.context?.workspace !== workspace) throw new Error("The History workspace changed.");
+    };
+    requireWorkspace();
+    const cur = readHistory(await mini.kv.get<unknown>(KV.history, workspace));
+    requireWorkspace();
     const next = historyWindow(restoreEntries(cur, back));
-    await mini.kv.set(KV.history, next);
-    history.value = next;
+    await mini.kv.set(KV.history, next, workspace);
+    if (mini.context?.workspace === workspace) history.value = next;
   });
 }
 

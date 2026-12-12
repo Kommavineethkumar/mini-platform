@@ -6,11 +6,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const store = new Map<string, unknown>();
+const context: { workspace?: string } = {};
 let useAtomicBookmarks = false;
 vi.mock("../mini", () => ({
   standalone: false, isVisible: () => true, iframeRect: async () => null, refreshRect: async () => null, hostRole: async () => null, viewId: () => "main", viewInstance: () => "i1", viewParams: () => ({}),
   ready: async () => ({ view: { id: "main", instance: "i1", slot: "pane" }, settings: {} }),
   mini: {
+    context,
     on: () => () => {},
     kv: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, JSON.parse(JSON.stringify(v))); }, delete: async (k: string) => { store.delete(k); }, list: async () => [] },
     ui: { toast: vi.fn(), openView: vi.fn() }, cap: vi.fn(async (capability?: string, op?: string, args?: { key: string; expected: { value?: unknown }; replacement: { value?: unknown } }) => {
@@ -202,6 +204,7 @@ const type = async (text: string) => {
 };
 
 beforeEach(() => {
+  delete context.workspace;
   store.clear(); onOpen.mockClear();
   S.history.value = []; S.bookmarks.value = emptyBookmarks(); S.settings.value = { ...S.settings.value, searchEngine: "duckduckgo" };
   P.startersHidden.value = null;
@@ -925,4 +928,30 @@ it("lets the user retry History Undo after an unconfirmed restore without duplic
     expect(root.textContent).toContain("Kept fixture page");
     expect(btn("Undo")).toBeUndefined();
   } finally { lost.mockRestore(); request.mockRestore(); }
+});
+
+
+it("does not restore an old History deletion into a newly selected workspace", async () => {
+  const key = "browser.history";
+  const row = { url: "https://fixture.example/old-workspace", title: "Old workspace visit", visitedAt: Date.now(), by: "you" as const };
+  const replacement = { ...row, url: "https://fixture.example/current-workspace", title: "Current workspace visit" };
+  context.workspace = "first";
+  store.set(key, [row]);
+  S.history.value = [row];
+  const request = vi.spyOn(mini, "request").mockImplementation(async <T,>(method: string, path: string): Promise<T> =>
+    (method === "POST" && path === "/api/v1/data/clear-browsing" ? { host: 0 } : { entries: [] }) as T);
+  const click = (label: string) => act(async () => { must(btn(label), label).click(); });
+  try {
+    await act(async () => { render(<P.HistoryPage onOpen={onOpen} />, root); });
+    await click("Clear history");
+    await click("Last hour");
+    await click("Delete");
+    await vi.waitFor(() => expect(btn("Undo")).toBeDefined());
+    context.workspace = "second";
+    store.set(key, [replacement]);
+    await click("Undo");
+    await flush();
+    expect(store.get(key)).toEqual([replacement]);
+    expect(btn("Undo")).toBeUndefined();
+  } finally { request.mockRestore(); }
 });
