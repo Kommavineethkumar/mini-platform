@@ -7,7 +7,7 @@ import { Reflow, Spans } from "../src/Reflow";
 import { DEFAULT_PREFS } from "../src/core";
 import { stepPage } from "../src/view/layout";
 import { fixtureModel } from "./pdf-node";
-import { buildModel } from "../src/reading/model";
+import { buildModel, type PageInput } from "../src/reading/model";
 import { searchModel } from "../src/reading/queries";
 
 const host = document.createElement("div");
@@ -74,6 +74,23 @@ describe("reflow article", async () => {
     expect(hits.total).toBe(2);
     expect([...host.querySelectorAll("mark.hit")].map(mark => mark.textContent)).toEqual(["μέσος", "ΜΕΣΟΣ"]);
     expect(host.querySelector(".rpage")?.textContent).toContain(original);
+  });
+
+  it("keeps the PDF's actual step numbers in Reading View and extracted text", async () => {
+    const steps = ["4. Open the review", "5. Copy the reference", "8. Return to the checklist"];
+    const page: PageInput = {
+      pageNumber: 2, width: 612, height: 792,
+      items: steps.map((str, index) => ({
+        str, transform: [12, 0, 0, 12, 72, 700 - index * 14], width: str.length * 6, fontName: "Times-Roman",
+      })),
+    };
+    const model = buildModel([page]);
+    const priorIdentity = buildModel([{ ...page, items: page.items.map((item, i) => ({ ...item, str: `${i + 1}${item.str.slice(1)}` })) }]);
+    await act(() => render(<Reflow model={model} title="Instructions" query="" fontPx={19} lineHeight={1.7} />, host));
+    const list = model.blocks.find(block => block.type === "list");
+    expect(list?.text).toBe(steps.join("\n"));
+    expect(list?.id).toBe(priorIdentity.blocks.find(block => block.type === "list")?.id);
+    expect([...host.querySelectorAll("ol li")].map(item => item.getAttribute("value"))).toEqual(["4", "5", "8"]);
   });
 
   it("highlights matches across styled spans without ever treating text as markup", async () => {

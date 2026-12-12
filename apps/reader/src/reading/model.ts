@@ -36,7 +36,7 @@ export type Block =
   | (BlockBase & { type: "heading"; level: 1 | 2 | 3; spans: Span[]; scale: number })
   | (BlockBase & { type: "paragraph"; spans: Span[] })
   | (BlockBase & { type: "small"; spans: Span[]; scale: number })
-  | (BlockBase & { type: "list"; ordered: boolean; items: Span[][] })
+  | (BlockBase & { type: "list"; ordered: boolean; items: Span[][]; numbers?: number[] })
   | (BlockBase & { type: "code"; code: string })
   | (BlockBase & { type: "quote"; spans: Span[] })
   | (BlockBase & { type: "equation" })
@@ -378,7 +378,7 @@ type Draft =
   | { type: "heading"; level: 1 | 2 | 3; spans: Span[]; scale: number }
   | { type: "paragraph"; spans: Span[] }
   | { type: "small"; spans: Span[]; scale: number }
-  | { type: "list"; ordered: boolean; items: Span[][] }
+  | { type: "list"; ordered: boolean; items: Span[][]; numbers?: number[] }
   | { type: "code"; code: string }
   | { type: "quote"; spans: Span[] }
   | { type: "equation"; text: string }
@@ -390,14 +390,20 @@ const CODE_KW = /^(?:def |class |return\b|import |from \w|for \w|while |if |elif
 export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
   const out: Draft[] = [];
   let para: Span[][] = [], paraRole: "p" | "h1" | "h2" | "h3" = "p", paraScale = 1;
-  let listItems: Span[][] = [], listOrdered = false, listIndent: number | null = null, listFlow: string | null = null;
+  let listItems: Span[][] = [], listNumbers: number[] = [], listOrdered = false, listIndent: number | null = null, listFlow: string | null = null;
   let codeBlock: Line[] = [];
 
   const sizeScale = (h: number, heading: boolean) => {
     const r = h / bodyH;
     return Math.round((heading ? Math.max(1.12, Math.min(1.85, r)) : Math.max(0.78, Math.min(1.12, r))) * 100) / 100;
   };
-  const closeList = () => { if (listItems.length) out.push({ type: "list", ordered: listOrdered, items: listItems }); listItems = []; listIndent = null; listFlow = null; };
+  const closeList = () => {
+    if (listItems.length) out.push({
+      type: "list", ordered: listOrdered, items: listItems,
+      ...(listNumbers.some((n, i) => n !== i + 1) ? { numbers: listNumbers } : {}),
+    });
+    listItems = []; listNumbers = []; listIndent = null; listFlow = null;
+  };
   const flushPara = () => {
     if (!para.length) return;
     const spans = para.reduce<Span[]>((acc, s) => joinSpans(acc, s), []);
@@ -549,6 +555,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
       const ordered = !!numM;
       if (listItems.length && listOrdered !== ordered) closeList();
       listOrdered = ordered; listIndent = ln.x0; listFlow = ln.flowGroup;
+      if (numM) listNumbers.push(Number.parseInt(numM[1], 10));
       listItems.push(stripMarker(ln.spans, ordered ? NUM_RE : BULLET_RE));
       continue;
     } else if (listItems.length) {
@@ -572,7 +579,7 @@ export function linesToDrafts(lines: Line[], bodyH: number): Draft[] {
 function draftText(d: Draft): string {
   switch (d.type) {
     case "heading": case "paragraph": case "small": case "quote": return normalizeText(spansText(d.spans));
-    case "list": return d.items.map((it, i) => `${d.ordered ? `${i + 1}.` : "•"} ${normalizeText(spansText(it))}`).join("\n");
+    case "list": return d.items.map((it, i) => `${d.ordered ? `${d.numbers?.[i] ?? i + 1}.` : "•"} ${normalizeText(spansText(it))}`).join("\n");
     case "code": return d.code;
     case "equation": return d.text;
     case "table": return d.rows.map((r) => r.map((c) => normalizeText(spansText(c.spans))).join(" | ")).join("\n");
@@ -597,7 +604,9 @@ export function buildModel(pages: PageInput[]): ReadingModel {
   const modelPages: ModelPage[] = prepared.map(({ page, lines }) => {
     const blocks = linesToDrafts(lines, bodyHeight).map((d, ordinal): Block => {
       const text = draftText(d);
-      const id = `p${page.pageNumber}-b${ordinal}-${stableHash(`${d.type}:${text.toLowerCase()}`)}`;
+      // Existing citations still name this list. Keep its old identity even when its displayed numbers are corrected.
+      const idText = d.type === "list" && d.numbers ? draftText({ ...d, numbers: undefined }) : text;
+      const id = `p${page.pageNumber}-b${ordinal}-${stableHash(`${d.type}:${idText.toLowerCase()}`)}`;
       return { ...d, id, page: page.pageNumber, ordinal, text } as Block;
     });
     return { pageNumber: page.pageNumber, label: page.label || String(page.pageNumber), hasImages: !!page.hasImages, blocks, text: blocks.map((b) => b.text).filter(Boolean).join("\n") };
