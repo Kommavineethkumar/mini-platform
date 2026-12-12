@@ -297,6 +297,40 @@ it("keeps a stale pilot draft visible for copying but does not submit it twice",
   expect(posts).toBe(1);
 });
 
+it.each([true, false])("recovers a lost pilot reply only when the latest saved report matches the review (%s)", async same => {
+  const { PilotChecks } = await import("./sections/PilotChecks");
+  let check: Record<string, unknown> = { revision: 3 };
+  let writes = 0;
+  fx.request.mockImplementation(async (_account, method, _path, body) => {
+    if (method === "POST") {
+      writes++;
+      check = { ...body, revision: 4, note: same ? body.note : "A different reviewer’s observation." };
+      throw { code: "unavailable", status: 503, message: "Response lost." };
+    }
+    return { rollouts: [{
+      id: "rollout", orgId: "org-1", subject: { id: "fixture.canvas", kind: "app" }, toVersion: "2.0.0",
+      portalRequirement: "canvasWorkshopPublicationV1",
+      pilots: [{ workspaceId: "fixture-ws", canReport: true, check }],
+    }] };
+  });
+  await act(async () => render(h(PilotChecks, { account: "fixture", org: "org-1", workspace: "fixture-ws",
+    workspaceName: "Pilot team", onClose: vi.fn() }), root));
+  await vi.waitFor(() => expect(button("Start pilot check")).toBeDefined());
+  await act(() => button("Start pilot check").click());
+  await fillPilot("0.1.1-beta.1");
+  await act(async () => button("Submit pilot check").click());
+  expect(writes).toBe(1);
+  await vi.waitFor(() => expect(fx.request.mock.calls.filter(([, method]) => method === "GET")).toHaveLength(2));
+  if (same) {
+    await vi.waitFor(() => expect(root.textContent).toContain("The latest saved pilot report matches these details."));
+    expect(root.querySelector("form")).toBeNull();
+  } else {
+    expect(root.textContent).not.toContain("matches these details");
+    expect(button("Submit pilot check").disabled).toBe(true);
+    expect(root.querySelector<HTMLTextAreaElement>('[aria-label="Pilot note"]')?.value).toContain("Publishing was not available");
+  }
+});
+
 it("retires a Portal pilot report and refresh immediately after Close", async () => {
   const { PilotChecks } = await import("./sections/PilotChecks");
   const onClose = vi.fn();

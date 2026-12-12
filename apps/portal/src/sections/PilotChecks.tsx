@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog } from "@mini/kit";
-import { checkConnectedPilotPortal, getAccount, reportPilotCheck, stagedRollouts, type StagedRollout } from "../portal";
+import { checkConnectedPilotPortal, getAccount, matchesPilotReport, reportPilotCheck, stagedRollouts, type PilotReportDetails, type StagedRollout } from "../portal";
 import { mini, toPortalError } from "../host";
 import { Async, useResource } from "../kitx";
 
@@ -52,7 +52,8 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
   const probing = useRef(false);
   const [probe, setProbe] = useState<"checking" | "advertised" | "not-advertised" | "unverified">();
   const resetProbe = () => { probeId.current++; probing.current = false; setProbe(undefined); };
-  useEffect(() => mini.on?.("context", resetProbe), []);
+  const scopeGeneration = useRef(0);
+  useEffect(() => mini.on?.("context", () => { scopeGeneration.current++; resetProbe(); }), []);
   const checkPortal = async () => {
     if (!canReview() || !draft || currentDraft.current?.review !== draft.review || !draftCurrent || sending.current || probing.current) return;
     const id = ++probeId.current;
@@ -76,19 +77,36 @@ export function PilotChecks({ account, org, workspace, workspaceName, onClose }:
     if (composing.current || !canReview() || sending.current || !draft || !exact || needsRefresh || !draftCurrent
       || exact.review !== draft.review || exact.rollout !== draft.rollout || exact.revision !== draft.revision
       || !exact.result || !exact.status || !isVersion(exact.version.trim())) return;
+    const scope = scopeGeneration.current;
+    const stillHere = () => active() && scopeGeneration.current === scope && currentDraft.current?.review === exact.review;
+    const report: PilotReportDetails = { workspaceId: workspace, expectedCheckRevision: exact.revision,
+      ok: exact.result === "passed", note: exact.note.trim() || undefined,
+      portalObservation: { capability: exact.capability, status: exact.status, portalVersion: exact.version.trim() } };
     sending.current = true;
     setBusy(true); setNotice("");
     try {
-      await reportPilotCheck(account, org, exact.rollout.id, { workspaceId: workspace, expectedCheckRevision: exact.revision,
-        ok: exact.result === "passed", note: exact.note.trim() || undefined,
-        portalObservation: { capability: exact.capability, status: exact.status, portalVersion: exact.version.trim() },
-      });
-      if (active()) { resetProbe(); setDraft(undefined); setNotice("Pilot check saved."); await res.reload(); }
+      await reportPilotCheck(account, org, exact.rollout.id, report);
+      if (stillHere()) { resetProbe(); setDraft(undefined); setNotice("Pilot check saved."); await res.reload(); }
     } catch (e) {
-      if (active()) {
+      if (stillHere()) {
         lockDraft(true);
-        setNotice(`${toPortalError(e).message} Start a fresh check after reviewing the latest report. This draft was not resent.`);
-        await res.reload();
+        setNotice("Checking the latest saved pilot report. Nothing will be resent.");
+        try {
+          const rows = await stagedRollouts(org, account);
+          if (!stillHere()) return;
+          res.set(rows);
+          const match = rows?.find(row => row.id === exact.rollout.id && row.toVersion === exact.rollout.toVersion &&
+            row.subject?.id === exact.rollout.subject.id && row.subject?.kind === exact.rollout.subject.kind &&
+            row.portalRequirement === exact.capability);
+          if (matchesPilotReport(match, org, exact.rollout.id, report)) {
+            resetProbe(); setDraft(undefined);
+            setNotice("The latest saved pilot report matches these details. No second report was sent.");
+          } else {
+            setNotice(`${toPortalError(e).message} Start a fresh check after reviewing the latest report. This draft was not resent.`);
+          }
+        } catch {
+          if (stillHere()) setNotice("Mini couldn’t verify the latest saved pilot report. Refresh to check again. This draft was not resent.");
+        }
       }
     } finally {
       sending.current = false;
