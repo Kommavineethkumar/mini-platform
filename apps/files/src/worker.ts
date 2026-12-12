@@ -30,6 +30,19 @@ const CHECKPOINT_SIZE_ERROR = "This file is too large to checkpoint. The 1 MiB s
 const ABANDONED_CHECKPOINT_MS = 60 * 60 * 1000;
 const encoder = new TextEncoder();
 const foldSearchCase = (text: string): string => text.toLowerCase().replace(/ς/g, "σ");
+function originalMatchSpan(text: string, foldedLength: number, start: number, length: number): [number, number] {
+  const end = start + length;
+  if (text.length === foldedLength) return [start, end];
+  let source = 0, folded = 0, originalStart = start;
+  for (const ch of text) {
+    const next = folded + ch.toLowerCase().length;
+    if (folded <= start && start < next) originalStart = source;
+    if (folded < end && end <= next) return [originalStart, source + ch.length];
+    source += ch.length;
+    folded = next;
+  }
+  return [start, end];
+}
 
 const kv = {
   get: async <T>(ctx: WorkerCtx, key: string): Promise<T | null> => (await ctx.cap<{ value?: T | null }>("storage.kv", "get", { key }))?.value ?? null,
@@ -237,9 +250,11 @@ export default defineWorker<FilesActions>({
           if (!read) { truncated = true; continue; }
           bytesScanned += encoder.encode(read.content).byteLength;
           if (!read.content.includes("\0")) {
-            const at = foldSearchCase(read.content).indexOf(query);
+            const folded = foldSearchCase(read.content);
+            const at = folded.indexOf(query);
             if (at >= 0) {
-              const snippet = read.content.slice(Math.max(0, at - 50), Math.min(read.content.length, at + query.length + 90)).replace(/\s+/g, " ");
+              const [start, end] = originalMatchSpan(read.content, folded.length, at, query.length);
+              const snippet = read.content.slice(Math.max(0, start - 50), Math.min(read.content.length, end + 90)).replace(/\s+/g, " ");
               results.push({ path: read.item.rel, kind: read.item.entry.kind, size: read.item.entry.size, snippet, match: "text" });
               if (results.length >= 200) { truncated = true; break; }
             }

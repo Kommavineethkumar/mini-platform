@@ -82,6 +82,15 @@ describe("Files actions", () => {
     expect(deep).toMatchObject({ results: [expect.objectContaining({ path: "one/two/found.txt" })], truncated: false });
   });
 
+  it("shows the actual Files text match after a long case-expanding prefix", async () => {
+    const { ctx } = fakeCtx({ "source.txt": "İ".repeat(170) + " Exact NEEDLE here. " + "x".repeat(210) });
+    const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
+    expect(found.results).toEqual([expect.objectContaining({
+      path: "source.txt", match: "text", snippet: expect.stringContaining("Exact NEEDLE here."),
+    })]);
+    expect(found.results[0]?.snippet?.length).toBeLessThanOrEqual(146);
+  });
+
   it("does not follow workspace symlinks for reads or writes", async () => {
     const { ctx, files } = fakeCtx();
     files.set("private-link", { content: "linked secret", kind: "symlink", mtime: 1 });
