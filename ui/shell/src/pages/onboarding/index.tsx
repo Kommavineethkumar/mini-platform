@@ -1222,13 +1222,29 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
     })();
   }, [cat.data]);
 
+  const [inventory, setInventory] = useState<"ready" | "checking" | "failed">("ready");
+  const inventoryFlight = useRef(false);
+  const inventoryView = useRef(true);
+  useLayoutEffect(() => () => { inventoryView.current = false; }, []);
+  const checkInventory = async () => {
+    if (inventoryFlight.current || !inventoryView.current) return;
+    inventoryFlight.current = true;
+    setInventory("checking");
+    try {
+      await refreshApps();
+      if (inventoryView.current) setInventory("ready");
+    } catch {
+      if (inventoryView.current) setInventory("failed");
+    } finally { inventoryFlight.current = false; }
+  };
+
   const finishReview = (failed: string[], skipped: boolean) => {
     const ids = new Set((reviews ?? []).map((r) => r.app.id));
     setRows((x) => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, ids.has(k) && v === "review" ? (skipped ? "skipped" : failed.some((f) => f.startsWith(`${(reviews ?? []).find((r) => r.app.id === k)?.app.name}:`)) ? "failed" : "installed") : v])));
     setErrors((e) => [...e, ...failed]);
     setReviews(undefined);
     setPhase("done");
-    void refreshApps();
+    void checkInventory();
   };
 
   const apps = appsSignal.value;
@@ -1285,10 +1301,14 @@ export function Done(c: Ctx & { picked?: string[]; express?: boolean; onRows?: (
           </div>
         </div>
       )}
+      {inventory === "failed" && <div class="onb-note" role="status">
+        <span>Could not refresh the app list. Your setup choices have not changed.</span>
+        <Button size="sm" onClick={() => void checkInventory()}>Retry app list</Button>
+      </div>}
       {!busy && (
         <div class="onb-sum">
           {[
-            { icon: "grid", text: apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
+            { icon: "grid", text: inventory !== "ready" ? (inventory === "checking" ? "Refreshing the app list…" : "App list not current.") : apps.length ? `${apps.length} ${apps.length === 1 ? "app" : "apps"} ready: ${apps.slice(0, 5).map((a) => a.manifest.name).join(", ")}${apps.length > 5 ? "…" : ""}` : "No apps yet. Add some from the Library." },
             { icon: "cpu", text: hasModel(prov.data ?? [], det.data) ? `Models: ${[...usableAgents(det.data).map((a) => a.name), ...usableEnvKeys(det.data).map((k) => k.name), ...(prov.data ?? []).map((p) => kindLabel(p.kind))].join(", ")}` : `No model connected yet. ${NO_MODEL_APPS.slice(0, 3).join(", ")} and more work without one; add a model in Settings, Models.` },
             ...(tree?.accounts.length ? [{ icon: "org", text: `Connected to ${tree.accounts[0]!.portalUrl.replace(/^https?:\/\//, "")}` }] : []),
             ...(fifteenPlan.data ?? []).map((x) => ({ icon: x.id === "room" ? "columns" : x.id === "quiet" ? "bell" : x.id === "leash" ? "shield" : "window", text: `From your sentence: ${x.sentence}` })),
