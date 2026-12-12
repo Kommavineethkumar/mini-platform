@@ -288,8 +288,14 @@ it.each(["approved", "denied", "withdrawn", "absent", "mismatch"] as const)("use
     outcome === "absent" ? "Portal did not return this request. Withdrawal is still unconfirmed." :
       "Could not check this request. Withdrawal is still unconfirmed.");
   expect(state.exactReads).toEqual(["/workspaces/ws_p/access-requests/war_1"]);
+  const listRow = [...root.querySelectorAll('[aria-label="My requests"] li')].find(row => row.textContent?.includes("Access to Platform"));
   if (outcome === "withdrawn" || outcome === "approved" || outcome === "denied") {
+    expect(listRow?.textContent).toContain({ withdrawn: "Withdrawn", approved: "Approved", denied: "Denied" }[outcome]);
+    expect(root.textContent).toContain("1 waiting on an admin");
     expect([...root.querySelectorAll("button")].some(b => ["Withdraw", "Check request status"].includes(b.textContent ?? ""))).toBe(false);
+  } else {
+    expect(listRow?.textContent).toContain("Pending");
+    expect(root.textContent).toContain("2 waiting on an admin");
   }
   expect(state.reads).toBe(from);
   expect(state.posts).toEqual(["/workspaces/ws_p/access-requests/war_1/withdraw"]);
