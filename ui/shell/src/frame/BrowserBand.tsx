@@ -279,6 +279,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
   const composing = useRef(false);
   const [composingText, setComposingText] = useState(false);
   const suggestedFor = useRef<string>();
+  const pendingTabEnter = useRef(false);
   const closed = useRef(false);
   const moved = useRef(false);
   const seq = useRef(0);
@@ -307,6 +308,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
     if (blank && s.tabId && !s.private && !s.agent && !edited && !currentText.current && value) {
       void toolbarCall(view.itemId, "toolbar.item", { id: "addressEdited", tabId: s.tabId });
     }
+    pendingTabEnter.current = false;
     currentText.current = value;
     if (value !== text) { seq.current++; suggestedFor.current = undefined; moved.current = false; setRows([]); setSel(0); }
     setText(value);
@@ -329,7 +331,12 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
       const out = await toolbarCall(view.itemId, "toolbar.suggest", { text: query, ...(s.tabId !== undefined ? { tabId: s.tabId } : {}) });
       if (!closed.current && n === seq.current) {
         suggestedFor.current = text;
-        setRows(parseSuggestions(out));
+        const next = parseSuggestions(out);
+        if (pendingTabEnter.current) {
+          pendingTabEnter.current = false;
+          if (next[0]?.kind === "tab") return commit(next[0], {});
+        }
+        setRows(next);
         setSel(query.trim() ? 0 : -1);
         moved.current = false;
       }
@@ -383,7 +390,15 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
       if (c) { e.preventDefault(); change(c); }
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (!e.repeat) commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
+      if (e.repeat) return;
+      if (canSearchTabs && TAB_SEARCH_PREFIX.test(currentText.current)) {
+        // Commit the displayed tab ID. A fresh ranking could switch to a different tab.
+        const match = active[selection.current];
+        if (match?.kind === "tab") commit(match, {});
+        else pendingTabEnter.current = suggestedFor.current !== currentText.current;
+        return;
+      }
+      commit(moved.current ? active[selection.current] ?? null : null, { alt: e.altKey, meta: e.metaKey || e.ctrlKey });
     } else if (e.key === "Escape") {
       e.preventDefault(); e.stopPropagation();
       if (e.repeat) return;
@@ -406,6 +421,7 @@ function AddressPanel({ view, pill, selectRequest, onClose }: { view: BandView; 
           onInput={(e) => change(e.currentTarget.value)} onKeyDown={onKey}
           onCompositionStart={() => {
             composing.current = true;
+            pendingTabEnter.current = false;
             seq.current++;
             suggestedFor.current = undefined;
             moved.current = false;

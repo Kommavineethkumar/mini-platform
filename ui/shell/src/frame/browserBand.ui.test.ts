@@ -2,7 +2,7 @@
 // The Browser's bar in the top band (docs/design/browser-chrome-in-topbar.md): it takes the title's place with a domain pill, carries the
 // app's page items and one More menu, opens an address field with suggestions, hands the band to the right view among several panes,
 // steps aside in narrow windows, and sends every press back to the app as a `toolbar.*` command.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { Frame } from "./Frame";
@@ -403,6 +403,39 @@ it("centers a new tab address request inside the browser pane", async () => {
   expect(calls("toolbar.commit")).toHaveLength(0);
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
   expect(q(".bb-start-cover")).toBeNull();
+});
+
+describe.each([true, false])("tab search Enter with centered mode %s", centered => {
+  it.each(["pending", "empty", "edited", "dismissed", "switched", "composing", "ready", "hovered"])("uses only the current match (%s)", async kind => {
+    addressPalette.value = centered;
+    show({ mode: 1, items: [web] });
+    publish("b1", state({ tabStrip: "auto", tabId: "source" }));
+    act(() => must(q<HTMLButtonElement>(".bb-text")).click());
+    const input = must(q<HTMLInputElement>(".bb-field input"));
+    const type = (value: string) => act(() => { input.value = value; input.dispatchEvent(new Event("input", { bubbles: true })); });
+    const key = (key: string) => act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
+    suggestRows = kind === "empty" ? [] : ["first", "second"].map(tabId => ({
+      kind: "tab", title: tabId, tabId, url: `https://${tabId}.test/`, label: "Open tab",
+    }));
+    type("@tabs review");
+    if (kind === "ready" || kind === "hovered") await tick();
+    if (kind === "hovered") act(() => { must(q<HTMLElement>("#bb-sug-1")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    key("Enter");
+    if (kind === "edited") type("@tabs revised");
+    if (kind === "dismissed") key("Escape");
+    if (kind === "switched") publish("b1", state({ tabStrip: "auto", tabId: "other" }));
+    if (kind === "composing") act(() => { input.dispatchEvent(new Event("compositionstart", { bubbles: true })); });
+    await tick();
+    const commits = calls("toolbar.commit");
+    if (!["pending", "ready", "hovered"].includes(kind)) {
+      expect(commits).toHaveLength(0);
+      expect(q(".bb-field input")).toBe(kind === "dismissed" || kind === "switched" ? null : input);
+      if (kind === "empty") expect(q(".bb-addr [role=status]")?.textContent).toBe("No matching tabs");
+    } else {
+      expect(commits).toHaveLength(1);
+      expect(must(commits[0]).args).toMatchObject({ tabId: "source", row: { tabId: kind === "hovered" ? "second" : "first" } });
+    }
+  });
 });
 
 it("toggles local tab search without losing the typed query", async () => {
