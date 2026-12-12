@@ -337,6 +337,31 @@ describe("controller review steps (Prompt 35)", () => {
     expect(sent).toHaveLength(0);
   });
 
+  it("only checks the same Agent context review once while Review again is pending", async () => {
+    const p = agentsHost({ current: "ALPHA-RULES" });
+    const { h, sent } = fakeHost(p, conv);
+    await reviews.openReview(h, "Review exactly this message");
+    const original = need(h.state.contextReview, "original review");
+    let release = () => {};
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const tools = vi.spyOn(p, "listTools").mockImplementation(async () => { await held; return p.actions; });
+
+    const first = reviews.refreshReview(h, original);
+    const second = reviews.refreshReview(h, original);
+    try {
+      await vi.waitFor(() => expect(tools).toHaveBeenCalled());
+      expect(tools).toHaveBeenCalledTimes(1);
+      expect(h.state.contextReview).toBe(original);
+    } finally { release(); await Promise.all([first, second]); }
+
+    const refreshed = need(h.state.contextReview, "refreshed review");
+    expect(refreshed).not.toBe(original);
+    expect(refreshed.text).toBe(original.text);
+    await reviews.refreshReview(h, refreshed);
+    expect(tools).toHaveBeenCalledTimes(2);
+    expect(sent).toEqual([]);
+  });
+
   it("does not put an old refresh error onto a newer context review", async () => {
     const p = agentsHost({ current: "ALPHA-RULES" });
     const { h } = fakeHost(p, conv);

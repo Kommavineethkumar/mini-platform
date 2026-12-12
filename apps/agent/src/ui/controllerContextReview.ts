@@ -25,6 +25,7 @@ function toDraft(r: ContextReviewState): ContextDraft {
 
 const persisted = new WeakMap<ContextReviewState, ContextDraft>();
 const launching = new WeakSet<ContextReviewState>();
+const refreshing = new WeakSet<ContextReviewState>();
 const opening = new WeakMap<AgentPlatform, symbol>();
 
 function persist(h: ContextReviewHost, r: ContextReviewState): Promise<void> {
@@ -71,9 +72,10 @@ export async function toggleItem(h: ContextReviewHost, id: string, expected?: Co
 /** Review again against what a run would read now (the person accepts the changes by looking at them). */
 export async function refreshReview(h: ContextReviewHost, expected?: ContextReviewState): Promise<void> {
   const r = h.state.contextReview;
-  if (!r || (expected && expected !== r)) return;
+  if (!r || (expected && expected !== r) || refreshing.has(r)) return;
   const conv = h.state.conv;
   if (conv?.id !== r.convId) return;
+  refreshing.add(r);
   let shown = r;
   const current = () => openId(h) === r.convId && h.state.contextReview === shown;
   try {
@@ -88,7 +90,7 @@ export async function refreshReview(h: ContextReviewHost, expected?: ContextRevi
     const draft = persisted.get(shown);
     if (draft) persisted.set(failed, draft);
     h.set({ contextReview: failed });
-  }
+  } finally { refreshing.delete(r); }
 }
 
 /** Launch the reviewed message. A reopened draft that no longer matches must be reviewed again first. */
