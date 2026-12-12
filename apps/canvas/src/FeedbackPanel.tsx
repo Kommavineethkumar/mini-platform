@@ -272,7 +272,7 @@ function SavedFeedbackComposer(p: {
   useEffect(() => { confirmDiscard(undefined); }, [p.visible, p.storageKey, d.text]);
   useEffect(() => {
     const id = d.sending;
-    if (!id) { setWaiting(false); return; }
+    if (!id || d.confirmed) { setWaiting(false); return; }
     const matches = (value: Note | undefined) => value?.author.id === p.me.id && value.text === d.text.trim()
       && (kind === "frame" ? value.kind === "thread" && value.frame === targetId : value.kind === "reply" && value.thread === targetId);
     const inspect = () => {
@@ -293,7 +293,7 @@ function SavedFeedbackComposer(p: {
     // on screen: a hidden one looks once more as soon as it is shown again.
     const stop = mini.activeInterval(inspect, 500, { resume: "always" });
     return () => { unsubscribe(); stop(); };
-  }, [d.sending, d.text, p.room, targetId, kind, p.me.id]);
+  }, [d.sending, d.confirmed, d.text, p.room, targetId, kind, p.me.id]);
   // The reply form can close without unsubscribing from delivery for the still-mounted thread.
   if (p.visible === false || (p.copyLabel && (!d.ready || !d.text))) return null;
   return <>
@@ -340,7 +340,8 @@ function SavedFeedbackComposer(p: {
         }}>Discard local copy</Button>
       </> : <Button size="sm" kind="ghost" class="flush" onClick={() => confirmDiscard(d.text)}>Discard draft…</Button>}
     </div>}
-    <p class="chat-note" role="status">{d.sending
+    {d.cleanupFailed && !p.copyLabel && <Button size="sm" kind="ghost" onClick={d.retryCleanup}>Retry local cleanup</Button>}
+    <p class="chat-note" role="status">{d.confirmed ? (kind === "reply" ? "Reply sent." : "Comment sent.") : d.sending
       ? waiting ? "Waiting to send when Canvas reconnects. No need to send it again."
         : "Delivery not confirmed. Mini won't send this comment again from the draft."
       : !d.ready ? "Reading your local draft…" : d.saving ? "Saving on this device…"

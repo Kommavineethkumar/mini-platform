@@ -2003,6 +2003,41 @@ describe("Comments on frames", () => {
     expect(notes.entries()[0]?.value).toMatchObject({ kind: "thread", frame: "asha1:1", text: "Keep this private until I reopen" });
   });
 
+  it("keeps a confirmed Canvas frame comment visible if local cleanup fails", async () => {
+    const asha = await teammate();
+    await twoFrames(asha);
+    const notes = await notesOf();
+    const local = fakeKv();
+    const exchange = local.compareExchange;
+    let refused = false;
+    const cleanup = vi.fn(async (...args: Parameters<typeof exchange>) => {
+      if (args[0].startsWith("canvas-feedback-draft:") && (args[1] as { sending?: string } | undefined)?.sending && args[2] === undefined) {
+        if (!refused) { refused = true; throw new Error("Fixture refused the first local cleanup"); }
+      }
+      return exchange(...args);
+    });
+    local.compareExchange = cleanup;
+    mocks.kv = local;
+    await mount(teamScope("member"));
+    await pickFrame(1);
+    await click(commentButton());
+    await waitFor(() => expect(field("Comment on Frame 1")?.readOnly).toBe(false));
+    await fillFrame(1, "Checked from this frame");
+    await waitFor(() => expect(host.textContent).toContain("Draft saved on this device only."));
+    await click(must(field("Comment on Frame 1"), "frame draft").closest("form")?.querySelector('button[type="submit"]') ?? null);
+    await waitFor(() => expect(notes.entries()).toHaveLength(1));
+    await waitFor(() => expect(button("Retry local cleanup")?.disabled).toBe(false));
+    expect(host.textContent).toContain("Comment sent");
+    expect(host.textContent).not.toContain("Delivery not confirmed");
+    const sent = notes.entries()[0]?.id;
+    await tick(600);
+    expect(cleanup.mock.calls.filter(([, old, next]) => (old as { sending?:string } | undefined)?.sending && next === undefined)).toHaveLength(1);
+    await click(button("Retry local cleanup"));
+    await waitFor(() => expect(field("Comment on Frame 1")?.value).toBe(""));
+    expect(notes.entries().map(row => row.id)).toEqual([sent]);
+    expect(button("Retry local cleanup")).toBeNull();
+  });
+
   it("keeps the private draft instead of posting if its frame is removed while the send is reserved", async () => {
     const asha = await teammate();
     await twoFrames(asha);
