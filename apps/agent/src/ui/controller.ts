@@ -8062,13 +8062,17 @@ export class Controller {
     }
     const key = JSON.stringify(mine.map((m) => m.id));
     if (!mine.length && !this.lastQueued) return;
-    this.lastQueued = mine.length ? key : "";
+    // An insert can land without its reply; retain a cleanup obligation until an empty publication is confirmed.
+    if (mine.length) this.lastQueued = key;
     try {
-      const cur = await this.mini.kv.get<QueuedTask[]>(K.queued).catch(() => undefined);
-      const others = (Array.isArray(cur) ? cur : []).filter((q) => q.owner !== this.owner && Date.now() - q.at < QUEUED_FRESH_MS);
-      await this.mini.kv.set(K.queued, [...others, ...mine]);
+      await updateKv<QueuedTask[]>(this.platform.store, K.queued, cur => {
+        // Rebase on other panes' latest rows; a failed read is not an empty queue.
+        const others = (Array.isArray(cur) ? cur : []).filter(q => q.owner !== this.owner && Date.now() - q.at < QUEUED_FRESH_MS);
+        return [...others, ...mine];
+      });
+      if (!mine.length) this.lastQueued = "";
     } catch {
-      // the list is a convenience
+      // Leave the shared list untouched on unreadable storage and keep cleanup retryable.
     }
   }
 
