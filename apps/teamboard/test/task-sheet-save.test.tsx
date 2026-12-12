@@ -18,6 +18,156 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
   .find(b => b.textContent?.trim() === label);
 afterEach(() => { render(null, root); root.remove(); });
 
+it("blocks the Team Board comment button until the input method has finished", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const addComment = vi.fn(api.addComment);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, addComment }} today="2026-12-12" meId="me" agents={[]}
+      onClose={() => {}} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]')!;
+  const submit = root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+  const fire = (name: string) => input.dispatchEvent(new Event(name, { bubbles: true }));
+  await act(() => { input.value = "Existing comment draft"; fire("input"); });
+  await act(() => { fire("compositionstart"); submit.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(submit.disabled).toBe(true);
+  await act(() => { input.value = "確認が完了しました"; fire("compositionend"); });
+  await act(async () => submit.click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "確認が完了しました", undefined, undefined);
+});
+
+it("blocks an old comment action when the Team Board task sheet closes", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const close = vi.fn();
+  const commented = vi.fn();
+  const addComment = vi.fn(api.addComment);
+  const stub = { ...api, addComment };
+  const show = () => act(async () => {
+    render(<TaskSheet task={task} data={data} api={stub} today="2026-12-08" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={commented} onDeleted={() => {}} />, root);
+  });
+  const type = (value: string) => act(() => {
+    const input = root.querySelector<HTMLInputElement>('[aria-label="Write a comment"]')!;
+    input.value = value; input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const submit = () => root.querySelector<HTMLButtonElement>('button[aria-label="Post comment"]')!;
+  document.body.append(root);
+  await show();
+  await type("This should remain unsent");
+  const old = submit();
+  const closeButton = root.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  await act(async () => { closeButton.click(); old.click(); closeButton.click(); });
+  expect(addComment).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  await act(() => render(null, root));
+  await show();
+  await type("Fresh comment");
+  await act(async () => submit().click());
+  expect(addComment).toHaveBeenCalledExactlyOnceWith(task.id, "Fresh comment", undefined, undefined);
+  await vi.waitFor(() => expect(commented).toHaveBeenCalledOnce());
+});
+
+it("keeps Task Sheet edits through repeated Escape and an old Discard after Keep editing", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const close = vi.fn();
+  const updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  await act(async () => {
+    render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+      onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root);
+  });
+  const title = root.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!;
+  await act(() => { title.value = "Do not lose this draft"; title.dispatchEvent(new Event("input", { bubbles: true })); });
+  const escape = (repeat = false) => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, repeat }));
+  const oldSave = button("Save")!;
+  await act(() => { button("Cancel")!.click(); oldSave.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(() => { escape(true); escape(); });
+  expect(close).not.toHaveBeenCalled();
+  const oldDiscard = button("Discard")!;
+  await act(() => { button("Keep editing")!.click(); oldDiscard.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(title.value).toBe("Do not lose this draft");
+  await act(() => button("Cancel")!.click());
+  await act(() => button("Discard")!.click());
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("reviews the latest Team Board task text before saving or closing", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const data = await api.board(), task = data.tasks[0]!;
+  const close = vi.fn(), updateTask = vi.fn(api.updateTask);
+  document.body.append(root);
+  const show = () => act(() => render(<TaskSheet task={task} data={data} api={{ ...api, updateTask }} today="2026-12-12" meId="me" agents={[]}
+    onClose={close} onSaved={() => {}} onCommented={() => {}} onDeleted={() => {}} />, root));
+  const type = (selector: string, value: string) => {
+    const el = root.querySelector<HTMLInputElement>(selector)!;
+    el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  await show();
+  const oldClose = button("Close")!;
+  await act(() => { type('[aria-label="Task title"]', "First draft"); oldClose.click(); });
+  expect(close).not.toHaveBeenCalled();
+  expect(button("Discard")).toBeDefined();
+  await act(() => button("Keep editing")!.click());
+  const oldSave = button("Save")!;
+  await act(async () => { type("#ts-notes", "The latest task notes"); oldSave.click(); });
+  expect(updateTask).not.toHaveBeenCalled();
+  await act(async () => button("Save")!.click());
+  expect(updateTask).toHaveBeenCalledExactlyOnceWith(task.id, { title: "First draft", notes: "The latest task notes" });
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+});
+
+it("lets only one Team Board approval action claim the selected task", async () => {
+  const store = new Map<string, unknown>();
+  const api = personalApi({
+    get: async <T,>(key: string) => structuredClone(store.get(key)) as T | undefined,
+    set: async (key, value) => { store.set(key, structuredClone(value)); },
+  }, { workspace: "local:fixture" });
+  const base = await api.board();
+  const data = { ...base, board: { ...base.board, personal: false } };
+  const task = { ...data.tasks[0]!, risk: "high" as const, approvalStatus: "pending" as const };
+  let resolve!: () => void;
+  const hold = new Promise<Task>(finish => { resolve = () => finish({ ...task, approvalStatus: "approved" }); });
+  const approveTask = vi.fn(() => hold), rejectTask = vi.fn(async () => ({ ...task, approvalStatus: "rejected" as const }));
+  const saved = vi.fn(), close = vi.fn();
+  document.body.append(root);
+  try {
+    await act(async () => render(<TaskSheet task={task} data={data} api={{ ...api, approveTask, rejectTask }} today="2026-12-12" meId="me" agents={[]} canApprove
+      onClose={close} onSaved={saved} onCommented={() => {}} onDeleted={() => {}} />, root));
+    const approve = button("Approve for Agent")!, reject = button("Reject")!;
+    await act(() => { approve.click(); reject.click(); approve.click(); });
+    expect(approveTask).toHaveBeenCalledExactlyOnceWith(task.id);
+    expect(rejectTask).not.toHaveBeenCalled();
+    expect(approve.disabled).toBe(true);
+    await act(() => button("Close")!.click());
+    await act(async () => { resolve(); await hold; });
+    expect(saved).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
+  } finally { resolve(); }
+});
+
 it.each(["success", "refusal"])("locks Task Sheet Save and Cancel until storage reports %s", async outcome => {
   const store = new Map<string, unknown>();
   const api = personalApi({

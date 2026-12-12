@@ -28,6 +28,36 @@ const show = (target = "org", updatedAt: number | null = 17, savedRequired = tru
 };
 const paint = (...args: Parameters<typeof show>) => act(() => show(...args));
 
+it("adds the latest Catalog app once when a team template selection changes before repaint", async () => {
+  const catalog = [{ id: "dev.fixture.reader", name: "Reader" }, { id: "dev.fixture.files", name: "Files" }];
+  const existing = { id: "template-org", updatedAt: 17, items: [] } as unknown as Template;
+  await act(() => render(h(TemplateEditor, { target: "org", targetName: "Fixture", existing, catalog, onSaved: async () => {} }), root));
+  const menu = root.querySelector("select")!;
+  const choose = (value: string) => { menu.value = value; menu.dispatchEvent(new Event("change", { bubbles: true })); };
+  await act(() => choose(catalog[0]!.id));
+  const add = button("Add");
+  await act(() => { choose(catalog[1]!.id); add.click(); add.click(); });
+  const preview = root.querySelector('[aria-label="A new member gets"]');
+  expect(preview?.textContent).toContain("Files");
+  expect(preview?.textContent).not.toContain("Reader");
+  expect(preview?.querySelectorAll("li")).toHaveLength(1);
+  await act(async () => button("Save template").click());
+  expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17,
+    expect.objectContaining({ items: [{ packageId: catalog[1]!.id, required: false, version: undefined }] }));
+});
+
+it("does not save the old requested apps after the onboarding draft changes before repaint", async () => {
+  await paint();
+  await act(() => button("Suggested").click());
+  const save = button("Save template");
+  expect(save.disabled).toBe(false);
+  await act(async () => { button("Remove").click(); save.click(); });
+  expect(world.guardedSave).not.toHaveBeenCalled();
+  expect(root.textContent).toContain("This template has no apps.");
+  await act(async () => button("Save template").click());
+  expect(world.guardedSave).toHaveBeenCalledExactlyOnceWith("fixture", "template-org", 17, expect.objectContaining({ items: [] }));
+});
+
 it("does not start a Save while the exact Catalog template Delete is being reviewed", async () => {
   let answer!: (ok: boolean) => void;
   const review = new Promise<boolean>(resolve => { answer = resolve; });
