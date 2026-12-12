@@ -59,6 +59,38 @@ const start = () => act(async () => {
   expect(b).toBeDefined(); b?.click();
 });
 
+it("retries private revision records without saving or publishing", async () => {
+  const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
+    taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
+    reviewerId: "reviewer", workflowRevision: "workflow", reviewedRevision: seed.reviewedRevision,
+    feedbackRecordedAt: 1, path: "/fixture-plan" };
+  const portal = vi.fn();
+  const f = fixture(seed, portal);
+  const scope = [source.account, source.hostWorkspace, source.projectId, source.ownerId, source.taskId, source.admissionId,
+    source.originalResultId, source.reviewedRevision, source.feedbackRecordedAt];
+  const address = "assigned-plan-revision:" + createHash("sha256").update(JSON.stringify(scope)).digest("hex");
+  const publication = { id: "saved-revision", digest: "d".repeat(64), previewDigest: "e".repeat(64) };
+  f.journal.set(address + ":publication", publication);
+  const original = f.mini.kv.get;
+  let failed = false;
+  const read = vi.fn(((k: string) => {
+    if (k === address + ":publication" && !failed) { failed = true; return Promise.reject(new Error("Unavailable")); }
+    return original(k);
+  }) as typeof original);
+  f.mini.kv.get = read as typeof original;
+  await act(async () => render(h(AssignedPlanRevision, { mini: f.mini, source, current: () => true }), root));
+  await waitText("Mini could not read the private revision check.");
+  const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+  expect(button("Write revised plan")?.disabled).toBe(true);
+  const retry = need(button("Retry private revision check"), "retry");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(button("Check revision publication")?.disabled).toBe(false));
+  expect(read.mock.calls.filter(([k]) => k === address + ":publication")).toHaveLength(2);
+  expect(f.journal.get(address + ":publication")).toEqual(publication);
+  expect(portal).not.toHaveBeenCalled();
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
 it("requires a fresh private plan preview after editing just before Save", async () => {
   const source = { account: seed.account, hostWorkspace: seed.hostWorkspace, projectId: null, ownerId: "alice",
     taskId: "task", admissionId: "admission", originalResultId: "result", planDigest: "b".repeat(64),
@@ -233,6 +265,34 @@ it("keeps the original Agent plan private when cancelling its reviewer preview",
   await click("Send to Bob");
   await waitText("Portal recorded this plan’s send to Review");
   expect(sends()).toHaveLength(1);
+  expect(f.complete).not.toHaveBeenCalled();
+});
+
+it("retries the private Agent send list without falsely reporting it empty", async () => {
+  const calls = vi.fn(async (_account, method, path) => {
+    expect([method, path]).toEqual(["GET", "/me"]);
+    return { user: { id: seed.assigneeId } };
+  });
+  const f = fixture(seed, calls);
+  const hash = (data: unknown) => createHash("sha256").update(JSON.stringify(data)).digest("hex");
+  const item = hash(seed);
+  const index = "assigned-review-checks.v1." + hash([seed.account, seed.orgId, seed.hostWorkspace, seed.projectId, seed.assigneeId]);
+  f.journal.set(index, [{ id: item, at: Date.now(), ref: seed }]);
+  f.journal.set("assigned-plan.v1." + item, { v: 1, operationId: "d54f97e8-7414-4fae-9c99-e2e6bd40ce86",
+    intentDigest: "a".repeat(64), planSave: { admissionId: "held", digest: "b".repeat(64) },
+    reviewSend: { admissionId: "held", resultId: "result", reviewerId: "reviewer", reviewColumn: "review",
+      previewDigest: "c".repeat(64), workflowRevision: "workflow" } });
+  const original = f.mini.kv.get;
+  const read = vi.fn(original).mockRejectedValueOnce(new Error("Fixture check list unavailable"));
+  f.mini.kv.get = read as typeof original;
+  await act(async () => render(h(AgentSendChecks, { mini: f.mini }), root));
+  await waitText("Agent could not load your checks.");
+  expect(root.textContent).not.toContain("No saved Agent sends to check here.");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry Agent send list"), "Retry Agent send list");
+  await act(() => { retry.click(); retry.click(); });
+  await waitText("Agent plan send ·");
+  expect(read.mock.calls.filter(([key]) => key === index)).toHaveLength(2);
+  expect(calls.mock.calls).toEqual(Array.from({ length: 2 }, () => [seed.account, "GET", "/me"]));
   expect(f.complete).not.toHaveBeenCalled();
 });
 

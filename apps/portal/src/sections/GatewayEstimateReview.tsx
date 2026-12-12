@@ -30,7 +30,9 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
   const [receipt,setReceipt] = useState<GatewayEstimateCorrectionReceipt>();
   const [missing,setMissing] = useState(false);
   const [error,setError] = useState("");
-  const [draft,setDraft] = useState<{ key:string; caseId:string; cost:string; input:string; output:string; confirmed:boolean }>();
+  const [draft,paintDraft] = useState<{ key:string; caseId:string; cost:string; input:string; output:string; confirmed:boolean }>();
+  const currentDraft = useRef<typeof draft>();
+  const setDraft = (next?: typeof draft) => { currentDraft.current = next; paintDraft(next); };
   const correct = request.reason === "usage_attested_correction";
   const active = () => !!person && !!workspace && mini.context?.workspace === workspace && getAccount() === account;
   const current = (turn: number) => scope.current === turn && active();
@@ -150,8 +152,9 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
         const costMicros = enteredCost(fields.cost,true), inputTokens = enteredTokens(fields.input), outputTokens = enteredTokens(fields.output);
         const exact = costMicros !== undefined && inputTokens !== undefined && outputTokens !== undefined
           ? {costMicros,inputTokens,outputTokens} : undefined;
+        const latestFields = () => currentDraft.current?.key === key ? currentDraft.current : fields;
         const enter = (field:"caseId"|"cost"|"input"|"output") => (event: Event) =>
-          setDraft({...fields,[field]:(event.currentTarget as HTMLInputElement).value,confirmed:false});
+          setDraft({...latestFields(),[field]:(event.currentTarget as HTMLInputElement).value,confirmed:false});
         const { providerReference, settledAt, before } = review;
         const caseId = fields.caseId.trim();
         return <>
@@ -166,11 +169,13 @@ export function GatewayEstimateReview({ account, person, org, request, close, on
             <label>Actual output tokens <input class="inp" inputMode="numeric" value={fields.output} onInput={enter("output")} /></label>
             <p>Enter 0 only if the evidence says zero. This changes Mini’s ledger, not what you pay the provider.</p>
             {exact && <p>Replace {amounts(before)} with {amounts(exact)} in the original billing period.</p>}
-            <label><input type="checkbox" aria-label="Confirm exact correction" checked={fields.confirmed} onChange={e =>
-              setDraft({...fields,confirmed:e.currentTarget.checked})} /> I reviewed separate evidence confirming this exact amount and both token counts.</label>
+            <label><input type="checkbox" aria-label="Confirm exact correction" checked={fields.confirmed} onChange={e => {
+              const latest = latestFields();
+              setDraft({...latest,confirmed:latest === fields && e.currentTarget.checked});
+            }} /> I reviewed separate evidence confirming this exact amount and both token counts.</label>
             <Button kind="primary" disabled={!ready || busy || res.loading || !!res.error || !exact || !fields.confirmed || !validHoldCase(caseId)}
               onClick={() => {
-                if (!exact || !fields.confirmed || !validHoldCase(caseId) || res.loading || res.error) return;
+                if (currentDraft.current !== fields || !exact || !fields.confirmed || !validHoldCase(caseId) || res.loading || res.error) return;
                 void run({settledAt,providerReference,evidenceReference:caseId,before,after:exact,confirmedUsageAndCost:true});
               }}>{pending ? "Send the same correction again" : "Record correction"}</Button>
           </div>}

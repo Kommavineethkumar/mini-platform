@@ -38,7 +38,10 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
   const [successor,setSuccessor] = useState<"loading" | "absent" | "error" | PublishedAgentSuccessor>();
   const [editing,showEditing] = useState<symbol>();
   const exactEdit = useRef<symbol>();
-  const setEditing = (value?: symbol) => { exactEdit.current = value; showEditing(value); };
+  const [composing, paintComposing] = useState(false);
+  const composingNow = useRef(false);
+  const setComposing = (value: boolean) => { composingNow.current = value; paintComposing(value); };
+  const setEditing = (value?: symbol) => { setComposing(false); exactEdit.current = value; showEditing(value); };
   const live = useRef(true);
   const lock = useRef(false);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; },[]);
@@ -101,7 +104,7 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     const oldDecision = decision;
     const note = planFeedback(currentFeedback.current);
     if (action === "sign" && exactEdit.current) return;
-    if (action === "changes" && (!note || !plan.supportsChangeRequests || !editing || editing !== exactEdit.current)) return;
+    if (action === "changes" && (composingNow.current || !note || !plan.supportsChangeRequests || !editing || editing !== exactEdit.current)) return;
     lock.current = true;
     setDecision("busy");
     try {
@@ -175,7 +178,10 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
     {state === "idle" && <Button onClick={() => void open()}>Open Agent text plan</Button>}
     {state === "loading" && <p class="gate-p" role="status">Checking for an Agent text plan…</p>}
     {state === "absent" && <p class="gate-p" role="status">No Agent text plan is available for this exact task version.</p>}
-    {state === "error" && <p class="gate-p" role="alert">Mini could not verify an Agent text plan for this task version. Close this review and reopen the task.</p>}
+    {state === "error" && <>
+      <p class="gate-p" role="alert">Mini could not verify an Agent text plan for this task version.</p>
+      <Button onClick={() => void open()}>Retry Agent text plan</Button>
+    </>}
     {typeof state === "object" && <>
       <h4>Agent text plan</h4>
       <p class="gate-p">This is a proposed plan, not proof that the work was done.</p>
@@ -183,9 +189,13 @@ export function AssignedAgentPlanReview({ read, signoff, changes, readRevision, 
       {decision === "missing" && !editing && <Button onClick={() => void actOnPlan("sign")}>Sign off on text plan</Button>}
       {decision === "missing" && state.supportsChangeRequests && (editing ? <>
         <label>Feedback for the plan author <textarea value={feedback} aria-label="Plan change feedback"
+          onCompositionStart={() => { if (editing === exactEdit.current) setComposing(true); }}
+          onCompositionEnd={event => {
+            if (!lock.current && editing === exactEdit.current) { setFeedback(event.currentTarget.value); setComposing(false); }
+          }}
           onInput={event => { if (!lock.current && editing === exactEdit.current) setFeedback(event.currentTarget.value); }} /></label>
         <p class="gate-p">The author of this plan can read your feedback. This does not move the card or rerun the Agent.</p>
-        <Button disabled={!planFeedback(feedback)} onClick={() => void actOnPlan("changes")}>Confirm change request</Button>
+        <Button disabled={composing || !planFeedback(feedback)} onClick={() => void actOnPlan("changes")}>Confirm change request</Button>
         <Button onClick={() => { if (!lock.current && editing === exactEdit.current) { setEditing(); setFeedback(""); } }}>Cancel change request</Button>
       </> : <Button onClick={() => { if (!lock.current && !exactEdit.current) setEditing(Symbol()); }}>Request changes to text plan</Button>)}
       {decision !== "signed" && decision !== "changes" && <Button disabled={decision === "busy"}

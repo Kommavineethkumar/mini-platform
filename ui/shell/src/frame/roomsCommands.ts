@@ -4,8 +4,8 @@ import { driftShown, driftSortPref, setDriftSort } from "../state/driftStore";
 import { labKin } from "../state/labs";
 import type { LooseThread } from "../state/kinLoose";
 import type { KinStackPlan } from "../state/kinStack";
-import { frontEntryOf, kinGraph, type KinRelative } from "../state/rooms";
-import { currentRoom, hideKin, kinShown, leaveRoom, roomEntries, rooms, roomsFlat, roomsState, saveAsRoom, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
+import { frontEntryOf, kinGraph, kinThreadListed, type KinRelative } from "../state/rooms";
+import { currentRoom, hideKin, kinShowsAll, kinShown, leaveRoom, roomEntries, rooms, roomsFlat, roomsState, saveAsRoom, setRoomsFlat, stepRoom, toggleKin } from "../state/roomsStore";
 import { setSidebarLayout, sidebarLayout } from "../state/sidebar";
 import { keyOf, type SbEntry } from "../state/sidebarModel";
 import { looseOfferLabel, looseOfferNow } from "./sidebar/kinLoose";
@@ -26,7 +26,8 @@ function kinFront(): { key: string; entry: SbEntry; list: KinRelative[] } | null
   const front = frontEntryOf(layout.value, focusedId.value, live, maxPanes.value as Mode);
   if (!front) return null;
   const key = keyOf(front);
-  const list = kinGraph(live, roomsState.value.rooms).thread(key);
+  // While this row's thread is pulled, what it lists now (all of it after "Show all"), so the palette's stack gathers the same.
+  const list = kinThreadListed(kinGraph(live, roomsState.value.rooms), key, kinShowsAll(key)).list;
   return list.length ? { key, entry: front, list } : null;
 }
 export function kinTarget(): string | null {

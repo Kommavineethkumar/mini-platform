@@ -132,6 +132,7 @@ export function App() {
   };
   const historyRequest = useRef(0);
   const [revisions, setRevisions] = useState<RevisionView[] | null>(null);
+  const [historyError, setHistoryError] = useState<{ message: string; request: number; id: string; workspace?: string }>();
   const [revSel, paintRevSel] = useState(CURRENT_REVISION);
   const currentRevision = useRef(revSel);
   const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
@@ -645,15 +646,27 @@ export function App() {
 
   const notesRef = useRef(notes); notesRef.current = notes;
   const current = sel.kind === "note" ? notes?.find((n) => n.id === sel.id) : undefined;
+  const pinChanges = useRef(new Set<string>());
   const togglePin = async () => {
     if (!current) return;
     if (readOnlyRef.current) { denied(); return; }
-    const ws = workspace.current;
-    if (!await flush()) return;
-    if (ws !== workspace.current || ws !== mini.context?.workspace) return;
-    // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
-    if (!current.pinned) await keepSpot(current.id);
-    try { const note = await store.current.update(current.id, { pinned: !current.pinned }, ws); if (ws === workspace.current && ws === mini.context?.workspace) upsert(note); } catch (e) { setError(explain(e)); }
+    const ws = workspace.current, source = store.current, nav = navigation.current;
+    const sameStore = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameStore() && nav === navigation.current &&
+      selRef.current.kind === "note" && selRef.current.id === current.id;
+    if (!currentView()) return;
+    const key = JSON.stringify([ws, current.id]);
+    if (pinChanges.current.has(key)) return;
+    pinChanges.current.add(key);
+    try {
+      if (!await flush() || !currentView()) return;
+      // A pin is a place: pinning keeps where the person is in the note, quietly, before the sidebar entry is published.
+      if (!current.pinned) await keepSpot(current.id);
+      if (!currentView()) return;
+      const note = await source.update(current.id, { pinned: !current.pinned }, ws);
+      if (sameStore()) upsert(note);
+    } catch (e) { if (currentView()) setError(explain(e)); }
+    finally { pinChanges.current.delete(key); }
   };
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
@@ -1692,15 +1705,16 @@ export function App() {
     const ws = workspace.current;
     if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
     const request = ++historyRequest.current;
+    setHistoryError(undefined);
     const currentRequest = () => request === historyRequest.current && ws === workspace.current &&
       ws === mini.context?.workspace && selRef.current.kind === "note" && selRef.current.id === id;
     try {
       const list = await api.revisions(id);
       if (currentRequest()) setRevisions(list);
-    } catch (e) { if (currentRequest()) { setRevisions((c) => c ?? []); setError(explain(e)); } }
+    } catch (e) { if (currentRequest()) setHistoryError({ message: explain(e), request, id, workspace: ws }); }
   }, []);
   useEffect(() => {
-    setHistoryOpen(false); setRevisions(null); setRevSel(CURRENT_REVISION);
+    setHistoryOpen(false); setRevisions(null); setHistoryError(undefined); setRevSel(CURRENT_REVISION);
     return () => { historyRequest.current++; };
   }, [selId, sel.kind]);
   // a save while the panel is open may have set a version aside: show it
@@ -2035,7 +2049,13 @@ export function App() {
               )}
               {historyOpen && (
                 <div class="history" id="note-history" aria-label="Note history" data-mini-region="editor/history" data-mini-region-label="Note history">
-                  {revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
+                  {historyError ? <EmptyPanel size="compact" kind="error" title="Could not read earlier versions" body={historyError.message}
+                    action={{ label: "Retry history", icon: "refresh", onClick: () => {
+                      const { request, id, workspace: ws } = historyError;
+                      if (historyView.current.open && request === historyRequest.current && ws === workspace.current &&
+                          ws === mini.context?.workspace) void loadRevisions(id);
+                    } }} />
+                    : revisions === null ? <div class="history-load"><Spinner /> Loading earlier versions…</div>
                     : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body="Notes keeps one each time you come back and change this note, up to 10." />
                     : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={(id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
                 </div>

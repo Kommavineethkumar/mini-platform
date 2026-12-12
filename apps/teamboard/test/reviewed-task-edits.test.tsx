@@ -96,6 +96,28 @@ async function show(request: PortalClient["request"], options: { personal?: bool
   return saved;
 }
 
+it("retries an unavailable original Agent plan without leaving the task or making a decision", async () => {
+  const plan = { id: "original", digest: first, output: "Checked original fixture plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const read = vi.fn<() => Promise<AssignedAgentReviewPlan>>()
+    .mockRejectedValueOnce(new Error("Temporary read failure")).mockResolvedValueOnce(plan);
+  const signoff = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => false);
+  const changes = vi.fn(async (_method: "GET" | "POST", _plan: AssignedAgentReviewPlan) => null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={read}
+    signoff={signoff} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(root.textContent).toContain("Mini could not verify an Agent text plan"));
+  expect(root.textContent).not.toContain(plan.output);
+  const retry = must(button("Retry Agent text plan"), "visible retry action");
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(root.textContent).toContain(plan.output));
+  expect(read).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(button("Sign off on text plan")?.disabled).toBe(false));
+  expect(signoff.mock.calls).toEqual([["GET", plan]]);
+  expect(changes.mock.calls).toEqual([["GET", plan]]);
+  expect(sdk.values.size).toBe(0);
+});
+
 it("keeps cancelled feedback on the original Agent plan private", async () => {
   const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
   const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
@@ -125,6 +147,35 @@ it("keeps cancelled feedback on the original Agent plan private", async () => {
   await vi.waitFor(() => expect(sdk.values.size).toBe(0));
 });
 
+it("keeps unfinished original-plan feedback private until composition ends", async () => {
+  const plan = { id: "original", digest: first, output: "Original plan", supportsChangeRequests: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const changes = vi.fn(async (method: "GET" | "POST", _plan: AssignedAgentReviewPlan, note?: string) => method === "POST" ? note ?? null : null);
+  await act(() => render(<AssignedAgentPlanReview scope={scope} current={() => true} read={async () => plan}
+    signoff={async () => false} changes={changes} readRevision={async () => null} decideRevision={async () => null} />, root));
+  await click("Open Agent text plan");
+  await vi.waitFor(() => expect(button("Request changes to text plan")?.disabled).toBe(false));
+  await click("Request changes to text plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Plan change feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  const writes = () => changes.mock.calls.filter(([method]) => method === "POST");
+  await act(() => type("Earlier feedback."));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished feedback.");
+    must(button("Confirm change request")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(writes()).toHaveLength(0);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Completed feedback ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm change request");
+  await vi.waitFor(() => expect(writes()).toEqual([["POST", plan, "Completed feedback ✓"]]));
+});
+
 it("does not record a cancelled revised plan decision and sends the current feedback on a fresh review", async () => {
   const original = { id: "original", digest: first, output: "Original plan" };
   const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
@@ -149,6 +200,34 @@ it("does not record a cancelled revised plan decision and sends the current feed
   await vi.waitFor(() => expect(root.textContent).toContain("Changes requested on the revised text plan."));
   expect(decide.mock.calls).toEqual([[undefined], [{decision: "changes-requested", feedback: "Keep the verification note."}]]);
   expect(sdk.values.size).toBe(0);
+});
+
+it("waits for the finished text before sending revised plan feedback", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  await act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  await vi.waitFor(() => expect(button("Request changes to revised plan")?.disabled).toBe(false));
+  await click("Request changes to revised plan");
+  const field = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Revised plan feedback"]'));
+  const type = (value: string) => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); };
+  await act(() => type("Existing feedback"));
+  await act(async () => {
+    field.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    type("Unfinished composition");
+    must(button("Confirm revised plan changes")).click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(decide.mock.calls).toEqual([[undefined]]);
+  expect(sdk.values.size).toBe(0);
+  await act(() => {
+    field.value = "Confirm the finished text ✓";
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+  });
+  await click("Confirm revised plan changes");
+  await vi.waitFor(() => expect(decide.mock.calls).toEqual([[undefined], [{ decision: "changes-requested", feedback: "Confirm the finished text ✓" }]]));
 });
 
 it("reviews current shared deletion and refuses a teammate change without falling back", async () => {
