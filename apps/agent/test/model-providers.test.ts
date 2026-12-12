@@ -71,6 +71,27 @@ describe("controller model providers", () => {
     c.dispose();
   });
 
+  it.each(["success", "error"])("keeps the newer provider catalog when the older request ends with %s", async (outcome) => {
+    let resolveOld!: (value: unknown) => void;
+    let rejectOld!: (error: Error) => void;
+    const old = new Promise((resolve,reject) => { resolveOld=resolve; rejectOld=reject; });
+    const latest = { models:[{ id:"fresh",provider:"fixture",default:true }],
+      providers:[{ id:"fixture",name:"New provider",available:true }] };
+    let calls = 0;
+    const c = new Controller(fake({ catalog: () => ++calls === 1 ? old : Promise.resolve(latest) }) as never, init);
+    try {
+      const first = c.loadModels();
+      await c.loadModels();
+      if (outcome === "success") resolveOld(ANSWER);
+      else rejectOld(new Error("Old catalog request failed"));
+      await first;
+      expect(c.state.models.map(m=>m.id)).toEqual(["fresh"]);
+      expect(c.state.modelProviders?.map(p=>p.id)).toEqual(["fixture"]);
+      expect(c.state.model).toBe(modelKey(asModels(latest)[0]!));
+      expect(c.state.modelsError).toBeUndefined();
+    } finally { await c.dispose(); }
+  });
+
   it("falls back to models() without providers on an older SDK", async () => {
     const c = new Controller(fake({ models: async () => ANSWER.models }) as never, init);
     await c.loadModels();

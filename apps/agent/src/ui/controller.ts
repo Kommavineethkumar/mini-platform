@@ -937,18 +937,23 @@ export class Controller {
 
   /** The model list load in flight, if any; a send made before the list arrives waits on it. */
   private modelsLoading?: Promise<void>;
+  private modelsRevision = 0;
 
   loadModels(): Promise<void> {
-    const p = this.fetchModels().finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
+    if (this.disposed) return Promise.resolve();
+    const revision = ++this.modelsRevision;
+    const p = this.fetchModels(revision).finally(() => { if (this.modelsLoading === p) this.modelsLoading = undefined; });
     this.modelsLoading = p;
     return p;
   }
 
-  private async fetchModels() {
+  private async fetchModels(revision: number) {
+    const current = () => !this.disposed && revision === this.modelsRevision;
     try {
       // `catalog()` carries the providers for the grouped picker; an older SDK (or a test double) only has `models()`.
       const model_ = this.mini.model as { catalog?: () => Promise<unknown>; models: () => Promise<unknown> };
       const answer = model_.catalog ? await model_.catalog() : await model_.models();
+      if (!current()) return;
       const models = asModels(answer);
       const modelProviders = asProviderGroups(answer);
       const keys = models.map(modelKey);
@@ -964,7 +969,7 @@ export class Controller {
       }
       this.set({ models, modelProviders, model, modelsLoaded: true, modelsError: undefined });
     } catch (e) {
-      this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
+      if (current()) this.set({ models: [], modelProviders: [], modelsLoaded: true, modelsError: errMessage(e) });
     }
   }
 
@@ -978,9 +983,10 @@ export class Controller {
   private async learnWindows() {
     if (this.windowsLearning || this.modelsLoading || !this.state.models.some((m) => m.contextWindow === undefined)) return;
     this.windowsLearning = true;
+    const revision = this.modelsRevision;
     try {
       const fresh = asModels(await this.mini.model.models());
-      if (this.disposed || this.modelsLoading) return;
+      if (this.disposed || revision !== this.modelsRevision) return;
       let learned = false;
       const models = this.state.models.map((m) => {
         if (m.contextWindow !== undefined) return m;
