@@ -20,6 +20,10 @@ vi.mock("./session", async (orig) => ({
   ...(await orig<typeof import("./session")>()),
   useSession: () => session,
 }));
+vi.mock("@mini/sdk", async original => ({
+  ...await original<typeof import("@mini/sdk")>(),
+  mini: { context: { workspace: "acct/ws_1" } },
+}));
 const session = {
   account: "acct", people: [], isAdmin: true, role: "owner", nav: { section: "projects", params: {} }, me: { user: { id: "u1", name: "Uma", email: "u@x.test" } },
   org: { id: "org_1", name: "Acme", role: "owner", workspaces: [{ id: "ws_1", name: "Engineering", projects: [{ id: "p1", name: "Payments" }, { id: "p2", name: "Search" }] }] },
@@ -131,6 +135,32 @@ it("saves current Portal project fields once and ignores a canceled editor", asy
   await act(() => type("Previous draft"));
   await act(() => { type("Latest reviewed scope"); const save = button("Save project"); save.click(); save.click(); });
   expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Latest reviewed scope" });
+});
+
+it("does not overwrite a teammate's updated metadata while saving a project description", async () => {
+  const workspaces: MeWorkspace[] = [{ id: "ws_1", name: "Engineering", role: "admin",
+    projects: [{ id: "p1", name: "Payments", role: "manager" }] }];
+  const row = rollupProjects({ workspaces, tasks: [], meId: "u1", today: "2026-12-08", orgAdmin: true })[0];
+  if (!row) throw new Error("Missing project");
+  const show = (current: typeof row) => render(h(ProjectSheet, {
+    row: current, initialTab: "overview", tasks: [], today: "2026-12-08", onClose: () => {}, onChanged: async () => {},
+  }), root);
+  const button = (label: string) => {
+    const found = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
+    if (!found) throw new Error(`Missing ${label}`);
+    return found;
+  };
+  await act(() => show({ ...row, status: "planned" }));
+  await act(() => button("Edit project").click());
+  const description = root.querySelector<HTMLTextAreaElement>('textarea[placeholder="What this project delivers and for whom"]');
+  if (!description) throw new Error("Missing project description");
+  await act(() => {
+    description.value = "Current project description";
+    description.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => show({ ...row, status: "active", leadUserId: "teammate" }));
+  await act(async () => button("Save project").click());
+  expect(spy.patchProject).toHaveBeenCalledExactlyOnceWith("p1", { description: "Current project description" });
 });
 
 it("adds only the current milestone draft and honors Cancel", async () => {
