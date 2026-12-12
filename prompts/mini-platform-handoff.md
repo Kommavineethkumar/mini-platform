@@ -15342,3 +15342,43 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Cancel resume preparation without changing the durable interruption or calling tools/models.
 
 **Verification:** 77 Agent recovery tests plus 14 controller history tests, one opt-in skipped, full TypeScript.
+
+## Prompt 1771: Recover readable Agent interruptions when one chat fails
+
+**Status:** Verified on main (dfaf4f382). Not deployed.
+
+**Prompt:** Leave the unreadable checkpoint intact and continue scanning other interrupted runs; recover the affected chat in a later scan.
+
+**Verification:** 79 focused Agent tests, one opt-in skipped, full TypeScript.
+
+## Prompt 1772: Decide only the exact Team Board task revision reviewed
+
+**Status:** Verified on main (a65bb9030). Not deployed.
+
+**Prompt:** Pass the opened task version into the approval guard; if it changed, ask for a fresh review rather than retrying.
+
+**Verification:** 107 Team Board tests, one opt-in skipped, full TypeScript.
+
+## Prompt 1773: Do not open a different Files item from an ambiguous listed path
+
+**Status:** Verified on main (2c64a04f0). Not deployed.
+
+**Prompt:** When a literal listed name cannot be safely represented, mark it unavailable and report incomplete search instead of opening another file.
+
+**Verification:** 107 focused Files tests and full TypeScript.
+
+## Prompt 1774: Persist Browser saved passages with valid capture timestamps
+
+**Status:** Verified on main (55c4c3a98). Not deployed.
+
+**Prompt:** Validate the timestamp on its own rather than limiting it like screen coordinates; retain existing offset validation.
+
+**Verification:** 90 focused Browser tests and full TypeScript.
+
+## Prompt 1775: Keep confirmed Portal handoffs visible after closing the review
+
+**Status:** Verified on main (06e859835). Not deployed.
+
+**Prompt:** Retain the exact latest receipt for the original inbox and show its confirmed row status even if the individual review closed.
+
+**Verification:** 15 mocked tests, one opt-in skipped, focused Portal TypeScript.
