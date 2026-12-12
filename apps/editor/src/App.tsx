@@ -30,6 +30,7 @@ import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { dryTabMark } from "./barPreview";
+import { sweepKept } from "./undo";
 
 const LazyDiffView = lazyModule(() => import("./DiffView").then((m) => m.DiffView));
 const LazyFindInFiles = lazyModule(() => import("./FindInFiles").then((m) => m.FindInFiles));
@@ -963,6 +964,7 @@ export function App() {
   const refreshPlaces = () => {
     const seq = contextSeq.current, ws = wsRef.current, kv = mini.kv;
     if (!kv) return Promise.resolve();
+    void sweepKept(kv, ws); // the bar's undo copies (undo.ts): none stays past its 10 minutes
     return inTurn(async () => {
       if (!live(seq)) return;
       let r: Awaited<ReturnType<typeof loadPlaces>>;

@@ -98,7 +98,8 @@ describe("editor.write.v1 keeps the maker of a file an agent run creates", () =>
       const { ctx, kv, calls } = ctxFor({}, actor);
       await worker["editor.write.v1"]({ path: "a.ts", content: "x", kinFrom: "c1" }, ctx);
       expect(kv.size).toBe(0);
-      expect(calls).toEqual(["host.fs.write"]);
+      // A person's write looks only at whether there was a file to keep for the bar's undo (undo.test.ts).
+      expect(calls).toEqual(actor.kind === "user" ? ["host.fs.stat", "host.fs.write"] : ["host.fs.write"]);
     }
     for (const kinFrom of [undefined, "", " ", "x".repeat(201)]) {
       const { ctx, kv } = ctxFor({}, { kind: "agent", appId: AGENT });
