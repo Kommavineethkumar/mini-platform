@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   anchorAt, centrePage, jumpOffsets, layoutPages, nearPages, readingAt, reportedPage, restoredEdge, rowsOf, sameShown, scrollTopFor, shownAt, sizeOf, spotAt, spotFor,
-  stepPage, type AltSpot, type Layout, type LayoutInput, type PageBox, type Spot,
+  stepPage, viewPointAt, type AltSpot, type Layout, type LayoutInput, type PageBox, type Spot,
 } from "../src/view/layout";
 import { DEFAULT_PREFS, NARROW_PX } from "../src/core";
 import { viewOf } from "../src/view/viewState";
@@ -75,6 +75,16 @@ describe("layoutPages", () => {
     expect(b.y).toBeCloseTo((l.height - b.h) / 2, 5);
     expect(l.width).toBeCloseTo(b.x + b.w + 12, 5);
   });
+  it("keeps the viewed right page, not the previous page edge, in a horizontal spread", () => {
+    const l = layoutPages({ ...base, scroll: "horizontal", spread: "two", zoom: 3 });
+    const [first, second] = l.boxes;
+    const spot = viewPointAt(l, second.y + second.h / 5, second.x + second.w / 5, base.pane, true);
+    expect(spot?.page).toBe(second.page);
+    expect(spot?.x).toBeCloseTo(0.2);
+    expect(spot?.y).toBeCloseTo(0.2);
+    expect(viewPointAt(l, first.y, first.x + first.w / 2, base.pane, true)).toMatchObject({ page: first.page, x: 0.5 });
+  });
+
   it("empty documents give an empty finite layout", () => {
     expect(rowsOf(0, "two")).toEqual([]);
     const l = layoutPages({ ...base, pages: 0 });

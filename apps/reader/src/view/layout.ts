@@ -218,20 +218,24 @@ export function jumpOffsets(box: PageBox, pos: PagePos | undefined, mode: Scroll
 }
 
 /**
- * Where the view is, to keep it as a place (place.ts): the page at its leading edge (`anchorAt`) and the point on that page
+ * Where the view is, to keep it as a place (place.ts): the page at its leading edge and the point on that page
  * at the pane's top-left, as fractions of its box. `x` only when the pages are wider than the pane, or along a horizontal
  * scroll, where it is the leading edge; `y` there only when the pages are taller than the pane. Null on an empty layout.
  * `top` and `left` are the layout point at the pane's top-left, `room` the pane's inner size.
  */
 export function viewPointAt(l: Layout, top: number, left: number, room: Size, horizontal: boolean): { page: number; y: number; x?: number } | null {
   if (l.boxes.length === 0) return null;
-  const a = anchorAt(l, horizontal ? left : top, horizontal ? "x" : "y");
-  const box = l.boxes.find((b) => b.page === a.page);
-  if (!box) return null;
   const frac = (v: number, from: number, size: number) => clamp01(size > 0 ? (v - from) / size : 0);
-  const y = horizontal ? (l.height > room.h + 1 ? frac(top, box.y, box.h) : 0) : a.fy;
-  if (horizontal) return { page: a.page, y, x: a.fy };
-  return l.width > room.w + 1 ? { page: a.page, y, x: frac(left, box.x, box.w) } : { page: a.page, y };
+  if (horizontal) {
+    const edge = finite(left, 0);
+    // A horizontal spread can straddle the pane, but a saved point belongs to one page, not the whole row.
+    const box = l.boxes.find((b) => b.x + b.w > edge + VISIBLE_TOLERANCE_PX) ?? l.boxes[l.boxes.length - 1]!;
+    return { page: box.page, y: l.height > room.h + 1 ? frac(top, box.y, box.h) : 0, x: frac(edge, box.x, box.w) };
+  }
+  const { page, fy: y } = anchorAt(l, top);
+  const box = l.boxes.find((b) => b.page === page);
+  if (!box) return null;
+  return l.width > room.w + 1 ? { page, y, x: frac(left, box.x, box.w) } : { page, y };
 }
 
 const along = (l: Layout, a: Anchor, axis: "x" | "y"): number => (axis === "y" ? scrollTopFor(l, a) : scrollLeftFor(l, a));
