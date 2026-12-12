@@ -680,3 +680,31 @@ it("opens the completed hour in Capital only from its original Focus workspace",
     app: "dev.mini.capital", view: "main", params: { closeHourId: "second-hour" },
   });
 });
+
+it.each(["start", "pause"] as const)("requires a confirmed Focus timer status before %s", async action => {
+  if (action === "pause") {
+    mocks.status = { status: "active", remainingSeconds: 60, progress: .5, todayCount: 2,
+      session: { title: "Existing timer", status: "active", startedAt: "start", endsAt: "end" } };
+    await mount();
+  }
+  mocks.refusals.set("focus.session.status.v1", new Error("Synthetic timer status failure"));
+  if (action === "start") await mount(); else await emit("storage.changed", changed("focus.session"));
+  const cta = need(host.querySelector<HTMLButtonElement>(".cta"), "Focus action");
+  const writes = () => mocks.calls.filter(name => name === `focus.session.${action}.v1`);
+  await act(() => {
+    cta.click();
+    const keyboard = action === "pause" ? host.querySelector('section[aria-label="Focus timer"]') : host.querySelector(".intention input");
+    keyboard?.dispatchEvent(new KeyboardEvent("keydown", { key: action === "pause" ? " " : "Enter", code: action === "pause" ? "Space" : "Enter", bubbles: true }));
+  });
+  expect(writes()).toEqual([]);
+  expect(cta.disabled).toBe(true);
+  expect(host.textContent).toContain(action === "pause" ? "Last confirmed" : "Could not check Focus timer");
+  const retry = need([...host.querySelectorAll("button")].find(b => b.textContent === "Retry timer status"), "Focus status retry");
+  mocks.refusals.delete("focus.session.status.v1");
+  mocks.calls = [];
+  await act(async () => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(cta.disabled).toBe(false));
+  expect(mocks.calls).toEqual(["focus.session.status.v1"]);
+  await act(() => cta.click());
+  expect(writes()).toHaveLength(1);
+});
