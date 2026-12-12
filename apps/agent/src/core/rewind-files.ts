@@ -6,6 +6,9 @@ import { PATH_WRITERS } from "./files";
 import { contentHash, contentOf, isUnsafeSnapshot, loadSnapshotText, snapshotBefore } from "./snapshots";
 import type { AgentPlatform, Conversation, FileSnapshot, RewindConflict, RewindFilesResult, RewindPlanStep, RewindReviewedFile, RunContext } from "./types";
 
+type RewindTarget = Pick<RewindPlanStep, "path" | "action">;
+const targetKey = ({ path, action }: RewindTarget) => JSON.stringify([path, action]);
+
 export interface RewindFilesOptions {
   /** Plan and check only: no mutating action is invoked. */
   dryRun?: boolean;
@@ -13,6 +16,8 @@ export interface RewindFilesOptions {
   reviewed?: readonly RewindReviewedFile[];
   /** Only these paths (or note ids / `notes/<id>`). */
   paths?: string[];
+  /** Only these reviewed path/action pairs. An empty selection restores nothing. */
+  targets?: readonly RewindTarget[];
   /** The task id the host invocations go under (default `rewind:<checkpointId>`). */
   task?: string;
 }
@@ -134,6 +139,7 @@ export async function restoreSnapshots(
   const catalog = lister ? new Set((await lister.call(p).catch(() => [])).map((a) => a.id)) : undefined;
   const has = (id: string) => !catalog || catalog.has(id);
   const wanted = opts.paths?.length ? new Set(opts.paths) : undefined;
+  const targets = opts.targets === undefined ? undefined : new Set(opts.targets.map(targetKey));
   const conflict = (step: RewindPlanStep, reason: RewindConflict["reason"], why: string) => {
     result.conflicts.push({ path: step.path, action: step.action, reason });
     result.plan.push({ ...step, op: "skip", reason: why });
@@ -145,10 +151,13 @@ export async function restoreSnapshots(
     if (wanted && !wanted.has(path) && !(first.path && wanted.has(first.path)) && !(first.id && wanted.has(first.id))) continue;
     const prefix = appPrefix(first.action);
     if (!prefix) continue;
+    const action = first.existed
+      ? first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`
+      : first.deleteAction ?? `${prefix}.delete.v1`;
+    if (targets && !targets.has(targetKey({ path, action }))) continue;
     let step: RewindPlanStep;
     if (first.existed) {
       const before = await snapshotBefore(p.store, first);
-      const action = first.path ? (PATH_WRITERS.has(first.action) ? first.action : `${prefix}.write.v1`) : `${prefix}.update.v1`;
       step = { path, action, op: "restore" };
       if (before === undefined) {
         if (isUnsafeSnapshot(first)) conflict(step, "truncated_legacy", "Only a shortened copy was kept; restoring it would lose text.");
@@ -160,7 +169,6 @@ export async function restoreSnapshots(
       }
       step.input = first.path ? { path: first.path, content: before } : { id: first.id, text: before };
     } else {
-      const action = first.deleteAction ?? `${prefix}.delete.v1`;
       step = { path, action, op: "delete", input: first.id ? { id: first.id } : { path: first.path } };
     }
     if (!has(step.action)) {

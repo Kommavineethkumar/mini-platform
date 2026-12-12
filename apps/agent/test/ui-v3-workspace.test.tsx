@@ -402,18 +402,21 @@ describe("5 · Versions of a turn, rewind, per-file revert, project instructions
     expect(panel.querySelector(".ag-rewind-conflict")!.textContent).toContain("1 file was changed after this run and is left alone");
     await click(btn("Restore files", panel));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
     expect(panel.textContent).toContain("Put back 1 file.");
     await click(panel.querySelector('input[type="checkbox"]'));
     await click(btn("Restore files", panel));
     await settle();
-    expect(restore).toHaveBeenLastCalledWith("cp_1", { reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }] });
+    expect(restore).toHaveBeenLastCalledWith("cp_1", {
+      targets: [{ path: "src/a.ts", action: "editor.write.v1" }, { path: "src/b.ts", action: "editor.write.v1" }],
+      reviewed: [{ path: "src/b.ts", action: "editor.write.v1", sha256: "fixture-digest" }],
+    });
     expect(panel.textContent).toContain("Put back 2 files.");
     await act(async () => {
       need(panel.querySelector<HTMLInputElement>('input[type="checkbox"]'), "overwrite checkbox").click();
       need(btn("Restore files", panel), "restore button").click();
     });
-    expect(restore).toHaveBeenLastCalledWith("cp_1", {});
+    expect(restore).toHaveBeenLastCalledWith("cp_1", { targets: [{ path: "src/a.ts", action: "editor.write.v1" }] });
   });
 
   it("a turn that changed files shows a receipt with line counts, and Undo asks once before putting files back", async () => {

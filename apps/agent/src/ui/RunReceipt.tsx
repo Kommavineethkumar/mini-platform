@@ -23,15 +23,17 @@ function RewindPanel({ c, cp, locked, active }: { c: Controller; cp: RunCheckpoi
   const changed = (plan?.conflicts ?? []).filter((x) => x.reason === "modified_since_run");
   const other = (plan?.conflicts ?? []).length - changed.length;
   const reviewed = plan?.reviewedFiles ?? [];
-  const safeCount = steps.filter((x) => x.op !== "skip").length;
-  const doable = safeCount + (force ? reviewed.length : 0);
+  const safe = steps.filter((x) => x.op !== "skip");
+  const doable = safe.length + (force ? reviewed.length : 0);
   const run = async () => {
     const confirmed = overwrite.current ? reviewed : [];
-    if (!active() || !plan || locked || (!safeCount && !confirmed.length) || flight.current) return;
+    // A skipped entry can become readable or look unchanged later; that does not add it to this review.
+    const targets = [...safe, ...confirmed].map(({ path, action }) => ({ path, action }));
+    if (!active() || !plan || locked || !targets.length || flight.current) return;
     flight.current = true;
     setBusy(true);
     try {
-      const r = await c.restoreCheckpointFiles(cp.id, confirmed.length ? { reviewed: confirmed } : {});
+      const r = await c.restoreCheckpointFiles(cp.id, { targets, ...(confirmed.length ? { reviewed: confirmed } : {}) });
       setNote(undoNote(r));
     } catch (e) {
       setNote(e instanceof Error ? e.message : String(e));
