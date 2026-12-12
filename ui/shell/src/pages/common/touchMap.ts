@@ -25,6 +25,12 @@ export interface TouchLine {
   dropped?: boolean;
   autoGranted?: boolean;
   perUse?: boolean;
+  /**
+   * An installed app's map: the version whose update gave it this access ("1.3.0"), while that update is recent
+   * (library/trialTouch.ts). The host's history does not say whether the access was new or reached further, so the
+   * tile says only that the update added it.
+   */
+  since?: string;
 }
 
 export type TileState = "lit" | "off" | "dim";
@@ -44,6 +50,8 @@ export interface TouchTile extends TouchTileDef {
   info: CapInfo;
   /** The asked-for line, when there is one. */
   asked: boolean;
+  /** Lit on an installed app's map, and added by its recent update to this version. */
+  since?: string;
 }
 
 export interface TouchArea { id: string; name: string; tiles: TouchTile[] }
@@ -61,7 +69,7 @@ export function touchAreas(lines: readonly TouchLine[]): TouchArea[] {
     const info = infoFor(l, d.id);
     const state: TileState = !l ? "dim" : l.on ? "lit" : "off";
     const isNew = Boolean(l?.isNew);
-    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l) };
+    return { ...d, state, amber: state === "lit" && info.sensitive, isNew, wider: isNew && l?.change === "wider", dropped: Boolean(raw?.dropped), autoGranted: Boolean(l?.autoGranted), perUse: Boolean(l?.perUse), reason: l?.reason || undefined, info, asked: Boolean(l), since: state === "lit" && !isNew && l?.since ? l.since : undefined };
   };
   const areas: TouchArea[] = TOUCH_AREAS.map((a) => ({ id: a.id, name: a.name, tiles: a.tiles.map(tile) }));
   const other = lines.filter((l) => !KNOWN.has(l.id) && !l.dropped);
@@ -80,6 +88,7 @@ export function tileStatus(t: TouchTile, mode: MapMode): string {
   if (t.amber) parts.push("Sensitive.");
   if (t.wider) parts.push("Reaches further in this update.");
   else if (t.isNew) parts.push("New in this update.");
+  else if (t.since) parts.push(`Added by the update to ${t.since}.`);
   if (t.perUse) parts.push("Asks you each time.");
   if (t.autoGranted) parts.push("Automatic.");
   if (t.reason) parts.push(`Why: ${t.reason.replace(/[.\s]+$/, "")}.`);
@@ -387,6 +396,7 @@ export function plainWords(areas: readonly TouchArea[], mode: MapMode, who?: str
     if (t.amber) notes.push("Sensitive");
     if (t.wider) notes.push("Reaches further in this update");
     else if (t.isNew) notes.push("New in this update");
+    else if (t.since) notes.push(`Added by the update to ${t.since}`);
     if (t.perUse) notes.push("Asks you each time");
     if (t.autoGranted) notes.push("Automatic");
     const reason = t.reason?.trim();
