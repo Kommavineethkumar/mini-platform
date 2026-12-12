@@ -198,6 +198,29 @@ it("shows the exact excerpt and URL before POST, and posts the previewed content
   expect(packet.entries).toMatchObject([{ url: "https://fixture.invalid/a", title: "Fixture A", excerpt: "Current article text" }]);
 });
 
+it("does not send a Browser packet while its title or note is still composing", async () => {
+  const titleLabel = need([...root.querySelectorAll("label")].find(label => label.textContent === "Title"), "title label");
+  const title = need(document.getElementById(titleLabel.htmlFor) as HTMLInputElement | null, "title");
+  const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
+  const action = () => need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Send"), "Send");
+  await vi.waitFor(() => expect(action().disabled).toBe(false));
+  const before = request.mock.calls.length;
+  const fire = (field: HTMLInputElement, event: string) => field.dispatchEvent(new Event(event, { bubbles: true }));
+  await act(() => { fire(title, "compositionstart"); action().click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  await act(() => { title.value = "最初の調査"; fire(title, "compositionend"); });
+  await act(() => { fire(note, "compositionstart"); action().click(); });
+  expect(request.mock.calls).toHaveLength(before);
+  expect(posts()).toEqual([]);
+  await act(() => { note.value = "このページを確認"; fire(note, "compositionend"); action().click(); });
+  expect(posts()).toEqual([]);
+  await send();
+  expect(posts()).toHaveLength(1);
+  const packet: ResearchPacket = JSON.parse(posts()[0]?.[3]?.content ?? "");
+  expect(packet.title).toBe("最初の調査");
+  expect(packet.entries[0]?.note).toBe("このページを確認");
+});
+
 it("does not share the old packet preview after the author turns off excerpts before repaint", async () => {
   const option = need([...root.querySelectorAll("label")].find(label => label.textContent?.includes("Save a short excerpt"))?.querySelector<HTMLInputElement>('input[type="checkbox"]'), "excerpt toggle");
   const note = need(root.querySelector<HTMLInputElement>('input[aria-label="Note for Fixture A"]'), "page note");
