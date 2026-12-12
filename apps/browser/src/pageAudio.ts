@@ -162,6 +162,8 @@ function fail(id: string, op: MuteOp, error: string) {
 function showFailure(id: string, op: MuteOp, error: string, toast: string) {
   const failure: MuteStatus = { muted: op.muted, state: "failed", error };
   setStatus(id, op.tabId, failure);
+  // Keep the failure for a rollback, but do not announce it as the replacement page's failure.
+  if (tabPages.get(op.tabId)?.at(-1) !== id) return;
   quietToast(toast, { label: "Try again", run: () => {
     if (!current(id, op) || pageStatus.get(id)?.status !== failure || tabPages.get(op.tabId)?.at(-1) !== id) return;
     void mutePage(id, op.muted, op.tabId, { ask: op.ask });
