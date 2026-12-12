@@ -5,7 +5,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
+const world = vi.hoisted(() => ({ sent: [] as unknown[], reader: true, reply: null as Promise<{ ok: boolean; status: string }> | null, fallbackReads: 0, latestListed: 2, latestDetail: 2, notePage: null as number | null, detail: { id: "drv_1", projectId: "p1" }, fallback: { id: "drv_1", projectId: "p1", page: 1 } }));
 
 vi.mock("@mini/sdk", async (orig) => ({
   ...(await orig<typeof import("@mini/sdk")>()),
@@ -14,8 +14,8 @@ vi.mock("@mini/sdk", async (orig) => ({
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   orMissing: async (p: Promise<unknown>) => p,
-  documentReviews: async () => [{ id: "drv_1", title: "Vendor plan", latestRevision: 2, comments: 0, onOlderRevisions: 0 }],
-  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: 2 }, comments: world.notePage === null ? [] : [{
+  documentReviews: async () => [{ id: "drv_1", title: "Vendor plan", latestRevision: world.latestListed, comments: 0, onOlderRevisions: 0 }],
+  documentReview: async () => ({ review: { ...world.detail, title: "Vendor plan", latestRevision: world.latestDetail }, comments: world.notePage === null ? [] : [{
     id: "note_1", revision: 2, body: "Fixture review note", author: { name: "Reviewer" }, outdated: false,
     anchor: { kind: "page", page: 1, quote: null }, onLatest: { revision: 2, state: "current", pages: [1] },
     cites: { text: "rev 2, p. 1" }, reference: { reviewId: "drv_1", revision: 2, page: world.notePage, commentId: "note_1" }, replies: [],
@@ -27,7 +27,7 @@ vi.mock("./portal", async (orig) => ({
 }));
 
 const root = document.createElement("div");
-afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
+afterEach(() => { render(null, root); world.sent.length = 0; world.reader = true; world.reply = null; world.fallbackReads = 0; world.latestListed = 2; world.latestDetail = 2; world.notePage = null; world.detail = { id: "drv_1", projectId: "p1" }; world.fallback = { id: "drv_1", projectId: "p1", page: 1 }; });
 
 async function open() {
   const { DocumentReviews } = await import("./sections/DocumentReviews");
@@ -82,6 +82,24 @@ it.each([{ id: "different", projectId: "p1" }, { id: "drv_1", projectId: "differ
   expect(root.textContent).not.toContain("No notes yet.");
   expect(root.textContent).not.toContain("Open in Reader");
   expect(world.sent).toEqual([]);
+});
+
+it("does not open an older revision when Portal listed a newer document review", async () => {
+  world.latestListed = 3;
+  const { DocumentReviews } = await import("./sections/DocumentReviews");
+  await act(async () => { render(h(DocumentReviews, { projectId: "p1" }), root); });
+  await vi.waitFor(() => expect(root.textContent).toContain("Vendor plan · rev 3"));
+  await act(() => root.querySelector<HTMLButtonElement>("button.portal-rowbtn")?.click());
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal returned older document review details."));
+  expect(root.textContent).not.toContain("Open in Reader");
+  expect(world.sent).toEqual([]);
+
+  world.latestDetail = 4;
+  const find = (label: string) => [...root.querySelectorAll("button")].find(button => button.textContent?.trim() === label);
+  await act(() => find("Try again")?.click());
+  await vi.waitFor(() => expect(find("Open in Reader")).toBeDefined());
+  await act(() => find("Open in Reader")?.click());
+  expect(world.sent).toEqual([{ intent: "open.review", data: { review: { reviewId: "drv_1", revision: 4, page: 1 } } }]);
 });
 
 it("does not open a Reader link that points away from the note’s displayed page", async () => {
