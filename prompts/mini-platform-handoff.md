@@ -17118,3 +17118,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Block Print while the page range is still being composed. Use the final page range only after completion and a deliberate Print action.
 
 **Verification:** 5740c482b; baseline synthetic click submitted the intermediate page, then 136 focused tests and full Reader TypeScript passed. No native printing test.
+
+## Prompt 1992: Team Board Inbox waits for finished reply text
+
+**Status:** Verified on main (b6c8cef1b). Not deployed.
+
+**Prompt:** Prevent sending or selecting a mention while composing a reply body or mail subject; send the completed text only on a deliberate action.
+
+**Verification:** b6c8cef1b; both synthetic early sends reproduced, then 23 focused Inbox tests and strict TypeScript passed. Nothing sent to Portal.
