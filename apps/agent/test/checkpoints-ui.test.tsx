@@ -6,11 +6,50 @@
 // it. All of it is on with the Replay lab off, and it never invokes anything but the files' own read and write.
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Conversation, ConvItem, FileSnapshot, ModelMessage, Run, Step } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
+import { Rewind } from "../src/ui/RunReceipt";
 import { paletteCommands } from "../src/ui/CommandPalette";
 import { Controller } from "../src/ui/controller";
+
+it("does not undo receipt files after Keep changes, and confirms a fresh review only once", async () => {
+  const el = document.createElement("div");
+  document.body.append(el);
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const restore = vi.fn(async (_id: string, opts?: { dryRun?: boolean }) => {
+    if (opts?.dryRun) return { restored: 0, errors: [] };
+    await held;
+    return { restored: 1, errors: [] };
+  });
+  const controller = { restoreCheckpointFiles: restore } as unknown as Controller;
+  const checkpoint = { id: "receipt-a", runId: "fixture", label: "One fixture", itemCount: 0, historyLength: 0, createdAt: 0,
+    files: [{ action: "editor.write.v1", app: "editor", path: "fixture.txt", existed: true, beforeContent: "", afterContent: "changed", at: 1 }] };
+  const button = (name: string) => {
+    const found = [...el.querySelectorAll("button")].find(b => b.textContent?.trim() === name);
+    if (!found) throw new Error("Missing " + name);
+    return found;
+  };
+  const writes = () => restore.mock.calls.filter(([, opts]) => !opts?.dryRun);
+  try {
+    await act(() => render(<Rewind c={controller} cp={checkpoint} locked={false} />, el));
+    await act(() => button("Undo").click());
+    const undo = button("Yes, undo");
+    await act(() => { button("Keep changes").click(); undo.click(); });
+    expect(writes()).toEqual([]);
+    await act(() => button("Undo").click());
+    const fresh = button("Yes, undo");
+    await act(() => { fresh.click(); fresh.click(); });
+    expect(writes()).toEqual([["receipt-a"]]);
+    await act(async () => { finish(); await held; });
+    expect(el.textContent).toContain("Put back 1 file");
+  } finally {
+    finish();
+    await act(() => render(null, el));
+    el.remove();
+  }
+});
 
 const ACTIONS = [{ id: "editor.read.v1", appId: "dev.mini.editor" }, { id: "editor.write.v1", appId: "dev.mini.editor" }];
 
