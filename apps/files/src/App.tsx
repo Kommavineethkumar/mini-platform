@@ -197,6 +197,7 @@ export function App() {
   const folderRequest = useRef(0);
   const folderListing = useRef(false);
   const previewRequest = useRef(0);
+  const [previewError, setPreviewError] = useState<{ file: string; workspace?: string; request: number; message: string }>();
   const readerFlights = useRef(new Set<string>());
   const [readerOpening, setReaderOpening] = useState<ReadonlySet<string>>(new Set());
   const readerKey = (file: string) => JSON.stringify([mini.context?.workspace, file]);
@@ -251,6 +252,7 @@ export function App() {
     const workspace = mini.context?.workspace;
     const request = ++previewRequest.current;
     closeDiskReview();
+    setPreviewError(undefined);
     setSelection(file); setPreview(null); setOpenedRevision(undefined); setSaveError(""); setShowPreview(true); setEdit(false); setError(""); setRecent((paths) => [file, ...paths.filter((p) => p !== file)].slice(0, 50));
     try {
       const value = await api.read(file);
@@ -261,7 +263,8 @@ export function App() {
       if (request !== previewRequest.current || workspace !== mini.context?.workspace) return;
       setPreview(null);
       const reason = noFolderReason(e);
-      if (reason) { setSelection(null); void showNoFolder(reason); } else setError(explain(e));
+      if (reason) { setSelection(null); void showNoFolder(reason); }
+      else setPreviewError({ file, workspace, request, message: explain(e) });
     }
   }, [guard, closeDiskReview]);
   /** After the workspace root loads: preview its first file, unless the pane is narrow. */
@@ -746,6 +749,13 @@ export function App() {
   const failCard = premended && saveFail && saveFail.text === saveError && saveFail.path === selection ? saveFail.card : null;
   const renderPreview = () => {
     if (!selection) return <EmptyPanel fill icon="reader" title="Choose a file to preview" body="Select any file from the workspace list." />;
+    if (previewError?.file === selection && previewError.request === previewRequest.current && previewError.workspace === mini.context?.workspace) {
+      const { file, workspace, request, message } = previewError;
+      return <EmptyPanel fill kind="error" class="error-note" title={`Could not read ${basename(file)}`} body={message}
+        action={{ label: "Retry preview", icon: "refresh", onClick: () => {
+          if (mounted.current && workspace === mini.context?.workspace && request === previewRequest.current) void openFile(file);
+        } }} />;
+    }
     if (!preview) return <EmptyPanel fill kind="loading" title={`Reading ${basename(selection)}`} />;
     if (preview.kind === "pdf") {
       const request = previewRequest.current, workspace = openedWorkspace.current;

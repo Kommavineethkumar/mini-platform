@@ -49,6 +49,26 @@ describe("Files view", () => {
     expect(apiMocks.read).toHaveBeenCalledWith("README.md");
     expect(host.textContent).toContain("Welcome");
   });
+  it("shows a failed preview instead of spinning and retries the same file once", async () => {
+    apiMocks.read.mockRejectedValueOnce(new Error("Temporary preview read failure"));
+    const count = apiMocks.read.mock.calls.length;
+    await mount();
+    const preview = host.querySelector('[aria-label="File preview"]');
+    await vi.waitFor(() => expect(preview?.textContent).toContain("Temporary preview read failure"));
+    expect(preview?.textContent).not.toContain("Reading README.md");
+    const retry = [...host.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry preview");
+    expect(retry).toBeDefined();
+    sdkMocks.currentWorkspace = "fixture-two";
+    try {
+      await act(() => retry?.click());
+      expect(apiMocks.read.mock.calls).toHaveLength(count + 1);
+    } finally {
+      sdkMocks.currentWorkspace = "fixture-one";
+    }
+    await act(() => { retry?.click(); retry?.click(); });
+    await vi.waitFor(() => expect(preview?.textContent).toContain("Welcome"));
+    expect(apiMocks.read.mock.calls.slice(count)).toEqual([["README.md"], ["README.md"]]);
+  });
   it("keeps the latest preview when an earlier read finishes late", async () => {
     let finish!: (value: Awaited<ReturnType<typeof apiMocks.read>>) => void;
     apiMocks.read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
