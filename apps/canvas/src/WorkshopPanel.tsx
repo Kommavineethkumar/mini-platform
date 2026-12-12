@@ -51,6 +51,10 @@ export function WorkshopPanel(p: WorkshopProps) {
 
 function WorkshopPane(p: WorkshopProps) {
   const { room, state, me } = p;
+  const accessEnded = state.status === "access-removed" || state.status === "closed";
+  const workshopVisible = !!room && !p.error && room.capabilities.canRead && (state.status === "live" || state.status === "offline");
+  const visibleNow = useRef(false);
+  visibleNow.current = workshopVisible;
   const session = readSession(state.entries);
   const localDraftKey = session && room?.scope.self?.id === me.id ? draftKey(session.id, room.scope.key, me.id) : undefined;
   const facilitator = canFacilitate(room, session, me);
@@ -63,6 +67,7 @@ function WorkshopPane(p: WorkshopProps) {
   const [waitingForStart, setWaitingForStart] = useState(false);
 
   const closed = useRef(false);
+  const isOpen = () => !closed.current && visibleNow.current && (room?.status === "live" || room?.status === "offline") && room.capabilities.canRead;
   const closeWorkshop = () => {
     closed.current = true;
     p.onClose();
@@ -70,7 +75,7 @@ function WorkshopPane(p: WorkshopProps) {
   const savingSession = useRef(false);
   /** Write my own workshop entry: a refusal is said, never swallowed. */
   const save = async (next: Session, what: string): Promise<boolean> => {
-    if (!room || savingSession.current) return false;
+    if (!room || !isOpen() || room.status !== "live" || savingSession.current) return false;
     savingSession.current = true;
     setProblem(null); setBusy(true);
     try { await room.update(sessionId(me.id), next); return true; }
@@ -78,7 +83,7 @@ function WorkshopPane(p: WorkshopProps) {
     finally { savingSession.current = false; setBusy(false); }
   };
   const start = async (title: string) => {
-    if (closed.current || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
+    if (!isOpen() || starting.current || busy || readOnly || !starter || room?.status !== "live" || !title.trim()) return;
     const draft = newSession(newId(), title, me, Date.now());
     starting.current = true;
     setWaitingForStart(true);
@@ -99,14 +104,14 @@ function WorkshopPane(p: WorkshopProps) {
       <header class="chat-head">
         <span class="chat-title">Workshop</span>
         <span class="group">
-          {session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
+          {workshopVisible && session && !waitingForStart && <Pill kind={session.stage === "published" ? "ok" : "progress"}>{STAGE_NAME[session.stage]}</Pill>}
           <IconButton icon="x" label="Close workshop" onClick={closeWorkshop} />
         </span>
       </header>
-      <ErrorNote error={p.error ?? problem} />
-      {!room && !p.error && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
+      <ErrorNote error={p.error ?? (accessEnded ? "Workshop is no longer available here." : problem)} />
+      {!room && !p.error && !accessEnded && <p class="chat-note"><Spinner /> Opening the workshop…</p>}
       {room && state.status === "loading" && <p class="chat-note"><Spinner /> Loading the workshop…</p>}
-      {room && state.status !== "loading" && (
+      {workshopVisible && room && (
         <div class="wk-body">
           {waitingForStart && <p class="chat-note" role="status"><Spinner /> Waiting for Portal to confirm the workshop…</p>}
           {!waitingForStart && !session && <Start {...startForm} />}
@@ -120,11 +125,11 @@ function WorkshopPane(p: WorkshopProps) {
               )}
               {localDraftKey && p.storageWorkspace &&
                 <Drafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} storageKey={localDraftKey} workspace={p.storageWorkspace}
-                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={() => !closed.current} />}
+                  room={room} state={state} session={session} me={me} kv={p.kv} readOnly={readOnly} isOpen={isOpen} />}
               {localDraftKey && room.capabilities.canRead && p.kv && p.storageWorkspace &&
                 <EarlierDrafts key={JSON.stringify([p.storageWorkspace, localDraftKey])} kv={p.kv} workspace={p.storageWorkspace}
-                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={() => !closed.current} />}
-              {session.stage === "vote" && <Vote isOpen={() => !closed.current} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
+                  scope={room.scope.key} author={me.id} session={session.id} entries={state.entries} isOpen={isOpen} />}
+              {session.stage === "vote" && <Vote isOpen={isOpen} room={room} state={state} session={session} me={me} readOnly={readOnly} onProblem={setProblem} />}
               {(session.stage === "decide" || session.stage === "published") && <>
                 <Results session={session} />
                 {room.scope.self?.id === me.id && room.capabilities.canRead &&
@@ -132,15 +137,15 @@ function WorkshopPane(p: WorkshopProps) {
                   <SavedBallot session={session} state={state} me={me} room={room} request={p.roomRequest} />}
               </>}
               {session.stage === "decide" && (facilitator
-                ? <Decide isOpen={() => !closed.current} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
+                ? <Decide isOpen={isOpen} key={JSON.stringify([room.scope.key, me.id, session.id])} room={room} session={session} me={me} people={p.people} request={p.request} onProblem={setProblem} />
                 : <p class="chat-note" role="status">Waiting for {session.facilitator.name} to publish the decision.</p>)}
               {session.stage === "published" && <Published session={session} />}
               {facilitator && session.stage !== "published" && <Facilitate
                 key={JSON.stringify([room.scope.key, me.id, session.id, session.stage])}
                 session={session} busy={busy} entries={state.entries} room={room} me={me}
-                request={p.roomRequest} onProblem={setProblem} isOpen={() => !closed.current}
+                request={p.roomRequest} onProblem={setProblem} isOpen={isOpen}
                 onAdvance={() => {
-                  if (closed.current || room.status !== "live") return;
+                  if (!isOpen() || room.status !== "live") return;
                   const entries = room.entries();
                   const current = readSession(entries);
                   if (!current || current.id !== session.id || current.stage !== session.stage) {

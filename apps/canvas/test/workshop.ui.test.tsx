@@ -2182,3 +2182,31 @@ it.each([false, true])("keeps unavailable workshop drafts until deliberate recov
   expect(net.room(WORKSHOP_ROOM).log).toHaveLength(writes);
   expect(a.text()).not.toContain("Saved private idea");
 });
+
+it("hides stale shared workshop details while opening or after access ends", async () => {
+  const net = relay();
+  const { a } = await startWorkshop(net);
+  const session = must(sessionIn(net), "fixture session");
+  const update = vi.spyOn(a.room, "update");
+  const draw = (status: Parameters<typeof WorkshopPanel>[0]["state"]["status"]) =>
+    render(<WorkshopPanel room={a.room}
+      state={{ entries: a.room.entries(), peers: [], arrangement: {}, status, readOnly: false } as unknown as Parameters<typeof WorkshopPanel>[0]["state"]}
+      error={null} me={asha} people={PEOPLE} kv={a.kv} storageWorkspace={a.room.scope.workspaceId} request={undefined}
+      onClose={() => {}} />, a.host);
+  await act(() => draw("live"));
+  const label = session.stage === "vote" ? "Close voting" : "Open review and vote";
+  const advance = must(a.button(label), "workshop control");
+  await act(() => draw("offline"));
+  expect(a.text()).toContain(session.title);
+  for (const status of ["loading", "access-removed", "closed"] as const) {
+    await act(() => draw(status));
+    expect(a.text()).toContain(status === "loading" ? "Loading the workshop" : "Workshop is no longer available");
+    expect(a.text()).not.toContain(session.title);
+    expect(a.button(label)).toBeNull();
+    await act(() => advance.click());
+  }
+  expect(update).not.toHaveBeenCalled();
+  await act(() => draw("live"));
+  expect(a.text()).toContain(session.title);
+  expect(a.button(label)).not.toBeNull();
+});
