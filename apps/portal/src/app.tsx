@@ -15,6 +15,7 @@ import { NarrowSectionBar, NarrowSectionList } from "./NarrowNav";
 import { SessionProvider, useBoot, type Nav, type Session } from "./session";
 import { ROLE_LABEL, canOpenSection, isSectionId, sectionsFor, type SectionId } from "./perms";
 import { bare, isLocalContext } from "./util";
+import { entryParam } from "./kept";
 
 /** The `main` view. The topbar island is its own entry (`Island.tsx`), loaded by `main.tsx` instead of this module. */
 export function App({ initialSection, initialParams }: { initialSection?: string; initialParams?: unknown }) {
@@ -27,7 +28,7 @@ export function App({ initialSection, initialParams }: { initialSection?: string
   const answer = acceptedAnswer && answerLaunch(initialParams, ctx);
   return (
     <>
-      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} answer={answer} />}
+      {isLocalContext(ctx) || !ctx.account ? <NoOrganisation /> : <Connected key={JSON.stringify([ctx.account, answer?.id])} account={ctx.account} orgHint={ctx.org} workspaceHint={ctx.workspace} initialSection={initialSection} initialEntry={entryParam(initialParams)} answer={answer} />}
       <ConfirmHost />
       <ToastHost />
     </>
@@ -70,18 +71,30 @@ function NoOrganisation() {
 
 // ---------------------------------------------------------------- connected
 
-function Connected({ account, orgHint, workspaceHint, initialSection, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; answer?: AnswerLaunch }) {
-  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: workspaceHint ? { workspace: bare(workspaceHint) } : {} };
+function Connected({ account, orgHint, workspaceHint, initialSection, initialEntry, answer }: { account: string; orgHint?: string; workspaceHint?: string; initialSection?: string; initialEntry?: string; answer?: AnswerLaunch }) {
+  // A row from Notes (`kept.items`, kept.ts) opens Knowledge on one entry: `{ section: "knowledge", entry }`, checked by `entryParam`.
+  const first: Nav = { section: isSectionId(initialSection) ? initialSection : "home", params: { ...(workspaceHint ? { workspace: bare(workspaceHint) } : {}), ...(initialEntry ? { entry: initialEntry } : {}) } };
   const { boot, reload } = useBoot(account, orgHint, first, () => {});
   // Fetch the first section's code while `me` loads, when everyone may open it (a gated one waits for the role).
   useEffect(() => { if (canOpenSection(first.section, "member")) void loadSection(first.section); }, []);
 
   // `portal.open.v1` and openView params steer the nav.
   const [pending, setPending] = useState<string | null>(null);
+  const [pendingParams, setPendingParams] = useState<Record<string, string>>({});
   useEffect(() => mini.handle("portal.open.v1", (input: { section?: string }) => {
     if (!isSectionId(input?.section)) return { ok: false };
+    setPendingParams({});
     setPending(input.section);
     return { ok: true };
+  }), []);
+  // A second open of this view with a Knowledge entry (Notes' row while the Portal is already open) goes to that entry.
+  useEffect(() => mini.on("command", (cmd: { name?: string; args?: unknown }) => {
+    if (cmd?.name !== "view.params") return;
+    const args = cmd.args as { params?: unknown } | undefined;
+    const entry = entryParam(args?.params ?? args);
+    if (!entry) return;
+    setPendingParams({ entry });
+    setPending("knowledge");
   }), []);
 
   if (boot.state === "loading") return <div style={{ padding: 26 }}><LoadingRows rows={5} /></div>;
@@ -95,12 +108,12 @@ function Connected({ account, orgHint, workspaceHint, initialSection, answer }: 
       </div>
     );
   }
-  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
+  return <SessionProvider key={boot.session.org.id} session={boot.session}><Shell session={boot.session} pendingSection={pending} pendingParams={pendingParams} clearPending={() => setPending(null)} answer={answer} /></SessionProvider>;
 }
 
-export function Shell({ session: s, pendingSection, clearPending, answer }: { session: Session; pendingSection: string | null; clearPending: () => void; answer?: AnswerLaunch }) {
+export function Shell({ session: s, pendingSection, pendingParams, clearPending, answer }: { session: Session; pendingSection: string | null; pendingParams?: Record<string, string>; clearPending: () => void; answer?: AnswerLaunch }) {
   const allowed = useMemo(() => sectionsFor(s.role, s.isOperator), [s.role, s.isOperator]);
-  useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection); if (pendingSection) clearPending(); }, [pendingSection]);
+  useEffect(() => { if (pendingSection && isSectionId(pendingSection) && canOpenSection(pendingSection, s.role, s.isOperator)) s.go(pendingSection, pendingParams ?? {}); if (pendingSection) clearPending(); }, [pendingSection]);
 
   const [openedAnswer, setOpenedAnswer] = useState(false);
   useEffect(() => {

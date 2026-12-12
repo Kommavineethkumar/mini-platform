@@ -8,7 +8,7 @@ import { explain } from "../api";
 import { NOTES_ROOM, scopeName, type NotesArrangement, type NotesRoom } from "../collab";
 import type { Note } from "../core";
 import { ROOM_OPTS, collabApi } from "../ui/collabApi";
-import { MAX_LINE, captureModes, defaultMode, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
+import { MAX_LINE, captureModes, defaultMode, docWhere, hostOf, parseCapture, previewOf, sourceLine, type Capture, type CaptureMode } from "./capture";
 import { teamStore, workerStore, type CaptureStore, type Saved, type Target } from "./store";
 import "./capture.css";
 
@@ -179,7 +179,7 @@ function Sheet({ capture, busy }: { capture: Capture; busy: { current: boolean }
         {modes.map((m) => <Radio key={m} name="capture-mode" checked={mode === m} onChange={() => setMode(m)} label={MODE_LABEL[m]} sub={m === "page" && capture.pageCut ? `The first ${count(capture.pageText.length)} of the page` : MODE_SUB[m]} />)}
         {preview.text
           ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
-          : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url}</span></div>}
+          : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>}
       </fieldset>
 
       <Field label="Add a line of your own" value={line} onInput={(v) => setLine(v.slice(0, MAX_LINE))} placeholder="Optional" disabled={saving} />

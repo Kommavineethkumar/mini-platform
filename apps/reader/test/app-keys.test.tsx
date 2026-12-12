@@ -364,14 +364,16 @@ it("sends Save to Notes once and does not close a reopened menu when it finishes
   await act(() => more().click());
   expect(saveToNotes().disabled).toBe(false);
   await act(() => { const item = saveToNotes(); item.click(); item.click(); });
-  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "create.note", data: { title: "Reader: Long", text: "[Long, p. 1]\n\nA synthetic passage" } });
+  // Notes' capture sheet opens with the page; a PDF with no workspace path is cited by title and page in the text.
+  expect(send).toHaveBeenCalledExactlyOnceWith({ intent: "share.text", data: { text: "[Long, p. 1]\n\nA synthetic passage", title: "Long", sourceTitle: "Long", app: "Reader" } });
   expect(saveToNotes()).toBeUndefined();
 
   await act(() => more().click());
   expect(saveToNotes().disabled).toBe(true);
   await act(async () => { finish({ ok: true }); await pending; });
   expect(saveToNotes().disabled).toBe(false);
-  expect(h.toasts).toEqual(["Saved to Notes"]);
+  // Nothing is saved until the person presses Save in Notes' sheet, so the Reader claims no save.
+  expect(h.toasts).toEqual([]);
 });
 
 it.each([false, true])("does not claim a save or retry when its reply is lost (new document: %s)", async (replace) => {
@@ -466,7 +468,7 @@ it.each(["Agent", "Notes"] as const)("lets the new PDF use %s while the earlier 
   expect(send).toHaveBeenCalledTimes(2);
   expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ data: target === "Agent"
     ? expect.objectContaining({ prompt: "Summarize page 2 of “Next PDF”." })
-    : expect.objectContaining({ title: "Reader: Next PDF" }) }));
+    : expect.objectContaining({ title: "Next PDF" }) }));
   await act(() => more().click());
   expect(control().disabled).toBe(true);
   await act(async () => { replies[0]?.({ ok: false, status: "none" }); });

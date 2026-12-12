@@ -9,6 +9,7 @@ import {
 import { relayedSource } from "../src/capture/relay";
 import { workerStore } from "../src/capture/store";
 import { CHANGED_SINCE, MAX_TEXT } from "../src/core";
+import { citesPath } from "../src/about/match";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -225,5 +226,51 @@ describe("Mine: the worker actions", () => {
     await call("notes.create.v1", { text: "Beta notes" });
     expect((await store.recent()).map((t) => t.title)).toEqual(["Beta notes", "Alpha plan"]);
     expect((await store.search("alpha")).map((t) => t.title)).toEqual(["Alpha plan"]);
+  });
+});
+
+// A document with no web address (the Reader's "Save … to Notes" for a workspace PDF): its path and page arrive with the
+// capture, the note cites them in the form "Kept about this" reads, and the sheet offers the document as a bookmark.
+describe("a capture from a document (path and page)", () => {
+  const READER = "dev.mini.reader";
+  it("reads path and page from shared text and from a direct capture; a web address wins over a path", () => {
+    const shared = parseCapture({ intent: "share.text", data: { text: "the passage", title: "Attention", sourceTitle: "Attention", app: "Reader", path: "papers/attention.pdf", page: 3 }, from: READER })!;
+    expect(shared).toEqual({ title: "Attention", selection: "the passage", pageText: "", app: "Reader", fromApp: READER, doc: { path: "papers/attention.pdf", page: 3 } });
+    expect(captureModes(shared)).toEqual(["clip", "bookmark"]);
+    expect(defaultMode(shared)).toBe("clip");
+    expect(sourceLine(shared)).toBe("From the Reader · papers/attention.pdf, page 3");
+    const whole = parseCapture(direct({ title: "Attention", path: "papers/attention.pdf", page: 3, app: "Reader", prefer: "bookmark" }))!;
+    expect(whole).toEqual({ title: "Attention", selection: "", pageText: "", app: "Reader", prefer: "bookmark", doc: { path: "papers/attention.pdf", page: 3 } });
+    expect(captureModes(whole)).toEqual(["bookmark"]);
+    expect(sourceLine(whole)).toBe("From Reader · papers/attention.pdf, page 3");
+    expect(parseCapture(direct({ url: URL_A, path: "papers/a.pdf" }))!.doc).toBeUndefined();
+  });
+  it("leaves out a path or page it cannot trust", () => {
+    expect(parseCapture(direct({ path: "a\u0000b.pdf" }))).toBeNull();
+    expect(parseCapture(direct({ path: "x".repeat(1025) }))).toBeNull();
+    expect(parseCapture(direct({ path: 5 }))).toBeNull();
+    expect(parseCapture(direct({ path: "  a.pdf ", page: 0 }))!.doc).toEqual({ path: "a.pdf" });
+    expect(parseCapture(direct({ path: "a.pdf", page: 2.5 }))!.doc).toEqual({ path: "a.pdf" });
+  });
+  it("a new note cites the document and page itself (the worker has no address to cite), and Kept about this finds it", () => {
+    const c = parseCapture({ intent: "share.text", data: { text: "the passage", sourceTitle: "Attention [draft]", app: "Reader", path: "papers/attention.pdf", page: 3 }, from: READER })!;
+    const input = createInput(c, "clip", "Worth rereading", "ws_1");
+    expect(input).toEqual({ text: "Attention [draft]\n\nWorth rereading\n\n> the passage\n\n> — Source: Attention (draft) · papers/attention.pdf, page 3 · via Reader", kind: "note", expectedWorkspace: "ws_1" });
+    expect(citesPath(input.text, "papers/attention.pdf")).toBe(true);
+    expect(citesPath(input.text, "attention.pdf")).toBe(false);
+    const mark = createInput(parseCapture(direct({ title: "Attention", path: "papers/attention.pdf", page: 3, app: "Reader" }))!, "bookmark", "");
+    expect(mark).toEqual({ text: "Attention\n\n> — Source: Attention · papers/attention.pdf, page 3 · via Reader", kind: "bookmark" });
+  });
+  it("appending to a note adds the same citation", () => {
+    const c = parseCapture({ intent: "share.text", data: { text: "q", sourceTitle: "Attention", path: "papers/attention.pdf" }, from: READER })!;
+    expect(appendBlock(c, "clip", "")).toBe("> q\n\n> — Source: Attention · papers/attention.pdf · via Reader");
+  });
+  it("notes.create.v1 keeps the citation as written and Notes' own about lookup finds the note", async () => {
+    const { ctx } = fakeCtx();
+    const c = parseCapture({ intent: "share.text", data: { text: "the passage", sourceTitle: "Attention", path: "papers/attention.pdf", page: 3 }, from: READER })!;
+    const made = await worker["notes.create.v1"](createInput(c, "clip", "") as never, ctx);
+    expect(made.note.text).toContain("papers/attention.pdf, page 3");
+    const found = await worker["notes.about.v1"]({ path: "papers/attention.pdf", page: 3, title: "Attention" } as never, ctx);
+    expect(found.sections.map((s: { id: string; total: number }) => [s.id, s.total])).toEqual([["cites", 1]]);
   });
 });

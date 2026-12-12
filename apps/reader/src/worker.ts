@@ -5,6 +5,8 @@ import { defineWorker } from "@mini/sdk/worker";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { cleanPrefs, cleanRotation, DEFAULT_PREFS, DOC_PREFIX, MAX_RECENT, PREFS_KEY, RECENT_KEY, type DocRecord, type Prefs, type Rotation } from "./core";
 import { basename, requirePdfPath } from "./policy";
+import { EMPTY_LIST, keptAbout, keptList, readsLibrary } from "./kept";
+import { parseKeptSubject, type KeptAbout, type KeptAboutInput, type KeptList, type KeptListInput } from "@mini/sdk/kept";
 
 export type ReaderActions = {
   "reader.library.list.v1": { input: { limit?: number } | undefined; output: { documents: DocRecord[] } };
@@ -13,6 +15,8 @@ export type ReaderActions = {
   "reader.prefs.get.v1": { input: undefined; output: { prefs: Prefs } };
   "reader.prefs.save.v1": { input: Partial<Prefs>; output: { prefs: Prefs } };
   "reader.widget.continue.v1": { input: { limit?: number } | undefined; output: { kind: string; title: string; subtitle?: string; updatedAt: number; private?: boolean; glance?: { text: string; icon: string }; items?: unknown[]; empty?: { text: string } } };
+  "reader.kept.list.v1": { input: KeptListInput | undefined; output: KeptList };
+  "reader.kept.about.v1": { input: KeptAboutInput | undefined; output: KeptAbout };
 };
 
 const kv = {
@@ -166,6 +170,19 @@ export default defineWorker<ReaderActions>({
     const prefs = cleanPrefs(input, current);
     await kv.set(ctx, PREFS_KEY, prefs);
     return { prefs };
+  },
+
+  /** `kept.items` v1 (kept.ts): the recent PDFs, for the Notes app acting for the person and nobody else. */
+  async "reader.kept.list.v1"(input, ctx) {
+    if (!readsLibrary(ctx.actor as never, ctx.task)) return EMPTY_LIST;
+    return keptList(input ?? {}, await library(ctx, MAX_RECENT), docKey);
+  },
+
+  /** `kept.items` v1 "about": a document is where the person stopped reading it; any other subject has nothing. */
+  async "reader.kept.about.v1"(input, ctx) {
+    const subject = parseKeptSubject((input as { subject?: unknown } | undefined)?.subject);
+    if (!readsLibrary(ctx.actor as never, ctx.task) || subject?.kind !== "document") return keptAbout(input ?? {}, null, [], docKey);
+    return keptAbout(input ?? {}, subject, await library(ctx, MAX_RECENT), docKey);
   },
 
   async "reader.widget.continue.v1"(input, ctx) {
