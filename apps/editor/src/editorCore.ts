@@ -5,3 +5,4 @@ export { EditorSelection, EditorState, Text, Transaction } from "@codemirror/sta
 export { EditorView } from "@codemirror/view";
 export { baseExtensions, langCompartment, wrapCompartment, wrapExtension } from "./cm";
 export { endPlaceLitIn, placeLitEffect } from "./placeLitField";
+export { rewindGhostEffect, rewindGhostShows } from "./rewindGhostField";

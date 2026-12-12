@@ -17,6 +17,7 @@ import { followSet, watchFolders } from "./liveWatch";
 import { lazyModule } from "./lazy";
 import { LANG_LABEL, type Lang, MAX_OPEN_BYTES, WORKSPACE, basename, dirname, extname, fileUrlPath, isMarkdownPath, join, langOf, looksBinary, relCandidates, relPath, toHostPath, wrapsLines } from "./paths";
 import { Reviews, parseReview, wrongProject, type Review } from "./review";
+import { ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
 import { wrapLinesOn } from "./settings";
@@ -24,7 +25,7 @@ import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
-import { createSeamFollow, editorSeamRefusal, FileRefs, landSeams, placeSeams, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
+import { createSeamFollow, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
 import { INK_AT, INK_CUT, INK_PICK, INK_UNCUT, makeEditorInk } from "./ink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
@@ -149,6 +150,10 @@ export function App() {
   const shownReview = useRef<{ review: Review; workspace?: string; project?: string } | null>(null);
   const reviews = useRef(new Reviews());
   const reviewChoice = useRef(0);
+  // Replay (rewindGhost.ts): a rewind review drawn over the code of its file, only on the person's press, never written.
+  const [ghost, setGhostState] = useState<{ reviewId: string; path: string; drawn: boolean; note?: string } | null>(null);
+  const ghostRef = useRef<typeof ghost>(null);
+  const setGhost = (g: typeof ghost) => { ghostRef.current = g; setGhostState(g); };
   /** Pins as places (place.ts): the files pinned in this workspace, for the toolbar's Pin button. */
   const [pins, setPins] = useState<ReadonlySet<string>>(new Set());
   const pinsRef = useRef(pins); pinsRef.current = pins;
@@ -211,6 +216,9 @@ export function App() {
   const cbs = useRef({
     onEdits: (_v: EditorView, edits: { at: number; removed: number; inserted: number }[], from: Text, to: Text) => {
       const p = activeRef.current; if (p) seamFollow.current.edited(p, edits, from, to);
+      // The drawn rewind ends with any change to its file (rewindGhostField.ts): its lines would no longer be right.
+      const g = ghostRef.current;
+      if (p && g?.drawn && g.path === p) setGhost({ ...g, drawn: false, note: "Hidden because the file changed here." });
     },
     onChange: (v: EditorView) => {
       const p = activeRef.current; if (!p) return;
@@ -805,9 +813,48 @@ export function App() {
     if (reviewChoice.current !== choice) throw new ReviewLeft("You left that review before it opened.");
     const { duplicate } = reviews.current.add(r);
     shownReview.current = { review: r, workspace: mini.context?.workspace, project };
+    if (ghostRef.current && ghostRef.current.reviewId !== r.id) { clearGhost(); setGhost(null); }
     setReview(r); // a duplicate shows the same single panel again (it may have been closed)
     void openFile(r.path).catch(() => {}); // a new file has nothing to open; the diff still shows
     return { opened: true, path: r.path, review: duplicate ? "duplicate" : "shown" };
+  };
+
+  /** Take a drawn rewind off its file, wherever that buffer is. Changes no text. */
+  const clearGhost = () => {
+    const g = ghostRef.current, core = loadedEditorCore();
+    if (!g?.drawn || !core) return;
+    const eff = core.rewindGhostEffect.of(null);
+    if (activeRef.current === g.path && view.current) view.current.dispatch({ effects: eff });
+    else { const st = states.current.get(g.path); if (st) states.current.set(g.path, st.update({ effects: eff }).state); }
+  };
+
+  /**
+   * "Show over the code" on a rewind review (Replay's, read-only): open its file and draw, over the text here, the lines a
+   * rewind would remove and bring back. Refused with a sentence when the text here is not what the rewind was worked out
+   * from. A second press hides it. Nothing is written, and rewinding stays on Replay's own buttons in Agent.
+   */
+  const toggleGhost = async () => {
+    const r = shownReview.current?.review;
+    if (!r || r.kind !== "rewind") return;
+    const g = ghostRef.current;
+    if (g?.drawn && g.reviewId === r.id) { clearGhost(); setGhost({ reviewId: r.id, path: r.path, drawn: false }); return; }
+    const seq = contextSeq.current;
+    const still = () => live(seq) && shownReview.current?.review === r;
+    const refuse = (note: string) => { if (still()) setGhost({ reviewId: r.id, path: r.path, drawn: false, note }); };
+    try { await openFile(r.path); } catch { refuse("The file could not be opened here, so there is no code to draw it over."); return; }
+    const core = loadedEditorCore(), v = view.current;
+    if (!still()) return;
+    if (!core || !v || activeRef.current !== r.path) { refuse("Open the file in front first, then show it over the code."); return; }
+    const d = ghostDraw(v.state.doc.toString(), r.diff);
+    if (!d.ok) { refuse(d.reason); return; }
+    const first = Math.min(...d.marks.gone, ...d.marks.back.map((b) => Math.max(1, b.after)));
+    const at = v.state.doc.line(Math.min(Math.max(1, first), v.state.doc.lines)).from;
+    const draw = () => {
+      if (!still() || activeRef.current !== r.path || view.current !== v) return;
+      v.dispatch({ effects: [core.rewindGhostEffect.of(d.marks), core.EditorView.scrollIntoView(at, { y: "center" })] });
+      setGhost({ reviewId: r.id, path: r.path, drawn: true, note: ghostDrawnText(d) });
+    };
+    if (modeRef.current === "edit") draw(); else { setMode("edit"); requestAnimationFrame(draw); }
   };
 
   // ------------------------------------------------------------------ find in files
@@ -1178,6 +1225,26 @@ export function App() {
       l.start = change.from; l.end = change.from + text.length; l.inserted = text; l.doc = v.state.doc;
       return { ok: true };
     },
+    /**
+     * A quote from a pane next to this one, on the person's press (src/seams.ts `placeQuote`): written after the caret's line
+     * of the file in front through CodeMirror, like typing, with a landing token so the seam's ledger can Undo it.
+     */
+    quote: (input: unknown): { ok: boolean; reason?: string; landing?: string } => {
+      const q = parseSeamQuote(input);
+      if (!q) return { ok: false, reason: "The Editor could not read that quote." };
+      const path = activeRef.current, v = view.current;
+      const tab = path ? tabsRef.current.find((t) => t.path === path) : undefined;
+      // By the tab's name, so an unsaved draft named like a file is written as one.
+      const style = tab ? quoteStyleOf(tab.name) : null;
+      const no = editorQuoteRefusal({ active: path, name: tab?.name, kind: tab?.kind, editing: modeRef.current === "edit" && !!v }, style);
+      if (no || !path || !v || !style) return { ok: false, reason: no ?? "Show the file's text in that pane, then quote into it." };
+      const before = v.state.doc;
+      const sel = v.state.selection.main;
+      const put = placeQuote(before.toString(), { from: sel.from, to: sel.to }, q, style);
+      v.dispatch({ changes: { from: put.at, insert: put.inserted }, userEvent: "input.paste" });
+      const landing = seamFollow.current.land(path, before, v.state.doc);
+      return landing ? { ok: true, landing } : { ok: true };
+    },
     source: (input: unknown) => {
       const token = (input as { source?: unknown } | null | undefined)?.source;
       const s = seamFollow.current.sourceOf(token);
@@ -1204,7 +1271,9 @@ export function App() {
     const offUndo = mini.handle(SEAM_UNDO, (input: unknown) => seamActs.current.undo(input));
     const offTake = mini.handle(SEAM_SOURCE, (input: unknown) => seamActs.current.source(input));
     const offUpdate = mini.handle(SEAM_UPDATE, (input: unknown) => seamActs.current.update(input));
-    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); };
+    // Quote the selection (round fifty-six): only the person's press of "Quote into Editor" on the Lasso card sends this.
+    const offQuote = mini.handle(SEAM_QUOTE, (input: unknown) => seamActs.current.quote(input));
+    return () => { offSource(); offLand(); offUndo(); offTake(); offUpdate(); offQuote(); };
   }, []);
 
   // Circle it (labs; src/ink.ts): the shell reads a pen stroke over this pane and asks which paragraph of the file in front
@@ -1285,7 +1354,7 @@ export function App() {
       setFind(null); setQuick(false); setAskMenu(null); setAnswer(null); setCheckpoint(null); setMode("edit");
       setSaveAs(null); setConfirmClose(null); setDiskReview(null);
       newFileJob.current = null; setNewFile(null); setCreatingFile(false); setNewFileError(null);
-      shownReview.current = null;
+      shownReview.current = null; setGhost(null); // the buffers it was drawn in are gone with the workspace
       setReview(null); reviews.current.clear(); // a review belongs to the workspace it was proposed for
       setPins(new Set()); publishSeq.current++; // the pins of the workspace being left are its own
       fileRefs.current.clear(); // a seam's place from the workspace being left names nothing here
@@ -1468,8 +1537,13 @@ export function App() {
             return mounted.current && shown?.review === review && shown.workspace === mini.context?.workspace && shown.project === mini.context?.project;
           };
           if (current()) void openFile(review.path).catch(e => { if (current()) setError(String(e)); });
-        }} onClose={() => {
+        }} ghost={review.kind === "rewind" ? {
+          drawn: !!ghost?.drawn && ghost.reviewId === review.id,
+          note: ghost?.reviewId === review.id ? ghost.note : undefined,
+          onToggle: () => { void toggleGhost(); },
+        } : undefined} onClose={() => {
           if (shownReview.current?.review !== review) return;
+          clearGhost(); setGhost(null);
           shownReview.current = null;
           reviewChoice.current++;
           setReview(null);

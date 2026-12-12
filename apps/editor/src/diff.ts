@@ -76,6 +76,10 @@ export function parseUnified(diff: string): { rows: LineRow[]; note?: string } {
   let a = 0, b = 0, note: string | undefined;
   splitLines(diff).forEach((line, i) => {
     if (i < 2 && (line.startsWith("--- ") || line.startsWith("+++ "))) return;
+    // A hunk header (the Agent's diffs, a Replay rewind's included) only moves the line numbers on; it is not a note.
+    const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+    if (h) { a = Number(h[1]) - (h[2] === "0" ? 0 : 1); b = Number(h[3]) - (h[4] === "0" ? 0 : 1); return; }
+    if (line.startsWith("\\")) return; // "\ No newline at end of file"
     const text = line.slice(1);
     if (line[0] === " ") rows.push({ kind: "ctx", a: ++a, b: ++b, text });
     else if (line[0] === "+") rows.push({ kind: "add", b: ++b, text });
