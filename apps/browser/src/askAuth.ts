@@ -5,15 +5,17 @@
 // was just pressed (askEarly.ts `identifyEarly`: the engine's page layer first, the page-script guess after, never drawing, at most
 // AUTH_LOOK_MS, presses up to AUTH_PRESS_MS back). On a tab the agent drives, the agent's own step (askDialog.ts) names the control
 // instead. Kept in this view's memory while the dialog waits, so a sign-in the agent hands over later still says it; never for a
-// private tab or a proxy; never stored or sent. A sign-in that leaves the queue takes its lines, and the switch going off forgets
+// private tab or a proxy; never stored or sent. Round seventy-six: when the site that asks is not the page's own, the page script is
+// then asked whether a link or form just used leads there, or one embedded frame from it is on the page (lookVia), so the site line
+// can say which. A sign-in that leaves the queue takes its lines, and the switch going off forgets
 // all of them. It decides and answers nothing.
 import { effect, signal, untracked } from "@preact/signals";
 import { agentStepOf } from "./askDialog";
 import { type EarlyHow, identifyEarly, pageOriginOf } from "./askEarly";
 import { askWhereOn } from "./askWhere";
 import type { AskAnchor } from "./core/askAnchor";
-import { AUTH_LOOK_MS, type AuthFrom, authFromLines, authFromOf, authLookFrom } from "./core/askAuth";
-import type { Prompt } from "./core/prompts";
+import { AUTH_LOOK_MS, type AuthFrom, authFromLines, authFromOf, authLookFrom, authSiteDiffers, authViaOf, authViaScript, readAuthVia } from "./core/askAuth";
+import type { AuthPrompt, Prompt } from "./core/prompts";
 import { onPromptQueued, prompts } from "./live";
 
 /** How the Browser reaches a tab: its page (as for askEarly) and the tab's own facts. */
@@ -52,10 +54,34 @@ export async function noteAuthQueued(p: Prompt, how: AuthHow, lookMs = AUTH_LOOK
   keep(p.requestId, first);
   // The agent's own step already names the control; otherwise look at the page, when there is a web page to look at.
   const origin = pageOriginOf(tab.url);
-  if (first?.control || !origin) return;
-  const anchor: AskAnchor | null = await within(identifyEarly({ requestId: `auth:${p.requestId}`, tabId: p.tabId, at: authLookFrom(p.at), origin }, how), lookMs);
-  if (!anchor || !askWhereOn.peek() || !waiting(p.requestId)) return;
-  keep(p.requestId, authFromOf(p, tab.url, undefined, anchor));
+  if (!first || !origin) return;
+  let found = first;
+  if (!first.control) {
+    const anchor: AskAnchor | null = await within(identifyEarly({ requestId: `auth:${p.requestId}`, tabId: p.tabId, at: authLookFrom(p.at), origin }, how), lookMs);
+    if (!askWhereOn.peek() || !waiting(p.requestId)) return;
+    if (anchor) {
+      found = authFromOf(p, tab.url, undefined, anchor) ?? first;
+      keep(p.requestId, found);
+    }
+    // Round seventy-six: another site asks, so ask the page whether a link or form led there or a frame from it is on the page.
+    if (authSiteDiffers(found)) await lookVia(p, how, found, anchor, lookMs);
+    return;
+  }
+  if (authSiteDiffers(found)) await lookVia(p, how, found, null, lookMs);
+}
+
+/**
+ * Round seventy-six: for a sign-in from another site, the page script says whether the control just used leads there (a link or a
+ * form) or one embedded frame from it is on the page (core/askAuth.ts `authViaScript`), so the site line can say which. Looks only;
+ * anything odd or late keeps the hedge.
+ */
+async function lookVia(p: AuthPrompt, how: AuthHow, found: AuthFrom, anchor: AskAnchor | null, lookMs: number): Promise<void> {
+  const at = anchor?.kind === "element" ? anchor.box : undefined;
+  let raw: unknown = null;
+  try { raw = await within(Promise.resolve(how.run(p.tabId, authViaScript(p.host, at))), lookMs); } catch { raw = null; }
+  if (!askWhereOn.peek() || !waiting(p.requestId)) return;
+  const via = authViaOf(readAuthVia(raw), p.agent === true);
+  if (via) keep(p.requestId, { ...found, via });
 }
 
 /** What a waiting sign-in's lines are, while the switch is on. */
