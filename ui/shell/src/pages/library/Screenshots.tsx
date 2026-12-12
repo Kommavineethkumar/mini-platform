@@ -1,6 +1,6 @@
 // Screenshots of an app (AK5): a strip of thumbnails and a lightbox. The images come from the package (served by the host), so
 // an installed app shows them offline; the catalogue lists them from the local catalogue file.
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, useFocusScope } from "@mini/kit";
 import { hostUrl } from "../../api/client";
 import type { Screenshot } from "./logic";
@@ -8,18 +8,22 @@ import type { Screenshot } from "./logic";
 const src = (s: Screenshot) => (s.url.startsWith("http") ? s.url : `${hostUrl()}${s.url}`);
 
 export function Screenshots({ shots }: { shots: Screenshot[] }) {
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<Screenshot | null>(null);
+  const openIndex = open ? shots.findIndex(s => s.url === open.url && s.alt === open.alt) : -1;
+  useLayoutEffect(() => {
+    if (open && openIndex < 0) setOpen(null);
+  }, [open, openIndex]);
   if (!shots.length) return null;
   return (
     <div class="shots" data-testid="screenshots">
       <div class="shots-strip" role="list">
-        {shots.map((s, i) => (
-          <button type="button" role="listitem" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(i)}>
+        {shots.map((s) => (
+          <button type="button" role="listitem" class="shot" aria-label={`Enlarge: ${s.alt}`} onClick={() => setOpen(s)}>
             <img src={src(s)} alt={s.alt} loading="lazy" draggable={false} />
           </button>
         ))}
       </div>
-      {open !== null && <Lightbox shots={shots} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+      {openIndex >= 0 && <Lightbox shots={shots} index={openIndex} onIndex={i => setOpen(shots[i] ?? null)} onClose={() => setOpen(null)} />}
     </div>
   );
 }
