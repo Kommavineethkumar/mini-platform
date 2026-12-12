@@ -20,7 +20,7 @@ import { StainHint } from "../common/StainHint";
 import { narrowDecisions } from "../../state/refusalWords";
 import { AppIcon, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
-import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
+import { KIND_META, PASSWORD_NOTE, pendingCountLabel, QUESTION_TEXT_MAX, RISK_META, answerText, buildAnswer, buildLimits, chain, decidable, limitsText, decidedGroups, decisionsFor, routeRequestId, detailView, FACET_LABEL, filterRequests, requestChips, rowLead, toggleFacet, type RequestFilter, looksSecret, questionOf, rowTitle, siteOf, statusPill, taskSite, waiting, type LimitChoice } from "./logic";
 
 export function RequestsPage(props: PageProps) {
   const list = useLoad(() => api.requests("all"), [pendingRequests.value]);
@@ -164,6 +164,9 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
   const nodes = chain(r, names);
   const site = siteOf(r);
   const [limits, setLimits] = useState<LimitChoice>({ for: "default", where: "default" });
+  // Simple first: Don't allow and the main choice show; the longer-lasting ways to allow wait behind "More ways to allow".
+  const [moreWays, setMoreWays] = useState(false);
+  useEffect(() => setMoreWays(false), [r.id]);
   const act = useAction();
   const canDecide = decidable(r, now);
   const routed = r.routedTo !== "user";
@@ -236,8 +239,9 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         {q && r.status !== "pending" && answerText(r) && <KV keyWidth={160} rows={[["Your answer", <span style={{ fontSize: textPx(12.5) }}>{answerText(r)}</span>]]} />}
 
         {canDecide && (r.kind === "action" || r.kind === "capability" || r.kind === "credential") && (
-          <div class="card" style={{ padding: "var(--sp-4)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
-            <div class="cap">Limits if you allow</div>
+          <details class="card req-limits" open={limits.for !== "default" || limits.where !== "default" || undefined} style={{ padding: "var(--sp-3) var(--sp-4)" }}>
+            <summary class="cap">Limits if you allow</summary>
+            <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)", paddingTop: "var(--sp-2)" }}>
             <div style={{ display: "flex", gap: "var(--sp-25)", flexWrap: "wrap" }}>
               <Select width={220} label="How long" value={limits.for} onChange={(v) => setLimits({ ...limits, for: v })}
                 options={[{ value: "default", label: "Standard for this choice" }, { value: "15m", label: "15 minutes" }, { value: "1h", label: "1 hour" }, { value: "day", label: "24 hours" }]} />
@@ -245,7 +249,8 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
                 options={[{ value: "default", label: "As asked" }, { value: "site", label: `Only ${site}` }, { value: "any", label: "Any site" }]} />}
             </div>
             <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Limits narrow the grant. They do not apply to Don't allow.</div>
-          </div>
+            </div>
+          </details>
         )}
         {routed && r.status === "pending" && (
           <Banner role="status" icon="org">Waiting for {orgOf(r.routedTo) ?? "your organisation"}'s admins to decide. You will see the outcome here.</Banner>
@@ -255,7 +260,7 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
             ["Outcome", st.text],
             ["Decided by", r.decidedBy ?? (r.status === "expired" ? "No one. It expired." : "Unknown")],
             ["When", r.decidedAt ? fullTime(r.decidedAt) : "Unknown"],
-            ...(r.limits && Object.keys(r.limits).length ? [["Limits", JSON.stringify(r.limits)] as [string, string]] : []),
+            ...(limitsText(r.limits) ? [["Limits", limitsText(r.limits)] as [string, string]] : []),
           ]} />
         )}
         {canDecide && refused.length > 0 && <Banner tone="warn" role="status" icon="shield" class="req-refusal">{refused.at(-1)?.text}</Banner>}
@@ -266,7 +271,16 @@ function Detail({ r, names, now, orgOf, onDecided }: { r: ApprovalRequest; names
         <div style={{ position: "sticky", bottom: 0, background: "var(--cover)", borderTop: "1px solid var(--hair)", padding: "var(--sp-3) var(--sp-6)", display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)" }}>
           <span class="muted" style={{ flex: "1 1 220px", fontSize: "var(--fs-sm)", display: "flex", gap: "var(--sp-15)", alignItems: "center" }}><Icon name="shield" size={13} />Shown by Mini, not the page. Saved to Activity.</span>
           {canDecide && r.kind === "question" ? null : canDecide
-            ? <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{narrowDecisions(decisionsFor(r.kind, r), refused).map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}</div>
+            ? <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end", marginLeft: "auto" }}>{(() => {
+                const all = narrowDecisions(decisionsFor(r.kind, r), refused);
+                const main = all.filter((d) => d.decision === "deny" || d.primary || all.length <= 2);
+                const extra = all.filter((d) => !main.includes(d));
+                const shown = moreWays ? [...extra, ...main] : main;
+                return <>
+                  {extra.length > 0 && !moreWays && <Button kind="ghost" expanded={false} disabled={act.busy} onClick={() => setMoreWays(true)}>More ways to allow</Button>}
+                  {shown.map((d) => <Button kind={d.primary ? "primary" : ""} disabled={act.busy} onClick={() => decide(d)}>{d.label}</Button>)}
+                </>;
+              })()}</div>
             : <span class="muted" style={{ fontSize: textPx(12.5) }}>{routed ? "An admin decides this one." : "This request expired."}</span>}
         </div>
       )}
