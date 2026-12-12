@@ -239,6 +239,64 @@ describe("Notes in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it("does not publish unfinished Notes text when the editor blurs or the save timer fires", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await tick(750);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
+  it("keeps a Notes conflict choice private until the input method finishes", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    await act(() => {
+      ta.value = "Local draft";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await asha.update("n_a", note("n_a", "Teammate update"));
+    await vi.waitFor(() => expect(byText("Keep mine")).toBeTruthy());
+    const keep = byText("Keep mine");
+    if (!keep) throw new Error("Missing conflict choice");
+    const writes = net.log.length;
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      keep.click();
+    });
+    await tick();
+    expect(asha.get("n_a")?.value.text).toBe("Teammate update");
+    expect(net.log).toHaveLength(writes);
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      keep.click();
+    });
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+    expect(net.log).toHaveLength(writes + 1);
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

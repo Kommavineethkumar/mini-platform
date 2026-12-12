@@ -159,6 +159,8 @@ export function App() {
   };
   const rootRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const composition = useRef<HTMLTextAreaElement | null>(null);
+  const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
@@ -365,6 +367,7 @@ export function App() {
   const runSave = useCallback(() => {
     chain.current = chain.current.then(async () => {
       if (workspace.current !== mini.context?.workspace) { setSave("error"); setSaveErr(WS_CHANGED); return false; }
+      if (composingNote()) return false;
       // While two versions disagree nothing is sent: the person's text stays in the editor until they choose.
       if (conflictRef.current) { setSave("error"); setSaveErr("Choose which version to keep first (see the notice above the note)."); return false; }
       const text = pending.current;
@@ -425,14 +428,14 @@ export function App() {
     navigation.current++;
     setDraft(text); pending.current = text; setSave("idle");
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(runSave, 700);
+    if (!composingNote()) timer.current = window.setTimeout(runSave, 700);
   };
 
   /** Settle an edit conflict: the chosen text becomes the note and is saved on top of the version that was refused. */
   const settle = async (choice: Choice, reviewed: NonNullable<typeof conflict>) => {
     const c = conflictRef.current;
     const open = selRef.current;
-    if (!c || c !== reviewed || open.kind !== "note" || open.id !== c.id || workspace.current !== mini.context?.workspace) return;
+    if (!c || c !== reviewed || composingNote() || open.kind !== "note" || open.id !== c.id || workspace.current !== mini.context?.workspace) return;
     const mine = pending.current ?? c.mine;
     if (choice !== "theirs" && (readOnlyRef.current || roomRef.current?.capabilities.canWrite === false)) {
       setConflictErr("You no longer have edit access. Your unsaved text is still here to copy.");
@@ -2049,7 +2052,19 @@ export function App() {
                 )}
                 {conflict && sel.kind === "note" && conflict.id === sel.id && <ConflictBanner conflict={conflict} onChoose={(c) => void settle(c, conflict)} error={conflictErr} readOnly={readOnly} />}
                 <div class={`panes mode-${mode}`} data-mini-region="editor/body" data-mini-region-label="Note text">
-                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite} onInput={(e) => { if (!readOnlyRef.current) { batonTyped(); onInput((e.target as HTMLTextAreaElement).value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
+                  {showWrite && <textarea ref={taRef} class="body" aria-label="Note text" value={draft} disabled={locked} readOnly={readOnly} aria-readonly={readOnly ? "true" : undefined} placeholder="Start writing. The first line becomes the title." spellcheck onClick={openLinkInWrite}
+                    onCompositionStart={e => {
+                      if (readOnlyRef.current) return;
+                      composition.current = e.currentTarget;
+                      window.clearTimeout(timer.current);
+                    }}
+                    onCompositionEnd={e => {
+                      if (composition.current !== e.currentTarget) return;
+                      composition.current = null;
+                      if (!readOnlyRef.current) { batonTyped(); onInput(e.currentTarget.value); }
+                      else { pending.current = e.currentTarget.value; setDraft(e.currentTarget.value); }
+                    }}
+                    onInput={e => { if (!readOnlyRef.current) { batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
                   {showPreview && (
                     <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                       <Markdown text={previewDraft} onToggleTask={writable && !locked && !readOnly ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} readOnly={locked || readOnly} />
