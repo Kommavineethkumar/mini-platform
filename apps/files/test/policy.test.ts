@@ -9,6 +9,12 @@ describe("workspace path policy", () => {
     expect(() => normalizePath("/etc/passwd", "/work/demo")).toThrow(/inside the active workspace/);
     expect(() => normalizePath("C:\\Users\\a\\secret", "/work/demo")).toThrow(/inside the active workspace/);
   });
+  it("does not silently act on a different file when a listed path has surrounding spaces", () => {
+    expect(() => requireSafePath("draft.txt ", "/work/demo")).toThrow(/starts or ends with whitespace/);
+    expect(() => requireSafePath(" draft.txt", "/work/demo")).toThrow(/starts or ends with whitespace/);
+    expect(requireSafePath("draft.txt", "/work/demo")).toBe("draft.txt");
+    expect(requireSafePath("folder/two words.txt", "/work/demo")).toBe("folder/two words.txt");
+  });
   it("rejects NUL bytes and traversal even when it would normalize back inside", () => {
     expect(() => normalizePath("src/../../outside", "/work/demo")).toThrow(/leaves the active workspace/);
     expect(() => normalizePath("src\0/app.ts", "/work/demo")).toThrow(/NUL/);

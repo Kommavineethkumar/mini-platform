@@ -1,7 +1,15 @@
-import { describe, expect, it } from "vitest";
+// @vitest-environment happy-dom
+import { h, render } from "preact";
+import { act } from "preact/test-utils";
+import { describe, expect, it, vi } from "vitest";
 import { agenda, buildRoadmap, dayNum, dayOf, markWords, moveFocus, pctAt } from "./roadmap";
 import { rollupProjects } from "./projects";
 import type { MeWorkspace, Milestone, Project } from "./types";
+
+import { Roadmap } from "./sections/Roadmap";
+
+const { loadMilestones } = vi.hoisted(() => ({ loadMilestones: vi.fn() }));
+vi.mock("./portal", async original => ({ ...await original<typeof import("./portal")>(), milestones: loadMilestones }));
 
 const TODAY = "2026-11-11";
 const tree: MeWorkspace[] = [{ id: "acct/ws_eng", name: "Engineering", role: "admin", projects: [
@@ -72,4 +80,24 @@ describe("markWords and keyboard movement", () => {
     expect(moveFocus(r, { lane: 1, mark: 0 }, "ArrowDown")).toBeNull();
     expect(moveFocus(r, { lane: 0, mark: 0 }, "x")).toBeNull();
   });
+});
+
+it("does not call a roadmap empty while milestone reads failed", async () => {
+  const root = document.body.appendChild(document.createElement("div"));
+  const undated = rows.filter(row => row.key === "p_c");
+  loadMilestones.mockRejectedValueOnce(new Error("Fixture offline")).mockResolvedValueOnce([ms("restored", "2026-12-01")]);
+  try {
+    await act(() => render(h(Roadmap, { rows: undated, today: TODAY, onOpen: vi.fn() }), root));
+    await vi.waitFor(() => expect(root.textContent).toContain("Could not load every project’s milestones"));
+    expect(root.textContent).not.toContain("No project here has a target date");
+    expect(root.textContent).not.toContain("Not on the roadmap yet");
+    const retry = [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry milestones")!;
+    await act(() => retry.click());
+    await vi.waitFor(() => expect(root.querySelector('[aria-label*="RESTORED"]')).not.toBeNull());
+    expect(root.textContent).not.toContain("Could not load every project’s milestones");
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+    loadMilestones.mockReset();
+  }
 });

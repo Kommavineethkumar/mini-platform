@@ -34,6 +34,8 @@ export type RoutineRow = Routine & { history: RunRecord[]; host?: HostSchedule }
 /** A routine deleted from its row, held for the toast's Undo. */
 export interface DeletedRoutine { routine: Routine; history: RunRecord[] }
 
+const savingRoutines = new Set<string>();
+
 export const api = {
   list: () => recipes.call("recipes.list.v1", {}).then((r) => r.recipes),
   /**
@@ -76,22 +78,27 @@ export const api = {
    * fails, the host's schedule goes back to what it was.
    */
   saveRoutine: async (row: Routine): Promise<HostSchedule> => {
-    // Rows carry their history and host entry for display; only the routine itself is stored.
-    const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
-    if (r.enabled) delete r.pausedReason;
-    const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
-      throw new Error("Could not check the saved routine. No schedule was changed.");
-    });
-    const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
-    if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
-    else delete r.nextSlot;
+    const id = row.id;
+    if (savingRoutines.has(id)) throw new Error("This routine is already being saved. Wait for it to finish, then try again.");
+    savingRoutines.add(id);
     try {
-      await mini.kv.set(KEY.routine + r.id, r);
-    } catch (e) {
-      await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
-      throw e;
-    }
-    return res.schedule;
+      // Rows carry their history and host entry for display; only the routine itself is stored.
+      const { history: _h, host: _s, ...r } = row as Routine & { history?: unknown; host?: unknown };
+      if (r.enabled) delete r.pausedReason;
+      const before = await mini.kv.get<Routine>(KEY.routine + r.id).catch(() => {
+        throw new Error("Could not check the saved routine. No schedule was changed.");
+      });
+      const res = await mini.cap<{ schedule: HostSchedule }>("schedule", "set", hostSchedule(r));
+      if (typeof res.schedule?.nextAt === "number") r.nextSlot = res.schedule.nextAt;
+      else delete r.nextSlot;
+      try {
+        await mini.kv.set(KEY.routine + r.id, r);
+      } catch (e) {
+        await (before ? mini.cap("schedule", "set", hostSchedule(before)) : mini.cap("schedule", "remove", { id: r.id })).catch(() => {});
+        throw e;
+      }
+      return res.schedule;
+    } finally { savingRoutines.delete(id); }
   },
 
   /**

@@ -202,6 +202,40 @@ it("does not record a cancelled revised plan decision and sends the current feed
   expect(sdk.values.size).toBe(0);
 });
 
+it("does not strand an unsent version decision when its review closes while saving the check", async () => {
+  const original = { id: "original", digest: first, output: "Original plan" };
+  const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,
+    version: 2 as const, publishedAt: 1, supportsRevisionDecision: true };
+  const scope = { account: "a", workspace: "a/w1", reviewer: "reviewer", task: "task", workflow: "workflow", revision: first };
+  const decide = vi.fn(async (input?: Parameters<Parameters<typeof RevisedPlanDecision>[0]["decide"]>[0]) => input ?? null);
+  const cas = sdk.mini.kv.compareExchange;
+  let settle!: () => void;
+  const held = new Promise<void>(resolve => { settle = resolve; });
+  const save = vi.spyOn(sdk.mini.kv, "compareExchange").mockImplementation(async (...args) => {
+    if (args[2] !== undefined) await held;
+    return cas(...args);
+  });
+  const openReview = () => act(() => render(<RevisedPlanDecision scope={scope} original={original} plan={plan} current={() => true} decide={decide} />, root));
+  try {
+    await openReview();
+    await vi.waitFor(() => expect(button("Review revised plan sign-off")).toBeTruthy());
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await act(() => render(null, root));
+    await act(async () => { settle(); await held; });
+    await openReview();
+    await vi.waitFor(() => expect(Boolean(button("Review revised plan sign-off") || button("Check revised decision"))).toBe(true));
+    expect(button("Check revised decision")).toBeUndefined();
+    expect(sdk.values.size).toBe(0);
+    expect(decide.mock.calls).toEqual([[undefined], [undefined]]);
+    await click("Review revised plan sign-off");
+    await click("Confirm revised plan sign-off");
+    await vi.waitFor(() => expect(root.textContent).toContain("Signed off on the revised text plan."));
+    expect(decide.mock.calls.filter(([input]) => !!input)).toEqual([[{ decision: "signed-off" }]]);
+  } finally { settle(); save.mockRestore(); }
+});
+
 it("waits for the finished text before sending revised plan feedback", async () => {
   const original = { id: "original", digest: first, output: "Original plan" };
   const plan = { id: "revised", digest: second, output: "Revised plan", originalResultId: original.id,

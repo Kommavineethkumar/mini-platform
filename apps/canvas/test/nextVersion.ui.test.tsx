@@ -197,3 +197,27 @@ it("does not show a delayed Agent draft from another board even when the frame I
   expect(el.textContent).not.toContain("New board answer");
   expect(button(el, "Place beside Sign up")).toBeUndefined();
 });
+
+it("ignores a stale next-version confirmation after its Canvas pane has unmounted", async () => {
+  const call = vi.fn(async () => ({ text: '{"summary":"Ready","shapes":[{"kind":"rect","x":0,"y":0,"w":5,"h":5}]}' }));
+  const brief: Brief = { frame: F, prompt: "Synthetic design review", shapes: new Map(), comments: new Map() };
+  const doc: Doc = new Map([[F, { kind: "frame", parent: { id: "root", pos: "a0" },
+    x: 0, y: 0, w: 200, h: 100, rot: 0, fill: "neutral", stroke: "none" }]]);
+  const write = vi.fn(async () => ({ frame: V2, receipts: 1 }));
+  let place: (() => void) | undefined;
+  function Harness() {
+    const next = useNextVersion(call);
+    const review = next.draft;
+    place = review?.status === "ready" ? () => { void next.place(review, write); } : undefined;
+    return <button type="button" onClick={() => next.start(brief, () => doc)}>Draft</button>;
+  }
+
+  const el = document.createElement("div"); host = el; document.body.append(el);
+  await act(() => { render(<Harness />, el); });
+  await act(async () => { button(el, "Draft")?.click(); });
+  await vi.waitFor(() => expect(place).toBeDefined());
+  const confirm = place;
+  await act(() => { render(null, el); });
+  await act(async () => { confirm?.(); });
+  expect(write).not.toHaveBeenCalled();
+});

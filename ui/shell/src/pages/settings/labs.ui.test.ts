@@ -48,15 +48,16 @@ describe("Settings › Labs", () => {
     const groups = [...root.querySelectorAll<HTMLElement>(".set-group")];
     expect(groups.map((g) => g.querySelector(".set-group-head .t")?.textContent)).toEqual(["Part of Mini now", "Experiments"]);
     expect(groups.map((g) => g.dataset.setting)).toEqual(["labs", "labs-experiments"]);
-    expect(groups[0]!.querySelector(".set-group-head .s")?.textContent).toBe("These are on for everyone. You can turn any of them off.");
+    const shippedGroup = must(groups[0], "the shipped labs group");
+    expect(shippedGroup.querySelector(".set-group-head .s")?.textContent).toBe("These are on for everyone. You can turn any of them off.");
     const ids = (g: HTMLElement) => [...g.querySelectorAll<HTMLElement>('[data-setting^="lab-"]')].map((r) => r.dataset.setting);
     const { shipped, experiments } = labGroups();
     expect(shipped.map((l) => l.id)).toEqual(LABS.filter((l) => l.defaultOn).map((l) => l.id));
     expect(shipped.length + experiments.length).toBe(LABS.length);
-    expect(ids(groups[0]!)).toEqual(shipped.map((l) => labRowId(l.id)));
-    expect(ids(groups[1]!)).toEqual(experiments.map((l) => labRowId(l.id)));
+    expect(ids(shippedGroup)).toEqual(shipped.map((l) => labRowId(l.id)));
+    expect(ids(must(groups[1], "the experiments group"))).toEqual(experiments.map((l) => labRowId(l.id)));
     // A lab in the first group is still a switch that turns off.
-    expect(toggle(shipped[0]!.id).disabled).toBe(false);
+    expect(toggle(must(shipped[0], "a shipped lab").id).disabled).toBe(false);
   });
 
   it("gives every lab a row with its name, where it lives, a named switch and its sentence one press away", async () => {

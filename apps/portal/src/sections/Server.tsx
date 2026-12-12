@@ -424,7 +424,7 @@ function ImportBundleDialog({ email, onClose }: { email: string; onClose: () => 
   const cmd = importCommand({ dir, key, email: who });
   const badKey = key.trim() !== "" && !keyLooksRight(key);
   return <Dialog title="Import a signed bundle" sub="It runs on the server, where the portal keeps its data." width={600} onClose={onClose}
-    footer={<><Button onClick={onClose}>Done</Button><CopyButton text={cmd} label="Copy command" /></>}>
+    footer={<><Button onClick={onClose}>Done</Button>{badKey ? <Button disabled>Copy command</Button> : <CopyButton text={cmd} label="Copy command" />}</>}>
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <p style={{ margin: 0 }}>Carry the bundle folder (bundle.json, bundle.json.sig and packages/) to the server, stop the portal, then run this command there. Mini checks the signature, every package's sha256 and the versions before it imports anything, and imports the whole bundle or nothing.</p>
       <Field label="Bundle folder on the server" value={dir} onInput={setDir} placeholder="/srv/bundles/halcyon-2026-12" mono />

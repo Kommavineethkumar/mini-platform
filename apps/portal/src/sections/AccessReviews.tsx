@@ -108,7 +108,7 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
     if (!r || !canCloseReview(r, r.items) || signal.aborted || lifetime.pending || account !== api.getAccount()) return;
     lifetime.pending = true;
     try {
-      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the activity log.` : "Everyone keeps their access. The decisions and reasons stay in the audit log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
+      const confirmed = await confirmDialog({ title: "Close this review?", body: p.remove ? `${plural(p.remove, "person loses", "people lose")} access as recorded. The decisions and reasons stay in the activity log.` : "Everyone keeps their access. The decisions and reasons stay in the activity log.", confirmLabel: "Close review", danger: p.remove > 0, signal });
       if (!confirmed || signal.aborted || account !== api.getAccount()) return;
       await wrap(() => run({ done: "Access review closed", signal }, () => api.closeAccessReview(r.id), after));
     } finally { lifetime.pending = false; }

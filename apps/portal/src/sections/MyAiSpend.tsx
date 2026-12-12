@@ -5,7 +5,8 @@ import { formatUsd, utilization } from "../gateway";
 
 /** A spend bar. `level` "none" draws an empty full-width track (no limit). */
 export function Meter({ pct, level, label }: { pct: number; level: string; label: string }) {
-  return <div class="portal-meter" data-level={level} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={level === "none" ? undefined : pct}><span style={{ width: level === "none" ? "100%" : `${pct}%` }} /></div>;
+  if (level === "none") return <div class="portal-meter" data-level={level} aria-hidden="true"><span style={{ width: "100%" }} /></div>;
+  return <div class="portal-meter" data-level={level} role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>;
 }
 
 /** Who can see a member's own spend, said the way the portal enforces it (members see only their own requests). */

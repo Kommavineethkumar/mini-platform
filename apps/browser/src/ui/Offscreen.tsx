@@ -34,7 +34,7 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
   useEffect(() => () => { contextSequence.current++; }, [wvId, shown, interactive]);
   const contextMenu = async (e: MouseEvent) => {
     e.preventDefault();
-    if (!shown || !interactive || !canvas.current || !onContextMenu) return;
+    if (!shown || !interactive || !canvas.current || !onContextMenu || tabs.peek().activeId !== tabId) return;
     const sequence = ++contextSequence.current;
     const source = capturePageActionSource(tabId);
     if (!source || source.wvId !== wvId) return;
@@ -44,7 +44,7 @@ function OffscreenPage({ wvId, tabId, label, shown, interactive, onContextMenu }
     let timer: ReturnType<typeof setTimeout>;
     const hit = await Promise.race([wv.hitTest(wvId, point.x, point.y).catch((): HitTest => ({})), new Promise<HitTest>((resolve) => { timer = setTimeout(() => resolve({}), 250); })]);
     clearTimeout(timer!);
-    if (sequence === contextSequence.current && isCurrentPageActionSource(source)) onContextMenu({ tabId, source, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
+    if (sequence === contextSequence.current && tabs.peek().activeId === tabId && isCurrentPageActionSource(source)) onContextMenu({ tabId, source, x: e.clientX, y: e.clientY, pageX: point.x, pageY: point.y, hit });
   };
   return (
     <div class="eng-surface" data-wv={wvId} style={{ display: shown ? "block" : "none" }}>

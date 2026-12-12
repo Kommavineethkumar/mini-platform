@@ -54,6 +54,12 @@ describe("anchors and links", () => {
     expect(anchorFor(page2, "not on this page")).toBeNull();
   });
 
+  it("uses a page note rather than pinning an ambiguous selection to the first matching passage", () => {
+    const text = "Kickoff checklist: confirm the date. Release checklist: confirm the date.";
+    expect(anchorFor(text, "confirm the date")).toBeNull();
+    expect(anchorFor(text, "Release checklist: confirm the date")).toMatchObject({ quote: "Release checklist: confirm the date" });
+  });
+
   it("opens a link at the block holding the passage, and says when it cannot mark it exactly", async () => {
     const v1 = await bytesModel(V1);
     const ref = { reviewId: "drv_1", revision: 1, page: 2, quote: "error rate fell to two percent" };

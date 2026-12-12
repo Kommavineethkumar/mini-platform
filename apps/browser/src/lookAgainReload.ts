@@ -31,6 +31,9 @@ export async function lookAgain(tabId: string, reload: (tabId: string) => Promis
   const url = tab ? normalisePageUrl(tab.url) : null;
   if (!tab || !url || !hasKeptReading(tab)) return false;
   const before = await snapshots().read(url, tab.profile).catch(() => undefined);
+  const current = tabOf(tabId);
+  // This press was for the original page. Treat it as handled so the caller cannot fall back to reloading a replacement.
+  if (!current || current.private || current.agent || current.profile !== tab.profile || normalisePageUrl(current.url) !== url) return true;
   const since = before ? (before.pending && before.prev ? before.prev.seen : before.latest.seen) : Date.now();
   const s = ++seq;
   lookingAgain.value = { tabId, url, since, state: "reading", seq: s };

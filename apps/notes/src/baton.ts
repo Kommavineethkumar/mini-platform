@@ -46,9 +46,12 @@ export interface HeldEdit {
  * One change as it stands against what the person wrote since: still clean (it can be taken as it is) or a clash. A clean
  * change with `words` shares lines with the person's change: `insert` is those lines with both their words and the Agent's.
  */
-export type Rebased =
+export type Rebased = {
+  /** Exact draft for a decision whose replaced span is empty and cannot prove its position. */
+  atDraft?: string;
+} & (
   | { kind: "clean"; id: string; at: number; remove: string[]; insert: string[]; words?: true }
-  | { kind: "clash"; id: string; at: number; mine: string[]; theirs: string[]; was: string[] };
+  | { kind: "clash"; id: string; at: number; mine: string[]; theirs: string[]; was: string[] });
 
 /** A change between two texts, by lines: base lines `[start, end)` became `lines`. */
 export interface Hunk { start: number; end: number; lines: string[] }
@@ -225,7 +228,7 @@ export function rebase(held: readonly HeldEdit[], draft: string): { items: Rebas
     const at = cs + shift(cs);
     if (!reached.size) {
       const remove = base.slice(h.start, h.end);
-      if (sameLines(now.slice(at, at + remove.length), remove)) { items.push({ kind: "clean", id: h.id, at, remove, insert: h.lines }); continue; }
+      if (sameLines(now.slice(at, at + remove.length), remove)) { items.push({ kind: "clean", id: h.id, at, remove, insert: h.lines, ...(remove.length ? {} : { atDraft: draft }) }); continue; }
     }
     const grown = [...reached].reduce((n, m) => n + m.lines.length - (m.end - m.start), 0);
     const mineLines = now.slice(at, at + (ce - cs) + grown);
@@ -236,7 +239,7 @@ export function rebase(held: readonly HeldEdit[], draft: string): { items: Rebas
     const merged = mergeLines(was, mineLines, theirs);
     if (merged && sameLines(merged, mineLines)) { already.push(h.id); continue; }
     if (merged) { items.push({ kind: "clean", id: h.id, at, remove: mineLines, insert: merged, words: true }); continue; }
-    items.push({ kind: "clash", id: h.id, at, mine: mineLines, theirs, was });
+    items.push({ kind: "clash", id: h.id, at, mine: mineLines, theirs, was, ...(mineLines.length ? {} : { atDraft: draft }) });
   }
   return { items, already };
 }
@@ -246,6 +249,7 @@ export function takeItem(draft: string, item: Rebased): string | null {
   const now = linesOf(draft);
   const out = item.kind === "clean" ? item.remove : item.mine;
   const put = item.kind === "clean" ? item.insert : item.theirs;
+  if (out.length === 0 && draft !== item.atDraft) return null;
   if (item.at < 0 || item.at > now.length || !sameLines(now.slice(item.at, item.at + out.length), out)) return null;
   return [...now.slice(0, item.at), ...put, ...now.slice(item.at + out.length)].join("\n");
 }

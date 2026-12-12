@@ -98,7 +98,14 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
   const s = useSession();
   const org = bare(s.org.id);
   const scope = level === "org" ? {} : level === "workspace" ? { workspace: wsId } : { workspace: wsId, project: projectId };
-  const res = useResource(() => api.appConfig(org, app.appId, scope), [org, app.appId, level, wsId, projectId]);
+  const res = useResource(async () => {
+    const config = await api.appConfig(org, app.appId, scope);
+    if (config?.appId !== app.appId || bare(config.orgId) !== org || config.level !== level ||
+      bare(config.workspaceId) !== (scope.workspace ?? "") || bare(config.projectId) !== (scope.project ?? "")) {
+      throw new Error("Portal did not return settings for this app and scope.");
+    }
+    return config;
+  }, [org, app.appId, level, wsId, projectId]);
   const active = useRef(false);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = async () => {
@@ -106,7 +113,7 @@ function ScopedConfig({ app, level, wsId, projectId, scopeName, targetId, onChan
     await res.reload();
     if (active.current) onChanged();
   };
-  return <Async res={res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
+  return <Async res={res.error ? { ...res, data: undefined, loadedAt: undefined } : res} rows={5}>{(cfg) => <ConfigForm app={app} cfg={cfg} scopeName={scopeName} targetId={targetId} onSaved={refresh} />}</Async>;
 }
 
 // ---------------------------------------------------------------- the form

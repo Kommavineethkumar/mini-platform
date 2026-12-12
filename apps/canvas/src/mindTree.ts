@@ -10,7 +10,7 @@
 // The order of siblings and the side of the root they grow on are read from where the boxes are, so they are not stored
 // either. The forest is kept per doc (a doc is never changed in place), so a key press does not rebuild it.
 import type { TreeNode } from "./graph/types";
-import { attached, isBox, isConnector, type BoxShape, type Doc, type MindDir, MIND_DIRS, type Shape, type ShapeId } from "./model";
+import { attached, effectiveParents, isBox, isConnector, type BoxShape, type Doc, type MindDir, MIND_DIRS, type Shape, type ShapeId } from "./model";
 
 export interface MindNode {
   id: ShapeId;
@@ -53,6 +53,7 @@ function build(doc: Doc): Forest {
 
   // The connectors that touch a node: all of them can be hidden, and the ones between two nodes in one frame are branches.
   const touching: { id: ShapeId; ends: ShapeId[] }[] = [];
+  let displayedParents: ReturnType<typeof effectiveParents> | undefined;
   for (const [id, s] of doc) {
     if (!isConnector(s)) continue;
     const from = attached(s.from) ? s.from.shape : null, to = attached(s.to) ? s.to.shape : null;
@@ -61,7 +62,12 @@ function build(doc: Doc): Forest {
     touching.push({ id, ends });
     const child = to ? nodes.get(to) : undefined;
     if (ends.length < 2 || from === to || !from || !to || !child) continue;
-    if ((doc.get(from) as BoxShape).parent.id !== (doc.get(to) as BoxShape).parent.id) continue;
+    // A concurrent frame removal can leave a surviving node declaring a missing parent. Use the same root fallback
+    // as the board's layout, without treating a connector across two actual frames as a mind-map branch.
+    if ((doc.get(from) as BoxShape).parent.id !== (doc.get(to) as BoxShape).parent.id) {
+      displayedParents ??= effectiveParents(doc);
+      if (displayedParents.get(from) !== displayedParents.get(to)) continue;
+    }
     if (!child.line || id < child.line) { child.line = id; child.parent = from; }
   }
 

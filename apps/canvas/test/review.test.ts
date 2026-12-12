@@ -108,4 +108,16 @@ describe("comments pinned to a shape", () => {
     expect(threadsAt([onText, onFrame, gone, orphan], T, exists).map((v) => v.id)).toEqual([onText.id]);
     expect(threadsAt([onText, onFrame, gone, orphan], F, exists).map((v) => v.id)).toEqual([onFrame.id, gone.id]);
   });
+
+  it("keeps a pinned comment visible when a teammate moves its shape and removes the original frame", () => {
+    const moved = view("t:eeeeeeeeeeee", newThread(F, ME, "Check this layout", 5, T), { orphan: true });
+    const frameOnly = view("t:ffffffffffff", newThread(F, ME, "Original frame note", 6), { orphan: true });
+    const pinnedDeleted = view("t:gggggggggggg", newThread(F, ME, "Removed with frame", 7, R), { orphan: true });
+    const exists = (id: ShapeId) => id === T || id === INNER;
+    const views = [moved, frameOnly, pinnedDeleted];
+
+    expect(Object.fromEntries(pinTally(views, exists))).toEqual({ [T]: { open: 1, total: 1 } });
+    expect(threadsAt(views, T, exists)).toEqual([moved]);
+    expect(threadsAt(views, F, exists)).toEqual([]);
+  });
 });

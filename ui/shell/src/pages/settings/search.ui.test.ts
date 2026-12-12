@@ -50,7 +50,8 @@ it("filters sections as you type and opens one with the keyboard", async () => {
   expect(f.getAttribute("role")).toBe("combobox");
   expect(f.getAttribute("aria-expanded")).toBe("true");
   const opts = [...root.querySelectorAll<HTMLElement>('#set-hits [role="option"]')];
-  expect(opts[0]!.textContent).toContain("Privacy and security › Privacy and data");
+  if (!opts[0]) throw new Error("Expected a recovery key search result");
+  expect(opts[0].textContent).toContain("Privacy and security › Privacy and data");
   expect(opts[0]!.textContent).toContain("Recovery key");
   expect(f.getAttribute("aria-activedescendant")).toBe(opts[0]!.id);
   // The section list gives way to the results while searching.
@@ -156,12 +157,16 @@ it("opens a section on its item and its tab, by whatever address", () => {
 it("moves between an item's sections with its tabs, and opens an item on its first tab", () => {
   open("appearance");
   expect(tabs().map((t) => t.textContent)).toEqual(["Look", "Menu bar"]);
-  act(() => tabs()[1]!.click());
+  const menuBar = tabs()[1];
+  if (!menuBar) throw new Error("Expected the Menu bar tab");
+  act(() => menuBar.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "menubar" });
   expect(tabs().find((t) => t.getAttribute("aria-selected") === "true")?.textContent).toBe("Menu bar");
   expect(root.querySelector(".set-layout nav button.row[aria-current]")?.textContent).toBe("Appearance");
   const rows = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")];
-  act(() => rows.find((row) => row.textContent === "Advanced")!.click());
+  const advanced = rows.find((row) => row.textContent === "Advanced");
+  if (!advanced) throw new Error("Expected the Advanced settings row");
+  act(() => advanced.click());
   expect(navigate).toHaveBeenCalledWith("settings", { section: "engine" });
   expect(tabs().map((t) => t.textContent)).toEqual(["Browser engine", "Background tasks", "Diagnostics", "Developer", "Labs"]);
 });

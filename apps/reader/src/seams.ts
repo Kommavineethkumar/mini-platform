@@ -118,12 +118,12 @@ const elementOf = (n: Node | null | undefined): Element | null =>
   !n ? null : n.nodeType === 1 ? (n as Element) : n.parentElement;
 
 /**
- * The page and, in the reading view, the paragraph's id where the person's selection starts inside `root`; null when there
+ * The page and, in the reading view, the paragraph's id where the selected passage starts inside `root`; null when there
  * is no selection there (a drag of something else, or a selection in the find field or a menu).
  */
 export function selectionSpot(root: Element | null, selection: Selection | null): { page: number; blockId?: string } | null {
   if (!root || !selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
-  const at = elementOf(selection.anchorNode);
+  const at = elementOf(selection.getRangeAt(0).startContainer);
   if (!at || !root.contains(at)) return null;
   const pageEl = at.closest(PAGE_SEL);
   const page = Number(pageEl?.getAttribute("data-page"));

@@ -390,11 +390,25 @@ function OwnedCard({ account, isCurrent, pool, onChange }: { account: string; is
 function NewPool({ account, org, onChange }: { account: string; org: string; onChange: () => Promise<void> }) {
   const [busy, wrap] = useBusy();
   const [name, setName] = useState("");
+  const currentName = useRef("");
+  const creating = useRef(false);
+  const editName = (next: string) => { currentName.current = next; setName(next); };
+  const create = async () => {
+    const name = currentName.current;
+    if (creating.current || !name.trim()) return;
+    creating.current = true;
+    try {
+      await wrap(() => run({ done: "Pool created" }, async () => {
+        await api.createComputePool(account, org, { name });
+        editName("");
+      }, onChange));
+    } finally { creating.current = false; }
+  };
   return (
     <Card style={{ padding: "var(--sp-35)", display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       <b style={{ fontSize: "var(--fs-body)" }}>Start a pool</b>
-      <Field label="Pool name" value={name} onInput={setName} />
-      <div><Button disabled={busy || !name.trim()} onClick={() => wrap(() => run({ done: "Pool created" }, async () => { await api.createComputePool(account, org, { name }); setName(""); }, onChange))}>Create pool</Button></div>
+      <Field label="Pool name" value={name} disabled={busy} onInput={next => { if (!creating.current) editName(next); }} />
+      <div><Button disabled={busy || !name.trim()} onClick={create}>Create pool</Button></div>
     </Card>
   );
 }

@@ -35,6 +35,10 @@ export interface ReachTally {
   /** Of `failedWrites`, those that reached for outside Mini (or could not be classified). */
   failedOutside: number;
   pending: number;
+  /** A write was started, but its outcome is not confirmed. */
+  unconfirmed: number;
+  /** Unconfirmed writes that could have reached outside Mini. */
+  unconfirmedOutside: number;
 }
 
 type Info = Pick<ActionInfo, "id" | "sideEffect">;
@@ -66,7 +70,7 @@ export function stepReach(step: Pick<Step, "kind" | "action" | "risk" | "virtual
 /** The run's steps, tallied by where they reached and how they ended. `actions` is the catalog the view already holds. */
 export function runReach(steps: readonly Step[], actions: readonly Info[] = []): ReachTally {
   const byId = new Map(actions.map((a) => [a.id, a]));
-  const t: ReachTally = { steps: 0, read: 0, mini: 0, outside: 0, loop: 0, unclassified: 0, simulated: 0, denied: 0, failed: 0, failedWrites: 0, failedOutside: 0, pending: 0 };
+  const t: ReachTally = { steps: 0, read: 0, mini: 0, outside: 0, loop: 0, unclassified: 0, simulated: 0, denied: 0, failed: 0, failedWrites: 0, failedOutside: 0, pending: 0, unconfirmed: 0, unconfirmedOutside: 0 };
   for (const s of steps) {
     if (s.kind === "model") continue;
     if (s.kind === "tool") t.steps++;
@@ -80,6 +84,11 @@ export function runReach(steps: readonly Step[], actions: readonly Info[] = []):
       continue;
     }
     if (s.status === "running" || s.status === "waiting") { t.pending++; continue; }
+    if (s.unsettled && !s.simulated && reach !== "read") {
+      t.unconfirmed++;
+      if (reach !== "mini") t.unconfirmedOutside++;
+      continue;
+    }
     if (reach === "unclassified") { t.unclassified++; continue; }
     if (s.simulated && reach !== "read") { t.simulated++; continue; }
     t[reach]++;
@@ -95,6 +104,7 @@ export function reachLine(t: ReachTally): string {
   if (t.simulated) parts.push(`${t.simulated} simulated`);
   if (t.denied) parts.push(`${t.denied} not allowed`);
   if (t.failed) parts.push(`${t.failed} failed`);
+  if (t.unconfirmed) parts.push(`${t.unconfirmed} unconfirmed`);
   if (t.pending) parts.push(`${t.pending} going`);
   if (t.unclassified) parts.push(`${t.unclassified} not classified`);
   return parts.join(" · ");
@@ -111,6 +121,7 @@ export type Reversibility = { label: "Reversible" | "Not reversible" | "Can't te
 export function runReversibility(run: Pick<Run, "status" | "checkpointId" | "dryRun">, t: ReachTally): Reversibility {
   if (t.outside > 0) return { label: "Not reversible", kind: "warn", why: `${n(t.outside, "step")} reached outside Mini, which Mini cannot take back.` };
   if (run.status === "running" || run.status === "waiting" || t.pending > 0) return { label: "Can't tell", kind: "neutral", why: "The run is still going." };
+  if (t.unconfirmed > 0) return { label: "Can't tell", kind: "neutral", why: `Whether ${n(t.unconfirmed, "write")} took effect was not confirmed.` };
   if (t.unclassified > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.unclassified, "step")} could not be classified from the record.` };
   if (t.failedOutside > 0) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedOutside, "step")} that reached for outside Mini failed; whether it took effect is not known.` };
   if (t.failedWrites > 0 && !run.checkpointId) return { label: "Can't tell", kind: "neutral", why: `${n(t.failedWrites, "write")} failed part-way, and no checkpoint was kept to put things back.` };
@@ -122,15 +133,19 @@ export function runReversibility(run: Pick<Run, "status" | "checkpointId" | "dry
 /** The receipt's short table: when, cost, what changed, what left Mini. */
 export function receiptRows(o: { started: string; finished?: string; cost: string; tokens: string; t: ReachTally; checkpoint: boolean; grants: number }): [string, string][] {
   const { t } = o;
-  const changed = t.mini === 0
+  const confirmedChanges = t.mini === 0
     ? t.simulated ? `Nothing (${n(t.simulated, "write")} simulated)` : "Nothing"
     : `${n(t.mini, "write")} in Mini${o.checkpoint ? " (undo from the checkpoint)" : ""}`;
+  const unconfirmedMini = t.unconfirmed - t.unconfirmedOutside;
+  const changed = unconfirmedMini ? (t.mini ? `${confirmedChanges} · ${unconfirmedMini} unconfirmed` : "Not confirmed") : confirmedChanges;
+  const outside = t.outside ? `${n(t.outside, "step")}${t.unconfirmedOutside ? ` · ${t.unconfirmedOutside} unconfirmed` : ""}`
+    : t.unconfirmedOutside ? "Not confirmed" : "Nothing";
   const rows: [string, string][] = [
     ["Started", o.finished ? `${o.started}, finished ${o.finished}` : o.started],
     ["Cost", `${o.cost} · ${o.tokens}`],
     ["Steps", `${t.steps}${t.loop ? ` (${t.loop} the agent's own)` : ""}${t.denied ? ` · ${t.denied} not allowed` : ""}${t.failed ? ` · ${t.failed} failed` : ""}`],
     ["Changed", changed],
-    ["Left Mini", t.outside === 0 ? "Nothing" : n(t.outside, "step")],
+    ["Left Mini", outside],
   ];
   if (o.grants) rows.push(["Allowed for this task", n(o.grants, "action")]);
   if (t.unclassified) rows.push(["Not classified", n(t.unclassified, "step")]);

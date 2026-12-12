@@ -478,7 +478,8 @@ export function PageScroller({ doc, view, labels, gen, queue, onPage, onZoom, on
     let swipe: WheelTurn | null = null;
     const turnRow = (e: WheelEvent) => {
       const v = viewRef.current;
-      if (modeRef.current !== "page" || e.deltaY === 0) return;
+      // Shift-wheel and mostly horizontal trackpad input are for panning the current page.
+      if (modeRef.current !== "page" || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
       const dir = e.deltaY > 0 ? 1 : -1;
       const to = stepPage(pageRef.current, dir, v.pages, "page", v.spread);
       // The first or last row has no neighbour that way: never at the limit, so the wheel only scrolls there.

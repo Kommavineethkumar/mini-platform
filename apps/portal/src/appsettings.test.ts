@@ -112,11 +112,32 @@ describe("Portal app settings form", () => {
   async function mount(writable: boolean) {
     const schema = [def({ key:"message", title:"Notice", type:"text" }), def({ key:"rules", title:"Rules", type:"json" })];
     ui.apps.mockResolvedValue([{ appId:"dev.example.app", name:"Example", version:"1", schema, configured:{ org:0, workspaces:0, projects:0 } }]);
-    ui.config.mockResolvedValue(cfg({ appId:"dev.example.app", orgId:"org_fixture", level:"org", schema, values:{ message:"Before", rules:[] },
+    ui.config.mockImplementation(async (orgId: string) => cfg({ appId:"dev.example.app", orgId, workspaceId:null, level:"org", schema, values:{ message:"Before", rules:[] },
       can:{ org:writable, workspace:false, project:null }, layers:{ org:{ message:"Before" }, workspace:{}, project:{} } }));
     await draw();
     await vi.waitFor(() => expect(field(3)?.value).toBe("Before"));
   }
+
+  it.each(["app", "organisation", "workspace"] as const)("refuses app settings returned for a different %s", async mismatch => {
+    const appId = "dev.example.app";
+    const schema = [def({ key: "message", title: "Notice", type: "text" })];
+    const exact = cfg({ appId, orgId: "org_fixture", workspaceId: null, level: "org", schema,
+      values: { message: "Correct settings" }, can: { org: true, workspace: false, project: null } });
+    const different = { ...exact, values: { message: "Unrelated settings" },
+      ...(mismatch === "app" ? { appId: "dev.other.app" }
+        : mismatch === "organisation" ? { orgId: "other-org" }
+          : { workspaceId: "other-workspace", level: "workspace" as const }) };
+    ui.apps.mockResolvedValue([{ appId, name: "Example", version: "1", schema, configured: { org: 0, workspaces: 0, projects: 0 } }]);
+    ui.config.mockResolvedValueOnce(different).mockResolvedValueOnce(exact);
+    await draw();
+    await vi.waitFor(() => expect(root.textContent).toContain("Portal did not return settings for this app and scope."));
+    expect(field(3)).toBeNull();
+    expect(ui.put).not.toHaveBeenCalled();
+
+    await act(() => button("Try again").click());
+    await vi.waitFor(() => expect(field(3)?.value).toBe("Correct settings"));
+    expect(ui.put).not.toHaveBeenCalled();
+  });
 
   it("does not reset a setting after its confirmation moves to another organisation", async () => {
     await mount(true);

@@ -27,7 +27,7 @@ import type { BriefEdit } from "./BriefPanel";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
 import { batonLab } from "./batonLab";
 import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
-import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
+import { KIN_OPEN_WORDS, kinOpenRefusal, kinStoredNote } from "./kinOpen";
 import { gravityLab, useGravityFront } from "./gravityFront";
 import { useGravityPlace } from "./placePane";
 import { BatonReview, BatonStrip } from "./BatonPanel";
@@ -510,7 +510,8 @@ export function App() {
     });
     // Pinned and recent notes in Mini's sidebar: clicking one opens it here; "Unpin" from a pinned one's menu unpins it.
     // Kin (kinOpen.ts): `kin` is a closed note on a pulled thread, which may have no row now. It opens only from a personal
-    // workspace and by a note id, and then only as a row's press would: from the live notes here, as it is, not pinned again.
+    // workspace and by a note id, and then only as a row's press would: from the live notes here (or, older than the newest
+    // listed, by its id from this workspace's storage), as it is, not pinned again.
     const offSbOpen = mini.sidebar?.on("activate", async ({ id, kin }) => {
       if (kin !== true) return { opened: await openNote(id) };
       const s = scopeRef.current;
@@ -566,7 +567,7 @@ export function App() {
   }, [query, notes, searchAttempt]);
 
   // ---- navigation
-  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so a miss says so in its words. */
+  /** Open note `id` from the live notes here. `kin`: asked for from a thread (kinOpen.ts), so an older note than the listed ones is read by its id, and a miss says so in its words. */
   const openNote = useCallback(async (id: string, kin = false) => {
     const ws = workspace.current;
     if (deletingRef.current?.id === id && deletingRef.current.ws === ws) return false;
@@ -584,6 +585,16 @@ export function App() {
       }
       if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace) return false;
     } while (version !== listVersion.current);
+    if (!n && kin && store.current === api) {
+      // Kin (kinOpen.ts): a thread's note older than the newest Notes lists is read by its id from this workspace's storage,
+      // the key the worker keeps it under, guarded by the workspace. Reading only: it opens as it is, or says Trash.
+      let stored: unknown = null;
+      try { stored = await mini.kv.get(`${KEY_PREFIX}${id}`, ws); } catch { stored = null; }
+      if (nav !== navigation.current || ws !== workspace.current || ws !== mini.context?.workspace || store.current !== api) return false;
+      const found = kinStoredNote(stored, id);
+      if (found === "trash") { setError(KIN_OPEN_WORDS.trash); return false; }
+      if (found) n = found;
+    }
     if (!n) {
       // Not among the live notes: say whether it is in Trash (a personal workspace keeps one), reading only.
       const trashed = store.current === api && typeof api.trash === "function"
