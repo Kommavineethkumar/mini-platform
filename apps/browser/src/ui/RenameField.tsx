@@ -27,17 +27,22 @@ export function RenameField(props: { value: string; label: string; onSave: (name
         else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); }
       }}
       onFocus={() => { blurred.current = false; }}
-      onCompositionStart={() => { composing.current = true; }}
+      onCompositionStart={() => {
+        clearTimeout(settleBlur.current);
+        settleBlur.current = undefined;
+        composing.current = true;
+      }}
       onCompositionEnd={() => {
         composing.current = false;
         // The final input can arrive just after compositionend.
-        if (blurred.current) settleBlur.current = setTimeout(() => {
+        settleBlur.current = setTimeout(() => {
+          settleBlur.current = undefined;
           if (blurred.current && !composing.current) finish(true);
         }, 0);
       }}
       onBlur={() => {
         blurred.current = true;
-        if (!composing.current) finish(true);
+        if (!composing.current && settleBlur.current === undefined) finish(true);
       }} />
   );
 }

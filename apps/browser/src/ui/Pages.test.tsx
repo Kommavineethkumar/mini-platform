@@ -853,6 +853,22 @@ describe("BRW-17: rename and search in the Bookmarks manager", () => {
     expect(field.isConnected).toBe(false);
   });
 
+  it("saves the committed name when composition ends just before blur", async () => {
+    await seed();
+    await act(() => must(byLabel("Rename bookmark Ferry timetable"), "rename").click());
+    const field = must(q<HTMLInputElement>('input[aria-label="New name for bookmark Ferry timetable"]'), "field");
+    await act(() => { field.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+    await typeIn(field, "こう");
+    await act(() => {
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      field.blur();
+      field.value = "航路";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(saved().items[0].title).toBe("航路"));
+    expect(field.isConnected).toBe(false);
+  });
+
   it("Escape leaves the name as it was and writes nothing", async () => {
     await seed();
     const write = vi.spyOn(mini.kv, "set");
