@@ -17294,3 +17294,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Keep the run list visible, warn that blocked decisions could not be checked, and retry only that read. Older Portals without the optional route remain quiet.
 
 **Verification:** 62634d82e; intended missing-warning failure, seven mock tests and exact scoped Portal TypeScript passed. No live actions.
+
+## Prompt 2014: Reader shares selection with the correct PDF page and chapter
+
+**Status:** Verified on main (8d1131ba6). Not deployed.
+
+**Prompt:** After text preparation, pair the actual selection with its current page, label, chapter, and text even if the user switched pages while waiting.
+
+**Verification:** 8d1131ba6; reproduced the old page paired with new selection, then 39 focused tests, Reader TypeScript and lint delta passed. No live Agent request.
