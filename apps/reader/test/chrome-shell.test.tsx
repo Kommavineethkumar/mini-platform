@@ -432,3 +432,26 @@ it.each([["١٧", false], ["۱۷", false], ["１７", true], ["१७", false]] 
     expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
   },
 );
+
+it.each(["-3", "7.5", "٣–٥"])("does not reinterpret %s as a different page", async pasted => {
+  const onPage = vi.fn();
+  await mountBar({ onPage, pages: 40 });
+  const input = host.querySelector<HTMLInputElement>('input[aria-label="Page, of 40"]');
+  if (!input) throw new Error("missing Reader page field");
+  const enter = () => input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  const inputText = async (text: string) => act(() => {
+    input.value = text;
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  input.focus();
+  await inputText(pasted);
+  await act(() => { enter(); });
+  expect(onPage).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(input);
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+
+  await inputText(" １７ ");
+  await act(() => { enter(); });
+  expect(onPage).toHaveBeenCalledExactlyOnceWith(17);
+  expect(input.getAttribute("aria-invalid")).not.toBe("true");
+});
