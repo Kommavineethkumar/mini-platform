@@ -6,7 +6,7 @@ import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, Ic
 import { replyForZoom } from "./zoomModel";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, JSX } from "preact";
-import { useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useContext, useEffect, useMemo, useReducer, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -28,6 +28,7 @@ import { BACKGROUND_WALL } from "../core/customs-lab";
 import { CustomsNote } from "./CustomsNote";
 import { CustomsBring } from "./CustomsBring";
 import { ReplayRunContext, ReplayStepActions, useReplayStep } from "./ReplayStepEntry";
+import { REVEAL_STEP, SUB_SHOWN, showStep, type StepAt } from "./stepJump";
 import { StepCallLine } from "./copyCall";
 import { imageFromOutput } from "./images";
 import { Markdown } from "./markdown";
@@ -293,7 +294,6 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
 /** A piece's state as the status pill names it. A lost piece has no pill of its own: it is said in words. */
 const SUB_PILL: Record<Exclude<StartedState, "lost">, string> = { running: "running", waiting: "waiting", done: "done", failed: "error", stopped: "stopped", interrupted: "interrupted" };
 const SUB_LOST = "The run that started it ended before it reported back.";
-const SUB_SHOWN = 3;
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
 export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?: Controller; all?: boolean }) {
@@ -336,7 +336,7 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
-          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} />)}
+          {shown.map((x) => <StepRow key={x.id} step={x} compact c={c} runId={sub?.id} />)}
         </div>
       )}
     </div>
@@ -491,8 +491,11 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
   );
 }
 
-export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark }) {
+export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);
+  // The run the row belongs to (the block's, or a sub-agent's on its card), so a jump to this step finds it (`stepJump.ts`).
+  const listedIn = useContext(ReplayRunContext);
+  const stepRun = runId ?? listedIn;
   const family = stepFamily(step);
   const fanout = step.virtualKind === "fanout" || !!step.children?.length;
   const detail = !compact && (step.input !== undefined || step.output !== undefined || !!step.error || !!step.diff || !!step.outputRef);
@@ -516,7 +519,7 @@ export function StepRow({ step, compact, c, trace, mark }: { step: Step; compact
   }
   return (
     <>
-      <button type="button" class={`step ${step.status}`} data-family={family} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${step.status}`} data-family={family} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={step.status} />
         <span class="t" title={`${title}${!compact && step.summary && step.status === "ok" ? ` · ${step.summary}` : ""}`}>{title}{!compact && step.summary && step.status === "ok" && <span class="muted"> · {step.summary}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
@@ -586,6 +589,25 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
   const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
   const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
+  // A jump to one of these steps (a Stain copy's row, `stepJump.ts`) while the block is folded: open it, then show the step.
+  const [reveal, setReveal] = useState<StepAt | undefined>(undefined);
+  useEffect(() => {
+    const on = (e: Event) => {
+      const at = (e as CustomEvent<StepAt>).detail;
+      const holds = at && (at.runId === run.id ? steps.some((s) => s.id === at.stepId) : steps.some((s) => s.subRunId === at.runId));
+      if (open || !holds) return;
+      e.preventDefault();
+      setChosen(true);
+      setReveal(at);
+    };
+    document.addEventListener(REVEAL_STEP, on);
+    return () => document.removeEventListener(REVEAL_STEP, on);
+  }, [open, run.id, steps]);
+  useEffect(() => {
+    if (!reveal || !open) return;
+    setReveal(undefined);
+    showStep(reveal);
+  }, [reveal, open]);
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);

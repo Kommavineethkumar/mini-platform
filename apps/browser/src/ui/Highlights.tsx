@@ -163,20 +163,32 @@ export function jumpTo(root: HTMLElement | null, id: string): boolean {
 const short = (text: string, n = 80) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
 /** The thought beside a highlight, read, or written in place: Enter saves, Shift+Enter starts a new line, Escape keeps it as it was. */
-export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): void; onCancel(): void; label?: string; save?: string }) {
+export function Thought({ note, editing, onSave, onCancel, label = "Your thought on this passage", save = "Save thought" }: { note?: string; editing: boolean; onSave(text: string): void | Promise<boolean>; onCancel(): void; label?: string; save?: string }) {
   const [text, setText] = useState(note ?? "");
   const box = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const retired = useRef(false);
+  const attempt = useRef(0);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  useLayoutEffect(() => () => { attempt.current++; }, [editing]);
   useEffect(() => {
     composing.current = false;
     retired.current = !editing;
+    setSaving(false); setSaveFailed(false);
     if (editing) { setText(note ?? ""); box.current?.focus(); }
   }, [editing]);
-  const submit = () => {
+  const submit = async () => {
     if (retired.current || composing.current || !box.current) return;
     retired.current = true;
-    onSave(box.current.value);
+    const current = ++attempt.current;
+    const value = box.current.value;
+    setSaving(true); setSaveFailed(false);
+    let failed = false;
+    try { failed = await onSave(value) === false; } catch { failed = true; }
+    if (current !== attempt.current || !failed) return;
+    retired.current = false;
+    setSaving(false); setSaveFailed(true);
   };
   const cancelEdit = () => {
     if (retired.current) return;
@@ -186,7 +198,7 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
   if (!editing) return note ? <p class="hl-note">{note}</p> : null;
   return (
     <div class="hl-note-edit">
-      <textarea ref={box} aria-label={label} maxLength={LIMITS.note} rows={3} value={text}
+      <textarea ref={box} aria-label={label} readOnly={saving} maxLength={LIMITS.note} rows={3} value={text}
         placeholder="Why it matters, what it reminds you of. #tags work in Notes."
         onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
         onCompositionStart={() => { composing.current = true; }}
@@ -204,8 +216,9 @@ export function Thought({ note, editing, onSave, onCancel, label = "Your thought
           if (!e.repeat) { if (cancel) cancelEdit(); else submit(); }
         }} />
       <div class="hl-note-acts">
-        <Button size="sm" onClick={cancelEdit}>Cancel</Button>
-        <Button size="sm" kind="primary" onClick={submit}>{save}</Button>
+        {saveFailed && <span role="alert">Couldn’t save this note. Your text is still here.</span>}
+        <Button size="sm" disabled={saving} onClick={cancelEdit}>Cancel</Button>
+        <Button size="sm" kind="primary" disabled={saving} onClick={() => void submit()}>{saving ? "Saving…" : save}</Button>
       </div>
     </div>
   );
@@ -287,7 +300,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
   };
   const [view, setView] = useState<"page" | "all">("page");
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [editing, paintEditing] = useState<{ id: string } | null>(null);
+  const activeEdit = useRef<typeof editing>(null);
+  const setEditing = (id: string | null) => {
+    activeEdit.current = id === null ? null : { id };
+    paintEditing(activeEdit.current);
+  };
   const [said, setSaid] = useState<{ n: number; text: string }>({ n: 0, text: "" });
   const hintId = useId();
   const store = highlightStore.value;
@@ -327,7 +345,12 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
     ...citedHighlightsOf(tab?.url ? { ...tab, url: tab.url } : undefined, page.url, page.private),
   });
   const fail = (e: unknown) => quietToast((e as Error).message);
-  const saveNote = (id: string, text: string) => { setEditing(null); void setHighlightNote(page, id, text).catch(fail); };
+  const saveNote = async (review: typeof editing, text: string) => {
+    if (!review || activeEdit.current !== review || !visible.current || workspace !== mini.context?.workspace) return false;
+    const saved = await setHighlightNote(page, review.id, text);
+    if (saved && activeEdit.current === review && visible.current) setEditing(null);
+    return saved;
+  };
   const say = (text: string) => setSaid((p) => ({ n: p.n + 1, text }));
   /** Recolour a focused passage from the keyboard (1 to 4 pick, C and Shift+C step), and say the new colour out loud. */
   const recolorKey = (where: { url: string; title: string }, h: { id: string; color: HighlightColor }) => (e: KeyboardEvent) => {
@@ -399,8 +422,8 @@ export function HighlightRail({ items, page, articleRoot, articleText, echoes = 
                 {quoteOf(h)}
               </button>
               {!h.found && <div class="hl-lost">No longer on this page</div>}
-              <Thought note={h.note} editing={editing === h.id} onSave={(t) => saveNote(h.id, t)} onCancel={() => setEditing(null)} />
-              {editing !== h.id && <div class="hl-acts">
+              <Thought note={h.note} editing={editing?.id === h.id} onSave={(t) => saveNote(editing, t)} onCancel={() => setEditing(null)} />
+              {editing?.id !== h.id && <div class="hl-acts">
                 <IconButton icon="edit" size={13} label={h.note ? "Edit thought" : "Add a thought"} onClick={() => setEditing(h.id)} />
                 <IconButton icon="copy" size={13} label="Copy" onClick={() => void copy(highlightMarkdown(h), "Highlight")} />
                 <IconButton icon="send" size={13} label="Share…" onClick={() => void share(quoteOf(h))} />

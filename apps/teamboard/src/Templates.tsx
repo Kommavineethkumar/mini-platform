@@ -32,11 +32,17 @@ export function targetOf(board: Board, level: SettingsLevel): LevelTarget {
 }
 
 export function useTemplates(api: BoardApi) {
-  const [list, setList] = useState<Template[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const load = () => api.templates().then((t) => { setList(t); setError(null); }).catch((e) => setError(explain(e)));
-  useEffect(() => { void load(); }, [api]);
-  return { list, error, reload: load };
+  const source = useMemo(() => ({ api }), [api]);
+  const [result, setResult] = useState<{ source: typeof source; list?: Template[]; error?: string }>();
+  useEffect(() => {
+    let current = true;
+    void source.api.templates().then(
+      list => { if (current) setResult({ source, list }); },
+      error => { if (current) setResult({ source, error: explain(error) }); },
+    );
+    return () => { current = false; };
+  }, [source]);
+  return result?.source === source ? result : { list: null, error: null };
 }
 
 /** One template as a tile: its columns in order and its fields. */
@@ -188,19 +194,30 @@ export function SaveTemplateDialog({ api, board, onClose }: { api: BoardApi; boa
   const [saving, setSaving] = useState(false);
   const changeName = (name: string) => { if (!writing.current) { latest.current.name = name; setName(name); } };
   const changeDescription = (description: string) => { if (!writing.current) { latest.current.description = description; setDescription(description); } };
-  const close = () => { if (!writing.current) onClose(); };
+  const retired = useRef(false);
+  useLayoutEffect(() => () => { retired.current = true; }, []);
+  const leave = () => {
+    if (retired.current) return;
+    retired.current = true;
+    onClose();
+  };
+  const close = () => { if (!writing.current) leave(); };
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     const name = latest.current.name.trim();
     const description = latest.current.description.trim();
-    if (!name || writing.current) return;
+    if (!name || writing.current || retired.current) return;
     writing.current = true;
     setSaving(true); setError(null);
     try {
       await api.saveTemplate(name, description || undefined, { workspaceId: board.workspaceId ?? board.workspace?.id, projectId: board.projectId ?? board.project?.id ?? undefined });
+      if (retired.current) return;
       mini.ui.toast(`Saved as "${name}"`);
-      onClose();
-    } catch (e) { setError(explain(e)); writing.current = false; setSaving(false); }
+      leave();
+    } catch (e) {
+      if (retired.current) return;
+      setError(explain(e)); writing.current = false; setSaving(false);
+    }
   };
   return (
     <Dialog title="Save as an organisation template" sub="Everyone who sets up a board can start from it. It copies this board's columns, fields and card fields as they are saved now." width={440} onClose={close}

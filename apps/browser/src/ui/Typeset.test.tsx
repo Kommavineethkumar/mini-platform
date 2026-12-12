@@ -172,6 +172,24 @@ describe("margin notes", () => {
     expect(mine.textContent).toBe("Thoreau's whole argument");
   });
 
+  it("keeps a Typeset margin note editable when storage refuses its save", async () => {
+    await show();
+    select(1, 0, 8); await mouseup(block(1)); await press("Add a margin note");
+    const box = must(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea"), "margin note editor");
+    await act(() => { box.value = "My unsaved margin note."; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    const save = () => must([...root.querySelectorAll("button")].find(b => b.textContent === "Save note"), "save margin note");
+    const write = vi.spyOn(kv, "set").mockRejectedValueOnce(new Error("Storage did not save the margin note"));
+    try {
+      await act(() => save().click()); await settle();
+      expect(root.querySelector<HTMLTextAreaElement>(".ts-mine textarea")?.value).toBe("My unsaved margin note.");
+      expect(root.textContent).toContain("Couldn’t save this note");
+      await act(() => save().click()); await settle();
+      expect(write).toHaveBeenCalledTimes(2);
+      expect(root.querySelector(".ts-mine textarea")).toBeNull();
+      expect(root.querySelector(".ts-mine")?.textContent).toBe("My unsaved margin note.");
+    } finally { write.mockRestore(); }
+  });
+
   it("lights the passage while a margin note is hovered, and edits it when pressed", async () => {
     kv.m.set(KV.highlights, { "https://example.com/walden": { url: article.url, title: article.title, updatedAt: 1, items: [
       { id: "h1", color: "green", at: 1, note: "The thesis.", parts: [{ block: 7, start: 0, end: 20, text: "Most of the luxuries" }] },

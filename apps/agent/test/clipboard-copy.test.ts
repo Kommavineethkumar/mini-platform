@@ -87,3 +87,55 @@ it("does not copy from Agent full output after its sheet is closed", async () =>
     if (exec) Object.defineProperty(document, "execCommand", exec); else Reflect.deleteProperty(document, "execCommand");
   }
 }, 30_000);
+
+it("does not reuse another Agent output store with the same step reference", async () => {
+  const { h, render } = await import("preact");
+  const { act } = await import("preact/test-utils");
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const pane = document.body.appendChild(document.createElement("div"));
+  const ref = "out:fixture:shared-ref";
+  const old = { get: async <T,>() => "Output from the previous store." as T, set: vi.fn(async () => {}) };
+  let finish!: (text: string) => void;
+  const held = new Promise<string>(resolve => { finish = resolve; });
+  const fresh = { get: <T,>() => held as Promise<T>, set: vi.fn(async () => {}) };
+  const show = (store: typeof old) => act(() => render(h(OutputViewer, { store, outputRef: ref, title: "Fixed reference", onClose() {} }), pane));
+  const visible = () => pane.querySelector(".out-text")?.textContent;
+  try {
+    await show(old);
+    await vi.waitFor(() => expect(visible()).toBe("Output from the previous store."));
+    await show(fresh);
+    expect(pane.textContent).not.toContain("Output from the previous store.");
+    expect(pane.querySelector<HTMLButtonElement>('button[aria-label="Copy output"]')?.disabled).toBe(true);
+    await act(async () => { finish("Output from the current store."); await held; });
+    await vi.waitFor(() => expect(visible()).toBe("Output from the current store."));
+    expect(old.set).not.toHaveBeenCalled();
+    expect(fresh.set).not.toHaveBeenCalled();
+  } finally {
+    finish("Output from the current store.");
+    await act(() => render(null, pane));
+    pane.remove();
+  }
+});
+
+it("highlights the exact words in output search after a character expands in lowercase", async () => {
+  const { h, render } = await import("preact");
+  const { act } = await import("preact/test-utils");
+  const { OutputViewer } = await import("../src/ui/run/OutputViewer");
+  const pane = document.body.appendChild(document.createElement("div"));
+  const output = "İ: Ready and READY";
+  const store = { get: async <T,>() => output as T, set: vi.fn(async () => {}) };
+  try {
+    await act(() => render(h(OutputViewer, { store, outputRef: "out:unicode:step", title: "Unicode output", onClose() {} }), pane));
+    await vi.waitFor(() => expect(pane.querySelector(".out-text")?.textContent).toBe(output));
+    const field = must(pane.querySelector<HTMLInputElement>('input[type="search"]'));
+    await act(() => {
+      field.value = "ready";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await vi.waitFor(() => expect(pane.querySelector(".out-match .t")?.textContent).toBe(output));
+    expect([...pane.querySelectorAll(".out-match mark")].map(mark => mark.textContent)).toEqual(["Ready", "READY"]);
+  } finally {
+    await act(() => render(null, pane));
+    pane.remove();
+  }
+});

@@ -23,6 +23,7 @@ import { anchorAt, findMatches, jumpPage, keyTurn, nextMatch, pageAtX, pageCount
 import { readerFinder, type FindResult } from "../typesetFind";
 import { highlightStore, highlightsLoaded, jumpFor, loadHighlights, pendingJump, setHighlightNote, type HighlightPage } from "../highlights";
 import { quietToast } from "../live";
+import { mini } from "../mini";
 import { HighlightBar, HighlightRail, Thought, jumpTo, useHighlightBar, type RailTab } from "./Highlights";
 import type { ReaderPrefs, ReaderZoom } from "./Reader";
 
@@ -147,7 +148,7 @@ function NoteView({ n, lit }: { n: ArticleNote; lit: boolean }) {
 }
 
 /** One of your margin notes. Hover or focus it to light up the passage; press it to edit. */
-function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onLight(id: string | null): void; onEdit(id: string): void; onSave(id: string, text: string): void; onCancel(): void }) {
+function MineView({ m, onLight, onEdit, onSave, onCancel }: { m: MarginNote; onLight(id: string | null): void; onEdit(id: string): void; onSave(id: string, text: string): Promise<boolean>; onCancel(): void }) {
   return (
     <div class={`ts-mine hl-${m.color}`} onMouseEnter={() => onLight(m.id)} onMouseLeave={() => onLight(null)}
       onFocusIn={() => onLight(m.id)} onFocusOut={() => onLight(null)}>
@@ -177,7 +178,15 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
   const inEl = useRef<HTMLDivElement>(null);
   const marking = !!page;
   useEffect(() => { if (marking) void loadHighlights(); }, [marking]);
-  const [editing, setEditing] = useState<string | null>(null);
+  const [edit, paintEditing] = useState<{ id: string } | null>(null);
+  const activeEdit = useRef<typeof edit>(null);
+  const editing = edit?.id ?? null;
+  const workspace = mini.context?.workspace;
+  const setEditing = (id: string | null) => {
+    activeEdit.current = id === null ? null : { id };
+    paintEditing(activeEdit.current);
+  };
+  useLayoutEffect(() => () => { activeEdit.current = null; }, [article.url, page?.private, workspace]);
   const [lit, setLit] = useState<string | null>(null);
   const [litNote, setLitNote] = useState<string | null>(null);
   const [rail, setRail] = useState(false);
@@ -233,9 +242,11 @@ export function TypesetView({ article, prefs, page, gathered, onOpenPage, pageZo
     if (flash.current) clearTimeout(flash.current);
     flash.current = setTimeout(() => setLitNote(null), FLASH_MS);
   };
-  const save = (id: string, text: string) => {
-    setEditing(null);
-    if (page) void setHighlightNote(page, id, text).catch((e) => quietToast((e as Error).message));
+  const save = async (id: string, text: string) => {
+    if (!page || !edit || edit.id !== id || activeEdit.current !== edit || workspace !== mini.context?.workspace) return false;
+    const saved = await setHighlightNote(page, id, text);
+    if (saved && activeEdit.current === edit && workspace === mini.context?.workspace) setEditing(null);
+    return saved;
   };
 
   // ---- Pages. `at` is the first page of the view (even in a spread); `anchor` is the place in the text the reader is at, kept
