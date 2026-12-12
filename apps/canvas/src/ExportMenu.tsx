@@ -57,6 +57,7 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
     showPicked(next);
   };
   const [transparent, setTransparent] = useState(false);
+  const latestBackground = useRef(transparent);
 
   const now = at ? doc() : null;
   const selected = now ? selection.filter((id) => now.has(id)) : [];
@@ -103,7 +104,7 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
     const scope = scopeNow(d);
     if (!scope) { say(SAID[what].empty, false); return; }
     const named = scope.kind === "frame" ? textOf(d.get(scope.id)) || FRAME_LABEL.fallback : scope.kind;
-    const opts = { palette: pal, background: !transparent };
+    const opts = { palette: pal, background: !latestBackground.current };
     const done = what === "png" ? downloadPng(d, scope, opts, exportName(named, "png")) : what === "svg" ? downloadSvg(d, scope, opts, exportName(named, "svg")) : copyPng(d, scope, opts);
     void Promise.resolve(done).then((result) => say(SAID[what][result], result === "ok"));
   };
@@ -126,7 +127,11 @@ export function ExportMenu({ doc, selection, palette, say, onCopyMermaid }: Expo
             sub={can.frame ? frameName : "Select a frame, or a shape in one"}>Frame</MenuItem>
           <MenuItem check={kind === "board"} selected={kind === "board"} disabled={!can.board} onClick={() => { if (openReview.current === at.id) setPicked("board"); }}>Whole board</MenuItem>
           <MenuSep />
-          <MenuItem check={transparent} selected={transparent} onClick={() => { if (openReview.current === at.id) setTransparent(!transparent); }}>Transparent background</MenuItem>
+          <MenuItem check={transparent} selected={transparent} onClick={() => {
+            if (openReview.current !== at.id) return;
+            latestBackground.current = !latestBackground.current;
+            setTransparent(latestBackground.current);
+          }}>Transparent background</MenuItem>
           <MenuSep />
           <MenuItem icon="download" disabled={!canExport} onClick={() => run("png")}>Download PNG</MenuItem>
           <MenuItem icon="download" disabled={!canExport} onClick={() => run("svg")}>Download SVG</MenuItem>

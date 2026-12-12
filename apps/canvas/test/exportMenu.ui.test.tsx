@@ -288,6 +288,25 @@ describe("downloading", () => {
     expect(svg).not.toContain('fill="#ffffff"/>');
   });
 
+  it("uses the latest Canvas background choice before the menu repaints", async () => {
+    const w = world();
+    mount(board(), [id(3)]);
+    await click(button());
+    const toggle = item("Transparent background");
+    const svg = item("Download SVG");
+    await act(() => { toggle.click(); svg.click(); });
+    await settle();
+    expect(await w.file()).not.toContain('fill="#ffffff"/>');
+
+    await click(button());
+    const again = item("Transparent background");
+    const png = item("Download PNG");
+    await act(() => { again.click(); again.click(); png.click(); });
+    await settle();
+    expect(w.downloads.map(d => d.name)).toEqual(["canvas-selection.svg", "canvas-selection.png"]);
+    expect(w.painted().calls.filter(x => x.op === "=fillStyle").map(x => x.args[0])).not.toContain("#ffffff");
+  });
+
   it("Download PNG draws the board with the canvas's renderer at two pixels to the unit, shapes only", async () => {
     const w = world();
     const { say } = mount(board(), []);
