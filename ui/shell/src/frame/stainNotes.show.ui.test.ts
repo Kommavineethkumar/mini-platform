@@ -171,7 +171,12 @@ describe("wired to the bridge", () => {
     beforeEach(() => {
       kept = { notes: [ADDR, LINK], editor: [ADDR] };
       // A fake Agent: answers each app's kept values, and forgets a value for its site from every app.
-      invoke.mockImplementation(async (req: { action: string; input: { app?: string; value?: string; origin?: string } }) => {
+      invoke.mockImplementation(async (req: { action: string; input: { app?: string; value?: string; origin?: string; all?: true } }) => {
+        if (req.action === STAIN_FORGET_ACTION && req.input.all) {
+          const forgot = Object.values(kept).reduce((n, list) => n + list.length, 0);
+          for (const app of Object.keys(kept)) kept[app] = [];
+          return { status: "ok", output: { forgot } };
+        }
         if (req.action === STAIN_FORGET_ACTION) {
           let forgot = 0;
           for (const app of Object.keys(kept)) {
@@ -209,6 +214,37 @@ describe("wired to the bridge", () => {
       // The mark is gone: a press on it now opens nothing.
       closeStainKept();
       notes.say({ type: "stain.show", ...ADDR });
+      await flush();
+      expect(asked()).toBeNull();
+    });
+
+    // Round eighty-one: Forget all also asks the Agent to forget every value it kept for this workspace, so every mark leaves.
+    it("Forget all asks the Agent to forget all, and every mark leaves the open note and file", async () => {
+      vi.spyOn(api, "stainKept").mockResolvedValue({ entries: [{ id: "k1", kind: "address", display: ADDR.value, site: SITE, seenAt: Date.now(), overflowed: false }], more: 0 });
+      const forgetKept = vi.spyOn(api, "forgetStainKept").mockResolvedValue({ forgotten: 1 });
+      wireStainNotes();
+      const notes = frame(NOTES_APP);
+      const editor = frame(STAIN_EDITOR_APP);
+      await flush();
+      expect(notes.heard().at(-1)).toEqual({ on: true, values: [ADDR, LINK] });
+      expect(editor.heard().at(-1)).toEqual({ on: true, values: [ADDR] });
+      notes.say({ type: "stain.show", ...ADDR });
+      await flush();
+      act(() => render(h(StainKeptAskSheet, {}), root));
+      await flushUi();
+      const all = (scope: ParentNode) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Forget all");
+      act(() => all(document)?.click());
+      await flushUi();
+      act(() => all(document.querySelector('[role="dialog"].mini-dialog') ?? document.createElement("div"))?.click());
+      await flushUi();
+      await flush();
+      expect(forgetKept).toHaveBeenCalledWith("all");
+      expect(invoke).toHaveBeenCalledWith({ action: STAIN_FORGET_ACTION, input: { all: true } });
+      expect(notes.heard().at(-1)).toEqual({ on: true, values: [] });
+      expect(editor.heard().at(-1)).toEqual({ on: true, values: [] });
+      // No mark is left: a press on one now opens nothing.
+      closeStainKept();
+      notes.say({ type: "stain.show", ...LINK });
       await flush();
       expect(asked()).toBeNull();
     });

@@ -127,14 +127,17 @@ it("asks before Forget all, does nothing on Cancel, and empties the list once co
   await flush();
   const dialog = () => document.querySelector('[role="dialog"].mini-dialog');
   expect(dialog()?.textContent).toContain("Forget everything Stain kept?");
-  // It says what the forget reaches, and no more: Mini's own record, not the Agent's marks.
-  expect(dialog()?.textContent).toContain("Mini's own record forgets them. The Agent still marks values its chats read on a page.");
+  // It says what the forget reaches, and no more: Mini's own record and the marks in notes and files (round eighty-one), not
+  // what the Agent's chats read.
+  expect(dialog()?.textContent).toContain("Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page.");
   expect(dialog()?.textContent).not.toContain("no longer marked");
   expect(forget).not.toHaveBeenCalled();
+  expect(api.invoke).not.toHaveBeenCalled();
   act(() => must(button("Cancel", must(dialog(), "the dialog")), "Cancel").click());
   await flush();
   expect(dialog()).toBeNull();
   expect(forget).not.toHaveBeenCalled();
+  expect(api.invoke).not.toHaveBeenCalled();
   expect(titles()).toHaveLength(4);
   expect(document.activeElement).toBe(button("Forget all"));
 
@@ -145,6 +148,9 @@ it("asks before Forget all, does nothing on Cancel, and empties the list once co
   await flush();
   expect(forget).toHaveBeenCalledTimes(1);
   expect(forget).toHaveBeenCalledWith("all");
+  // Then the Agent is asked, once, to forget every value it kept for this workspace (round eighty-one).
+  expect(api.invoke).toHaveBeenCalledTimes(1);
+  expect(api.invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true } });
   expect(dialog()).toBeNull();
   expect(titles()).toEqual([]);
   expect(document.querySelector(".mini-empty")?.textContent).toContain("Stain has kept nothing");

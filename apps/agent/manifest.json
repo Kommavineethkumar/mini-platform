@@ -2700,14 +2700,18 @@
     {
       "id": "agent.stain.carried.forget.v1",
       "title": "Forget a value from a web page",
-      "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, so Mini stops marking it in notes and files. Only Mini's own window may ask, when the person forgets it in What Stain kept. It only removes, with Stain on or off.",
+      "description": "Labs (Stain): forgets one value from a web page's site among the values the agent wrote into Mini in this workspace, or with all every one of them, so Mini stops marking them in notes and files. Give value and origin, or all alone. Only Mini's own window may ask, when the person forgets in What Stain kept. It only removes, with Stain on or off.",
       "input": {
         "type": "object",
         "properties": {
           "value": { "type": "string", "minLength": 1, "maxLength": 200 },
-          "origin": { "type": "string", "minLength": 1, "maxLength": 253 }
+          "origin": { "type": "string", "minLength": 1, "maxLength": 253 },
+          "all": { "type": "boolean", "const": true }
         },
-        "required": ["value", "origin"],
+        "oneOf": [
+          { "required": ["value", "origin"], "not": { "required": ["all"] } },
+          { "required": ["all"], "not": { "anyOf": [{ "required": ["value"] }, { "required": ["origin"] }] } }
+        ],
         "additionalProperties": false
       },
       "output": {

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import worker from "../src/worker";
 import { STAIN_CARRY_KEY, rememberCarried, type CarriedStain } from "../src/core/stain-carry";
-import { STAIN_FORGET_ACTION, STAIN_NOTES_ACTION, carriedInto, forgetCarried, forgetInputOf, notesCarried, stainAppOf } from "../src/core/stain-notes";
+import { STAIN_FORGET_ACTION, STAIN_NOTES_ACTION, carriedInto, forgetAllCarried, forgetCarried, forgetInputOf, notesCarried, stainAppOf } from "../src/core/stain-notes";
 
 const SITE = "harbourferries.example";
 const NOW = Date.now();
@@ -237,8 +237,72 @@ describe(STAIN_FORGET_ACTION, () => {
     expect(forgetInputOf({ value: PAY, origin: SITE })).toEqual({ value: PAY, origin: SITE });
   });
 
-  it("is declared as a local write, taking the value and its site", () => {
+  it("is declared as a local write, taking the value and its site, or all alone", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string; handler: string; input: { required?: string[]; additionalProperties?: boolean } }[] };
-    expect(manifest.actions.find((a) => a.id === STAIN_FORGET_ACTION)).toMatchObject({ sideEffect: "local", handler: "worker", input: { required: ["value", "origin"], additionalProperties: false } });
+    const action = manifest.actions.find((a) => a.id === STAIN_FORGET_ACTION);
+    expect(action).toMatchObject({
+      sideEffect: "local", handler: "worker",
+      input: {
+        properties: { value: { type: "string" }, origin: { type: "string" }, all: { type: "boolean", const: true } },
+        oneOf: [
+          { required: ["value", "origin"], not: { required: ["all"] } },
+          { required: ["all"], not: { anyOf: [{ required: ["value"] }, { required: ["origin"] }] } },
+        ],
+        additionalProperties: false,
+      },
+    });
+    // The host checks `required` before the worker runs, so none is required at the top: the worker refuses a mix.
+    expect(action?.input.required).toBeUndefined();
+  });
+
+  // Round eighty-one: the sheet's Forget all asks with `{ all: true }`, which forgets every value kept for this workspace only.
+  describe("all", () => {
+    it("forgets every entry of this workspace, whatever value, site and app, and no mark is answered any more", async () => {
+      const { ctx, box } = storeCtx(LIST);
+      expect(await forget(ctx, { all: true })).toEqual({ forgot: 5 });
+      expect((box.value as CarriedStain[]).map((e) => [e.value, e.origin, e.workspace])).toEqual([[PAY, SITE, "local:ws_2"]]);
+      expect(await notes(ctx)).toEqual({ values: [] });
+      expect(await notes(ctx, { app: "editor" })).toEqual({ values: [] });
+      // Another workspace still has its own.
+      const other = storeCtx(box.value, { workspace: "local:ws_2" });
+      expect(await notes(other.ctx)).toEqual({ values: [{ value: PAY, origin: SITE }] });
+      // Again: nothing left, and nothing is written.
+      const again = storeCtx(box.value);
+      expect(await forget(again.ctx, { all: true })).toEqual({ forgot: 0 });
+      expect(again.calls.some((c) => c.op === "set")).toBe(false);
+    });
+
+    it("is pure and keeps other workspaces' entries as they were", () => {
+      const out = forgetAllCarried(LIST, "local:ws_2");
+      expect(out.forgot).toBe(1);
+      expect(out.list).toEqual(LIST.filter((e) => e.workspace !== "local:ws_2"));
+      expect(forgetAllCarried([], "local:ws_1")).toEqual({ list: [], forgot: 0 });
+    });
+
+    it("works with the lab off", async () => {
+      for (const settings of [{}, { labsStain: false }]) {
+        const { ctx, box } = storeCtx(LIST, { settings });
+        expect(await forget(ctx, { all: true })).toEqual({ forgot: 5 });
+        expect((box.value as CarriedStain[]).length).toBe(1);
+      }
+    });
+
+    it("refuses every caller but the person, without reading or writing", async () => {
+      for (const actor of [{ kind: "agent", appId: "dev.mini.agent", runId: "run_1" }, { kind: "app", appId: "dev.mini.notes" }, { kind: "app", appId: "dev.mini.editor" }, { kind: "app", appId: "dev.mini.agent" }, { kind: "external" }, undefined]) {
+        const { ctx, calls, box } = storeCtx(LIST, { actor });
+        await expect(forget(ctx, { all: true })).rejects.toMatchObject({ code: "forbidden" });
+        expect(calls).toEqual([]);
+        expect(box.value).toEqual(LIST);
+      }
+    });
+
+    it("refuses all beside a value or site, and all that is not true, without reading", async () => {
+      for (const input of [{ all: true, value: PAY }, { all: true, origin: SITE }, { all: true, value: PAY, origin: SITE }, { all: false }, { all: false, value: PAY, origin: SITE }, { all: "true" }, { all: 1 }, { all: null }]) {
+        const { ctx, calls } = storeCtx(LIST);
+        await expect(forget(ctx, input)).rejects.toMatchObject({ code: "invalid_input" });
+        expect(calls).toEqual([]);
+      }
+      expect(forgetInputOf({ all: true })).toEqual({ all: true });
+    });
   });
 });

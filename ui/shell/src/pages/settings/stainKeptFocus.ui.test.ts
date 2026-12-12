@@ -119,6 +119,51 @@ it("a Forget whose Agent ask fails still stands, says nothing more, and is still
   }
 });
 
+// Round eighty-one: Forget all, once the sheet's own forget went through, asks the Agent to forget every value it kept for
+// this workspace; its failure says nothing and undoes nothing, and the relay hears it either way. A failed Forget all asks
+// nothing and is not heard.
+it("Forget all asks the Agent for all after the sheet forgot, silent on failure, heard either way", async () => {
+  vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
+  const forgetKept = vi.spyOn(api, "forgetStainKept").mockRejectedValueOnce(new Error("down")).mockResolvedValue({ forgotten: 5 });
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const confirmAll = async () => {
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Forget all")?.click());
+    await flush();
+    const dialog = document.querySelector('[role="dialog"].mini-dialog');
+    act(() => [...(dialog?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((b) => b.textContent?.trim() === "Forget all")?.click());
+    await flush();
+  };
+  const ok = () => Promise.resolve({ status: "ok" as const, output: { forgot: 3 }, invocation: "i1" });
+  const outcomes = [ok, () => Promise.reject(new Error("down")), () => Promise.resolve({ status: "denied" as const, error: { code: "forbidden", message: "no" }, invocation: "i1" })];
+  let first = true;
+  for (const answer of outcomes) {
+    const invoke = vi.spyOn(api, "invoke").mockImplementation(answer as never);
+    const heard = vi.fn();
+    const stop = onStainForgot(heard);
+    act(() => render(h(StainKeptSheet, { onClose: () => {} }), root));
+    await flush();
+    if (first) {
+      // The sheet's own forget fails: the Agent is not asked, and nothing is heard.
+      first = false;
+      await confirmAll();
+      expect(invoke).not.toHaveBeenCalled();
+      expect(heard).not.toHaveBeenCalled();
+      expect(document.body.textContent).toContain("Nothing was forgotten.");
+      act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"].mini-dialog button')].find((b) => b.textContent?.trim() === "Cancel")?.click());
+      await flush();
+    }
+    await confirmAll();
+    expect(forgetKept).toHaveBeenLastCalledWith("all");
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith({ action: "agent.stain.carried.forget.v1", input: { all: true } });
+    expect(said()).toBe("Forgot everything Stain kept.");
+    expect(document.querySelector(".mini-error, [role=alert]")).toBeNull();
+    expect(heard).toHaveBeenCalledTimes(1);
+    stop();
+    act(() => render(null, root));
+  }
+});
+
 it("asks the Agent with a row's shown value, never a masked card's or an overflow's", () => {
   const [card, amount, addr, overflow] = ENTRIES;
   if (!card || !amount || !addr || !overflow) throw new Error("entries");

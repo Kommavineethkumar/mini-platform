@@ -6,6 +6,8 @@
 // The marks come from the Agent's own kept list, not from Mini's origin index, so a Forget in the sheet also asks the Agent,
 // as the person, to forget that value for its site (`agent.stain.carried.forget.v1`, apps/agent/src/core/stain-notes.ts),
 // and only then tells the relay, so its new answer leaves the mark out. Nothing leaves Mini.
+// Round eighty-one: Forget all asks the Agent to forget every value it kept for this workspace (`{ all: true }`), then tells
+// the relay, so every mark leaves the open notes and files.
 import { signal } from "@preact/signals";
 import { api } from "../api/client";
 
@@ -60,6 +62,20 @@ export async function forgetMarkThenTell(value: string | undefined, origin: stri
     if (value) await forgetStainMark(value, origin);
   } catch (e) {
     console.warn("[mini] stain: the Agent did not forget the value", e);
+  }
+  stainForgot();
+}
+
+/**
+ * After the sheet forgot everything: ask the Agent, as the person, to forget every value it kept for this workspace, then tell
+ * the relay (whatever the Agent said, so a failure there never undoes or holds up what the sheet forgot).
+ */
+export async function forgetAllMarksThenTell(): Promise<void> {
+  try {
+    const r = await api.invoke({ action: STAIN_FORGET_ACTION, input: { all: true } });
+    if (r.status !== "ok") throw new Error(r.status === "denied" ? r.error?.message || "The Agent did not forget them." : "The Agent did not forget them.");
+  } catch (e) {
+    console.warn("[mini] stain: the Agent did not forget its values", e);
   }
   stainForgot();
 }

@@ -9,7 +9,8 @@
 // value (`focus`): its row is scrolled to, highlighted and given the keyboard, never its Forget, so the press forgets nothing.
 // A row's Forget also asks the Agent to forget that value for its site (the marks come from the Agent's own kept list), then
 // the relay asks again, so the mark leaves the open note or file. A marked value that is not in the list gets one "Forget this
-// mark" beside the line that says so, which asks only the Agent.
+// mark" beside the line that says so, which asks only the Agent. Round eighty-one: Forget all also asks the Agent to forget
+// every value it kept for this workspace, so every mark leaves the open notes and files.
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { StainKept, StainKeptList } from "@mini/types";
 import { Button, Empty, ErrorNote, LinkButton, Portal, Sheet } from "@mini/kit";
@@ -18,7 +19,7 @@ import { humanError } from "../common/errors";
 import { useLoad } from "../common/hooks";
 import { Cap, ConfirmDialog, ListRow } from "../common/ui";
 import { agoText } from "./runningModel";
-import { closeStainKept, forgetMarkThenTell, forgetStainMark, stainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
+import { closeStainKept, forgetAllMarksThenTell, forgetMarkThenTell, forgetStainMark, stainForgot, stainKeptAsk } from "../../state/stainKeptAsk";
 
 type Kind = StainKept["kind"];
 
@@ -153,9 +154,9 @@ export function StainKeptSheet({ onClose, scrim = false, focus }: { onClose: () 
     setError(undefined);
     try {
       await api.forgetStainKept(which === "all" ? "all" : { id: which.id });
-      // The marks come from the Agent's kept list: ask it to forget the value too, then the relay asks again. Not awaited, and
-      // its failure is not shown: what the sheet forgot stands either way.
-      if (which === "all") stainForgot();
+      // The marks come from the Agent's kept list: ask it to forget the value (or, for all, every value of this workspace)
+      // too, then the relay asks again. Not awaited, and its failure is not shown: what the sheet forgot stands either way.
+      if (which === "all") void forgetAllMarksThenTell();
       else void forgetMarkThenTell(markValueOf(which, focus, focusId), which.site);
       if (which === "all") {
         load.set({ entries: [], more: 0 });
@@ -231,7 +232,7 @@ export function StainKeptSheet({ onClose, scrim = false, focus }: { onClose: () 
       </Sheet>
       {confirming && (
         <ConfirmDialog title="Forget everything Stain kept?" danger confirm="Forget all" busy={busy} error={error}
-          sub="Mini's own record forgets them. The Agent still marks values its chats read on a page. This can't be undone."
+          sub="Mini's own record forgets them, and their marks in notes and files go too. The Agent still marks values its chats read on a page. This can't be undone."
           onConfirm={() => void forget("all")} onClose={() => { setConfirming(false); setError(undefined); }} />
       )}
     </>
