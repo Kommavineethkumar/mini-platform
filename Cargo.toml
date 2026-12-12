@@ -119,6 +119,9 @@ opt-level = 3
 debug = 0
 strip = "debuginfo"
 split-debuginfo = "off"
+# Default incremental builds split crates into 256 CGUs, producing huge dep-graph.bin + 256 .o files
+# per session (~980 MB for mini-host alone). 32 CGUs saturates consumer CPUs while cutting disk & link I/O.
+codegen-units = 32
 
 [profile.dev.package."*"]
 opt-level = "s"

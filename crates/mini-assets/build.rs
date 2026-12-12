@@ -22,6 +22,7 @@ fn main() {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
     let is_release = std::env::var("PROFILE").as_deref() == Ok("release");
+    let mut stat_cache = StatHashCache::load(&out_dir.join("stat-cache.tsv"));
 
     let mut packages = String::new();
     for (key, relative) in [("MINI_SHELL_DIST", "../../ui/shell/dist"), ("MINI_LOCAL_PACKAGES", "../../packages")] {
@@ -31,7 +32,7 @@ fn main() {
         println!("cargo:rerun-if-changed={path}");
         if key == "MINI_SHELL_DIST" {
             println!("cargo:rustc-env={key}={path}");
-            let files = shell_files(root);
+            let files = shell_files(root, &mut stat_cache);
             println!("cargo:rustc-env=MINI_SHELL_BUILD_ID={}", shell_build_id(&files));
             write_shell_table(&files, &out_dir, is_release);
         }
@@ -44,7 +45,7 @@ fn main() {
     }
 
     let out = out_dir.join("catalog.json");
-    write_if_changed(&out, &embedded_catalog(Path::new(&packages)));
+    write_if_changed(&out, &embedded_catalog(Path::new(&packages), &mut stat_cache));
     println!("cargo:rustc-env=MINI_LOCAL_CATALOG={}", out.display());
 
     let licences = format!("{manifest_dir}/../../third-party-licenses.json");
@@ -52,6 +53,68 @@ fn main() {
     let json = std::fs::read(&licences).expect("read third-party-licenses.json");
     let lic_gz = gzip_cached(&json, &out_dir, is_release);
     write_if_changed(&out_dir.join("third-party-licenses.json.gz"), &lic_gz);
+    stat_cache.save(&out_dir.join("stat-cache.tsv"));
+}
+
+/// Stat-accelerated SHA-256 cache (`path -> (mtime_ns, len, sha256_hex)`) kept in `OUT_DIR`.
+/// Avoids re-reading & re-hashing unchanged `.minipkg` and shell files across incremental builds.
+struct StatHashCache {
+    prev: HashMap<String, (u128, u64, String)>,
+    next: HashMap<String, (u128, u64, String)>,
+    dirty: bool,
+}
+
+impl StatHashCache {
+    fn load(path: &Path) -> Self {
+        let mut prev = HashMap::new();
+        if let Ok(text) = std::fs::read_to_string(path) {
+            for line in text.lines() {
+                let mut parts = line.splitn(4, '\t');
+                if let (Some(mt), Some(len), Some(sha), Some(p)) =
+                    (parts.next(), parts.next(), parts.next(), parts.next())
+                {
+                    if let (Ok(mt), Ok(len)) = (mt.parse::<u128>(), len.parse::<u64>()) {
+                        prev.insert(p.to_string(), (mt, len, sha.to_string()));
+                    }
+                }
+            }
+        }
+        Self { prev, next: HashMap::new(), dirty: false }
+    }
+
+    fn hash_file(&mut self, path: &Path) -> std::io::Result<String> {
+        let meta = std::fs::metadata(path)?;
+        let len = meta.len();
+        let mt = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        let key = path.to_string_lossy().to_string();
+        if let Some((pmt, plen, psha)) = self.prev.get(&key) {
+            if *pmt == mt && *plen == len {
+                let sha = psha.clone();
+                self.next.insert(key, (mt, len, sha.clone()));
+                return Ok(sha);
+            }
+        }
+        self.dirty = true;
+        let raw = std::fs::read(path)?;
+        let sha = hex::encode(Sha256::digest(&raw));
+        self.next.insert(key, (mt, len, sha.clone()));
+        Ok(sha)
+    }
+
+    fn save(&self, path: &Path) {
+        if !self.dirty && self.next.len() == self.prev.len() {
+            return;
+        }
+        let mut out = String::with_capacity(self.next.len() * 128);
+        for (p, (mt, len, sha)) in &self.next {
+            let _ = writeln!(out, "{mt}\t{len}\t{sha}\t{p}");
+        }
+        write_if_changed(path, out.as_bytes());
+    }
 }
 
 /// Syncs just the `*.minipkg` files into `OUT_DIR/packages`, which is what `LOCAL_PACKAGES` embeds.
@@ -112,37 +175,43 @@ fn same_file_meta(src: &Path, dst: &Path) -> bool {
     false
 }
 
-/// Every file under `dist` with its bytes and precomputed SHA-256 hex (computed once), in sorted
+/// Every file under `dist` with its path, length, and precomputed SHA-256 hex, in sorted
 /// relative-path order. Also emits `cargo:rerun-if-changed` for every subdirectory and file.
-fn shell_files(dist: &Path) -> Vec<(String, Vec<u8>, String)> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, Vec<u8>, String)>) {
+fn shell_files(dist: &Path, cache: &mut StatHashCache) -> Vec<(String, PathBuf, usize, String)> {
+    fn walk(
+        root: &Path,
+        dir: &Path,
+        cache: &mut StatHashCache,
+        out: &mut Vec<(String, PathBuf, usize, String)>,
+    ) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let path = entry.path();
             println!("cargo:rerun-if-changed={}", path.display());
             if path.is_dir() {
-                walk(root, &path, out);
+                walk(root, &path, cache, out);
             } else {
                 let rel = path.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
-                let raw = std::fs::read(&path).expect("read a shell file");
-                let raw_hash = hex::encode(Sha256::digest(&raw));
-                out.push((rel, raw, raw_hash));
+                let len = std::fs::metadata(&path).expect("stat a shell file").len() as usize;
+                let raw_hash = cache.hash_file(&path).expect("hash a shell file");
+                out.push((rel, path, len, raw_hash));
             }
         }
     }
     let mut files = Vec::new();
-    walk(dist, dist, &mut files);
+    walk(dist, dist, cache, &mut files);
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files
 }
 
 /// SHA-256 of the shell: every file in sorted relative-path order, each as `path bytes, 0x00, file bytes, 0x00`.
-fn shell_build_id(files: &[(String, Vec<u8>, String)]) -> String {
+fn shell_build_id(files: &[(String, PathBuf, usize, String)]) -> String {
     let mut hash = Sha256::new();
-    for (rel, bytes, _) in files {
+    for (rel, path, _, _) in files {
+        let bytes = std::fs::read(path).expect("read a shell file for build id");
         hash.update(rel.as_bytes());
         hash.update([0u8]);
-        hash.update(bytes);
+        hash.update(&bytes);
         hash.update([0u8]);
     }
     hex::encode(hash.finalize())
@@ -150,18 +219,34 @@ fn shell_build_id(files: &[(String, Vec<u8>, String)]) -> String {
 
 /// Writes each shell file to `OUT_DIR/shell/{n}` (gzip, or the file itself when gzip would not be smaller) and
 /// `OUT_DIR/shell_files.rs`, the `SHELL` table. Sorted by path.
-fn write_shell_table(files: &[(String, Vec<u8>, String)], out_dir: &Path, is_release: bool) {
+fn write_shell_table(files: &[(String, PathBuf, usize, String)], out_dir: &Path, is_release: bool) {
     let dir = out_dir.join("shell");
     std::fs::create_dir_all(&dir).expect("create OUT_DIR/shell");
     let mut active_cache_keys = HashSet::new();
     let mut table = format!("pub static SHELL: [ShellFile; {}] = [\n", files.len());
-    for (n, (rel, raw, raw_hash)) in files.iter().enumerate() {
-        let gz = gzip_cached_with_hash(raw, raw_hash, out_dir, is_release, Some(&mut active_cache_keys));
-        let gzipped = gz.len() < raw.len();
+    for (n, (rel, path, len, raw_hash)) in files.iter().enumerate() {
+        let tag = if is_release { "best" } else { "fast" };
+        let key = format!("{raw_hash}-{tag}.gz");
+        active_cache_keys.insert(key.clone());
+        let cached_path = out_dir.join("shell-gz-cache").join(&key);
+        let (gzipped, payload) = if let Ok(gz) = std::fs::read(&cached_path) {
+            if gz.len() < *len {
+                (true, gz)
+            } else {
+                (false, std::fs::read(path).expect("read a shell file"))
+            }
+        } else {
+            let raw = std::fs::read(path).expect("read a shell file");
+            let gz = gzip_cached_with_hash(&raw, raw_hash, out_dir, is_release, Some(&mut active_cache_keys));
+            if gz.len() < raw.len() {
+                (true, gz)
+            } else {
+                (false, raw)
+            }
+        };
         let stored = dir.join(n.to_string());
-        write_if_changed(&stored, if gzipped { &gz } else { raw });
+        write_if_changed(&stored, &payload);
         let etag = format!("\"{}\"", &raw_hash[..16]);
-        let len = raw.len();
         writeln!(
             table,
             "    ShellFile {{ path: {rel:?}, etag: {etag:?}, len: {len}, gzip: {gzipped}, stored: include_bytes!(concat!(env!(\"OUT_DIR\"), \"/shell/{n}\")), plain: OnceLock::new() }},"
@@ -200,14 +285,14 @@ fn write_shell_table(files: &[(String, Vec<u8>, String)], out_dir: &Path, is_rel
 
 /// `packages/catalog.json` as the host embeds it, without whitespace (empty when there is none).
 /// Check the bytes being packaged even when an archive preserved the original timestamps.
-fn embedded_catalog(packages: &Path) -> Vec<u8> {
+fn embedded_catalog(packages: &Path, cache: &mut StatHashCache) -> Vec<u8> {
     let Ok(committed) = std::fs::read(packages.join("catalog.json")) else { return Vec::new() };
     let Ok(entries) = serde_json::from_slice::<Vec<serde_json::Value>>(&committed) else { return committed };
     let mut stale = Vec::new();
     for entry in &entries {
         let Some(id) = entry["packageId"].as_str() else { continue };
-        let Ok(bytes) = std::fs::read(packages.join(format!("{id}.minipkg"))) else { continue };
-        let sha = hex::encode(Sha256::digest(&bytes));
+        let pkg_path = packages.join(format!("{id}.minipkg"));
+        let Ok(sha) = cache.hash_file(&pkg_path) else { continue };
         if entry["sha256"].as_str() != Some(sha.as_str()) {
             stale.push(id.to_string());
         }

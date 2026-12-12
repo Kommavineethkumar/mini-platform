@@ -36,6 +36,7 @@ pub mod boardtpl;
 pub mod catalog_bundle;
 pub mod compute_pool;
 pub mod crypto;
+pub mod edge_mux;
 pub mod events;
 pub mod health;
 pub mod federation;

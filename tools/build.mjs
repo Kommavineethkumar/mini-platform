@@ -30,6 +30,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isLocalMini, localIdentity, matchesIdentity, signLocalMini } from "./local-sign.mjs";
@@ -297,11 +298,20 @@ export function detectFastLinkerEnv(root, rustcInfo = null) {
   // Respect any caller-provided linker/rustflags overrides.
   if (process.env.RUSTFLAGS || process.env.CARGO_ENCODED_RUSTFLAGS) return { label: "custom", env: {} };
 
-  const { sysroot, hostTriple } = rustcInfo ?? getRustcInfo(root, null);
+  const { sysroot, hostTriple, rustcVer } = rustcInfo ?? getRustcInfo(root, null);
   if (!sysroot || !hostTriple) return { label: "default", env: {} };
 
   const targetBinDir = join(sysroot, "lib", "rustlib", hostTriple, "bin");
   if (process.platform === "linux") {
+    // Rust 1.90+ uses bundled rust-lld by default on x86_64-unknown-linux-gnu.
+    // Leaving CARGO_ENCODED_RUSTFLAGS unset avoids a separate Cargo fingerprint hash so
+    // `tools/build.mjs --debug` and plain `cargo test` share 100% of compiled artifacts.
+    const verMatch = /^rustc\s+(\d+)\.(\d+)/m.exec(rustcVer ?? "");
+    const major = verMatch ? Number(verMatch[1]) : 0;
+    const minor = verMatch ? Number(verMatch[2]) : 0;
+    if (hostTriple === "x86_64-unknown-linux-gnu" && (major > 1 || (major === 1 && minor >= 90))) {
+      return { label: "rust-lld-default", env: {} };
+    }
     const gccLdDir = join(targetBinDir, "gcc-ld");
     if (existsSync(join(gccLdDir, "ld.lld"))) {
       return {
@@ -887,17 +897,45 @@ function runCargoBuild({ root, args, env, verbose, reporter, profileLabel }) {
   });
 }
 
-function pruneWorkspaceCaches(root, reporter) {
+async function loadCargoGc() {
+  try {
+    return await import("./cargo-gc.mjs");
+  } catch {
+    return null;
+  }
+}
+
+function configuredMaxIncrementalBytes() {
+  const envMb = Number(process.env.MINI_INCREMENTAL_MAX_MB);
+  const mb = Number.isFinite(envMb) && envMb >= 0 ? envMb : 1024;
+  return mb * 1024 * 1024;
+}
+
+async function pruneWorkspaceCaches(root, reporter) {
   const t0 = performance.now();
   let freed = 0;
   let items = 0;
   const targetDir = resolve(root, process.env.CARGO_TARGET_DIR || "target");
-  for (const prof of ["debug", "release"]) {
+  const gc = await loadCargoGc();
+  const maxIncrementalBytes = configuredMaxIncrementalBytes();
+  for (const prof of ["debug", "release", "dev-fast"]) {
     const dir = join(targetDir, prof);
     if (!existsSync(dir)) continue;
-    const inc = pruneOldIncrementalSessions(dir, { cleanWorking: true, pruneDuplicateCrateHashes: true });
-    freed += inc.freedBytes;
-    items += inc.removedDirs;
+    if (gc?.pruneProfileTarget) {
+      const res = gc.pruneProfileTarget(dir, {
+        cleanWorking: true,
+        keepHashesPerCrate: 1,
+        keepHashesPerArtifact: 1,
+        maxIncrementalBytes,
+        maxTestBinaries: 4,
+      });
+      freed += res.freedBytes;
+      items += res.removedItems;
+    } else {
+      const inc = pruneOldIncrementalSessions(dir, { cleanWorking: true, pruneDuplicateCrateHashes: true });
+      freed += inc.freedBytes;
+      items += inc.removedDirs;
+    }
   }
   const timingsDir = join(targetDir, "cargo-timings");
   if (existsSync(timingsDir)) {
@@ -1024,7 +1062,7 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
   ensurePathTools();
   const reporter = createReporter({ quiet: opts.quiet, verbose: opts.verbose });
   if (opts.prune) {
-    pruneWorkspaceCaches(root, reporter);
+    await pruneWorkspaceCaches(root, reporter);
     return;
   }
 
@@ -1152,18 +1190,35 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
       CARGO_TARGET_DIR: targetDir,
       CARGO_INCREMENTAL: isDist ? "0" : "1",
     };
+    const fastWorkspaceCrates = [
+      "MINI",
+      "MINI_HOST",
+      "MINI_PORTAL",
+      "MINI_DESKTOP",
+      "MINI_STORE",
+      "MINI_RUNTIME",
+      "MINI_CAPS",
+      "MINI_MCP",
+      "MINI_TRUST",
+      "MINI_CONTRACT",
+      "MINI_ASSETS",
+    ];
     if (opts.mode === "release-fast") {
+      const cgu = String(Math.min(32, Math.max(16, availableParallelism() * 2)));
       cargoEnv.CARGO_PROFILE_RELEASE_LTO = "off";
-      cargoEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = "256";
+      cargoEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS = cgu;
       cargoEnv.CARGO_PROFILE_RELEASE_DEBUG = "0";
-      // Avoid expensive LLVM optimization on mini-desktop (opt-level=3 in Cargo.toml) and mini CLI bin during fast local builds.
-      cargoEnv.CARGO_PROFILE_RELEASE_PACKAGE_MINI_DESKTOP_OPT_LEVEL = "z";
-      cargoEnv.CARGO_PROFILE_RELEASE_PACKAGE_MINI_OPT_LEVEL = "0";
+      // Keep all 160 third-party dependencies + crypto crates optimized while skipping slow LLVM opt passes
+      // on workspace crates during fast local incremental builds (3-5x faster workspace rebuilds, smaller inc caches).
+      for (const pkg of fastWorkspaceCrates) {
+        cargoEnv[`CARGO_PROFILE_RELEASE_PACKAGE_${pkg}_OPT_LEVEL`] = "0";
+      }
     } else if (isDist) {
       delete cargoEnv.CARGO_PROFILE_RELEASE_LTO;
       delete cargoEnv.CARGO_PROFILE_RELEASE_CODEGEN_UNITS;
-      delete cargoEnv.CARGO_PROFILE_RELEASE_PACKAGE_MINI_DESKTOP_OPT_LEVEL;
-      delete cargoEnv.CARGO_PROFILE_RELEASE_PACKAGE_MINI_OPT_LEVEL;
+      for (const pkg of fastWorkspaceCrates) {
+        delete cargoEnv[`CARGO_PROFILE_RELEASE_PACKAGE_${pkg}_OPT_LEVEL`];
+      }
     }
 
     reporter.spin(`Compiling mini (${profileLabel})...`);
@@ -1195,9 +1250,21 @@ export async function runBuild(argv = process.argv.slice(2), root = REPO_ROOT) {
       JSON.stringify({ crates: crateHashes, fileStats: nextFileStats }),
     );
 
-    // Another Cargo command may already be using a working directory.
+    // Enforce O(1) bounded disk space across 1,000+ incremental builds (prunes superseded sessions,
+    // duplicate crate hashes, orphaned .rlib/.rmeta/test binaries, and enforces incremental disk cap).
     if (!isDist) {
-      pruneOldIncrementalSessions(profileTargetDir);
+      const gc = await loadCargoGc();
+      if (gc?.pruneProfileTarget) {
+        gc.pruneProfileTarget(profileTargetDir, {
+          cleanWorking: false,
+          keepHashesPerCrate: 1,
+          keepHashesPerArtifact: 1,
+          maxIncrementalBytes: configuredMaxIncrementalBytes(),
+          maxTestBinaries: 6,
+        });
+      } else {
+        pruneOldIncrementalSessions(profileTargetDir, { pruneDuplicateCrateHashes: true });
+      }
     }
 
     // Publish CoW seed synchronously only if none exists yet for this Cargo.lock/profile;

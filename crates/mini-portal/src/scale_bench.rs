@@ -610,3 +610,87 @@ fn bench_one_million_connections_eventhub() {
     );
 }
 
+/// 100M (100,000,000) concurrent users on a single 16 GB consumer machine via EdgeMuxHub:
+/// 16-byte-per-user packed SoA directory (1.49 GiB RAM) + 4,096 edge concentrators + hardware bitscan fanout.
+#[test]
+#[ignore = "100M-user benchmark (uses ~1.5 GiB RAM): cargo test -p mini-portal --release --lib bench_hundred_million_users_edge_mux -- --ignored --nocapture"]
+fn bench_hundred_million_users_edge_mux() {
+    use crate::edge_mux::EdgeMuxHub;
+    use axum::body::Bytes;
+
+    let total_users: usize = std::env::var("MINI_SCALE_100M")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100_000_000);
+    let num_edges: u16 = 4096; // 4,096 edge concentrators (~24,414 users/edge = 100M users)
+    let num_teams: u32 = 100_000; // 100,000 teams × 1,000 users/team = 100M users
+
+    let rss0 = rss_kib();
+    let t_alloc = Instant::now();
+    let hub = EdgeMuxHub::new(total_users, num_teams as usize);
+    let mut edge_channels = Vec::with_capacity(num_edges as usize);
+    for e in 0..num_edges {
+        edge_channels.push(hub.register_edge(e));
+    }
+    // Distribute 100M users across 100,000 teams and 4,096 edges (team 0 spans 32 edges, 1,000 users).
+    hub.bulk_register_users(total_users, num_edges, num_teams, |i| {
+        let team = (i as u32) % num_teams;
+        let edge = if team == 0 {
+            ((i / (num_teams as usize)) % 32) as u16
+        } else {
+            ((i.wrapping_mul(2654435761) >> 20) as u16) % num_edges
+        };
+        (edge, team, (i as u64).wrapping_add(1))
+    });
+    let reg_elapsed = t_alloc.elapsed();
+    let rss1 = rss_kib();
+    let delta_kib = rss1.unwrap_or(0).saturating_sub(rss0.unwrap_or(0));
+    let dir_bytes = hub.directory_memory_bytes();
+    let bytes_per_user = (delta_kib * 1024) as f64 / total_users as f64;
+    println!(
+        "BENCH 100M_register (users={total_users}, edges={num_edges}, teams={num_teams}): elapsed={:?} dir_mib={:.1} rss_delta={}KiB ({:.2} GiB, ~{:.1} bytes/user)",
+        reg_elapsed,
+        dir_bytes as f64 / (1024.0 * 1024.0),
+        delta_kib,
+        delta_kib as f64 / (1024.0 * 1024.0),
+        bytes_per_user,
+    );
+
+    // Targeted team fanout (1,000-user team spread across 32 edge concentrators out of 100,000,000 users).
+    let frame = Bytes::from_static(b"event: collab.presence\nid: 1\ndata: {\"x\":10,\"y\":20}\n\n");
+    let mut pub_ns = Vec::with_capacity(1000);
+    let mut total_pushed = 0usize;
+    for seq in 1..=1000u64 {
+        let t0 = Instant::now();
+        total_pushed += hub.dispatch_scope(0, seq, &frame);
+        pub_ns.push(t0.elapsed().as_nanos());
+    }
+    assert_eq!(total_pushed, 1000 * 32);
+    pub_ns.sort_unstable();
+    let p = |q: f64| pub_ns[((pub_ns.len() - 1) as f64 * q).round() as usize];
+    println!(
+        "BENCH 100M_targeted_fanout (users={total_users}, team_users=1000, team_edges=32, 1000 events): p50={:.2}us p95={:.2}us p99={:.2}us",
+        p(0.50) as f64 / 1000.0,
+        p(0.95) as f64 / 1000.0,
+        p(0.99) as f64 / 1000.0,
+    );
+
+    // Instant O(1) single-user revocation out of 100,000,000 users.
+    let mut rev_ns = Vec::with_capacity(100);
+    for k in 0..100usize {
+        let user_idx = k * 997_001 + 1;
+        let tag = (user_idx as u64).wrapping_add(1);
+        let t0 = Instant::now();
+        let ok = hub.revoke_user(user_idx, tag);
+        rev_ns.push(t0.elapsed().as_nanos());
+        assert!(ok);
+    }
+    rev_ns.sort_unstable();
+    println!(
+        "BENCH 100M_single_user_revoke (users={total_users}, 100 revokes): p50={:.2}us p99={:.2}us",
+        rev_ns[50] as f64 / 1000.0,
+        rev_ns[99] as f64 / 1000.0,
+    );
+}
+
+

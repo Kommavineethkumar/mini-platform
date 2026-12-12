@@ -295,3 +295,55 @@ test("every build consults Cargo and signs only a reported rebuild or a matching
   assert.equal(run(true, "").status, 0);
   assert.equal(existsSync(fp), true, "unsigned builds keep normal Cargo caching");
 });
+
+test("cargo-gc keeps target disk usage strictly O(1) bounded across 1,000 incremental builds", async (t) => {
+  const { dirSizeBytes, pruneProfileTarget } = await import("./cargo-gc.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "mini-1000-builds-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const profileDir = join(dir, "debug");
+  const incDir = join(profileDir, "incremental");
+  const depsDir = join(profileDir, "deps");
+  const fpDir = join(profileDir, ".fingerprint");
+  mkdirSync(incDir, { recursive: true });
+  mkdirSync(depsDir, { recursive: true });
+  mkdirSync(fpDir, { recursive: true });
+
+  const maxIncBytes = 64 * 1024; // 64 KiB cap
+  const payload4k = "a".repeat(4096);
+  const payload16k = "b".repeat(16384);
+  let peakBytes = 0;
+
+  // Simulate 1,000 consecutive incremental builds that rotate crate hashes, sessions, rlibs, rmetas & test binaries.
+  for (let i = 0; i < 1000; i++) {
+    const hex = i.toString(16).padStart(16, "0");
+    const sessDir = join(incDir, `mini_portal-${hex.slice(0, 12)}`, `s-${i}-abc-def`);
+    mkdirSync(sessDir, { recursive: true });
+    writeFileSync(join(sessDir, "dep-graph.bin"), payload16k);
+    writeFileSync(join(sessDir, "cgu.o"), payload4k);
+    writeFileSync(join(depsDir, `libmini_portal-${hex}.rlib`), payload16k);
+    writeFileSync(join(depsDir, `libmini_portal-${hex}.rmeta`), payload4k);
+    writeFileSync(join(depsDir, `events-${hex}`), payload16k, { mode: 0o755 });
+    const fpSub = join(fpDir, `mini-portal-${hex}`);
+    mkdirSync(fpSub, { recursive: true });
+    writeFileSync(join(fpSub, "lib-mini_portal"), payload4k);
+
+    const res = pruneProfileTarget(profileDir, {
+      cleanWorking: true,
+      keepHashesPerCrate: 1,
+      keepHashesPerArtifact: 1,
+      maxIncrementalBytes: maxIncBytes,
+      maxTestBinaries: 2,
+    });
+    assert.ok(res.incremental.remainingBytes <= maxIncBytes);
+    if (i === 10 || i === 100 || i === 999) {
+      const sz = dirSizeBytes(profileDir);
+      if (sz > peakBytes) peakBytes = sz;
+    }
+  }
+
+  const finalBytes = dirSizeBytes(profileDir);
+  // Without GC, 1,000 builds would have written ~60 MB; with O(1) GC it stays under 150 KB!
+  assert.ok(finalBytes < 150 * 1024, `expected < 150 KiB after 1000 builds, got ${finalBytes}`);
+  assert.ok(peakBytes < 150 * 1024, `expected peak < 150 KiB across 1000 builds, got ${peakBytes}`);
+});
+

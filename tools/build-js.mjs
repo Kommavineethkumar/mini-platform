@@ -379,9 +379,6 @@ export async function buildJs({
   const t0 = performance.now();
   const log = (...a) => { if (!quiet) console.log(...a); };
 
-  onProgress?.({ phase: "check-case" });
-  runCheckCase(root, { quiet: quiet || !verbose });
-
   const cache = force ? emptyCache() : readCache(cacheFile);
   const prevStats = force ? {} : cache.fileStats;
   const nextStats = {};
@@ -389,6 +386,17 @@ export async function buildJs({
 
   onProgress?.({ phase: "hash" });
   const { pkgs, byRelDir, inputHashes } = discoverAndHashInputs(root, prevStats, nextStats, dirtyFlag);
+
+  // Run case-safety check when inputs changed or not yet verified for this cache snapshot (saves a full tree walk on no-op builds).
+  const checkCaseSig = createHash("sha256")
+    .update([...inputHashes.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([k, v]) => `${k}:${v}`).join("\n"))
+    .digest("hex");
+  if (force || dirtyFlag.changed || cache.checkCaseSig !== checkCaseSig) {
+    onProgress?.({ phase: "check-case" });
+    runCheckCase(root, { quiet: quiet || !verbose });
+    cache.checkCaseSig = checkCaseSig;
+    dirtyFlag.changed = true;
+  }
 
   // Build shared SDK/UI prerequisites first. The shell and apps share the next pass.
   const buildPkgs = pkgs.filter((pkg) => pkg.hasBuild);

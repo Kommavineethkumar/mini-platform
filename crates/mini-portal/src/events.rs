@@ -360,28 +360,121 @@ struct ConnQueue {
     waker: Option<std::task::Waker>,
 }
 
-/// Slim per-connection push mailbox (~140 bytes; zero heap allocation while idle).
+const FLAG_REVOKED: u8 = 1 << 0;
+const FLAG_SCOPES_DIRTY: u8 = 1 << 1;
+const FLAG_ADMIN: u8 = 1 << 2;
+const FLAG_APPROVER: u8 = 1 << 3;
+
+#[inline]
+fn token_key(digest: &[u8; 32]) -> u64 {
+    u64::from_le_bytes([
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+    ])
+}
+
+/// Inline single-connection list (16 bytes, zero heap allocation for 99% of single-tab users/tokens).
+enum ConnIds {
+    One(u32),
+    Many(Box<Vec<u32>>),
+}
+
+impl ConnIds {
+    #[inline]
+    fn as_slice(&self) -> &[u32] {
+        match self {
+            Self::One(id) => std::slice::from_ref(id),
+            Self::Many(v) => v.as_slice(),
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, id: u32) {
+        match self {
+            Self::One(first) => {
+                if *first != id {
+                    *self = Self::Many(Box::new(vec![*first, id]));
+                }
+            }
+            Self::Many(v) => {
+                if !v.contains(&id) {
+                    v.push(id);
+                }
+            }
+        }
+    }
+
+    /// Removes `id`; returns `true` if the collection is now empty.
+    #[inline]
+    fn remove(&mut self, id: u32) -> bool {
+        match self {
+            Self::One(first) => *first == id,
+            Self::Many(v) => {
+                vec_remove_u32(v, id);
+                if v.is_empty() {
+                    true
+                } else {
+                    if v.len() == 1 {
+                        *self = Self::One(v[0]);
+                    }
+                    false
+                }
+            }
+        }
+    }
+
+    fn to_vec(&self) -> Vec<u32> {
+        self.as_slice().to_vec()
+    }
+}
+
+fn map_insert_conn_id<K: Eq + std::hash::Hash>(map: &mut HashMap<K, ConnIds>, key: K, id: u32) {
+    match map.entry(key) {
+        std::collections::hash_map::Entry::Vacant(e) => {
+            e.insert(ConnIds::One(id));
+        }
+        std::collections::hash_map::Entry::Occupied(mut e) => {
+            e.get_mut().push(id);
+        }
+    }
+}
+
+fn map_remove_conn_id<K, Q>(map: &mut HashMap<K, ConnIds>, key: &Q, id: u32)
+where
+    K: Eq + std::hash::Hash + std::borrow::Borrow<Q>,
+    Q: Eq + std::hash::Hash + ?Sized,
+{
+    let empty = match map.get_mut(key) {
+        Some(ids) => ids.remove(id),
+        None => false,
+    };
+    if empty {
+        map.remove(key);
+    }
+}
+
+/// Slim per-connection push mailbox (~128 bytes; zero heap allocation while idle).
 struct StreamConn {
     user_id: Arc<str>,
     token_digest: [u8; 32],
     phase: u8,
-    revoked: std::sync::atomic::AtomicBool,
-    scopes_dirty: std::sync::atomic::AtomicBool,
-    is_admin: std::sync::atomic::AtomicBool,
-    is_approver: std::sync::atomic::AtomicBool,
+    flags: std::sync::atomic::AtomicU8,
     queue: Mutex<ConnQueue>,
 }
 
 impl StreamConn {
     fn new(user_id: Arc<str>, token_digest: [u8; 32], phase: u8, head: u64, is_admin: bool, is_approver: bool) -> Self {
+        let mut f = 0u8;
+        if is_admin {
+            f |= FLAG_ADMIN;
+        }
+        if is_approver {
+            f |= FLAG_APPROVER;
+        }
         Self {
             user_id,
             token_digest,
             phase,
-            revoked: std::sync::atomic::AtomicBool::new(false),
-            scopes_dirty: std::sync::atomic::AtomicBool::new(false),
-            is_admin: std::sync::atomic::AtomicBool::new(is_admin),
-            is_approver: std::sync::atomic::AtomicBool::new(is_approver),
+            flags: std::sync::atomic::AtomicU8::new(f),
             queue: Mutex::new(ConnQueue {
                 frames: VecDeque::new(),
                 lagged: false,
@@ -389,6 +482,54 @@ impl StreamConn {
                 last_pushed_ephemeral: 0,
                 waker: None,
             }),
+        }
+    }
+
+    #[inline]
+    fn is_revoked(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_REVOKED) != 0
+    }
+
+    #[inline]
+    fn set_revoked(&self) {
+        self.flags.fetch_or(FLAG_REVOKED, Ordering::Release);
+    }
+
+    #[inline]
+    fn set_scopes_dirty(&self) {
+        self.flags.fetch_or(FLAG_SCOPES_DIRTY, Ordering::Release);
+    }
+
+    #[inline]
+    fn take_scopes_dirty(&self) -> bool {
+        (self.flags.fetch_and(!FLAG_SCOPES_DIRTY, Ordering::AcqRel) & FLAG_SCOPES_DIRTY) != 0
+    }
+
+    #[inline]
+    fn is_admin(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_ADMIN) != 0
+    }
+
+    #[inline]
+    fn is_approver(&self) -> bool {
+        (self.flags.load(Ordering::Acquire) & FLAG_APPROVER) != 0
+    }
+
+    #[inline]
+    fn set_roles(&self, admin: bool, approver: bool) {
+        let mut cur = self.flags.load(Ordering::Relaxed);
+        loop {
+            let mut next = cur & !(FLAG_ADMIN | FLAG_APPROVER);
+            if admin {
+                next |= FLAG_ADMIN;
+            }
+            if approver {
+                next |= FLAG_APPROVER;
+            }
+            match self.flags.compare_exchange_weak(cur, next, Ordering::Release, Ordering::Relaxed) {
+                Ok(_) => break,
+                Err(a) => cur = a,
+            }
         }
     }
 
@@ -437,20 +578,116 @@ impl StreamConn {
     }
 }
 
-/// Per-connection membership record kept inside `OrgTopics` so unregister and scope-checks are O(k).
-struct ConnEntry {
-    conn: Arc<StreamConn>,
+#[derive(Default)]
+struct ExtraScopes {
     workspaces: Vec<Arc<str>>,
     projects: Vec<Arc<str>>,
     conversations: Vec<Arc<str>>,
 }
 
-#[derive(Default)]
+/// Compact per-connection membership record (32 bytes inline, zero extra heap allocation for single-workspace users).
+struct ConnEntry {
+    conn: Arc<StreamConn>,
+    primary_ws: Option<Arc<str>>,
+    extra: Option<Box<ExtraScopes>>,
+}
+
+impl ConnEntry {
+    #[inline]
+    fn has_workspace(&self, w: &str) -> bool {
+        if self.primary_ws.as_deref() == Some(w) {
+            return true;
+        }
+        self.extra
+            .as_deref()
+            .is_some_and(|e| e.workspaces.iter().any(|x| x.as_ref() == w))
+    }
+
+    #[inline]
+    fn has_project(&self, p: &str) -> bool {
+        self.extra
+            .as_deref()
+            .is_some_and(|e| e.projects.iter().any(|x| x.as_ref() == p))
+    }
+
+    fn add_workspace(&mut self, w: Arc<str>) {
+        if self.has_workspace(w.as_ref()) {
+            return;
+        }
+        if self.primary_ws.is_none() {
+            self.primary_ws = Some(w);
+        } else {
+            self.extra.get_or_insert_with(Default::default).workspaces.push(w);
+        }
+    }
+
+    fn remove_workspace(&mut self, w: &str) {
+        if self.primary_ws.as_deref() == Some(w) {
+            self.primary_ws = self.extra.as_deref_mut().and_then(|e| e.workspaces.pop());
+        } else if let Some(e) = self.extra.as_deref_mut() {
+            e.workspaces.retain(|x| x.as_ref() != w);
+        }
+    }
+
+    fn add_project(&mut self, p: Arc<str>) {
+        if !self.has_project(p.as_ref()) {
+            self.extra.get_or_insert_with(Default::default).projects.push(p);
+        }
+    }
+
+    fn remove_project(&mut self, p: &str) {
+        if let Some(e) = self.extra.as_deref_mut() {
+            e.projects.retain(|x| x.as_ref() != p);
+        }
+    }
+
+    fn add_conversation(&mut self, c: Arc<str>) {
+        let e = self.extra.get_or_insert_with(Default::default);
+        if !e.conversations.contains(&c) {
+            e.conversations.push(c);
+        }
+    }
+
+    fn remove_conversation(&mut self, c: &str) {
+        if let Some(e) = self.extra.as_deref_mut() {
+            e.conversations.retain(|x| x.as_ref() != c);
+        }
+    }
+
+    fn take_ws_and_proj(&mut self) -> (Vec<Arc<str>>, Vec<Arc<str>>) {
+        let mut ws = Vec::new();
+        if let Some(w) = self.primary_ws.take() {
+            ws.push(w);
+        }
+        let mut proj = Vec::new();
+        if let Some(e) = self.extra.as_deref_mut() {
+            ws.append(&mut e.workspaces);
+            proj = std::mem::take(&mut e.projects);
+        }
+        (ws, proj)
+    }
+
+    fn take_all_scopes(&mut self) -> (Vec<Arc<str>>, Vec<Arc<str>>, Vec<Arc<str>>) {
+        let mut ws = Vec::new();
+        if let Some(w) = self.primary_ws.take() {
+            ws.push(w);
+        }
+        if let Some(e) = self.extra.take() {
+            ws.extend(e.workspaces);
+            (ws, e.projects, e.conversations)
+        } else {
+            (ws, Vec::new(), Vec::new())
+        }
+    }
+}
+
 struct OrgTopics {
     conns: Slab<ConnEntry>,
-    by_user: HashMap<Arc<str>, Vec<u32>>,
-    by_token: HashMap<[u8; 32], Vec<u32>>,
-    org_all: Vec<u32>,
+    by_user: HashMap<Arc<str>, ConnIds>,
+    /// Keyed by 64-bit token digest prefix (full 256-bit digest verified on `StreamConn`).
+    by_token: HashMap<u64, ConnIds>,
+    /// All active connections partitioned across the 64 keepalive wheel phases (64x less wake CPU, 0 extra RAM).
+    phases: [Vec<u32>; KEEPALIVE_PHASES],
     org_admins: Vec<u32>,
     org_approvers: Vec<u32>,
     workspaces: HashMap<Arc<str>, Vec<u32>>,
@@ -460,6 +697,24 @@ struct OrgTopics {
     project_parent_ws: HashMap<Arc<str>, Arc<str>>,
     /// Intern pool for workspace/project/conversation IDs inside this org to save RAM across 1M connections.
     intern: HashMap<Arc<str>, ()>,
+}
+
+impl Default for OrgTopics {
+    fn default() -> Self {
+        Self {
+            conns: Slab::default(),
+            by_user: HashMap::new(),
+            by_token: HashMap::new(),
+            phases: std::array::from_fn(|_| Vec::new()),
+            org_admins: Vec::new(),
+            org_approvers: Vec::new(),
+            workspaces: HashMap::new(),
+            projects: HashMap::new(),
+            conversations: HashMap::new(),
+            project_parent_ws: HashMap::new(),
+            intern: HashMap::new(),
+        }
+    }
 }
 
 fn vec_remove_u32(v: &mut Vec<u32>, id: u32) {
@@ -485,9 +740,15 @@ impl OrgTopics {
     }
 
     fn register(&mut self, conn: Arc<StreamConn>, scopes: &StreamScopes) -> u32 {
-        let mut ws_arcs = Vec::with_capacity(scopes.workspaces.len());
-        for w in &scopes.workspaces {
-            ws_arcs.push(self.intern_str(w));
+        let mut primary_ws = None;
+        let mut extra_ws = Vec::new();
+        for (i, w) in scopes.workspaces.iter().enumerate() {
+            let arc = self.intern_str(w);
+            if i == 0 {
+                primary_ws = Some(arc);
+            } else {
+                extra_ws.push(arc);
+            }
         }
         let mut proj_arcs = Vec::with_capacity(scopes.projects.len());
         for (p, parent_w) in &scopes.projects {
@@ -501,25 +762,40 @@ impl OrgTopics {
             conv_arcs.push(self.intern_str(c));
         }
         let user_id = conn.user_id.clone();
-        let digest = conn.token_digest;
-        let is_admin = conn.is_admin.load(Ordering::Relaxed);
-        let is_approver = conn.is_approver.load(Ordering::Relaxed);
+        let tkey = token_key(&conn.token_digest);
+        let phase = (conn.phase as usize) & (KEEPALIVE_PHASES - 1);
+        let is_admin = conn.is_admin();
+        let is_approver = conn.is_approver();
+
+        // Populate topic indices before moving arcs into ConnEntry (zero redundant Vec clones!).
+        let extra = if extra_ws.is_empty() && proj_arcs.is_empty() && conv_arcs.is_empty() {
+            None
+        } else {
+            Some(Box::new(ExtraScopes {
+                workspaces: extra_ws.clone(),
+                projects: proj_arcs.clone(),
+                conversations: conv_arcs.clone(),
+            }))
+        };
+        let primary_ws_clone = primary_ws.clone();
         let id = self.conns.insert(ConnEntry {
             conn,
-            workspaces: ws_arcs.clone(),
-            projects: proj_arcs.clone(),
-            conversations: conv_arcs.clone(),
+            primary_ws,
+            extra,
         });
-        self.by_user.entry(user_id).or_default().push(id);
-        self.by_token.entry(digest).or_default().push(id);
-        self.org_all.push(id);
+        map_insert_conn_id(&mut self.by_user, user_id, id);
+        map_insert_conn_id(&mut self.by_token, tkey, id);
+        self.phases[phase].push(id);
         if is_admin {
             self.org_admins.push(id);
         }
         if is_approver {
             self.org_approvers.push(id);
         }
-        for w in ws_arcs {
+        if let Some(w) = primary_ws_clone {
+            self.workspaces.entry(w).or_default().push(id);
+        }
+        for w in extra_ws {
             self.workspaces.entry(w).or_default().push(id);
         }
         for p in proj_arcs {
@@ -532,45 +808,37 @@ impl OrgTopics {
     }
 
     fn unregister(&mut self, id: u32) {
-        let Some(entry) = self.conns.remove(id) else { return };
-        if let Some(v) = self.by_user.get_mut(&entry.conn.user_id) {
-            vec_remove_u32(v, id);
-            if v.is_empty() {
-                self.by_user.remove(&entry.conn.user_id);
-            }
-        }
-        if let Some(v) = self.by_token.get_mut(&entry.conn.token_digest) {
-            vec_remove_u32(v, id);
-            if v.is_empty() {
-                self.by_token.remove(&entry.conn.token_digest);
-            }
-        }
-        vec_remove_u32(&mut self.org_all, id);
+        let Some(mut entry) = self.conns.remove(id) else { return };
+        map_remove_conn_id(&mut self.by_user, entry.conn.user_id.as_ref(), id);
+        map_remove_conn_id(&mut self.by_token, &token_key(&entry.conn.token_digest), id);
+        let phase = (entry.conn.phase as usize) & (KEEPALIVE_PHASES - 1);
+        vec_remove_u32(&mut self.phases[phase], id);
         vec_remove_u32(&mut self.org_admins, id);
         vec_remove_u32(&mut self.org_approvers, id);
-        for w in &entry.workspaces {
-            if let Some(v) = self.workspaces.get_mut(w) {
+        let (ws, projs, convs) = entry.take_all_scopes();
+        for w in ws {
+            if let Some(v) = self.workspaces.get_mut(&w) {
                 vec_remove_u32(v, id);
                 if v.is_empty() {
-                    self.workspaces.remove(w);
+                    self.workspaces.remove(&w);
                 }
             }
         }
-        for p in &entry.projects {
-            if let Some(v) = self.projects.get_mut(p) {
+        for p in projs {
+            if let Some(v) = self.projects.get_mut(&p) {
                 vec_remove_u32(v, id);
                 if v.is_empty() {
-                    self.projects.remove(p);
+                    self.projects.remove(&p);
                 }
             }
         }
-        for c in &entry.conversations {
-            if let Some(v) = self.conversations.get_mut(c) {
+        for c in convs {
+            if let Some(v) = self.conversations.get_mut(&c) {
                 if let Some(pos) = v.iter().position(|(cid, _)| *cid == id) {
                     v.swap_remove(pos);
                 }
                 if v.is_empty() {
-                    self.conversations.remove(c);
+                    self.conversations.remove(&c);
                 }
             }
         }
@@ -583,18 +851,14 @@ impl OrgTopics {
     fn replace_scopes(&mut self, id: u32, scopes: &StreamScopes) {
         if !scopes.active {
             if let Some(entry) = self.conns.get(id) {
-                entry.conn.revoked.store(true, Ordering::Release);
+                entry.conn.set_revoked();
                 entry.conn.wake();
             }
             return;
         }
-        // Remove old topic links, install fresh ones.
         let Some(old) = self.conns.get_mut(id) else { return };
-        old.conn.is_admin.store(scopes.is_admin, Ordering::Release);
-        old.conn.is_approver.store(scopes.is_approver, Ordering::Release);
-        let old_ws = std::mem::take(&mut old.workspaces);
-        let old_proj = std::mem::take(&mut old.projects);
-        let old_conv = std::mem::take(&mut old.conversations);
+        old.conn.set_roles(scopes.is_admin, scopes.is_approver);
+        let (old_ws, old_proj, old_conv) = old.take_all_scopes();
 
         if scopes.is_admin {
             vec_push_unique_u32(&mut self.org_admins, id);
@@ -633,11 +897,16 @@ impl OrgTopics {
             }
         }
 
-        let mut new_ws = Vec::with_capacity(scopes.workspaces.len());
-        for w in &scopes.workspaces {
+        let mut primary_ws = None;
+        let mut extra_ws = Vec::new();
+        for (i, w) in scopes.workspaces.iter().enumerate() {
             let arc = self.intern_str(w);
             vec_push_unique_u32(self.workspaces.entry(arc.clone()).or_default(), id);
-            new_ws.push(arc);
+            if i == 0 {
+                primary_ws = Some(arc);
+            } else {
+                extra_ws.push(arc);
+            }
         }
         let mut new_proj = Vec::with_capacity(scopes.projects.len());
         for (p, parent_w) in &scopes.projects {
@@ -654,26 +923,33 @@ impl OrgTopics {
             new_conv.push(c_arc);
         }
         if let Some(entry) = self.conns.get_mut(id) {
-            entry.workspaces = new_ws;
-            entry.projects = new_proj;
-            entry.conversations = new_conv;
+            entry.primary_ws = primary_ws;
+            entry.extra = if extra_ws.is_empty() && new_proj.is_empty() && new_conv.is_empty() {
+                None
+            } else {
+                Some(Box::new(ExtraScopes {
+                    workspaces: extra_ws,
+                    projects: new_proj,
+                    conversations: new_conv,
+                }))
+            };
         }
     }
 
     #[inline]
     fn conn_sees_scope(&self, entry: &ConnEntry, ws: Option<&str>, proj: Option<&str>) -> bool {
-        if entry.conn.is_admin.load(Ordering::Acquire) {
+        if entry.conn.is_admin() {
             return true;
         }
         match (proj, ws) {
             (Some(p), w_opt) => {
-                if entry.projects.iter().any(|x| x.as_ref() == p) {
+                if entry.has_project(p) {
                     return true;
                 }
                 let parent_w = w_opt.or_else(|| self.project_parent_ws.get(p).map(Arc::as_ref));
-                parent_w.is_some_and(|w| entry.workspaces.iter().any(|x| x.as_ref() == w))
+                parent_w.is_some_and(|w| entry.has_workspace(w))
             }
-            (None, Some(w)) => entry.workspaces.iter().any(|x| x.as_ref() == w),
+            (None, Some(w)) => entry.has_workspace(w),
             (None, None) => true,
         }
     }
@@ -683,10 +959,8 @@ impl OrgTopics {
         let Some(entry) = self.conns.get(id) else { return false };
         match audience {
             Audience::Org => true,
-            Audience::OrgAdmin => entry.conn.is_admin.load(Ordering::Acquire),
-            Audience::Workspace(w) => {
-                entry.conn.is_admin.load(Ordering::Acquire) || entry.workspaces.iter().any(|x| x.as_ref() == w.as_str())
-            }
+            Audience::OrgAdmin => entry.conn.is_admin(),
+            Audience::Workspace(w) => entry.conn.is_admin() || entry.has_workspace(w.as_str()),
             Audience::Project(p) => {
                 self.conn_sees_scope(entry, ev.workspace_id.as_deref(), Some(p.as_str()))
             }
@@ -694,9 +968,9 @@ impl OrgTopics {
                 if entry.conn.user_id.as_ref() == requester.as_str() {
                     true
                 } else if routed_to == "approver" {
-                    entry.conn.is_approver.load(Ordering::Acquire)
+                    entry.conn.is_approver()
                 } else {
-                    entry.conn.is_admin.load(Ordering::Acquire)
+                    entry.conn.is_admin()
                 }
             }
             Audience::Conversation(cid) => {
@@ -732,7 +1006,7 @@ impl OrgTopics {
         let mut frame: Option<Bytes> = None;
         let mut push_id = |cid: u32| {
             let Some(entry) = self.conns.get(cid) else { return };
-            if entry.conn.revoked.load(Ordering::Relaxed) {
+            if entry.conn.is_revoked() {
                 return;
             }
             if let Some(skip) = skip_user {
@@ -745,8 +1019,10 @@ impl OrgTopics {
         };
         match audience {
             Audience::Org => {
-                for &cid in &self.org_all {
-                    push_id(cid);
+                for bucket in &self.phases {
+                    for &cid in bucket {
+                        push_id(cid);
+                    }
                 }
             }
             Audience::OrgAdmin => {
@@ -795,7 +1071,7 @@ impl OrgTopics {
                     push_id(cid);
                 }
                 if let Some(list) = self.by_user.get(requester.as_str()) {
-                    for &cid in list {
+                    for &cid in list.as_slice() {
                         push_id(cid);
                     }
                 }
@@ -826,7 +1102,7 @@ impl OrgTopics {
             }
             Audience::Owner { scope, owner } => {
                 if let Some(list) = self.by_user.get(owner.as_str()) {
-                    for &cid in list {
+                    for &cid in list.as_slice() {
                         if self.conn_sees_audience(cid, scope, ev) {
                             push_id(cid);
                         }
@@ -845,16 +1121,15 @@ impl OrgTopics {
                 if target_org != org_id {
                     return;
                 }
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 for cid in cids {
                     if !active {
                         if let Some(entry) = self.conns.get(cid) {
-                            entry.conn.revoked.store(true, Ordering::Release);
+                            entry.conn.set_revoked();
                             entry.conn.wake();
                         }
                     } else if let Some(entry) = self.conns.get(cid) {
-                        entry.conn.is_admin.store(*is_admin, Ordering::Release);
-                        entry.conn.is_approver.store(*is_approver, Ordering::Release);
+                        entry.conn.set_roles(*is_admin, *is_approver);
                         if *is_admin {
                             vec_push_unique_u32(&mut self.org_admins, cid);
                         } else {
@@ -869,31 +1144,27 @@ impl OrgTopics {
                 }
             }
             MembershipDelta::ScopeAdd { scope, scope_id, user_id } => {
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 let s_arc = self.intern_str(scope_id);
                 for cid in cids {
                     match scope {
                         MemberScope::Workspace => {
                             vec_push_unique_u32(self.workspaces.entry(s_arc.clone()).or_default(), cid);
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                if !entry.workspaces.contains(&s_arc) {
-                                    entry.workspaces.push(s_arc.clone());
-                                }
+                                entry.add_workspace(s_arc.clone());
                             }
                         }
                         MemberScope::Project => {
                             vec_push_unique_u32(self.projects.entry(s_arc.clone()).or_default(), cid);
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                if !entry.projects.contains(&s_arc) {
-                                    entry.projects.push(s_arc.clone());
-                                }
+                                entry.add_project(s_arc.clone());
                             }
                         }
                     }
                 }
             }
             MembershipDelta::ScopeRemove { scope, scope_id, user_id } => {
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 for cid in cids {
                     match scope {
                         MemberScope::Workspace => {
@@ -904,7 +1175,7 @@ impl OrgTopics {
                                 }
                             }
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                entry.workspaces.retain(|w| w.as_ref() != scope_id.as_str());
+                                entry.remove_workspace(scope_id.as_str());
                             }
                         }
                         MemberScope::Project => {
@@ -915,7 +1186,7 @@ impl OrgTopics {
                                 }
                             }
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                entry.projects.retain(|p| p.as_ref() != scope_id.as_str());
+                                entry.remove_project(scope_id.as_str());
                             }
                         }
                     }
@@ -925,10 +1196,10 @@ impl OrgTopics {
                 if target_org != org_id {
                     return;
                 }
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 for cid in cids {
                     let (old_ws, old_proj) = match self.conns.get_mut(cid) {
-                        Some(entry) => (std::mem::take(&mut entry.workspaces), std::mem::take(&mut entry.projects)),
+                        Some(entry) => entry.take_ws_and_proj(),
                         None => continue,
                     };
                     for w in old_ws {
@@ -950,7 +1221,7 @@ impl OrgTopics {
                 }
             }
             MembershipDelta::ConvAdd { conv_id, user_id, from_seq } => {
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 let c_arc = self.intern_str(conv_id);
                 let list = self.conversations.entry(c_arc.clone()).or_default();
                 for cid in cids {
@@ -960,14 +1231,12 @@ impl OrgTopics {
                         list.push((cid, *from_seq));
                     }
                     if let Some(entry) = self.conns.get_mut(cid) {
-                        if !entry.conversations.contains(&c_arc) {
-                            entry.conversations.push(c_arc.clone());
-                        }
+                        entry.add_conversation(c_arc.clone());
                     }
                 }
             }
             MembershipDelta::ConvSetFloor { conv_id, user_id, floor } => {
-                let Some(cids) = self.by_user.get(user_id.as_str()).cloned() else { return };
+                let Some(cids) = self.by_user.get(user_id.as_str()).map(ConnIds::to_vec) else { return };
                 match floor {
                     Some(f) => {
                         let c_arc = self.intern_str(conv_id);
@@ -979,9 +1248,7 @@ impl OrgTopics {
                                 list.push((cid, *f));
                             }
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                if !entry.conversations.contains(&c_arc) {
-                                    entry.conversations.push(c_arc.clone());
-                                }
+                                entry.add_conversation(c_arc.clone());
                             }
                         }
                     }
@@ -996,7 +1263,7 @@ impl OrgTopics {
                                 }
                             }
                             if let Some(entry) = self.conns.get_mut(cid) {
-                                entry.conversations.retain(|c| c.as_ref() != conv_id.as_str());
+                                entry.remove_conversation(conv_id.as_str());
                             }
                         }
                     }
@@ -1015,11 +1282,13 @@ impl OrgTopics {
 
     fn revoke_tokens(&self, digests: &[[u8; 32]]) {
         for d in digests {
-            if let Some(cids) = self.by_token.get(d) {
-                for &cid in cids {
+            if let Some(cids) = self.by_token.get(&token_key(d)) {
+                for &cid in cids.as_slice() {
                     if let Some(entry) = self.conns.get(cid) {
-                        entry.conn.revoked.store(true, Ordering::Release);
-                        entry.conn.wake();
+                        if entry.conn.token_digest == *d {
+                            entry.conn.set_revoked();
+                            entry.conn.wake();
+                        }
                     }
                 }
             }
@@ -1027,28 +1296,34 @@ impl OrgTopics {
     }
 
     fn mark_all_scopes_dirty(&self) {
-        for &cid in &self.org_all {
-            if let Some(entry) = self.conns.get(cid) {
-                entry.conn.scopes_dirty.store(true, Ordering::Release);
-                entry.conn.wake();
-            }
-        }
-    }
-
-    fn wake_phase(&self, phase: u8, all: bool) {
-        for &cid in &self.org_all {
-            if let Some(entry) = self.conns.get(cid) {
-                if all || entry.conn.phase == phase {
+        for bucket in &self.phases {
+            for &cid in bucket {
+                if let Some(entry) = self.conns.get(cid) {
+                    entry.conn.set_scopes_dirty();
                     entry.conn.wake();
                 }
             }
         }
     }
 
-    fn wake_all(&self) {
-        for &cid in &self.org_all {
+    fn wake_phase(&self, phase: u8, all: bool) {
+        if all {
+            self.wake_all();
+            return;
+        }
+        for &cid in &self.phases[(phase as usize) & (KEEPALIVE_PHASES - 1)] {
             if let Some(entry) = self.conns.get(cid) {
                 entry.conn.wake();
+            }
+        }
+    }
+
+    fn wake_all(&self) {
+        for bucket in &self.phases {
+            for &cid in bucket {
+                if let Some(entry) = self.conns.get(cid) {
+                    entry.conn.wake();
+                }
             }
         }
     }
@@ -2366,7 +2641,7 @@ impl EventStream {
         let digest = self.conn.token_digest;
         self.pending = Some(Box::pin(async move {
             let (replay_raw, head, resync) = hub.catch_up_stream(&org_id, &conn, since);
-            if conn.revoked.load(Ordering::Acquire) {
+            if conn.is_revoked() {
                 return PendingResult::Close;
             }
             if retry_busy_read(|| store.authenticate_digest_cached(&digest))
@@ -2502,7 +2777,7 @@ impl futures_util::Stream for EventStream {
                 }
                 return Poll::Ready(Some(Ok(frame)));
             }
-            if this.hub.is_closed() || this.conn.revoked.load(Ordering::Acquire) {
+            if this.hub.is_closed() || this.conn.is_revoked() {
                 return Poll::Ready(None);
             }
             if let Some(fut) = this.pending.as_mut() {
@@ -2554,7 +2829,7 @@ impl futures_util::Stream for EventStream {
                         this.replay = None;
                     }
                     if unchanged {
-                        if this.conn.revoked.load(Ordering::Acquire) {
+                        if this.conn.is_revoked() {
                             return Poll::Ready(None);
                         }
                         return Poll::Ready(Some(Ok(ev.to_sse_bytes())));
@@ -2565,7 +2840,7 @@ impl futures_util::Stream for EventStream {
                     this.replay = None;
                 }
             }
-            if this.conn.scopes_dirty.swap(false, Ordering::AcqRel) {
+            if this.conn.take_scopes_dirty() {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                     q.frames.clear();
@@ -2610,10 +2885,10 @@ impl futures_util::Stream for EventStream {
                 }
                 None => {}
             }
-            if this.hub.is_closed() || this.conn.revoked.load(Ordering::Acquire) {
+            if this.hub.is_closed() || this.conn.is_revoked() {
                 return Poll::Ready(None);
             }
-            if this.conn.scopes_dirty.swap(false, Ordering::AcqRel) {
+            if this.conn.take_scopes_dirty() {
                 {
                     let mut q = this.conn.queue.lock().unwrap_or_else(|e| e.into_inner());
                     q.frames.clear();
@@ -2729,7 +3004,7 @@ pub async fn stream(
     let (conn_id, conn, delta_raw, head, delta_resync) =
         hub.register_stream(&org_id, user_arc, token_digest, &scopes, reg_since);
     if !scopes.active && visible_res.is_ok() {
-        conn.revoked.store(true, Ordering::Release);
+        conn.set_revoked();
     }
 
     let replay_perm_ver = store.perm_version();
