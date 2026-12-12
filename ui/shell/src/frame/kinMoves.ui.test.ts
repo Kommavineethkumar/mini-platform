@@ -4,7 +4,7 @@
 // says `kin.moved {workspace, from, to}` to one ready Editor frame of that workspace, or keeps it until one is ready. The real
 // shell bridge; nothing else mocked.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { labKin } from "../state/labSignals";
+import { labKin, labsKnown } from "../state/labSignals";
 import { parseAppMessage } from "../state/bridgeMsg";
 import { markReady, registerFrame } from "./bridge";
 import { EDITOR_APP, FILES_APP, KIN_MOVED_COMMAND, MAX_PENDING_MOVES, pendingMovesForTest, resetKinMovesForTest, wireKinMoves } from "./kinMoves";
@@ -24,8 +24,8 @@ function frame(appId: string, itemId: string, workspace = "ws-a", ready = true) 
 
 const moved = (from: string, to: string) => ({ type: "files.moved", from, to });
 
-beforeEach(() => { labKin.value = false; resetKinMovesForTest(); wireKinMoves(); });
-afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); labKin.value = false; resetKinMovesForTest(); });
+beforeEach(() => { localStorage.clear(); labsKnown.value = true; labKin.value = false; resetKinMovesForTest(); wireKinMoves(); });
+afterEach(() => { regs.splice(0).forEach((r) => { r.unregister(); }); labKin.value = false; labsKnown.value = false; resetKinMovesForTest(); localStorage.clear(); });
 
 describe("a rename in Files reaches the Editor", () => {
   it("with Kin on, to one Editor frame of the Files frame's workspace, the paths only", () => {

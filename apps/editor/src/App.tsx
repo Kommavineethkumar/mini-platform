@@ -26,7 +26,7 @@ import { gravityLab, lightPlace, placeLights } from "./placeLight";
 import { stainLab, stainLineOf, type StainMark } from "./stainMarks";
 import { useGravityPlace } from "./placePane";
 import { useGravityFront } from "./gravityFront";
-import { forksMoved, kinMoves, madeMoved, type KinMove } from "./kinMoves";
+import { kinMoves, madeMoved, placesMoved, type KinMove } from "./kinMoves";
 import { type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
@@ -1038,7 +1038,7 @@ export function App() {
    * Kin, round eighty-three (kinMoves.ts): the person renamed a file or folder in Files and the shell said so. The makers kept
    * under the old path (a compare-and-swap, as `forgetMakers`) and the Copy links kept with the places move to the new one, in
    * the places' turn, so a publish that would forget a gone file's maker comes after; then the pinned rows are published again.
-   * Only for this workspace; pins and spots stay where they are. Never fails.
+   * Only for this workspace. Round ninety: the pins move too, with their spots (`placesMoved`). Never fails.
    */
   const followMove = (move: KinMove): Promise<void> => {
     const kv = mini.kv, seq = contextSeq.current, ws = wsRef.current;
@@ -1060,7 +1060,7 @@ export function App() {
       }
       if (!live(seq)) return;
       const { places, stored } = await loadPlaces(kv, ws);
-      const next = forksMoved(places, move.from, move.to);
+      const next = placesMoved(places, move.from, move.to);
       if (next !== places) await savePlaces(kv, ws, next);
       if (stored && (madeChanged || next !== places) && live(seq)) await publishPlaces(next, seq);
     }).catch(() => {});

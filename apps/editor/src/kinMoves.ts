@@ -6,11 +6,12 @@
 // one Editor frame of that workspace, or keeps it until one is ready (ui/shell/src/frame/kinMoves.ts). Here the Editor
 // moves the records under `from` to the same place under `to`: one file, or every file under a renamed folder. It carries
 // two paths the Editor could read in its own folder anyway, and does nothing else: no file is read, written or opened,
-// and a record that was not there stays not there.
+// and a record that was not there stays not there. Round ninety: the pins follow too (`pinsMoved`), and the shell also says
+// a rename run from Mini's bar, its Undo included, and keeps what it holds for a closed Editor across a reload of Mini's window.
 //
 // The command is heard as soon as the document starts (main.tsx), before the view mounts, and waits here until the view
 // takes it (`kinMoves.take`). Pure apart from that small queue: no DOM, no host.
-import { pinnable, type ForkedFile, type MadeFile, type Places } from "./place";
+import { pinnable, type ForkedFile, type MadeFile, type PinnedFile, type Places } from "./place";
 
 /** The command the shell sends (ui/shell/src/frame/kinMoves.ts `KIN_MOVED_COMMAND`). */
 export const KIN_MOVED_COMMAND = "kin.moved";
@@ -61,8 +62,8 @@ export function madeMoved(made: readonly MadeFile[], from: string, to: string): 
 
 /**
  * The places after `from` became `to`: a Copy link follows its copy and the file it was copied from, each where it went.
- * A link whose copy and original would be one file, or whose path is too long to be a row, is dropped. Pins and spots are
- * left as they are. The same places (`===`) when no link moved.
+ * A link whose copy and original would be one file, or whose path is too long to be a row, is dropped. Pins follow in
+ * `pinsMoved`. The same places (`===`) when no link moved.
  */
 export function forksMoved(places: Places, from: string, to: string): Places {
   const forks = places.forks ?? [];
@@ -85,6 +86,31 @@ export function forksMoved(places: Places, from: string, to: string): Places {
   const { forks: _old, ...rest } = places;
   return kept.length ? { ...rest, forks: kept } : rest;
 }
+
+/**
+ * Round ninety: the pins after `from` became `to`. A pinned file (or every pin under a renamed folder) keeps its place in the
+ * list, its time, its spot and its more places at the new path, and so does the pin Unpin gave up last (`given`, for Undo).
+ * A moved pin wins over one kept for a file once at the new path, which the rename could not have replaced. A pin whose new
+ * path is too long to be a row stays where it was. The same places (`===`) when no pin moved.
+ */
+export function pinsMoved(places: Places, from: string, to: string): Places {
+  const movedTo = new Set<string>();
+  const next = places.pins.map((pin) => {
+    const path = movedPath(pin.path, from, to);
+    if (path === null || !pinnable(path)) return { pin, moved: false };
+    movedTo.add(path);
+    return { pin: { ...pin, path }, moved: true };
+  });
+  const given = places.given;
+  const givenTo = given ? movedPath(given.pin.path, from, to) : null;
+  const givenMoves = !!given && givenTo !== null && pinnable(givenTo);
+  if (!movedTo.size && !givenMoves) return places;
+  const pins: PinnedFile[] = next.filter((n) => n.moved || !movedTo.has(n.pin.path)).map((n) => n.pin);
+  return { ...places, pins, ...(given && givenMoves ? { given: { pin: { ...given.pin, path: givenTo as string }, at: given.at } } : {}) };
+}
+
+/** The places after `from` became `to`: the Copy links (`forksMoved`) and the pins (`pinsMoved`). `===` when nothing moved. */
+export const placesMoved = (places: Places, from: string, to: string): Places => pinsMoved(forksMoved(places, from, to), from, to);
 
 let queued: KinMove[] = [];
 const subs = new Set<() => void>();

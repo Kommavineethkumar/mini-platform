@@ -98,3 +98,16 @@ it("a path that holds no record, or a move in another workspace, changes nothing
   expect(kvHost.data.get(`ws-a|${madeKey("ws-a")}`)).toEqual(made);
   expect(kvHost.data.get(`ws-a|${placesKey("ws-a")}`)).toEqual(places);
 });
+
+it("round ninety: a renamed pinned file stays pinned at its new path, with its maker, and the old row goes", async () => {
+  kvHost.data.set(`ws-a|${madeKey("ws-a")}`, { v: 1, made: [{ path: "plan.md", appId: AGENT, id: "c1", at: 1 }] });
+  kvHost.data.set(`ws-a|${placesKey("ws-a")}`, { v: 1, pins: [{ path: "plan.md", at: 1 }, { path: "util.ts", at: 2 }] });
+  disk["plan.md"] = "# Plan\n";
+  await mount();
+  await vi.waitFor(() => expect(rows().map((r) => r.id)).toEqual(expect.arrayContaining(["plan.md", "util.ts"])));
+  delete disk["plan.md"]; disk["roadmap.md"] = "# Plan\n";
+  await say({ workspace: "ws-a", from: "plan.md", to: "roadmap.md" });
+  expect(readPlaces(kvHost.data.get(`ws-a|${placesKey("ws-a")}`)).pins.map((p) => p.path)).toEqual(["roadmap.md", "util.ts"]);
+  await vi.waitFor(() => expect(rows().find((r) => r.id === "roadmap.md")?.from).toEqual([{ rel: "made", id: "c1", appId: AGENT }]));
+  expect(rows().map((r) => r.id)).not.toContain("plan.md");
+});

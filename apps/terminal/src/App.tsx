@@ -1,7 +1,8 @@
 import type { ComponentType } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PtySession, mini } from "@mini/sdk";
-import { Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Icon, Kbd, IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
+import { PTY_CAP, cameBack, libraryTarget, nextTaken, ptyTakenBanner, wentAway, type AccessWord, type Held } from "./accessTaken";
 import type { FindState } from "./FindBar";
 import { CommandHistory, HISTORY_KEY } from "./history";
 import { CALL_TYPE_COMMAND, plainCallLine, typeRefusal, type PaneNow } from "./callType";
@@ -101,6 +102,13 @@ export function App() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** What the person took back on Mini's map (accessTaken.ts): the Terminal's shells. Only followed, never asked for. */
+  const [taken, setTakenState] = useState<string[]>([]);
+  const takenRef = useRef<string[]>([]);
+  const setTaken = useCallback((next: string[]) => { takenRef.current = next; setTakenState(next); }, []);
+  const ptyTaken = () => takenRef.current.includes(PTY_CAP);
+  /** The last press that did nothing while the shells are taken, said in the banner instead of a raw refusal. */
+  const [held, setHeld] = useState<Held | null>(null);
   // Keep raw selection text in a ref so dragging a selection never re-renders App on every character;
   // only flip `hasSelection` when empty <-> non-empty changes.
   const selectionRef = useRef("");
@@ -278,7 +286,7 @@ export function App() {
     patternsRef.current = list;
     setPatterns(list);
     // Sessions that are already open learn the new list too; an older host that cannot take it is left alone.
-    for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
+    if (!ptyTaken()) for (const s of sessionsRef.current) if (!s.ended) void mini.pty.update(s.id, { agentPatterns: list }).catch(() => {});
   };
 
   const hooks = useCallback((): LiveHooks => ({
@@ -375,6 +383,8 @@ export function App() {
   const attach = useCallback((id: string) => {
     if (closedIds.current.has(id)) return undefined;
     if (live.current.has(id) || !screen.current) return live.current.get(id);
+    // A pane not yet connected stays as it is while the shells are taken; it connects once access comes back.
+    if (ptyTaken()) return undefined;
     const s = newLive(schemes.current[id], sessionsRef.current.find((x) => x.id === id)?.cwd);
     s.bind(id, link(id), recover(id));
     live.current.set(id, s);
@@ -436,6 +446,8 @@ export function App() {
   const refresh = useCallback(async (prefetched?: { asked: number; list: Promise<PtySession[]> }) => {
     // Refreshes overlap (events, the poll, actions), and their answers can arrive out of order: one asked before a session
     // went away must not be applied after one asked since, or it brings the gone session back as a tab and attaches to it.
+    // While the shells are taken the host would only refuse: keep what is known and ask nothing.
+    if (ptyTaken() && !prefetched) return sessionsRef.current;
     const asked = prefetched?.asked ?? ++refreshAsked.current;
     try {
       const list = await (prefetched?.list ?? mini.pty.list());
@@ -489,6 +501,7 @@ export function App() {
   /** `into`: an ended pane the new session takes the place of (same tab, same spot in its splits). */
   const newSession = useCallback(async (opts: { cwd?: string; profile?: string; split?: SplitDir; name?: string; into?: string } = {}): Promise<string | null> => {
     if (!screen.current) return null;
+    if (ptyTaken()) { setHeld("start"); return null; }
     const splitFrom = opts.split ? tabsRef.current.find(t => t.key === activeTabRef.current) : undefined;
     const prof = profilesRef.current.find((p) => p.id === opts.profile) ?? DEFAULT_PROFILE;
     setBusy(true);
@@ -508,6 +521,8 @@ export function App() {
       const id = String(created.id);
       if (!opening.current.has(s)) return id;
       s.bind(id, link(id), recover(id));
+      // Taken while the shell was starting: it is the host's now and keeps running, but this pane sends nothing to it.
+      if (ptyTaken()) s.hold(true);
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
       let next = closePane(tabsRef.current, id);
@@ -565,6 +580,7 @@ export function App() {
     if (closedIds.current.has(id)) return Promise.resolve(true);
     const completed = Promise.resolve().then(async () => {
       if (endedRef.current.has(id)) forgetEnded(id); // an ended pane has no host session to kill: only the pane goes
+      else if (ptyTaken()) { setHeld("close"); return false; } // the shell can't be hung up, so its pane and scrollback stay
       else {
         try { await mini.pty.kill(id); } catch (e) { setError(explain(e)); return false; }
         closedIds.current.add(id);
@@ -778,6 +794,7 @@ export function App() {
     const ids = panes(t.layout);
     if (ids.length === 1) {
       // One pane: the name belongs to the session, so the host keeps it (and the sidebar shows it) after Terminal closes.
+      if (ptyTaken()) { if (name !== tabLabel(t)) setHeld("rename"); return; }
       try { await mini.pty.rename(ids[0]!, name || null); } catch (e) { mini.ui.toastError(explain(e)); }
       setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
       void refresh();
@@ -920,7 +937,7 @@ export function App() {
         }
         // An ended pane offers its own "New session"; starting one here would open a tab in front of it.
         if (!list.length && !endedRef.current.size && !opening.current.size) {
-          if (lookingRef.current) await newSession();
+          if (lookingRef.current && !ptyTaken()) await newSession();
           else initialized = false;
         }
       } finally { initializing = false; }
@@ -964,7 +981,8 @@ export function App() {
     const packWatch = typeof MutationObserver === "undefined" ? null : new MutationObserver(followPack);
     packWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     // The host keeps its own copy of "keep terminals after quitting", since it decides at quit with this app maybe closed.
-    const syncKeep = (mode: TermSettings["keepShells"]) => void syncKeepShells(mini.pty, mode).then((r) => { if (!r.ok) mini.ui.toastError(r.error); });
+    // While the shells are taken the host's copy waits; it is sent again once access comes back.
+    const syncKeep = (mode: TermSettings["keepShells"]) => { if (!ptyTaken()) void syncKeepShells(mini.pty, mode).then((r) => { if (!r.ok) mini.ui.toastError(r.error); }); };
     syncKeep(settingsRef.current.keepShells);
     const offSettings = mini.on("settings", () => {
       const next = readSettings(mini.settings);
@@ -1027,6 +1045,7 @@ export function App() {
     if (rootRef.current) ro.observe(rootRef.current);
     if (screen.current) ro.observe(screen.current);
     const offStart = mini.handle("terminal.start.v1", async (input: { cwd?: string; profile?: string; split?: "right" | "down"; name?: string } | undefined) => {
+      if (ptyTaken()) throw new Error("The Terminal can no longer run commands here. No session was started.");
       const id = await newSession({ cwd: input?.cwd, profile: input?.profile, name: input?.name, ...(input?.split ? { split: input.split === "down" ? "col" : "row" } : {}) });
       if (!id) throw new Error(error ?? "Could not start a session");
       return { sessionId: id };
@@ -1073,6 +1092,26 @@ export function App() {
       opening.current.clear();
     };
   }, []);
+
+  // The person took the Terminal's shells back on Mini's map, or put them back (the shell says so only with What it can touch
+  // on, to every window). The host ends no shell and keeps open sockets open (accessTaken.ts), so the Terminal stops on its
+  // own: every pane closes its socket and sends nothing, and every screen with its scrollback stays. Put back, each pane
+  // reconnects to its shell if the host still runs it; a new session starts only on the person's press. It never asks for access.
+  useEffect(() => mini.on("access", (c: AccessWord) => {
+    const prev = takenRef.current;
+    const next = nextTaken(prev, c);
+    setTaken(next);
+    if (wentAway(prev, next, PTY_CAP)) {
+      for (const s of live.current.values()) s.hold(true);
+      return;
+    }
+    if (!cameBack(prev, c, PTY_CAP)) return;
+    setHeld(null);
+    for (const s of live.current.values()) s.hold(false);
+    void syncKeepShells(mini.pty, settingsRef.current.keepShells).then((r) => { if (!r.ok) mini.ui.toastError(r.error); });
+    void refresh().then(() => arrange());
+  }), [arrange, refresh, setTaken]);
+  const openLibrary = () => { void Promise.resolve().then(() => mini.ui.openView(libraryTarget())).catch(() => {}); };
 
   // Mini's sidebar lists the running sessions (shell.sidebar); clicking one shows it here, × ends it.
   const published = useRef("");
@@ -1121,6 +1160,7 @@ export function App() {
     setMenu(null);
     const target = activeLive();
     if (!target) return;
+    if (!target.ended && ptyTaken()) { setHeld("paste"); return; }
     const epoch = pasteScope.current;
     const samePane = () => pasteScope.current === epoch && target === activeLive();
     try { await target.pasteFromClipboard(); }
@@ -1137,6 +1177,7 @@ export function App() {
     if (!s) return;
     const plan = dropPlan(d, shellKind(sessionsRef.current.find((x) => x.id === id)?.shell, OS));
     if (!plan.text) { if (plan.note) mini.ui.toast(plan.note); return; }
+    if (!s.ended && ptyTaken()) { setHeld("paste"); return; }
     if (!s.accepting) { mini.ui.toast(s.ended ? "This shell has ended: nothing was pasted" : "Not connected to this shell: nothing was pasted"); return; }
     const pasted = await s.pasteText(plan.text);
     if (live.current.get(id) !== s) return;
@@ -1156,6 +1197,9 @@ export function App() {
   const sk = (sc: Shortcut) => shortcutLabel(sc, OS);
 
   const empty = sessions !== null && sessions.length === 0;
+  // One banner at a time: while the shells are taken it says so, and the host's refusals behind it are not shown.
+  const takenBanner = ptyTakenBanner(taken, (sessions ?? []).filter((s) => !s.ended).length, held);
+  const noStart = busy || !!takenBanner;
   const actions = (
     <>
       {tab?.broadcast && <span class="bcast" title="Typing goes to every pane of this tab">Broadcast</span>}
@@ -1164,7 +1208,7 @@ export function App() {
       <IconButton icon="search" label={`Find in this session (${sk("find")})`} onClick={openFind} disabled={!activeId} />
       <IconButton icon="history" label="Command history (Ctrl+Alt+R)" onClick={() => (histOpen ? closeHistory() : openHistory())} disabled={!activeId} />
       <IconButton icon="zap" label={`Snippets (${sk("snippets")})`} onClick={() => (snipOpen ? setSnipOpen(null) : openSnippets())} disabled={!activeId} />
-      <IconButton icon="columns" label={`Split right (${sk("splitRight")})`} onClick={() => void newSession({ split: "row" })} disabled={busy || !activeId} />
+      <IconButton icon="columns" label={`Split right (${sk("splitRight")})`} onClick={() => void newSession({ split: "row" })} disabled={noStart || !activeId} />
     </>
   );
 
@@ -1235,7 +1279,7 @@ export function App() {
         );
       })}
       </div>
-      <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={busy} />
+      <IconButton icon="plus" label={`New tab (${sk("newTab")})`} onClick={() => void newSession()} disabled={noStart} />
       <IconButton icon="down" label="New tab from a profile" onClick={(e: MouseEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setNewMenu({ x: r.left, y: r.bottom + 4 }); }} disabled={busy} />
       {busy && <Spinner />}
       <span style={{ flex: 1 }} />
@@ -1249,7 +1293,14 @@ export function App() {
     <div ref={rootRef} class="term mini-root" style={{ gap: 0 }}>
       <div class="main">
         {tabBar}
-        {error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
+        {takenBanner
+          ? (
+            <Banner class="access-taken" layout="bleed" tone="warn" role="status" icon="lock" title={`${takenBanner.title}.`}
+              attrs={{ "data-access-taken": "shells" }} action={<Button size="sm" onClick={openLibrary}>Open in Library</Button>}>
+              {takenBanner.body}{takenBanner.held && <><br />{takenBanner.held}</>}
+            </Banner>
+          )
+          : error && <div class="banner" data-mini-region="banner" data-mini-region-label="Error banner"><ErrorNote error={error} /></div>}
         {/* The screen itself stays "off" for the layout editor (xterm places its panes); this frame names it for pointing. */}
         <div class="screen-area" data-mini-region="screen" data-mini-region-label="Terminal screen">
           <div class={`screen${tab?.broadcast ? " broadcasting" : ""}`} data-mini-region="off" ref={screen} onClick={() => activeId && !find.open && !histOpen && !snipOpen && live.current.get(activeId)?.focus()}>
@@ -1274,7 +1325,7 @@ export function App() {
                     ? `This shell stopped when Mini quit or while Terminal was closed. A new session opens in ${places.current[id].cwd}.`
                     : "This shell stopped when Mini quit or while Terminal was closed. Nothing was restarted."}
                   actions={<>
-                    <Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
+                    <Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession({ into: id, cwd: places.current[id]?.cwd, name: places.current[id]?.name })}>New session</Button>
                     <Button disabled={busy} onClick={() => void close(id)}>Close pane</Button>
                   </>} />
               </section>
@@ -1283,7 +1334,7 @@ export function App() {
               <div class="overlay" style={{ zIndex: 2 }}>
                 <EmptyPanel icon="term" level={2} title={error ? "Terminal can't start" : "No terminal sessions"}
                   body={error ? undefined : "Start a shell in your workspace folder. It keeps running if you close this view."}
-                  actions={<Button kind="primary" icon="plus" disabled={busy} onClick={() => void newSession()}>New session</Button>}>
+                  actions={<Button kind="primary" icon="plus" disabled={noStart} onClick={() => void newSession()}>New session</Button>}>
                   {!error && <><Kbd>{sk("newTab")}</Kbd> tab <Kbd>{sk("splitRight")}</Kbd> split <Kbd>{MOD}F</Kbd> find <Kbd>{sk("snippets")}</Kbd> snippets <Kbd>{sk("askAgent")}</Kbd> ask the agent</>}
                 </EmptyPanel>
               </div>
@@ -1294,7 +1345,7 @@ export function App() {
 
       {!compact && (
         <aside class="side" aria-label="Sessions" data-mini-region="sessions" data-mini-region-label="Sessions">
-          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={busy} /></div>
+          <div class="head" data-mini-region="sessions/header" data-mini-region-label="Sessions header"><span>Sessions</span>{!!sessions?.length && <span class="count">{sessions.length}</span>}<span style={{ flex: 1 }} /><IconButton icon="plus" label="New terminal session" onClick={() => void newSession()} disabled={noStart} /></div>
           <div class="list" data-mini-region="sessions/list" data-mini-region-label="Session list">
             {(sessions ?? []).map((s) => (
               <button type="button" key={s.id} class={`srow ${dotState(s)}`} aria-current={s.id === activeId} onClick={() => select(s.id)}>

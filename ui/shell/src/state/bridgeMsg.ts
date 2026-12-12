@@ -222,7 +222,7 @@ const stainOrigin = (v: unknown): v is string => typeof v === "string" && /^[a-z
  * A path in `files.moved`: workspace-relative, 1 to 4096 characters, no control character, and no empty, `.` or `..` part
  * (as Files' `requireSafePath` keeps them).
  */
-const movedPath = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096
+export const movedPath = (v: unknown): v is string => typeof v === "string" && v.length >= 1 && v.length <= 4096
   && ![...v].some((ch) => { const c = ch.charCodeAt(0); return c < 0x20 || c === 0x7f; })
   && v.split("/").every((part) => part !== "" && part !== "." && part !== "..");
 
