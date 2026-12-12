@@ -21,7 +21,9 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
   const composing = useRef(false);
   const setInput = (value: string) => { latestInput.current = value; paintInput(value); };
   const [found, setFound] = useState<{ people: AssignmentNominee[]; hasMore: boolean }>();
-  const [selected, select] = useState("");
+  const [selected, paintSelected] = useState("");
+  const currentSelection = useRef("");
+  const select = (value: string) => { currentSelection.current = value; paintSelected(value); };
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [check, setCheck] = useState<Awaited<ReturnType<typeof assignmentPreflight>>>();
@@ -73,7 +75,10 @@ export function AssignmentNomineeReview({ account, order, lead }: { account: str
         </option>)}
       </select>
     </label>}
-    {person && <Button size="sm" disabled={pending} onClick={() => { void run(() => assignmentPreflight(account, order, person.id), setCheck); }}>
+    {person && <Button size="sm" disabled={pending} onClick={() => {
+      const candidate = found?.people.find(row => row.id === currentSelection.current);
+      if (candidate) void run(() => assignmentPreflight(account, order, candidate.id), setCheck);
+    }}>
       Check assignment
     </Button>}
     {pending && <p role="status">Checking Portal…</p>}
