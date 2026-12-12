@@ -272,6 +272,27 @@ describe("StartPage", () => {
     ]);
   });
 
+  it("keeps unfinished start-page input private until composition finishes", async () => {
+    await mount();
+    const form = must(q("form"), "start search form");
+    const input = must(q<HTMLInputElement>("input[name=q]"), "start search input");
+    const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    await act(() => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+      input.value = "nonfinal search";
+      input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true }));
+      submit();
+    });
+    expect(onOpen).not.toHaveBeenCalled();
+    await act(() => {
+      input.value = "finished search";
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      submit();
+    });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(onOpen.mock.calls[0]?.[0]).toContain("q=finished");
+  });
+
   it("keeps focus with the latest scope interaction without a delayed focus steal", async () => {
     await mount();
     const web = btn("Web"), github = btn("GitHub"), mdn = btn("MDN");
