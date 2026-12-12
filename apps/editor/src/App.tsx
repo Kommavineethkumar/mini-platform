@@ -992,17 +992,24 @@ export function App() {
     });
   };
 
+  const pinRequests = useRef(new Set<string>());
   /** The toolbar's Pin button: pinning keeps where the person is in the file, quietly, before the sidebar row is published. */
   const togglePin = async () => {
     const t = tabsRef.current.find((x) => x.path === activeRef.current);
     if (t?.kind !== "text" || t.draft) return;
     if (!pinnable(t.path)) { setError(`${t.name} can't be pinned: its path is too long for the sidebar.`); return; }
     const was = pinsRef.current.has(t.path);
+    const seq = contextSeq.current;
+    const key = JSON.stringify([seq, t.path]);
+    if (pinRequests.current.has(key)) return;
     const spot = was ? null : spotHere(t.path);
+    pinRequests.current.add(key);
     try {
       await changePlaces((p) => (was ? withoutPin(p, t.path) : withPin(p, t.path, spot)));
-      mini.ui.toast(was ? `Unpinned ${t.name}` : `Pinned ${t.name} to the sidebar`);
-    } catch (e) { setError(`Could not ${was ? "unpin" : "pin"} ${t.name}: ${explain(e)}`); }
+      if (live(seq)) mini.ui.toast(was ? `Unpinned ${t.name}` : `Pinned ${t.name} to the sidebar`);
+    } catch (e) {
+      if (live(seq)) setError(`Could not ${was ? "unpin" : "pin"} ${t.name}: ${explain(e)}`);
+    } finally { pinRequests.current.delete(key); }
   };
 
   /** Put the person at `pos` (selecting to `end`) in the open file `path`, in the editor. */
