@@ -239,6 +239,9 @@ describe("unconfirmed and superseded requests", () => {
     A.handleMuteState("wv1", { muted: true, state: "confirmed" });
     expect(status("t1")).toBeUndefined();
     expect(A.audible.value.has("t1")).toBe(false);
+    const retry = quietToast.mock.calls[0]?.[1] as { run: () => void };
+    retry.run();
+    expect(setMuted).toHaveBeenCalledTimes(1);
   });
 
   it("stops the confirmation timer once the request settles or the page goes away", async () => {
@@ -379,13 +382,16 @@ describe("page replacement", () => {
     setMuted.mockResolvedValueOnce({ ok: false, muted: true, state: "pending", pending: 1 });
     await A.mutePage("wv2", true, "t1");
     expect(status("t1")).toEqual({ muted: true, state: "pending" });
+    const retry = quietToast.mock.calls[0]?.[1] as { run: () => void };
+    retry.run();
+    expect(setMuted).toHaveBeenCalledTimes(2);
+    expect(status("t1")).toEqual({ muted: true, state: "pending" });
     // The replacement fails to load and is rolled back: the old page is the tab's again, and its mute still failed.
     A.forgetPageAudio("wv2");
     expect(status("t1")).toEqual({ muted: true, state: "failed", error: "frame refused" });
     expect(A.muteSettled("t1")).toBe(false);
     // Its retry still reaches the old page.
     setMuted.mockResolvedValueOnce({ ok: true, muted: true, state: "confirmed" });
-    const retry = quietToast.mock.calls[0]![1] as { run: () => void };
     retry.run();
     await vi.waitFor(() => expect(status("t1")).toBeUndefined());
     expect(setMuted.mock.calls.at(-1)![0]).toBe("wv1");

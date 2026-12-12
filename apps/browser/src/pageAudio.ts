@@ -147,8 +147,12 @@ function fail(id: string, op: MuteOp, error: string) {
 }
 
 function showFailure(id: string, op: MuteOp, error: string, toast: string) {
-  setStatus(id, op.tabId, { muted: op.muted, state: "failed", error });
-  quietToast(toast, { label: "Try again", run: () => { if (current(id, op)) void mutePage(id, op.muted, op.tabId, { ask: op.ask }); } }, 8000);
+  const failure: MuteStatus = { muted: op.muted, state: "failed", error };
+  setStatus(id, op.tabId, failure);
+  quietToast(toast, { label: "Try again", run: () => {
+    if (!current(id, op) || pageStatus.get(id)?.status !== failure || tabPages.get(op.tabId)?.at(-1) !== id) return;
+    void mutePage(id, op.muted, op.tabId, { ask: op.ask });
+  } }, 8000);
 }
 
 /**
