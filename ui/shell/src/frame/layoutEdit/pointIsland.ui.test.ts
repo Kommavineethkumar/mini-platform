@@ -221,7 +221,7 @@ describe("pointing at the island", () => {
 });
 
 describe("changing the Voice button in place (labs.pointlive)", () => {
-  it("is a switch saved through the Island's own settings, with Undo; Entries shown stays a link", async () => {
+  it("is a switch saved through the Island's own settings, with Undo; Entries shown steps within 1 to 5", async () => {
     labPointLive.value = true;
     await pointing();
     pointAt(540, 20, PILL);
@@ -231,7 +231,8 @@ describe("changing the Voice button in place (labs.pointlive)", () => {
     const p = must(panel());
     const sw = must(p.querySelector<HTMLElement>('[data-point-setting="voiceButton"] [role="switch"]'));
     expect(sw.getAttribute("aria-checked")).toBe("true");
-    expect(p.querySelector('[data-point-setting="maxVisible"]')?.tagName).toBe("BUTTON");
+    expect(p.querySelector('[data-point-setting="maxVisible"]')?.tagName).toBe("DIV");
+    expect(p.querySelector('[data-point-setting="maxVisible"] .pt-num-v')?.textContent).toBe("3");
     expect(api.saveSettings).not.toHaveBeenCalled();
     await act(async () => { sw.click(); });
     await flush();

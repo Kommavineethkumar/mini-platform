@@ -5,11 +5,14 @@
 // document starts without them, so each load in that tab, and a new page view for that tab, asks again. A closed tab is
 // forgotten; with the Labs switch off every kept page is told to stop and nothing is kept. Only shows: nothing is cut,
 // stored or sent, and it is never offered in an Agent tab (ui/XraySection.tsx).
+// Round sixty-seven: the same watch on tabs forgets what a stopped Watch saw (xrayWatchKept.ts) for closed tabs, and all of
+// it when the switch goes off.
 import { effect } from "@preact/signals";
 import { pages } from "./pages";
 import { settings } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { xrayKept } from "./xrayKeepState";
+import { pruneWatchKept } from "./xrayWatchKept";
 
 let started = false;
 /** Per kept tab, the page view last asked to show the outlines. */
@@ -30,6 +33,7 @@ export function startXrayKeep(): void {
   if (started) return;
   started = true;
   wv.onEvent(onPageEvent);
+  effect(() => { pruneWatchKept(settings.value.labsXray === true, pages.value); });
   effect(() => {
     const on = settings.value.labsXray === true;
     const all = pages.value;

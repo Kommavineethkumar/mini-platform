@@ -19,6 +19,7 @@ import { dropPlan, shellKind, type Dropped } from "./drop";
 import { DEFAULT_PROFILE, exportName, exportText, readProfiles, readSnippets, snippetInput, spawnArgs, type Profile, type Snippet } from "./profiles";
 import { PtyLink } from "./ptylink";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
+import { useBarFill } from "./barFill";
 import { textLines } from "./barPreview";
 import { type SessionView, applyAgent, dotState, endedAlert, explainIntent, linkData, orderSessions, promptJumpHint, sameAgent, sidebarEntries, subline, watched, withAgent } from "./sessions";
 import { NO_WATCH, parseAgent, readPatterns, tabAgent, unseenIds, watchAgents, type AgentInfo, type AgentPattern } from "./agents";
@@ -1102,6 +1103,8 @@ export function App() {
     sessions: sessions === null ? null : sessionsRef.current, tabs: tabsRef.current, activeTab: activeTabRef.current, activeId: activeRef.current, profiles: profilesRef.current,
     linesOf: (id) => textLines((live.current.get(id)?.term as { buffer?: { active?: Parameters<typeof textLines>[0] } } | undefined)?.buffer?.active),
   }));
+  // The bar knows the pane: the bar's form takes this pane's session for "Type into a terminal session" and "Read terminal output".
+  useBarFill(() => ({ sessions: sessions === null ? null : sessionsRef.current, activeId: activeRef.current }));
   useEffect(() => { try { mini.ui?.setTitle?.(active?.title || "Terminal", "Terminal"); } catch { /* the title is a nicety */ } }, [active?.title]);
   useEffect(() => { if (activeId) requestAnimationFrame(() => live.current.forEach((s) => { if (s.shown) s.safeFit(); })); }, [compact, activeId]);
 

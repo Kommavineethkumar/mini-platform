@@ -34,10 +34,13 @@
 // counts follow. It stops on a second press, when this closes, after 10 minutes, or if a read fails; a new page load starts
 // the comparison over. Nothing is stored, nothing is cut, and the Agent gets nothing. Each new site's row and thread
 // say when it first turned up ("new 0:04"), and Copy report adds what the watch saw, in the order the sites turned up.
+// Once a watch stops, by a press, the 10 minute limit, a failed read or this closing, what it saw stays for this tab and
+// document (xrayWatchKept.ts): "Watched for 3 minutes: ...", the rows' marks and the report's part, until Clear, Watch
+// again or a new page load. In memory only.
 // "Copy report" (core/xrayReport.ts, the hub's "evidence rather than a blocked count") copies, on the person's press,
 // what this panel shows as plain text: sites, counts and sizes, never an address or what the page holds. Nothing is kept
 // or sent; it goes only to this computer's clipboard, and nothing reaches the Agent.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Checkbox } from "@mini/kit";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xrayOf, xraySummary, type SiteRow, type Xray } from "../core/xray";
 import { wv, type OriginsResult, type StoredResult } from "../webview";
@@ -54,7 +57,8 @@ import { TRACKERS_EVERYWHERE, trackersButton, trackersDone, trackersDoneEverywhe
 import { blockedHostsFor, cuts, cutsForPage, cutUnsupported, liftEverywhere, noteStopped, everywhere, letThrough, paused, privateCuts, privateEverywhere, privateLetThrough, privatePaused, reloadPage, setCut, setCuts, setCutsOn, setEverywhere, setEverywhereFromHere, setEverywhereSites, setLetThrough, setLetThroughOn, setPaused } from "../xrayCuts";
 import { XrayAllCuts } from "./XrayAllCuts";
 import { allCutsOf } from "../core/xrayAllCuts";
-import { WATCH_FAILED, WATCH_FOR_MS, WATCH_LABEL, WATCH_MS, WATCH_RELOADED, WATCH_TIMED_OUT, WATCH_TITLE, noteFirstSeen, watchBase, watchDelta, watchHeard, watchLine, type FirstSeen, type WatchBase, type WatchDelta } from "../core/xrayWatch";
+import { WATCHED_CLEAR, WATCHED_CLEAR_TITLE, WATCH_FAILED, WATCH_FOR_MS, WATCH_LABEL, WATCH_MS, WATCH_RELOADED, WATCH_TIMED_OUT, WATCH_TITLE, keptFits, keptWatchOf, noteFirstSeen, watchBase, watchDelta, watchHeard, watchLine, watchedLine, type FirstSeen, type WatchBase, type WatchDelta } from "../core/xrayWatch";
+import { keepWatch, watchKept } from "../xrayWatchKept";
 import { XrayWatchMark } from "./XrayWatchMark";
 
 /** Rows shown before "Show all". */
@@ -80,6 +84,15 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const [watch, setWatch] = useState<{ base: WatchBase; started: number; from: number } | null>(null);
   const [seen, setSeen] = useState<FirstSeen>({});
   const [watchNote, setWatchNote] = useState<string | null>(null);
+  // What the running watch has seen, for keeping it when the watch stops (round sixty-seven). Set once a read of the same
+  // document comes back, so a watch stopped before any read keeps nothing.
+  const keepKey = tabId ?? wvId;
+  const seenSoFar = useRef<{ key: string; wvId: string; base: WatchBase; from: number; started: number; delta: WatchDelta; seen: FirstSeen } | null>(null);
+  const keepSeen = () => {
+    const w = seenSoFar.current;
+    seenSoFar.current = null;
+    if (w) keepWatch(w.key, keptWatchOf({ wvId: w.wvId, since: w.base.since, forMs: Date.now() - w.from, delta: w.delta, seen: w.seen, restarted: w.from !== w.started }));
+  };
   useEffect(() => {
     let live = true;
     wv.origins(wvId).then(
@@ -98,7 +111,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
     let live = true;
     let reading = false;
     const timer = setInterval(() => {
-      if (Date.now() - watch.started >= WATCH_FOR_MS) { live = false; setWatch(null); setWatchNote(WATCH_TIMED_OUT); return; }
+      if (Date.now() - watch.started >= WATCH_FOR_MS) { live = false; keepSeen(); setWatch(null); setWatchNote(WATCH_TIMED_OUT); return; }
       if (reading) return;
       reading = true;
       // A new site is timed by when this read was asked for, not when its answer came back.
@@ -109,23 +122,37 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
           if (!live) return;
           const next = xrayOf(r);
           setX(next); setRaw(r); noteStopped(wvId, r);
-          if (r.since !== watch.base.since) { setWatch({ base: watchBase(next, r.since), started: watch.started, from: Date.now() }); setSeen({}); setWatchNote(WATCH_RELOADED); return; }
+          if (r.since !== watch.base.since) { seenSoFar.current = null; setWatch({ base: watchBase(next, r.since), started: watch.started, from: Date.now() }); setSeen({}); setWatchNote(WATCH_RELOADED); return; }
           const at = asked - watch.from;
-          setSeen((s) => noteFirstSeen(s, watchDelta(watch.base, next), at));
+          const d = watchDelta(watch.base, next);
+          const prev = seenSoFar.current;
+          const seenNow = noteFirstSeen(prev?.base === watch.base ? prev.seen : {}, d, at);
+          seenSoFar.current = { key: keepKey, wvId, base: watch.base, from: watch.from, started: watch.started, delta: d, seen: seenNow };
+          setSeen(seenNow);
         },
-        () => { reading = false; if (live) { setWatch(null); setWatchNote(WATCH_FAILED); } },
+        () => { reading = false; if (live) { keepSeen(); setWatch(null); setWatchNote(WATCH_FAILED); } },
       );
     }, WATCH_MS);
     return () => { live = false; clearInterval(timer); };
-  }, [watch, wvId]);
+  }, [watch, wvId, keepKey]);
+  // Closing site information stops the watch and keeps what it saw.
+  useEffect(() => () => { keepSeen(); }, []);
   const toggleWatch = () => {
     setWatchNote(null);
-    if (watch || !x || !raw) { setWatch(null); return; }
+    if (watch || !x || !raw) { keepSeen(); setWatch(null); return; }
     const now = Date.now();
     setSeen({});
+    keepWatch(keepKey, null);
+    seenSoFar.current = null;
     setWatch({ base: watchBase(x, raw.since), started: now, from: now });
   };
   const delta = watch && x ? watchDelta(watch.base, x) : null;
+  // A stopped watch's summary, while this shows the page view and document it watched.
+  const keptRaw = watchKept.value[keepKey];
+  const watched = !watch && keptFits(keptRaw, wvId, raw?.since) ? keptRaw : null;
+  useEffect(() => { if (keptRaw && raw && !keptFits(keptRaw, wvId, raw.since)) keepWatch(keepKey, null); }, [keptRaw, raw, wvId, keepKey]);
+  const marks = delta ?? watched?.delta ?? null;
+  const marksSeen = watch ? seen : watched?.seen ?? {};
   // The outlines go when the panel closes: they are for looking, not a mode the page stays in, unless the person
   // chose to keep them on in this tab.
   useEffect(() => {
@@ -160,7 +187,7 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
   const grouped = ownersLine(owners);
   const cannotCut = cutUnsupported.value.has(wvId);
   const copyReport = async () => {
-    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: Date.now() - watch.from, delta, seen, restarted: watch.from !== watch.started } : null });
+    const text = xrayReport({ page, now: new Date(), x, layers, cuts: { here, everywhere: cutAll, letThrough: allowed, paused: isPaused }, stops, stored: typeof stored === "string" ? null : stored, watch: watch && delta ? { forMs: Date.now() - watch.from, delta, seen, restarted: watch.from !== watch.started } : watched });
     setCopied((await copyText(text)) ? REPORT_COPIED : REPORT_FAILED);
   };
   return (
@@ -173,17 +200,19 @@ export function XraySection({ wvId, tabId, agentTab = false }: { wvId: string; t
       {x && raw && <div class="xray-watch" style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)", flexWrap: "wrap" }}>
         <Button size="sm" kind="ghost" pressed={!!watch} title={WATCH_TITLE} onClick={toggleWatch}>{WATCH_LABEL}</Button>
         {delta && <span class="xray-watch-line" style={{ fontSize: "var(--fs-meta)" }}>{watchLine(delta)}</span>}
+        {watched && <span class="xray-watched" style={{ fontSize: "var(--fs-meta)" }}>{watchedLine(watched)}</span>}
+        {watched && <Button size="sm" kind="ghost" title={WATCHED_CLEAR_TITLE} onClick={() => keepWatch(keepKey, null)}>{WATCHED_CLEAR}</Button>}
         {watchNote && <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{watchNote}</span>}
       </div>}
       {watch && <span class="sr-only" role="status" aria-live="polite">{watchHeard(delta)}</span>}
       {x && page && !isPaused && !cannotCut && <TrackersPart x={x} page={page} here={here} cut={cut} everywhere={cutAll} isPrivate={isPrivate} letThrough={allowed} onCut={(sites, on) => setCuts(wvId, sites, on)} onEverywhere={(sites, on) => setEverywhereSites(wvId, sites, on)} onReload={() => { void reloadPage(wvId).catch(() => {}); }} />}
       {owners.length > 0 && <Button size="sm" kind="ghost" pressed={xrayThreadsOn.value} title="Draw the sites this page reached as threads from it, each with its own Cut" onClick={() => { xrayThreadsOn.value = !xrayThreadsOn.value; }}>Threads</Button>}
-      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} watch={delta ? { delta, seen } : undefined} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
+      {xrayThreadsOn.value && owners.length > 0 && <XrayThreads rows={owners} page={page} cut={cut} paused={isPaused} watch={marks ? { delta: marks, seen: marksSeen } : undefined} cutting={page && !isPaused && !cannotCut ? { here, letThrough: allowed, onCut: (sites, on) => setCuts(wvId, sites, on), onReload: () => { void reloadPage(wvId).catch(() => {}); }, widen } : undefined} />}
       {!xrayThreadsOn.value && shown.length > 0 && (
         <ul class="xray-list" aria-label="Other sites" style={{ listStyle: "none", margin: "var(--sp-1) 0 0", padding: 0, display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           {shown.map((r) => r.known
-            ? <OwnerItem key={`c:${r.name}`} row={r} page={page} cut={cut} delta={delta} seen={seen} onCut={(sites, on) => setCuts(wvId, sites, on)} />
-            : <SiteItem key={r.name} s={r.sites[0]} page={page} cut={cut} delta={delta} seen={seen} onCut={(site) => setCut(wvId, site, true)} />)}
+            ? <OwnerItem key={`c:${r.name}`} row={r} page={page} cut={cut} delta={marks} seen={marksSeen} onCut={(sites, on) => setCuts(wvId, sites, on)} />
+            : <SiteItem key={r.name} s={r.sites[0]} page={page} cut={cut} delta={marks} seen={marksSeen} onCut={(site) => setCut(wvId, site, true)} />)}
         </ul>
       )}
       {!xrayThreadsOn.value && owners.length > XRAY_FIRST && <Button size="sm" kind="ghost" onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${owners.length}`}</Button>}

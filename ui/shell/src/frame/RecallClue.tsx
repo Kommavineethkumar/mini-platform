@@ -31,6 +31,9 @@
 // the clues says what went, and Undo puts it back while the form stays open; the taken entries are held in memory only,
 // so once the form closes they are gone. Nothing is restored, fetched or sent.
 //
+// Take back (state/recallTakeBack.ts): Undo right after a Not it shows the layout again with its mark as it was; a layout
+// said Not it in an earlier search has Take back (or T), which takes the mark off this device, with Undo while open.
+//
 // The sketch (frame/RecallSketch.tsx): "Sketch where it was" in the head swaps the chips for a miniature screen, to find
 // one thing (a page, a note, a file) by where it stood and what stood beside it. It opens on its own when the search
 // already said what stood beside the thing ("the pdf left of notes"). A pick there is handed on as `thing:<id>/<n>`
@@ -45,7 +48,9 @@ import {
   recallApps, recallChoices, recallWhen, setClueLevel, weakestClue, type Loosening, type RecallClues, type RecallEntry, type RecallWhenChip,
 } from "../state/layoutRecall";
 import { fuzzyCluesFromQuery, paneLabel, viewsOf } from "../state/recallMatch";
-import { forgetRecalledLayout, noteNotIt, notItMarks, recallAppName, recallRecord, unforgetRecalledLayout, type ForgottenLayout } from "../state/layoutRecallStore";
+import { forgetRecalledLayout, layoutNotItMark, noteNotIt, notItMarks, recallAppName, recallRecord, setLayoutNotItMark, unforgetRecalledLayout, type ForgottenLayout } from "../state/layoutRecallStore";
+import { TAKE_BACK, isTakeBackKey, takeBackLabel, takenBackLine, undoLabel, undoLine, type NotItChange } from "../state/recallTakeBack";
+import { THING_NOT_IT_BEFORE } from "../state/recallThingNotIt";
 import { shapeLabel } from "../state/savedLayouts";
 import { sketchFromQuery, sketchPlaces } from "../state/recallSketch";
 import { clueWhy, withWhy } from "../state/recallWhy";
@@ -149,7 +154,11 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const choices = useMemo(() => recallChoices(recallRecord(now), recallAppName), [now]);
   // Marks from earlier searches, read when the form opens (and after a Forget): a "Not it" now hides the layout here and
   // ranks it lower next time.
-  const marks = useMemo(() => notItMarks(now), [now, record]);
+  // `markRev` reads them again after a Not it, a Take back or its Undo (state/recallTakeBack.ts).
+  const [markRev, setMarkRev] = useState(0);
+  const marks = useMemo(() => notItMarks(now), [now, record, markRev]);
+  // The last Not it or Take back pressed here, so Undo can set the mark back while the form is open.
+  const [change, setChange] = useState<NotItChange | null>(null);
   // The last Forget, held here only, so Undo can put it back while the form is open.
   const [forgot, setForgot] = useState<{ f: ForgottenLayout; name: string } | null>(null);
   const [clues, setClues] = useState<RecallClues>(() => fuzzyCluesFromQuery(seed, record, now, recallAppName));
@@ -239,12 +248,40 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
   const restoreSome = () => { if (picking?.picks.length) onPick(withWhy(`${picking.id}@${picking.picks.join(",")}`, pickWhy(results.find((r) => r.entry.id === picking.id)))); };
   const cancelPick = () => { setPicking(null); list.current?.focus({ preventScroll: true }); };
 
-  const notIt = (sig: string) => {
+  const notIt = (e: RecallEntry) => {
+    const sig = e.sig;
+    const before = layoutNotItMark(sig, now);
     noteNotIt(sig);
     if (pickedEntry?.sig === sig) setPicking(null);
     setHidden((h) => new Set([...h, sig]));
     setNotItOn(clues);
+    setChange({ key: sig, name: recallApps(e, recallAppName), said: "noted", ...(before ? { before } : {}) });
+    setMarkRev((n) => n + 1);
     setNote("Not it, noted. It is hidden here and will rank lower next time.");
+    list.current?.focus({ preventScroll: true });
+  };
+  // Take back a Not it said in an earlier search: the mark comes off this device and the layout ranks as before.
+  const takeBack = (e: RecallEntry) => {
+    const before = layoutNotItMark(e.sig, now);
+    if (!before) return;
+    const name = recallApps(e, recallAppName);
+    setLayoutNotItMark(e.sig, undefined, now);
+    setChange({ key: e.sig, name, said: "taken back", before });
+    setMarkRev((n) => n + 1);
+    setNote(takenBackLine(name));
+    list.current?.focus({ preventScroll: true });
+  };
+  // Undo the last Not it (it shows again, its mark as it was) or the last Take back (the mark is back).
+  const undoChange = () => {
+    if (!change) return;
+    setLayoutNotItMark(change.key, change.before, now);
+    if (change.said === "noted") {
+      setHidden((h) => new Set([...h].filter((x) => x !== change.key)));
+      setNotItOn(null);
+    }
+    setNote(undoLine(change));
+    setChange(null);
+    setMarkRev((n) => n + 1);
     list.current?.focus({ preventScroll: true });
   };
   const forget = (e: RecallEntry) => {
@@ -252,6 +289,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
     const f = forgetRecalledLayout(e.sig);
     if (!f) { setNote("That layout is no longer in your layout history."); return; }
     if (pickedEntry?.sig === e.sig) setPicking(null);
+    if (change?.key === e.sig) setChange(null);
     setRecord(recallRecord(now));
     setForgot({ f, name });
     setNote(forgotLine(name, f.gone.length));
@@ -274,7 +312,8 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
     else if (e.key === "Enter" && cur) { e.preventDefault(); pickLayout(cur.entry); }
     else if (e.key === "ArrowRight" && cur) { e.preventDefault(); pickPanes(cur.entry); }
     else if ((e.key === "Delete" || e.key === "Backspace") && e.shiftKey && cur) { e.preventDefault(); forget(cur.entry); }
-    else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur.entry.sig); }
+    else if ((e.key === "Delete" || e.key === "Backspace") && cur) { e.preventDefault(); notIt(cur.entry); }
+    else if (isTakeBackKey(e) && cur?.notIt) { e.preventDefault(); takeBack(cur.entry); }
   };
   useEffect(() => { if (cur) document.getElementById(`rcl-opt-${cur.entry.id}`)?.scrollIntoView?.({ block: "nearest" }); }, [cur?.entry.id]);
 
@@ -352,13 +391,21 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
           <Button size="sm" kind="ghost" onClick={putBack} label={`Put “${loosened?.name}” back`}>Put it back</Button>
         </div>
       )}
+      {change && (
+        <div class="rcl-loosened">
+          <div class="rcl-takeback">
+            <span class="muted">{change.said === "noted" ? "Pressed it by mistake? Undo shows it again." : "Undo puts your Not it back."}</span>
+            <Button size="sm" kind="ghost" onClick={undoChange} label={undoLabel(change)}>Undo</Button>
+          </div>
+        </div>
+      )}
       <div class="rcl-list" ref={list} role="listbox" aria-label="Layouts that fit" tabIndex={0} onKeyDown={onListKey as never}
         aria-activedescendant={cur ? `rcl-opt-${cur.entry.id}` : undefined}>
         {results.map((r, i) => {
           const e = r.entry;
           const selected = i === Math.min(active, results.length - 1);
           const pc = Math.round(r.fit * 100);
-          const why = [anyClue ? clueLine(r) : "", r.notIt ? "You said Not it before." : ""].filter(Boolean).join(" ");
+          const why = [anyClue ? clueLine(r) : "", r.notIt ? THING_NOT_IT_BEFORE : ""].filter(Boolean).join(" ");
           return (
             <div key={e.sig} id={`rcl-opt-${e.id}`} class="rcl-opt" role="option" aria-selected={selected} onMouseMove={() => { if (!selected) setActive(i); }}
               onClick={() => pickLayout(e)}>
@@ -371,7 +418,8 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
               <span class="rcl-acts">
                 {viewsOf(e).length > 1 && <button type="button" class="btn sm" tabIndex={-1} aria-expanded={picking?.id === e.id}
                   onClick={(ev) => { ev.stopPropagation(); setActive(i); pickPanes(e); }} aria-label={`Pick panes: ${recallApps(e, recallAppName)}`}>Pick panes</button>}
-                <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e.sig); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
+                {r.notIt > 0 && <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); takeBack(e); }} aria-label={takeBackLabel(recallApps(e, recallAppName))}>{TAKE_BACK}</button>}
+                <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); notIt(e); }} aria-label={`Not it: ${recallApps(e, recallAppName)}`}>Not it</button>
                 <button type="button" class="btn sm" tabIndex={-1} onClick={(ev) => { ev.stopPropagation(); forget(e); }} aria-label={`Forget this layout: ${recallApps(e, recallAppName)}`}>Forget</button>
                 {selected && <Kbd>↵</Kbd>}
               </span>
@@ -397,7 +445,7 @@ export function RecallClue({ seed, onBack, onPick, hidden: hiddenBefore, notItSa
       )}
       <div class="rcl-foot">
         <span><Kbd>←→</Kbd> chips</span><span><Kbd>space</Kbd> pick</span><span><Kbd>S</Kbd> sure or maybe</span><span><Kbd>⇥</Kbd> next</span><span><Kbd>↑↓</Kbd> layouts</span>
-        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span><span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
+        <span><Kbd>↵</Kbd> bring back</span><span><Kbd>→</Kbd> pick panes</span><span><Kbd>⌫</Kbd> not it</span>{cur?.notIt ? <span><Kbd>T</Kbd> take back</span> : null}<span><Kbd>⇧⌫</Kbd> forget</span><span style={{ flex: 1 }} /><span><Kbd>esc</Kbd> back to search</span>
       </div>
     </div>
   );

@@ -40,6 +40,8 @@
 // The sentence saying why (state/recallWhy.ts): a row's command carries what its line said it fit and missed (`withWhy`),
 // and the toast that says what came back says it too ("Brought back Browser, Notes from yesterday. It fit yesterday, with
 // Browser for sure."). The command runs the same with or without it.
+// Take back (state/recallTakeBack.ts): a row said Not it in an earlier search says "You said Not it before." after its
+// reason, and the selected row's detail has Take back, which takes that mark off this device (frame/recallPaletteNotIt.tsx).
 import type { PaletteItem } from "../state/rank";
 import { labRecall } from "../state/labs";
 import { RECALL_DWELL_MS, clueLine, recallApps } from "../state/layoutRecall";
@@ -48,6 +50,7 @@ import { clueWords, fuzzyRecall } from "../state/recallMatch";
 import { keepsThing } from "../state/recallForgetThing";
 import { sketchThingKey, typedWordLoosening } from "../state/recallSketch";
 import { typedClueLoosening, typedLoosenLine, typedLoosenTitle } from "../state/recallTypedLoosen";
+import { THING_NOT_IT_BEFORE } from "../state/recallThingNotIt";
 import { WHY_MARK, splitWhy, typedWhy, withWhy } from "../state/recallWhy";
 import { shapeLabel } from "../state/savedLayouts";
 import { notItMarks, openRecalledThing, recallAppName, recallRecord, restoreRecalled, thingNotItMarks, withRecallPresence } from "../state/layoutRecallStore";
@@ -138,7 +141,8 @@ export function recallPaletteItems(query: string, now = Date.now(), o: { hidden?
       id: `command:${RECALL_PREFIX}${e.id}`,
       kind: "view" as const,
       title: `Bring back this layout: ${recallApps(e, recallAppName)}`,
-      sub: ["Layouts I had", why, shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
+      // A layout said Not it in an earlier search ranks lower: the row says why, and its detail can take that back.
+      sub: ["Layouts I had", why, hit.notIt > 0 ? THING_NOT_IT_BEFORE : "", shapeLabel(e), e.room ? `Room ${e.room}` : "", e.workspaceName ?? ""].filter(Boolean).join(" · "),
       keywords: ["layouts i had", "layout", "bring back", ...typed],
       icon: "refresh",
       // Forget (Shift+Delete, frame/recallPaletteForget.tsx) takes every kept time of this layout off this device.
@@ -244,7 +248,7 @@ export function recallThingItems(query: string, now = Date.now(), o: { hidden?: 
     kind: "view" as const,
     title: `Open again: ${hit.label}`,
     // How sure, typed ("definitely left of Notes"): the row says it the way a pressed chip does.
-    sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
+    sub: ["Things I had", hit.howSure ? `${hit.reason}. ${clueLine(hit)}` : hit.misses.length ? `${hit.reason}, ${hit.misses.join(", ")}` : hit.reason, hit.notIt ? THING_NOT_IT_BEFORE : "", hit.entry.room ? `Room ${hit.entry.room}` : "", hit.entry.workspaceName ?? ""].filter(Boolean).join(" · "),
     keywords: ["things i had", "beside", "open again", ...typed],
     icon: "history",
     data: {

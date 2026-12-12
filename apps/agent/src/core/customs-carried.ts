@@ -67,7 +67,21 @@ export interface Carrying {
    * Room, as a number of characters, or a fresh start with nothing. The note is the person's own message, counted above.
    */
   crossed?: Arrival;
+  /**
+   * Round sixty-seven: the helpers this run started (sub-agents, a fan-out's children, hand-offs to bots) that ran in its
+   * Room, and what their tools returned, folded in as each ended (core/customs-helpers.ts). Kept where the run writes.
+   */
+  helpers?: HelpersCarried;
 }
+
+/** What a run's helpers carried: how many ran in its Room, and what their tools returned as they worked. */
+export interface HelpersCarried {
+  runs: number;
+  read: CarriedCounts;
+}
+
+/** Most helpers one record counts; past it the count stays put. */
+export const MAX_HELPERS = 999;
 
 /** Most other Rooms one record names; more are folded into the last. */
 export const MAX_CARRIED_ROOMS = 8;
@@ -182,7 +196,24 @@ export function cleanCarrying(raw: unknown): Carrying | undefined {
   const here = isHallway(room.id) ? NONE() : counts(r.here);
   const read = counts(r.read);
   const crossed = cleanArrival(r.crossed);
-  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought, ...(total(read) ? { read } : {}), ...(crossed ? { crossed } : {}) };
+  const helpers = cleanHelpers(r.helpers);
+  return { room: room.id, ...(room.name ? { roomName: room.name } : {}), here, shared: counts(r.shared), brought, ...(total(read) ? { read } : {}), ...(crossed ? { crossed } : {}), ...(helpers ? { helpers } : {}) };
+}
+
+/** A helpers record from untrusted storage (a run read back): none unless at least one helper ran. */
+export function cleanHelpers(raw: unknown): HelpersCarried | undefined {
+  if (!raw || typeof raw !== "object") return undefined;
+  const r = raw as { runs?: unknown; read?: unknown };
+  const runs = typeof r.runs === "number" && Number.isInteger(r.runs) && r.runs > 0 ? Math.min(r.runs, MAX_HELPERS) : 0;
+  return runs ? { runs, read: counts(r.read) } : undefined;
+}
+
+/** "2 helpers read as they worked: 12 tool results, kept in Client Atlas.": the panel's line. Empty with no helpers. */
+export function helpersLine(h: HelpersCarried | undefined, where: string): string {
+  if (!h || h.runs < 1) return "";
+  const who = h.runs === 1 ? "1 helper" : `${h.runs} helpers`;
+  const read = carriedWords(h.read);
+  return read ? `${who} read as ${h.runs === 1 ? "it" : "they"} worked: ${read}, kept in ${where}.` : `${who} worked in ${where} and read nothing.`;
 }
 
 /**
@@ -238,7 +269,7 @@ const named = (r: { roomName?: string }): string => (r.roomName ? r.roomName.sli
 
 /** One line of the panel: what it says, and whether it names something that crossed (brought) or stayed out (kept). */
 export interface CarryingLine {
-  kind: "here" | "shared" | "brought" | "read" | "kept" | "crossed";
+  kind: "here" | "shared" | "brought" | "read" | "helpers" | "kept" | "crossed";
   text: string;
 }
 
@@ -263,6 +294,8 @@ export function carryingLines(c: Carrying, stops: readonly unknown[] = []): { le
   }
   const read = c.read ? carriedWords(c.read) : "";
   if (read) lines.push({ kind: "read", text: `Read as it worked: ${read}, kept in ${hall ? "no room" : where}.` });
+  const helped = helpersLine(c.helpers, hall ? "no room" : where);
+  if (helped) lines.push({ kind: "helpers", text: helped });
   for (const k of keptOut(stops)) {
     const w = carriedWords(k);
     const one = total(k) === 1;
@@ -281,8 +314,9 @@ export function carryingSummary(c: Carrying, stops: readonly unknown[] = [], end
   const hall = isHallway(c.room);
   const places = hall ? "only what belongs to no room" : c.brought.length ? `${named(c)}, no room and what you brought in` : `${named(c)} and no room`;
   const all = NONE();
-  for (const part of [c.here, c.shared, ...c.brought, ...(c.read ? [c.read] : [])]) for (const k of ["notes", "results", "replies", "messages"] as const) all[k] = Math.min(all[k] + part[k], MAX_CARRIED_READ);
-  const held = carriedWords(all) || "nothing yet";
+  for (const part of [c.here, c.shared, ...c.brought, ...(c.read ? [c.read] : []), ...(c.helpers ? [c.helpers.read] : [])]) for (const k of ["notes", "results", "replies", "messages"] as const) all[k] = Math.min(all[k] + part[k], MAX_CARRIED_READ);
+  const helpers = c.helpers && carriedWords(c.helpers.read) ? `, with what ${c.helpers.runs === 1 ? "1 helper" : `${c.helpers.runs} helpers`} read` : "";
+  const held = `${carriedWords(all) || "nothing yet"}${helpers}`;
   const kept = keptOut(stops);
   const first = kept[0];
   const border = !first ? "" : kept.length === 1 ? ` ${cap(carriedWords(first))} stayed in ${named(first)}.` : ` Things in ${kept.length} other rooms stayed there.`;

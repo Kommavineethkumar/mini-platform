@@ -30,6 +30,7 @@ import { carryBookFor, type CarryBook } from "./stain-carry";
 import { leaveStainChatIfWalled, nameStainChat } from "./stain-chat";
 import { type GoalProof, completeGoal, goalPrompt, shouldContinue, updateGoal } from "./goal";
 import { carriedRead, carriedSet } from "./customs-carried";
+import { helperBorderWords, helperCarry, helperStops } from "./customs-helpers";
 import { DEFAULT_MEMORY_CONFIG, MemoryEngine, customsAsk, customsNote, isHallway, roomFields, roomOfContext, runDream, screen, stopKey, type CustomsStop, type MemoryContext } from "./memory";
 import { movedWords, resultsStop, tagMessage, tagReply, tagResults, walledHistory } from "./customs-results";
 import { UNKNOWN_ROOM, isNotesAction, notesCallStop, notesCustomsNote, readNotesRooms, recordNoteWrite, wallNotesOutput } from "./customs-notes";
@@ -2285,6 +2286,12 @@ async function ordinaryTurn(p: AgentPlatform, input: TurnInput, stageInitialRun?
     run.cost = addCost(run.cost, child.cost);
     run.tokens = addUsage(run.tokens, child.tokens);
     for (const src of child.sources) if (!run.sources.some((x) => x.url === src.url)) run.sources.push(src);
+    // Customs (labs), round sixty-seven: a helper ran in this run's Room, so what it read joins this run's record and its
+    // stops at the border show here as this run's own chips (core/customs-helpers.ts). Counts only; no Room, no record.
+    if (run.carrying) {
+      run.carrying = helperCarry(run.carrying, child);
+      for (const stop of helperStops(child)) customsBorder(stop, helperBorderWords(stop));
+    }
   };
 
   /** Delegations of this turn whose sub-agent stopped before finishing: the report is still read, but the call got nowhere. */

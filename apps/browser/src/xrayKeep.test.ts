@@ -15,6 +15,8 @@ vi.mock("./webview", () => ({
 
 const { startXrayKeep } = await import("./xrayKeep");
 const { keepXray, xrayKept } = await import("./xrayKeepState");
+const { keepWatch, watchKept } = await import("./xrayWatchKept");
+const { keptWatchOf, watchBase, watchDelta } = await import("./core/xrayWatch");
 const { settings } = (await import("./state")) as unknown as { settings: Signal<{ labsXray: boolean }> };
 const { pages } = (await import("./pages")) as unknown as { pages: Signal<Record<string, { wvId?: string }>> };
 const emit = (e: unknown) => { for (const f of h.listeners) f(e); };
@@ -65,5 +67,18 @@ describe("X-ray keep on", () => {
     expect(h.overlay).toEqual([]);
     settings.value = { labsXray: true };
     expect(h.overlay, "back on: still nothing kept").toEqual([]);
+  });
+
+  it("forgets what a stopped watch saw for a closed tab, and all of it when the switch goes off", () => {
+    const none = { sites: [], requests: 0, more: 0, complete: true };
+    const k = (wvId: string) => keptWatchOf({ wvId, since: 1, forMs: 2000, delta: watchDelta(watchBase(none, 1), none), seen: {}, restarted: false });
+    pages.value = { t1: { wvId: "w1" }, t2: { wvId: "w2" } };
+    keepWatch("t1", k("w1"));
+    keepWatch("t2", k("w2"));
+    pages.value = { t1: { wvId: "w1" } };
+    expect(Object.keys(watchKept.value)).toEqual(["t1"]);
+    settings.value = { labsXray: false };
+    expect(watchKept.value).toEqual({});
+    settings.value = { labsXray: true };
   });
 });
