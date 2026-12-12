@@ -29,7 +29,12 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
   };
   const [result, setResult] = useState<FixtureRunReceipt>();
   const [pending, setPending] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [ready, showReady] = useState(false);
+  const statusKnown = useRef(false);
+  const setReady = (known: boolean) => {
+    statusKnown.current = known;
+    showReady(known);
+  };
   const [statusAttempt, retryStatus] = useState(0);
   const [busy, setBusy] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -56,7 +61,7 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
   }, [api, statusAttempt]);
 
   const perform = async (task: () => Promise<void>) => {
-    if (running.current || !active.current) return;
+    if (running.current || !active.current || !statusKnown.current) return;
     running.current = true; setBusy(true); setError(undefined);
     try { await task(); }
     catch (e) { if (active.current) setError(errorText(e)); }
@@ -116,7 +121,15 @@ function Rehearsal({ api, actionRevision }: { api: FixtureRehearsal; actionRevis
             const outcome = await api.run(review.result);
             if (active.current) setResult(outcome);
           } catch (e) {
-            if (active.current) setPending(!!await api.pending());
+            if (active.current) {
+              try {
+                const saved = await api.pending();
+                if (active.current) setPending(!!saved);
+              } catch {
+                if (active.current) setReady(false);
+                throw new Error("Mini could not confirm the rehearsal or read its saved check. Retry the status check before preparing another.");
+              }
+            }
             throw e;
           }
         })}>Approve and rehearse</Button>
