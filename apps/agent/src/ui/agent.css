@@ -44,24 +44,27 @@ body { background: var(--ground); overflow: hidden; }
 .msg-user .att { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .msg-agent { font-size: var(--fs-title); line-height: 1.55; overflow-wrap: anywhere; }
 
-.steps { background: var(--wash); border-radius: var(--c-card-r, var(--r-2xl)); padding: var(--sp-25) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); box-shadow: var(--canvas-shadow); }
-/* In the dark theme the timeline is a terminal card: near-black, a hairline rim, results inset in it. */
-.dark .steps { background: rgba(14,16,15,.86); box-shadow: 0 0 0 1px var(--ns-glass-border), inset 0 1px 0 rgba(255,255,255,.04); }
-.dark .steps .result { background: rgba(255,255,255,.035); box-shadow: inset 0 0 0 1px var(--ns-glass-border); }
-.steps-head { display: flex; align-items: center; gap: var(--sp-15); font-size: 12.5px; color: var(--muted); padding: 0 0 var(--sp-1); }
-.steps-head b { color: var(--ink); font-weight: 650; }
+.steps { --step-indent: calc(var(--sp-1) + var(--sp-4) + var(--sp-25)); background: var(--wash); border-radius: var(--c-card-r, var(--r-2xl)); padding: var(--sp-25) var(--sp-35); display: flex; flex-direction: column; gap: var(--sp-05); box-shadow: var(--canvas-shadow); }
+.steps-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; font-size: var(--fs-sm); color: var(--muted); padding: 0 0 var(--sp-1); }
 .steps-head button.lnk, .lnk { border: 0; background: transparent; color: var(--link); text-decoration: underline; padding: 0; font-size: 12.5px; }
 .step { display: flex; align-items: center; gap: var(--sp-25); min-height: 28px; font-size: var(--fs-body); border: 0; background: transparent; width: 100%; text-align: left; padding: 0 var(--sp-1); border-radius: var(--c-row-r, var(--r-sm)); color: var(--ink); }
 .step:hover { background: var(--c-row-hov-c, var(--hover)); }
 .step .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .step .a { font-family: var(--mono); font-feature-settings: var(--mono-features); font-variant-numeric: tabular-nums; letter-spacing: 0; font-size: 11.5px; color: var(--muted); flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .step.waiting .t { color: var(--agent-ink); }
-.step.ok .sicon { color: var(--ok); }
-.step.running .sicon, .step.waiting .sicon { color: var(--agent); }
-.step.denied .t, .step.error .t { color: var(--danger-ink); }
-.step-detail { margin: var(--sp-05) 0 var(--sp-15) 30px; display: flex; flex-direction: column; gap: var(--sp-15); }
+.step.error .t { color: var(--danger-ink); }
+.step.denied .t { color: var(--muted); }
+.step-held { flex: none; font-size: var(--fs-meta); color: var(--agent-ink); white-space: nowrap; }
+.step-state { flex: none; font-size: var(--fs-meta); color: var(--muted); }
+.step.error .step-state { color: var(--danger-ink); }
+.step-chev { flex: none; display: inline-flex; color: var(--faint); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.step:is(:hover, :focus-visible, [aria-expanded="true"]) .step-chev { opacity: 1; }
+.step-err { margin: 0 0 var(--sp-1) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); font-size: var(--fs-meta); color: var(--danger-ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.step-error { color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.step-id { font-family: var(--mono); font-size: var(--fs-meta); color: var(--faint); overflow-wrap: anywhere; user-select: text; }
+.step-detail { margin: var(--sp-05) 0 var(--sp-15) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); display: flex; flex-direction: column; gap: var(--sp-15); }
 /* The mark left after a permission (TRUST-SPEC.md 5.9): the step ran under a line in the Trust ledger. Lined up with the step's title. */
-.step-mark { margin: 0 0 var(--sp-1) calc(var(--sp-6) + var(--sp-15)); }
+.step-mark { margin: 0 0 var(--sp-1) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); }
 .step-mark .lnk { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); text-decoration: none; font-size: var(--fs-sm); }
 .step-mark .lnk:hover { color: var(--link); text-decoration: underline; }
 /* Copy as call (labs.copycall, copyCall.tsx): an opened tool step's `mini call` line. Monospace and wraps anywhere, since a
@@ -74,7 +77,11 @@ body { background: var(--ground); overflow: hidden; }
 .result { background: var(--raised); border-radius: min(var(--c-card-r, var(--r-md)), 10px); box-shadow: var(--canvas-shadow); padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); max-height: 220px; overflow: auto; } /* style-ok: the clamp limit of the card hook is a px literal (tools/check-look-adoption.mjs) */
 .result pre { margin: 0; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .result .k { color: var(--muted); }
-.sicon { width: 16px; height: 16px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+.sicon { width: var(--sp-4); height: var(--sp-4); flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--faint); }
+.sicon[data-s="waiting"] { color: var(--agent); }
+.sicon[data-s="error"] { color: var(--danger); }
+.sicon[data-s="denied"] { color: var(--muted); }
+.sdot { width: var(--sp-15); height: var(--sp-15); border-radius: var(--r-round); background: currentColor; }
 
 .req { border-radius: var(--r-xl); background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); padding: var(--sp-3) var(--sp-35); display: flex; gap: var(--sp-25); align-items: flex-start; }
 .req .q { font-weight: 650; font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -757,7 +764,7 @@ button.bot-working-open:hover { background: var(--wash); }
 .md-task input { margin-top: 3px; accent-color: var(--agent); }
 .md-code-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); min-height: 26px; padding: 0 var(--sp-25); border-bottom: 1px solid var(--hair); }
 .md-lang { font-size: var(--fs-micro); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.diff-card, .plan-card, .review-card, .subagent-card, .sub-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
+.diff-card, .plan-card, .review-card, .subagent-card { margin: var(--sp-2) 0; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; }
 .diff-head { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; padding: 0 var(--sp-25); background: var(--wash); border-bottom: 1px solid var(--hair); font-size: var(--fs-meta); color: var(--ink2); }
 .diff-path { flex: 1; min-width: 0; font-family: ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .diff-scroll { max-height: 360px; overflow: auto; }
@@ -785,14 +792,26 @@ button.bot-working-open:hover { background: var(--wash); }
 .term-view, .read-view, .mcp-view { margin: var(--sp-1) 0; padding: var(--sp-2) var(--sp-25); max-height: 260px; overflow: auto; border-radius: var(--r-md); font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .term-view { background: var(--term-bg); color: var(--term-ink); box-shadow: inset 0 0 0 1px var(--hair); }
 .read-view, .mcp-view { background: var(--wash); color: var(--ink2); }
-.steps-toggle { border: 0; background: transparent; padding: var(--sp-05) 0; min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-meta); }
+.steps-toggle { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; border: 0; background: transparent; padding: var(--sp-05) var(--sp-1); min-height: var(--hit-sm, 24px); border-radius: var(--c-btn-r, var(--r-sm)); color: inherit; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
 .steps-toggle:hover, .plan-risks-toggle:hover, .diff-more:hover { color: var(--ink); }
 .steps-toggle:hover { background: var(--hover); box-shadow: var(--c-btn-hov-sh, none); }
-.subagent-card, .sub-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); }
-.run-foot { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
-/* The run's summary and its cost and model read as one line of words that wraps like text: the "·" that opens the
-   cost (parts.tsx) is held to the summary by an unbreakable space, so a wrap breaks after it and never leaves it alone
-   at the start of a line. */
+.subagent-card { padding: var(--sp-2) var(--sp-25); font-size: var(--fs-sm); box-shadow: var(--c-card-sh, var(--card-shadow)), inset 2px 0 0 var(--agent-line); }
+/* A sub-agent step in the chat is not a card: an indented group under its row with one hairline at its start, agent
+   while it waits on the person, danger when it failed or was lost. */
+.sub-card { position: relative; display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; margin: 0 0 var(--sp-15) var(--step-indent, calc(var(--sp-1) + var(--sp-4) + var(--sp-25))); padding: var(--sp-05) 0 var(--sp-05) var(--sp-25); border-inline-start: var(--bw) solid var(--hair2); font-size: var(--fs-sm); }
+.sub-card[data-state="waiting"] { border-inline-start-color: var(--agent-line); }
+.sub-card:is([data-state="failed"], [data-state="lost"]) { border-inline-start-color: var(--danger); }
+.sub-role { color: var(--muted); }
+.sub-state { flex: none; color: var(--muted); }
+.sub-state[data-state="waiting"] { color: var(--agent-ink); }
+.sub-state:is([data-state="failed"], [data-state="lost"]), .sub-card .sub-lost { color: var(--danger-ink); }
+.sub-acts { display: inline-flex; align-items: center; gap: var(--sp-2); flex: none; margin-inline-start: auto; }
+.sub-more { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.sub-more, .fan-trace { opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease); }
+.sub-card:is(:hover, :focus-within, [data-state="waiting"]) .sub-more, .fan-child:is(:hover, :focus-within) .fan-trace { opacity: 1; pointer-events: auto; }
+.sub-card .sub-steps { margin: 0; padding-left: 0; border-left: 0; gap: 0; }
+.run-foot { display: flex; align-items: center; gap: var(--sp-05) var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); font-variant-numeric: tabular-nums; }
+.run-tries { color: var(--muted); }
 .run-foot > .run-facts { min-width: 0; }
 .run-step-detail { margin: var(--sp-1) 0 var(--sp-2); padding: var(--sp-2) var(--sp-25); border-radius: var(--c-card-r, var(--r-md)); background: var(--wash); font-size: var(--fs-meta); color: var(--ink2); overflow-wrap: anywhere; }
 .run-attempts { list-style: none; margin: var(--sp-15) 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }

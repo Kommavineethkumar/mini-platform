@@ -379,7 +379,7 @@ export async function resumeRun(p: AgentPlatform, runId: string, input: { option
   }
   const options: RunOptions = { ...run.resume.options, ...input.options, mode: run.mode, research: run.research, maxSteps: run.maxSteps };
   await verifiedResumeSkills(p, run, chatScope(conv, options));
-  const next: Run = { ...run, status: "running", reason: undefined, endedAt: undefined, resume: { ...run.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now() } };
+  const next: Run = { ...run, status: "running", reason: undefined, endedAt: undefined, resume: { ...run.resume, ownerId: OWNER_ID, generation: run.resume.generation + 1, heartbeatAt: Date.now(), ownerView: input.options?.ownerView } };
   if (!await cas(K.run(runId), run, next)) throw new Error("Another owner already took this run.");
   try {
     await publishStatus(store, next);

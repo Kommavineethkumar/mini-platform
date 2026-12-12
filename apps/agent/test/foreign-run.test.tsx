@@ -7,7 +7,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { K } from "../src/core/store";
-import type { Conversation, Run } from "../src/core/types";
+import type { Conversation, Run, RunOptions } from "../src/core/types";
 import { Controller, foreignLiveRun, foreignRunWords, runOwnerView, type ForeignRun } from "../src/ui/controller";
 import { Composer } from "../src/ui/parts";
 
@@ -43,7 +43,8 @@ describe("foreignLiveRun", () => {
 // ---- which view owns it, and how that is said
 
 describe("runOwnerView", () => {
-  const point = (patch: Partial<NonNullable<Run["resume"]>>) => ({ heartbeatAt: 1, generation: 0, ...patch }) as Run["resume"];
+  type Point = NonNullable<Run["resume"]>;
+  const point = (patch: Partial<Omit<Point, "options">> & { options?: Partial<RunOptions> }) => ({ heartbeatAt: 1, generation: 0, ...patch }) as Point;
   it("reads the first owner's view from the options it saved on the checkpoint", () => {
     expect(runOwnerView(run({ origin: "ui", resume: point({ options: { ownerView: "panel" } }) }))).toBe("panel");
     expect(runOwnerView(run({ origin: "ui", resume: point({ options: { ownerView: "main" } }) }))).toBe("main");

@@ -5,7 +5,7 @@ import { costLabel } from "../core/pricing";
 import { Banner, Button, Chip, Condensed, Empty, ErrorNote, Icon, IconButton, IconSwapButton, LinkButton, Pill, Spinner, useZoomLevel } from "@mini/kit";
 import { replyForZoom } from "./zoomModel";
 import type { ComponentChildren, JSX } from "preact";
-import { useContext, useEffect, useMemo, useReducer, useState } from "preact/hooks";
+import { useContext, useEffect, useId, useMemo, useReducer, useState } from "preact/hooks";
 import { useLook } from "./look";
 import type { FanoutChild, Mode, Run, Source, Step } from "../core/types";
 import { AskCard, RequestCard, RiskPill } from "./AskCard";
@@ -63,12 +63,10 @@ export function StatusPill({ status, label }: { status: string; label?: string }
 }
 
 export function StepIcon({ s }: { s: Step["status"] }) {
-  if (s === "running") return <span class="sicon"><Spinner size={11} /></span>;
-  if (s === "waiting") return <span class="sicon"><span style={{ width: 7, height: 7, borderRadius: "var(--r-round)", background: "var(--agent)" }} /></span>;
-  if (s === "ok") return <span class="sicon" style={{ color: "var(--ok)" }}><Icon name="check" size={13} /></span>;
-  if (s === "denied") return <span class="sicon" style={{ color: "var(--danger)" }}><Icon name="x" size={13} /></span>;
-  if (s === "error") return <span class="sicon" style={{ color: "var(--danger)" }}><Icon name="warn" size={13} /></span>;
-  return <span class="sicon" style={{ color: "var(--muted)" }}><Icon name="minus" size={13} /></span>;
+  // The colours are the stylesheet's (`.sicon[data-s]`): a finished check is faint, only failure and "needs you" are coloured.
+  if (s === "running") return <span class="sicon" data-s={s}><Spinner size={11} color="var(--muted)" /></span>;
+  const name = s === "ok" ? "check" : s === "denied" ? "x" : s === "error" ? "warn" : "minus";
+  return <span class="sicon" data-s={s} aria-hidden="true">{s === "waiting" ? <span class="sdot" /> : <Icon name={name} size={12} />}</span>;
 }
 
 const shortAction = (id = "") => id.replace(/\.v\d+$/, "");
@@ -295,8 +293,6 @@ function shownChars(step: Step, family: ReturnType<typeof stepFamily>): number {
   return Math.min(asText(step.output).length, typeof step.output === "string" ? RESULT_TEXT_CHARS : RESULT_JSON_CHARS);
 }
 
-/** A piece's state as the status pill names it. A lost piece has no pill of its own: it is said in words. */
-const SUB_PILL: Record<Exclude<StartedState, "lost">, string> = { running: "running", waiting: "waiting", done: "done", failed: "error", stopped: "stopped", interrupted: "interrupted" };
 const SUB_LOST = "The run that started it ended before it reported back.";
 
 /** A sub-agent (or the bot a task was handed to): who it is, how it is going, its last steps, and a way to its trace. */
@@ -319,31 +315,39 @@ export function SubagentCard({ step, sub, c, all }: { step: Step; sub?: Run; c?:
   const going = state === "running" || state === "waiting";
   const name = sub?.title ?? step.title;
   const t = sub?.tokens;
-  // Who it is, as a person reads it: the bot's name, else the role's. A role is also pilled only beside a bot's name.
+  const tokens = t ? t.inputTokens + t.outputTokens : 0;
+  // Counts a screen reader still reads; on screen they wait behind Open trace.
+  const counts = [steps.length ? `${steps.length} step${steps.length === 1 ? "" : "s"}` : "", tokens > 0 ? `${kTokens(tokens)} tokens` : ""].filter(Boolean).join(", ");
+  const subRunId = step.subRunId;
+  // Who it is, as a person reads it: the bot's name, else the role's. A role is also named only beside a bot's name.
   const who = agentName(c?.state?.convs, step.subRole, step.subBotId, step.subBotTitle);
   const role = roleName(step.subRole);
   const view = useContext(AgentViewContext);
   // The list is the family of the run a person started, so a card inside a sub-agent's own steps points up to that run.
   const rootId = view && c ? familyRootId(c.state.runs, starterId ?? leadRunOf(c, step)?.id) : undefined;
   return (
-    <div class="sub-card" role="group" data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}
-      style={{ margin: "var(--sp-05) 0 var(--sp-15) 26px", padding: "var(--sp-2) var(--sp-25)", borderRadius: "var(--r-lg)", border: "1px solid var(--agent-line)", background: "var(--raised)", display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}>
+    <div class="sub-card" role="group" data-state={state} data-going={going ? "" : undefined} aria-label={`${step.virtual === "handoff" ? "Handed to" : "Sub-task"}: ${step.subBotTitle ?? name}`}>
       <div class="sub-head">
         {c?.state
-          ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={state} />
+          ? <AgentFace s={c.state} role={step.subRole} botId={step.subBotId} id={step.id} kind={step.virtual === "handoff" ? "hand-off" : "sub-task"} state={state} size="xs" />
           : <Icon name={step.virtual === "handoff" ? "agent" : "users"} size={13} color="var(--agent)" />}
         <b class="sub-name">{who}</b>
-        {role && role !== who && <Pill kind="agent">{role}</Pill>}
-        {state === "lost" ? <Pill kind="danger">{AGENT_STATE_WORD.lost}</Pill> : <StatusPill status={SUB_PILL[state]} label={AGENT_STATE_WORD[state]} />}
-        <span class="muted"><AgentTime class="run-clock" node={{ state, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} /></span>
-        {steps.length > 0 && <span class="muted num">{steps.length} step{steps.length === 1 ? "" : "s"}</span>}
-        {t && t.inputTokens + t.outputTokens > 0 && <span class="muted num">{kTokens(t.inputTokens + t.outputTokens)} tokens</span>}
-        <span style={{ flex: 1 }} />
-        {step.subRunId && c && going && <LinkButton onClick={() => void c.requestStop(step.subRunId!)}>Cancel child</LinkButton>}
-        {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
-        {step.subRunId && c && <LinkButton label={`Open trace of ${name}`} onClick={() => openRun(c, step.subRunId!)}>Open trace</LinkButton>}
+        {role && role !== who && <span class="sub-role">{role}</span>}
+        {/* The state is a word, not a pill: muted, agent-ink while it waits on you, danger-ink when it failed or was lost (the stylesheet's). */}
+        <span class="sub-state" data-state={state}>{AGENT_STATE_WORD[state]}</span>
+        <AgentTime class="run-clock" node={{ state, startedAt: sub?.startedAt ?? step.startedAt, endedAt: sub?.endedAt ?? step.endedAt ?? (going ? undefined : starter?.endedAt) }} />
+        {counts && <span class="visually-hidden">{counts}</span>}
+        <span class="sub-acts">
+          {view && rootId && <LinkButton tone="muted" class="sub-view" label={`View ${who} in the agents list`} onClick={() => view(rootId, step.id)}>View</LinkButton>}
+          {subRunId && c && (
+            <span class="sub-more">
+              {going && <LinkButton tone="muted" label={`Cancel child: ${who}`} onClick={() => void c.requestStop(subRunId)}>Cancel child</LinkButton>}
+              <LinkButton tone="muted" label={`Open trace of ${name}`} onClick={() => openRun(c, subRunId)}>Open trace</LinkButton>
+            </span>
+          )}
+        </span>
       </div>
-      {state === "lost" && <div class="muted sub-lost" style={{ fontSize: "var(--fs-meta)" }}>{SUB_LOST}</div>}
+      {state === "lost" && <div class="muted sub-lost">{SUB_LOST}</div>}
       {steps.length > shown.length && <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{steps.length - shown.length} earlier step{steps.length - shown.length === 1 ? "" : "s"}</div>}
       {shown.length > 0 && (
         <div class="sub-steps" role="group" aria-label={`Steps of the sub-task: ${name}`}>
@@ -401,13 +405,13 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           ? <AgentFace s={c.state} role={child.role} id={pieceId} state={state} queued={queued} size="xs" />
           : <Icon name="agent" size={12} color="var(--agent)" />}
         <span class="fan-name">{who}</span>
-        <span class="fan-status">{agentStateWord({ state, queued })}</span>
+        <span class="fan-status" data-state={state} data-queued={queued ? "" : undefined}>{agentStateWord({ state, queued })}</span>
       </div>
       <div class="fan-task" title={child.task}>{child.task}</div>
       <div class="fan-meta muted num">
         <AgentTime class="run-clock" node={{ state, queued, startedAt: child.startedAt, endedAt: child.endedAt }} />
         {steps !== undefined && <span>{steps} step{steps === 1 ? "" : "s"}</span>}
-        {tokens > 0 && <span>{kTokens(tokens)} tokens</span>}
+        {tokens > 0 && <span class="fan-tok">{kTokens(tokens)} tokens</span>}
       </div>
       {child.status === "error"
         ? <div class="fan-report error">{childLine(child.summary ?? sub?.error) || "The sub-agent failed."}</div>
@@ -419,8 +423,8 @@ function FanoutChildCard({ child, stepId, c, rootId }: { child: FanoutChild; ste
           <span class="fan-model muted num" title={child.model}>{child.model}</span>
           {acts && (
             <span class="fan-acts">
-              {view && rootId && <LinkButton label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
-              {child.subRunId && c && <LinkButton label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
+              {view && rootId && <LinkButton tone="muted" label={`View ${who} in the agents list`} onClick={() => view(rootId, pieceId)}>View</LinkButton>}
+              {child.subRunId && c && <LinkButton tone="muted" class="fan-trace" label={`Open trace of sub-agent ${child.id}`} onClick={() => openRun(c, child.subRunId)}>Open trace</LinkButton>}
             </span>
           )}
         </div>
@@ -568,6 +572,7 @@ export function TrustMarkRow({ mark, c }: { mark: TrustMark; c: Controller }) {
 
 export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; compact?: boolean; c?: Controller; trace?: boolean; mark?: TrustMark; runId?: string }) {
   const [open, setOpen] = useState(false);
+  const detailId = useId();
   // The run the row belongs to (the block's, or a sub-agent's on its card), so a jump to this step finds it (`stepJump.ts`).
   const listedIn = useContext(ReplayRunContext);
   const stepRun = runId ?? listedIn;
@@ -600,32 +605,35 @@ export function StepRow({ step, compact, c, trace, mark, runId }: { step: Step; 
   }
   return (
     <>
-      <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} onClick={() => hasDetail && setOpen(!open)}>
+      <button type="button" class={`step ${shownStatus}`} data-family={family} data-held={held ? "" : undefined} data-step-run={stepRun} data-step-id={stepRun ? step.id : undefined} aria-expanded={hasDetail ? open : undefined} aria-controls={hasDetail && open ? detailId : undefined} onClick={() => hasDetail && setOpen(!open)}>
         <StepIcon s={shownStatus} />
         <span class="t" title={`${title}${!compact && said && step.status === "ok" ? ` · ${said}` : ""}`}>{title}{!compact && said && step.status === "ok" && <span class="muted"> · {said}</span>}</span>
         {!compact && step.simulated && <Pill kind="warn">Simulated</Pill>}
-        {/* Held on the person, it says so; a sub-agent's time otherwise counts from its own run's start, as the Agents list's does. */}
-        {held
-          ? <span class="step-held" style={{ color: "var(--agent-ink)", fontSize: "var(--fs-meta)", whiteSpace: "nowrap" }}>{AGENT_STATE_WORD.waiting}</span>
-          : !compact && step.status === "running" && (fanout || family === "subagent"
-          ? <span class="muted"><AgentTime class="run-clock" node={{ state: "running", startedAt: sub?.startedAt ?? step.startedAt }} /></span>
-          : <span class="muted"><LiveDur from={step.startedAt} live /></span>)}
+        {/* Held on the person, it says so. The row keeps no clock of its own: the run's foot and a sub-agent's head hold the time. */}
+        {held && <span class="step-held">{AGENT_STATE_WORD.waiting}</span>}
+        {/* Failure and denial are said in a word, not only in colour. */}
+        {!compact && (step.status === "error" || step.status === "denied") && <span class="step-state">{step.status === "error" ? "Failed" : "Denied"}</span>}
         <span class="a">{compact ? shortAction(step.action).split(".").pop() : fanout ? "parallel" : step.virtual ? VIRTUAL_LABEL[step.virtual] : step.action}</span>
+        {hasDetail && <span class="step-chev" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
       </button>
+      {/* Closed, a failed step still says why, in two lines at most (the stylesheet clamps it). */}
+      {!open && !compact && step.status === "error" && step.error && <div class="step-err">{step.error}</div>}
       {!compact && mark && c && <TrustMarkRow mark={mark} c={c} />}
       {!compact && fanout && (crewOn(c?.mini.settings) ? <CrewCard step={step} c={c} /> : <FanoutCard step={step} c={c} />)}
       {!compact && !fanout && family === "subagent" && <SubagentCard step={step} sub={sub} c={c} all={trace} />}
       {!compact && step.customs && <CustomsStopRow step={step} c={c} />}
       {open && (
-        <div class="step-detail">
+        <div class="step-detail" id={detailId}>
           {replayAt && c && <ReplayStepActions c={c} at={replayAt} />}
           {detail && <>
           {step.risk && <div><RiskPill risk={step.risk} /></div>}
-          {step.error && <div style={{ color: "var(--danger-ink)", fontSize: 12.5 }}>{step.error}</div>}
+          {step.error && <div class="step-error">{step.error}</div>}
           {family === "edit" ? <EditView step={step} c={c} /> : family === "command" ? <TerminalView step={step} /> : family === "read" ? <ReadView step={step} /> : family === "mcp" ? <McpView step={step} /> : <GenericView step={step} />}
           <OutputNote step={step} shown={shownChars(step, family)} c={c} />
           {/* Copy as call (labs): the `mini call` line of the action this step called, placeholders only */}
           <StepCallLine step={step} actions={c?.state.actions} />
+          {/* The action's id, which the row no longer shows in the chat. */}
+          {step.action && <div class="step-id">{step.action}</div>}
           </>}
         </div>
       )}
@@ -639,15 +647,16 @@ export function ExploreBatch({ steps, c, compact, marks }: { steps: Step[]; c?: 
   const [open, setOpen] = useState(false);
   const live = steps.some((s) => s.status === "running");
   const counts = exploreCounts(steps) || `${steps.length} reads`;
+  const bodyId = useId();
   return (
     <div class={`explore${live ? " live" : ""}`} role="group" aria-label={`${live ? "Exploring" : "Explored"} ${counts}`}>
-      <button type="button" class="explore-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span class="sicon">{live ? <Spinner size={11} /> : <Icon name="search" size={12} />}</span>
+      <button type="button" class="explore-head" aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => setOpen(!open)}>
+        <span class="sicon">{live ? <Spinner size={11} color="var(--muted)" /> : <Icon name="search" size={12} />}</span>
         <span class="t">{live ? "Exploring" : "Explored"} {counts}</span>
         <span class="muted num">· {live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
         <Icon name={open ? "down" : "right"} size={10} />
       </button>
-      {open && <div class="explore-body">{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</div>}
+      {open && <div class="explore-body" id={bodyId}>{steps.map((s) => <StepRow key={s.id} step={s} compact={compact} c={c} mark={marks?.get(s.id)} />)}</div>}
     </div>
   );
 }
@@ -663,18 +672,20 @@ export function StepList({ steps, groups, c, compact, trace, marks }: { steps: S
   );
 }
 
-const headToggle: JSX.CSSProperties = { display: "inline-flex", alignItems: "center", gap: "var(--sp-15)", padding: 0, font: "inherit", cursor: "pointer", minWidth: 0, textAlign: "left" };
-
 export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; groups?: StepGroup[]; run: Run; c: Controller; compact?: boolean }) {
-  // Open from the start: reads fold into their own batches, so what is left on show is what matters (edits, commands,
-  // requests, sub-agents). A click folds the whole block away.
+  // Open while the run works: reads fold into their own batches, so what is left on show is what matters (edits, commands,
+  // requests, sub-agents). Once the run ended the block folds to its head, unless a step still waits on the person or was
+  // stopped at customs. A click folds or opens it, and that choice wins.
   const [chosen, setChosen] = useState<boolean | undefined>(undefined);
   // Pinch to shorten (labs): a shortened chat folds its steps; your own click wins until the next pinch.
   const zoomLevel = useZoomLevel();
   useEffect(() => setChosen(undefined), [zoomLevel]);
   // Folded by choice (the look's Tool steps): a step that waits on the person still opens the block, so a request is never hidden.
   const folded = useLook().steps === "folded" && !steps.some((s) => s.status === "waiting");
-  const open = compact || (chosen ?? (zoomLevel === "full" && !folded));
+  const ended = run.status === "done" || run.status === "error" || run.status === "stopped" || run.status === "interrupted";
+  const attention = steps.some((s) => s.status === "waiting" || !!s.customs);
+  const open = compact || (chosen ?? (zoomLevel === "full" && !folded && (!ended || attention)));
+  const listId = useId();
   // A jump to one of these steps (a Stain copy's row, `stepJump.ts`) while the block is folded: open it, then show the step.
   const [reveal, setReveal] = useState<StepAt | undefined>(undefined);
   useEffect(() => {
@@ -697,21 +708,27 @@ export function StepsBlock({ steps, groups, run, c, compact }: { steps: Step[]; 
   const families = familySummary(steps);
   const live = steps.some((s) => s.status === "running" || s.status === "waiting");
   const marks = useTrustMarks(c.mini?.activity, run.id, steps);
+  const failed = steps.filter((s) => s.status === "error").length;
+  // Folded while the run works, the head is the live line: the step at work, with the one spinner in the chevron's place.
+  const running = live && !open ? [...steps].reverse().find((s) => s.status === "running") : undefined;
   return (
-    <div class="steps" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
+    <div class="steps steps-chat" role="group" aria-label={`${steps.length} step${steps.length === 1 ? "" : "s"}`}>
       {!compact && (
-        <div class="steps-head" style={open ? undefined : { paddingBottom: 0 }}>
-          <button type="button" class="steps-toggle" aria-expanded={open} style={headToggle} onClick={() => setChosen(!open)}>
-            <Icon name={open ? "down" : "right"} size={10} />
-            <b>{steps.length} action{steps.length === 1 ? "" : "s"}</b>
-            <span>· {families}{families ? " · " : ""}{live ? <LiveDur from={Math.min(...steps.map((s) => s.startedAt))} live /> : dur(stepsSpan(steps, Date.now()))}</span>
+        <div class="steps-head">
+          <button type="button" class="steps-toggle" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setChosen(!open)}>
+            {running
+              ? <span class="sicon"><Spinner size={11} color="var(--muted)" /></span>
+              : <span class="sicon" aria-hidden="true"><Icon name={open ? "down" : "right"} size={10} /></span>}
+            <span class="steps-label">{steps.length} step{steps.length === 1 ? "" : "s"}</span>
+            {families && <span class="steps-fam">· {families}</span>}
+            {failed > 0 && <span class="steps-failed">· {failed} failed</span>}
+            {running && <span class="steps-now">· {subTaskTitle(running)}</span>}
           </button>
-          <span style={{ flex: 1 }} />
-          <LinkButton onClick={() => openRun(c, run.id)}>Open run</LinkButton>
+          {live && <LinkButton tone="muted" class="steps-trace" label="Open trace of this run" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>}
         </div>
       )}
       {open
-        ? <ReplayRunContext.Provider value={run.id}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></ReplayRunContext.Provider>
+        ? <div class="steps-list" id={listId}><ReplayRunContext.Provider value={run.id}><StepList steps={steps} groups={groups} c={c} compact={compact} marks={marks} /></ReplayRunContext.Provider></div>
         // Closed, a picture the agent made still shows: it is the result, not a detail.
         : steps.filter((s) => s.status === "ok" && isImage(s.output)).map((s) => <div key={s.id} class="step-detail"><ResultView value={s.output} /></div>)}
     </div>
@@ -809,12 +826,13 @@ function RunFooter({ run, c, menu }: { run: Run; c: Controller; menu?: Component
     run.model ?? "",
   ].filter(Boolean);
   return (
-    <div class="run-foot" style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)", color: "var(--muted)" }}>
-      <span class="run-facts"><span class="num run-summary">{summary}</span>{meta.length > 0 && <>{"\u00a0· "}<span class="num">{meta.join(" · ")}</span></>}</span>
+    <div class="run-foot">
+      {/* Tokens and model are the facts' tooltip and are read aloud; on screen they wait behind Open trace. */}
+      <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{meta.length > 0 && <span class="visually-hidden">{` · ${meta.join(" · ")}`}</span>}</span>
       {run.dryRun && <Pill kind="warn">Dry run</Pill>}
-      {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}><Pill kind="agent" icon="zap">Escalated</Pill></span>}
-      {tries > 1 && <Pill kind="neutral" icon="refresh">{tries} attempts</Pill>}
-      <LinkButton onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
+      {run.escalatedAt && <span class="run-escalated" title={run.escalationReason ? `Escalated to the primary model: ${run.escalationReason}` : "Escalated to the primary model"}>Escalated</span>}
+      {tries > 1 && <span class="run-tries">{tries} attempts</span>}
+      <LinkButton tone="muted" class="run-trace" onClick={() => openRun(c, run.id)}>Open trace</LinkButton>
       {menu}
     </div>
   );
@@ -891,6 +909,8 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
   const acts = live ? { can: false, latest: false } : runActions(run, c);
   const retry = () => void c.retryRun(run.id);
   const maxSteps = run.reason === "max_steps";
+  // A step at work has the one spinner on screen; the foot then keeps only the run's clock.
+  const stepLive = run.steps.some((s) => s.kind === "tool" && s.status === "running");
   return (
     <>
       {run.cost && <div class="muted num" aria-label="Run cost" style={{ fontSize: "var(--fs-meta)" }}>{costLabel(run.cost, run.costBudgetUsd)}</div>}
@@ -919,7 +939,7 @@ export function RunBody({ run, c, compact, by, onApprovePlan, onRevisePlan, onAp
       {!compact && run.review && <ReviewCard review={run.review} busy={live} onApplyFix={onApplyFix && ((prompt) => onApplyFix(run, prompt))} />}
       {heldElse.map((r) => <ChildAskCard key={`${r.run.id}:${r.step.id}`} req={r} c={c} />)}
       {status === "running" && !lastIsText && (
-        <div class="run-working" role="status">{by ? by.face : <Spinner />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
+        <div class="run-working" role="status">{by ? by.face : stepLive ? null : <Spinner color="var(--muted)" />} {by ? `${by.line}…` : groups.length ? "Working…" : "Thinking…"}{!compact && <RunClock run={run} />}</div>
       )}
       {!compact && status === "waiting" && <div class="run-waiting muted" role="status" style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", fontSize: "var(--fs-meta)" }}><Icon name="clock" size={12} />Waiting for you<RunClock run={run} /></div>}
       {run.status === "interrupted" && (
