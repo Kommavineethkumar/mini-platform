@@ -1560,3 +1560,19 @@ it("retries the exact Browser packet revision without starting a new share", asy
   expect(posts()).toHaveLength(0);
   expect(stored.size).toBe(0);
 });
+
+it("reloads Portal projects without closing the Browser packet or dropping a picked page", async () => {
+  discoveryError = new Error("Synthetic destination lookup timed out");
+  await openDialog();
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Synthetic destination lookup timed out"));
+  expect(document.body.textContent).not.toContain("You are not in any Portal project yet.");
+  const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry loading projects"), "Portal projects retry");
+  const before = request.mock.calls.length;
+  expect(document.querySelector<HTMLInputElement>('[aria-label="Pages to include"] input[type="checkbox"]')?.checked).toBe(true);
+  await act(() => { retry.click(); retry.click(); });
+  await vi.waitFor(() => expect(preview()?.textContent).toContain("Current article text"));
+  expect(document.body.textContent).not.toContain("Synthetic destination lookup timed out");
+  expect(request.mock.calls.slice(before).map(([account, method, path]) => [account, method, path])).toEqual([["fixture", "GET", "/me"]]);
+  expect(posts()).toEqual([]);
+  expect(stored.size).toBe(0);
+});
