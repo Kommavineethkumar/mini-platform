@@ -8,7 +8,7 @@ import { SessionProvider, useBoot } from "./session";
 import { ConfirmHost, ToastHost } from "./kitx";
 
 const state = vi.hoisted(() => ({ role: "member", workspaces: [] as unknown[], failCounts: false, accessStatus: 200, accessHold: null as Promise<void> | null, requests: [] as string[], asked: false, askFails: false, lostAskReply: false, offer: false, patchTeam: vi.fn(),
-  withdrawStatus: 200, withdrawMessage: "", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
+  withdrawStatus: 200, withdrawMessage: "", exactWithdrawal: "pending", readHold: null as Promise<void> | null, meWorkspaces: [] as unknown[] }));
 
 vi.mock("./host", async (orig) => {
   const real = await orig<typeof import("./host")>();
@@ -38,6 +38,9 @@ vi.mock("./host", async (orig) => {
             state.asked = true;
             if (state.lostAskReply) throw { status: 503, message: "Synthetic lost request reply" };
             return { request: { id: "war_1", status: "pending" }, approvers: ["Priya Nair"] };
+          }
+          if (method === "GET" && u === "/workspaces/platform/access-requests/war_1") {
+            return { request: { id: "war_1", workspaceId: "platform", status: state.exactWithdrawal } };
           }
           if (method === "POST" && u === "/workspaces/platform/access-requests/war_1/withdraw") {
             if (state.withdrawStatus !== 200) throw { status: state.withdrawStatus, message: state.withdrawMessage };
@@ -71,7 +74,7 @@ function Harness({ edit }: { edit?: boolean }) {
 }
 const ws = (id: string, name: string, role?: string, more: Record<string, unknown> = {}) => ({ id, slug: id, name, ...(role ? { role } : {}), ...more });
 beforeEach(() => { state.role = "member"; state.failCounts = false; state.accessStatus = 200; state.accessHold = null; state.asked = false; state.askFails = false; state.lostAskReply = false; state.offer = false; state.requests.length = 0;
-  state.withdrawStatus = 200; state.withdrawMessage = ""; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
+  state.withdrawStatus = 200; state.withdrawMessage = ""; state.exactWithdrawal = "pending"; state.readHold = null; state.meWorkspaces = []; document.body.append(root); });
 afterEach(() => { act(() => render(null, root)); root.remove(); });
 const mount = () => act(() => render(h(Harness, { edit: false }), root));
 
@@ -485,4 +488,39 @@ it("keeps Edit team in front and every other workspace action one menu away", as
   expect(item("Delete")).toBeTruthy();
   await press("Rename");
   await vi.waitFor(() => expect(document.body.querySelector('[role="dialog"]')).not.toBeNull());
+});
+
+it.each(["withdrawn", "approved", "denied"] as const)("checks an unconfirmed withdrawal without sending it again (%s)", async terminal => {
+  state.workspaces = [ws("product", "Product", "member")];
+  state.offer = true; state.asked = true;
+  state.withdrawStatus = 503; state.withdrawMessage = "Synthetic lost withdrawal reply";
+  mount();
+  await findText("Pending with Priya Nair");
+  click("Withdraw");
+  await findText("Withdraw your request to join Platform?");
+  click("Withdraw request");
+  await findText("Synthetic lost withdrawal reply");
+  const waitReady = () => vi.waitFor(() => expect(buttons().some(b => b.getAttribute("aria-busy") === "true")).toBe(false));
+  await waitReady();
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+
+  click("Check withdrawal");
+  await findText("Portal still lists this request as pending. The withdrawal is not confirmed.");
+  await waitReady();
+  expect(withdrawWrites()).toHaveLength(1);
+  expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+
+  state.exactWithdrawal = terminal;
+  state.asked = terminal === "approved";
+  click("Check withdrawal");
+  await findText(terminal === "withdrawn" ? "Portal confirmed this request was withdrawn." : `This workspace request was ${terminal}.`);
+  await waitReady();
+  if (terminal === "approved") {
+    await findText("This request was approved.");
+    expect(buttons().find(b => b.getAttribute("aria-label") === "Withdraw your request to join Platform")).toBeUndefined();
+    expect(buttons().find(b => b.getAttribute("aria-label") === "Request access to Platform")).toBeUndefined();
+  } else await findText("Needs access");
+  expect(state.requests.filter(r => r === "GET /workspaces/platform/access-requests/war_1")).toHaveLength(2);
+  expect(withdrawWrites()).toHaveLength(1);
 });
