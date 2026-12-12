@@ -1,36 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { mini, type MiniCollab } from "@mini/sdk";
+import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
-import { Badge, Banner, Chip, CollabStatusPill, ErrorCard, PresenceStack, Segmented, useCollabRoom, Button, Dialog, Empty, EmptyPanel, ErrorNote, Field, Icon, IconButton, IconSwapButton, MenuItem, Popover, RewindScrubber, Skeleton, Spinner, Kbd, ago, inShell } from "@mini/kit";
+import { Banner, useCollabRoom, inShell } from "@mini/kit";
 import { api, explain } from "./api";
-import { COPY_ROOM, NOTES_ROOM, NOTE_ENTRY_BYTES, arrangeNotes, askWhom, deniedSentence, modeSentence, roomStore, scopeName, validNote, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
-import { CURRENT_REVISION, KEY_PREFIX, type Note, type NoteView, type PlaceState, type RevisionView, type SearchHit, backlinksFor, sidebarEntries, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, revisionTimeline, sortNotes, tagCounts, titleOf, toggleTaskLine } from "./core";
-import { ConflictBanner, type ConflictView } from "./ConflictBanner";
+import { NOTES_ROOM, arrangeNotes, deniedSentence, roomStore, type NotesArrangement, type NotesRoom, type NotesStore } from "./collab";
+import { type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine } from "./core";
+import { type ConflictView } from "./ConflictBanner";
 import { conflictSentence, detect, resolve, type Base, type Choice, type Remote } from "./conflict";
-import { Markdown } from "./markdown";
-import { addMorePlace, forgetMorePlace, isSpot, placeStateOf, MAX_MORE_PLACES, morePlacesIn, morePlaceStates, placesKey, resolveSpot, restoreMorePlace, sameSpot, spotAt, spotKey, spotNote, type NoteSpot } from "./place";
-import { caretTop, readSpotPosition, showSpot } from "./placeView";
-import { lightPlace, placeLights } from "./placeLight";
-import { NoteRow } from "./NoteRow";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { useBarFill } from "./barFill";
-import { CABLE_IN, CABLE_UNDO, appendLine, cableRefusal, cableText, removeLine, type CableState } from "./cables";
-import { INK_AT, INK_CUT, INK_FOLLOW, INK_FOLLOW_READ, INK_PICK, INK_UNCUT } from "./ink";
-import { makeInkActs } from "./inkView";
-import { makeNotesDuplicate, type DuplicateDeps } from "./duplicate";
-import { afterSteps, alsoOnLine, surfaceOf, surfaceSteps, surfaceTargets, type SurfaceState, type SurfaceStep, type SurfaceTakeAnswer } from "@mini/types/oneSurface";
-import { BOARD_APP, CANVAS_APP, NOTES_APP, NOTES_WHERE, TOO_LONG, deleteWords, separateWords, surfaceRefusal, takeRefusal, takenWords, tooLongForSticky } from "./surface";
-import { createLandings, createSources, insertQuote, landedEdit, landSeams, parseSeamQuote, placeSeams, quoteAt, quoteBlock, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamQuoteRefusal, seamUndoRefusal, sourceChangedSeam, sourceSeams, swapLanding, undoLanding } from "./seams";
-import { SEAM_TAKE_MAX } from "@mini/types/seam";
-import type { BriefArrangement, BriefRoom, Section } from "./brief";
-import type { BriefEdit } from "./BriefPanel";
-import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "./baton";
-import { batonLab } from "./batonLab";
-import { isWebLink, kinLab, kinRowOf, openFromNote, webLinkAt } from "./kinLinks";
 import { KIN_OPEN_WORDS, kinOpenRefusal } from "./kinOpen";
-import { gravityLab, useGravityFront } from "./gravityFront";
-import { useGravityPlace } from "./placePane";
-import { BatonReview, BatonStrip } from "./BatonPanel";
+import { kindFilters, kindParam } from "./kinds";
 import { premendedOn, usePremended } from "./premended";
 import { noteSaveFailureCard, type NoteSaveFailureCard } from "./saveFailure";
 
@@ -38,13 +18,11 @@ import { useDuplicate } from "./labs/useDuplicate";
 import { useGravity } from "./labs/useGravity";
 import { useKin } from "./labs/useKin";
 import { usePlace } from "./labs/usePlace";
-import { AlsoOnButton, AlsoOnMenu, SurfaceStrip } from "./labs/SurfaceStrip";
 import { useSurface } from "./labs/useSurface";
-import { BatonReviewSlot, BatonStripSlot } from "./labs/BatonSlots";
 import { useBaton, useBatonState } from "./labs/useBaton";
 import { BriefSlot, useBrief, useBriefPanel } from "./ui/Brief";
 import { collabApi } from "./ui/collabApi";
-import { HistoryPanel, useNoteHistory } from "./ui/NoteHistory";
+import { useNoteHistory } from "./ui/NoteHistory";
 import { ROOM_OPTS } from "./ui/collabApi";
 import { useCopyActions, usePeersByNote, useRoomSync, type CollabRefs } from "./ui/useCollabSession";
 import { useTrashActions } from "./ui/useTrashActions";
@@ -56,7 +34,7 @@ import { NoteListFoot, NoteListHead, NoteListItems, NoteListNotices, TrashListHe
 import { useCables } from "./labs/useCables";
 import { useInk } from "./labs/useInk";
 import { useSeamLandings, useSeamSources } from "./labs/useSeams";
-import { MODES, type DeleteReview, type LinkReview, type Mode, type NotesRefs, type PurgeChoice, type SaveState, type Sel } from "./ui/types";
+import { type DeleteReview, type LinkReview, type Mode, type NotesRefs, type PurgeChoice, type SaveState, type Sel } from "./ui/types";
 const UNDO = "Undo";
 
 const sortSetting = (): "recent" | "title" => (mini.settings.sort === "title" ? "title" : "recent");
@@ -115,6 +93,8 @@ export function App() {
   const [width, setWidth] = useState(9999);
   const [mode, paintMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
+  /** The kind filter of the list: only notes of this kind, or every kind. It applies with the #tag filter and the search. */
+  const [kind, setKind] = useState<NoteKind | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
   const [trashError, setTrashError] = useState<string | null>(null);
@@ -232,7 +212,7 @@ export function App() {
     navigation.current++; listVersion.current++;
     window.clearTimeout(timer.current); pending.current = null;
     setNotes(null); setListError(null); setError(null); setSave("idle"); setSaveErr(null); clearConflict(); baseRef.current = null;
-    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+    setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
     selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null);
   };
 
@@ -429,7 +409,7 @@ export function App() {
       window.clearTimeout(timer.current);
       if (pending.current !== null || saving.current) { setSave("error"); setSaveErr(WS_CHANGED); return; }
       workspace.current = mini.context?.workspace;
-      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
+      setNotes(null); setListError(null); setError(null); setTrash(null); setTrashError(null); setViewScope("notes"); setTag(null); setKind(null); setConfirmPurge(null); setCreateLink(null); lastTrashed.current = null;
       selRef.current = { kind: "none" }; setSel({ kind: "none" }); setDraft(""); setQuery(""); setHits(null); setConfirmDelete(null); void load(); void loadTrash();
     });
     const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
@@ -467,12 +447,13 @@ export function App() {
     return () => { offCtx(); offVis(); offSet(); offParams(); offSbOpen(); offSbAct(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("blur", onBlur); };
   }, []);
 
-  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview. */
+  /** View params (CONTRACT § 5): `{ noteId }` opens a note, `{ tag }` filters by a #tag, `{ kind }` by a kind (anything that is not a kind shows every kind), `{ query }` searches, `{ trash: true }` opens Trash, `{ mode }` picks Write / Split / Preview. */
   function applyParams(p: unknown) {
     if (!p || typeof p !== "object") return;
-    const a = p as { noteId?: unknown; tag?: unknown; query?: unknown; trash?: unknown; mode?: unknown };
+    const a = p as { noteId?: unknown; tag?: unknown; kind?: unknown; query?: unknown; trash?: unknown; mode?: unknown };
     if (a.mode === "write" || a.mode === "split" || a.mode === "preview") setMode(a.mode);
     if (typeof a.tag === "string") { setViewScope("notes"); setTag(a.tag.replace(/^#/, "").trim().toLowerCase().slice(0, 80) || null); }
+    if (typeof a.kind === "string") { setViewScope("notes"); setKind(kindParam(a.kind)); }
     if (typeof a.query === "string") { setViewScope("notes"); setQuery(a.query.slice(0, 200)); }
     if (a.trash === true) void acts.current.openTrash();
     if (typeof a.noteId === "string") void openNote(a.noteId);
@@ -606,6 +587,21 @@ export function App() {
       if (sameStore()) upsert(note);
     } catch (e) { if (currentView()) setError(explain(e)); }
     finally { pinChanges.current.delete(key); }
+  };
+
+  /** The editor's "Change kind": saved like a pin, after the text that is still on its way. */
+  const changeKind = async (next: NoteKind) => {
+    if (!current || kindOf(current) === next) return;
+    if (readOnlyRef.current) { denied(); return; }
+    const ws = workspace.current, source = store.current, nav = navigation.current, id = current.id;
+    const sameStore = () => ws === workspace.current && ws === mini.context?.workspace && source === store.current;
+    const currentView = () => sameStore() && nav === navigation.current && selRef.current.kind === "note" && selRef.current.id === id;
+    if (!currentView()) return;
+    try {
+      if (!await flush() || !currentView()) return;
+      const note = await source.update(id, { kind: next }, ws);
+      if (sameStore()) upsert(note);
+    } catch (e) { if (currentView()) setError(explain(e)); }
   };
 
   // ---- Pins as places (place.ts): spots are kept for the notes of a personal workspace, whose pinned notes are in Mini's sidebar.
@@ -742,7 +738,7 @@ export function App() {
   const { peerByNote, editingByNote } = usePeersByNote(rs.peers, team, personalCopy);
   const peerEditing = selId ? editingByNote.get(selId) : undefined;
   const history = useNoteHistory(refs, { sel, selId, current, draft, save, heldNamed: baton.heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError });
-  const { historyOpen, revisions, previewing, toggleHistory } = history;
+  const { revisions } = history;
 
   const keyActs = useRef({ startNew, flush, setMode });
   keyActs.current = { startNew, flush, setMode };
@@ -764,8 +760,11 @@ export function App() {
   }, [notes, tag]);
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query ? hits.list : null) : notes;
-    return base && tag && !inTrash ? base.filter((n) => hasTag(n, tag)) : base;
-  }, [inTrash, trash, query, hits, notes, tag]);
+    // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
+    if (!base || inTrash || (!tag && !kind)) return base;
+    return base.filter((n) => (!tag || hasTag(n, tag)) && (!kind || kindOf(n) === kind));
+  }, [inTrash, trash, query, hits, notes, tag, kind]);
+  const kinds = useMemo(() => kindFilters(notes ?? [], kind), [notes, kind]);
   // The bar knows the pane: what one of Notes' actions would do, drawn here while the command bar is open over Notes.
   // Taking a note out of Trash and putting back a version draw from the Trash list and the open note's History, as held.
   const dryRun = useBarDryRun(notes, undefined, { trash, revisions: sel.kind === "note" && revisions ? { id: sel.id, list: revisions } : null });
@@ -812,7 +811,7 @@ export function App() {
   const showList = !compact || !editing;
   const showEditor = !compact || editing;
   const list: NoteListProps = {
-    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag,
+    inTrash, notes, trash, shown, sections, sel, query, setQuery, hits, setHits, retryableSearch, setSearchAttempt, tags, tag, setTag, pickTag, kinds, kind, setKind,
     error, setError, listError, setListError, trashError, load, loadTrash, room, scope, team, personalCopy, readOnly, compact, workspace,
     sortBy, toggleSort, startNew, closeTrash, openTrash, purging, setConfirmPurge, peerByNote, pickRow,
   };
@@ -848,7 +847,7 @@ export function App() {
           trashed={trashed} purging={purging} restoreNote={restoreNote} setConfirmPurge={setConfirmPurge}
           back={back} startNew={startNew} startFrom={startFrom} focusSearch={focusSearch}
           current={current} draft={draft} draftTitle={draftTitle} previewDraft={previewDraft} mode={mode} setMode={setMode} peerEditing={peerEditing}
-          togglePin={togglePin} deleting={deleting} copy={copy}
+          togglePin={togglePin} changeKind={changeKind} deleting={deleting} copy={copy}
           onDelete={() => { if (current) setConfirmDelete({ id: current.id, workspace: workspace.current, room: roomRef.current, navigation: navigation.current }); }}
           onShareBrief={() => { setBriefShare({ title: draftTitle || "Untitled", text: draft }); setBriefOwner(briefIdentity); }}
           surface={surface} baton={baton} history={history} actionItems={actionItems} handOff={handOff}

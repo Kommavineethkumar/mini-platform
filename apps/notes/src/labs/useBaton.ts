@@ -9,7 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { api } from "../api";
-import { KEY_PREFIX, titleOf, type Note, type NoteView } from "../core";
+import { KEY_PREFIX, view, type Note, type NoteView } from "../core";
 import { BATON_PAUSE_MS, createBaton, heldFrom, heldKey, heldTexts, holdMore, likelyBase, markerWords, packHeld, rebase as batonRebase, setAsideWords, takeAllClean, takeItem, unpackHeld, withoutIds, type HeldEdit, type Holder, type Rebased } from "../baton";
 import { batonLab } from "../batonLab";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
@@ -135,7 +135,7 @@ export function useBaton(
     if (baton.current.straightIn(draftRef.current === base.saved && pending.current === null && !saving.current)) {
       // The Agent has the pen and the note shows what was saved: its edit goes straight in, as it is already stored.
       base.saved = text; draftRef.current = text; setDraft(text);
-      upsert({ ...n, title: titleOf(text) });
+      upsert(view(n));
       announce("The Agent changed this note.");
       return;
     }

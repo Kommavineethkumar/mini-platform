@@ -8,7 +8,8 @@ import { mini } from "@mini/sdk";
 import type { CollabScope } from "@mini/types";
 import { Badge, Button, Chip, Empty, ErrorNote, Field, Icon, IconButton, Skeleton, type CollabRoomState } from "@mini/kit";
 import { scopeName, type NotesArrangement, type NotesRoom } from "../collab";
-import type { Note, NoteView, SearchHit } from "../core";
+import type { Note, NoteKind, NoteView, SearchHit } from "../core";
+import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
 import { NoteRow } from "../NoteRow";
 import type { PurgeChoice, Ref, Sel } from "./types";
 
@@ -23,6 +24,8 @@ export interface NoteListProps {
   sel: Sel; query: string; setQuery: (query: string) => void;
   hits: Hits | null; setHits: (hits: Hits | null) => void; retryableSearch: Ref<Hits | undefined>; setSearchAttempt: Dispatch<StateUpdater<number>>;
   tags: { tag: string; count: number }[]; tag: string | null; setTag: (tag: string | null) => void; pickTag: (tag: string) => void;
+  /** The kind filters on offer (none for a library of plain notes), and the one in use. */
+  kinds: KindFilter[]; kind: NoteKind | null; setKind: (kind: NoteKind | null) => void;
   error: string | null; setError: (e: string | null) => void; listError: string | null; setListError: (e: string | null) => void; trashError: string | null;
   load: () => Promise<void>; loadTrash: () => Promise<void>;
   room: NotesRoom | null; scope: CollabScope | null; team: boolean; personalCopy: boolean; readOnly: boolean; compact: boolean;
@@ -57,10 +60,18 @@ export function TrashListHead({ closeTrash, setConfirmPurge, trash, purging, tra
   );
 }
 
-/** Between the header and the rows: the tag chips, and whatever could not be read (with its retry). */
-export function NoteListNotices({ inTrash, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
+/** Between the header and the rows: the kind and tag chips, and whatever could not be read (with its retry). */
+export function NoteListNotices({ inTrash, kinds, kind, setKind, tags, tag, pickTag, setTag, error, setError, load, loadTrash, listError, setListError, notes, hits, query, retryableSearch, workspace, setHits, setSearchAttempt, trashError }: NoteListProps) {
   return (
     <>
+      {!inTrash && kinds.length > 0 && (
+        <div class="tags kinds" role="group" aria-label="Filter by kind" data-mini-region="note-list/kinds" data-mini-region-label="Kind filters">
+          <Chip pressed={kind === null} onClick={() => setKind(null)}>{ALL_KINDS_LABEL}</Chip>
+          {kinds.map((k) => (
+            <Chip key={k.kind} icon={k.icon} pressed={kind === k.kind} count={k.count > 0 ? k.count : undefined} onClick={() => setKind(kind === k.kind ? null : k.kind)}>{k.label}</Chip>
+          ))}
+        </div>
+      )}
       {!inTrash && tags.length > 0 && (
         <div class="tags" role="group" aria-label="Filter by tag" data-mini-region="note-list/tags" data-mini-region-label="Tag filters">
           {tags.map((t) => (
@@ -92,7 +103,7 @@ export function NoteListNotices({ inTrash, tags, tag, pickTag, setTag, error, se
 }
 
 /** Inside the scrolling region: the rows, by section, or the skeleton or empty state that stands in for them. */
-export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, readOnly, compact, startNew, tag, setTag, sections, sel, peerByNote, pickRow }: NoteListProps) {
+export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, listError, error, team, personalCopy, scope, readOnly, compact, startNew, tag, setTag, kind, setKind, sections, sel, peerByNote, pickRow }: NoteListProps) {
   return (
     <>
       {(inTrash && trashError !== null && !shown?.length) || (!inTrash && ((hits?.query === query && hits.error) || (notes === null && listError))) ? null : shown === null || (!inTrash && notes === null) ? (
@@ -102,7 +113,9 @@ export function NoteListItems({ inTrash, trashError, shown, hits, query, notes, 
       ) : !inTrash && notes?.length === 0 && !error && !listError ? (
         <Empty icon="note" title="No notes yet" sub={team && !personalCopy ? `Notes here are shared with everyone in ${scopeName(scope!)}.` : "Capture a thought, a link or a to-do. Notes stay on this device, and your agent can read them."} action={readOnly || !compact ? undefined : <Button kind="primary" icon="plus" onClick={startNew}>New note</Button>} />
       ) : shown.length === 0 && query.trim() && !error && !listError ? (
-        <Empty icon="search" title="No matches" sub={tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+        <Empty icon="search" title="No matches" sub={kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""} has “${query.trim()}”.` : tag ? `Nothing tagged #${tag} has “${query.trim()}”.` : `Nothing in your notes has “${query.trim()}”.`} />
+      ) : shown.length === 0 && kind && !error && !listError ? (
+        <Empty icon="filter" title={`No ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged #${tag}` : ""}`} sub="Nothing in this library matches the filters." action={<Button size="sm" onClick={() => { setKind(null); setTag(null); }}>Show all notes</Button>} />
       ) : shown.length === 0 && tag && !error && !listError ? (
         <Empty icon="tag" title={`No notes tagged #${tag}`} sub="Write the tag anywhere in a note to file it here." action={<Button size="sm" onClick={() => setTag(null)}>Show all notes</Button>} />
       ) : (

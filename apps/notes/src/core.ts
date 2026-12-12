@@ -58,10 +58,10 @@ export interface NoteSource { appId: string; id: string; page?: string }
 
 /**
  * A note as returned by the actions: the stored fields plus derived `title`. Every action also fills in `kind` ("note"
- * for a plain note; `view` does it). The type leaves it optional only because the UI still builds a row straight from a
- * stored note in one place; read it with `kindOf`, which answers the same either way.
+ * for a plain note; `view` does it), so a row is never built from a stored note without it: go through `view`. A stored
+ * note is read with `kindOf`, which answers the same either way.
  */
-export interface NoteView extends Note { title: string }
+export interface NoteView extends Note { title: string; kind: NoteKind }
 export interface SearchHit extends NoteView { snippet: string }
 
 export const KEY_PREFIX = "note:";
@@ -235,7 +235,7 @@ export function withKind<T extends { kind?: NoteKind }>(note: T, kind: NoteKind)
   return rest as T;
 }
 
-export const view = (n: Note): NoteView & { kind: NoteKind } => ({ ...n, title: titleOf(n.text), kind: kindOf(n) });
+export const view = (n: Note): NoteView => ({ ...n, title: titleOf(n.text), kind: kindOf(n) });
 
 /** Whether a worker call comes from an agent (Mini's Agent or an external one), from its `ctx.actor`. Structural: no imports here. */
 export const byAgent = (actor: unknown): boolean => {
