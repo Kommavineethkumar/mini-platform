@@ -49,6 +49,24 @@ describe("Reader: Pinch to shorten, unhappy paths", () => {
     expect(root.textContent).toContain("This is a private tab.");
   });
 
+  it("does not shorten replacement article text at the same address without a new choice", async () => {
+    const article = mk("https://same.test/report");
+    await show(article, { private: false });
+    await press("Short");
+    expect(pending).toHaveLength(1);
+    const second = { ...article, blocks: [{ t: "p" as const, text: `Updated article: ${long}` }] };
+    await show(second, { private: false });
+    const unsolicited = pending.length;
+    await act(async () => { pending[0]?.resolve(result("This is the old summary.")); });
+    await settle();
+    expect(unsolicited).toBe(1);
+    expect(root.textContent).toContain("Updated article:");
+    expect(root.textContent).not.toContain("This is the old summary.");
+    await press("Short");
+    expect(pending).toHaveLength(2);
+    expect(pending[1]?.req.text).toContain("Updated article:");
+  });
+
   it("drops a slow answer that arrives after the person went back to full", async () => {
     await show(mk("https://a.test/1"), { private: false });
     await press("Short");
