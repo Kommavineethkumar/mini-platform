@@ -83,7 +83,7 @@ describe("Files actions", () => {
   });
 
   it("shows the actual Files text match after a long case-expanding prefix", async () => {
-    const { ctx } = fakeCtx({ "source.txt": "İ".repeat(170) + " Exact NEEDLE here. " + "x".repeat(210) });
+    const { ctx } = fakeCtx({ "source.txt": `${"İ".repeat(170)} Exact NEEDLE here. ${"x".repeat(210)}` });
     const found = await worker["files.search.v1"]({ query: "needle" }, ctx);
     expect(found.results).toEqual([expect.objectContaining({
       path: "source.txt", match: "text", snippet: expect.stringContaining("Exact NEEDLE here."),
