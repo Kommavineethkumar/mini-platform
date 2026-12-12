@@ -16918,3 +16918,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Tie the reason to the exact person, role, scope and decision. Restore it after a matching read, keep actions disabled until verified, and start fresh after Cancel or a changed review.
 
 **Verification:** The old dialog lost its reason on a matching refresh. Both rendered mock tests and strict Portal TypeScript passed; no live access changed.
+
+## Prompt 1967: Keep the selected Browser region when Copy Image fails
+
+**Status:** Verified on main (8e3ee96f6). Not deployed.
+
+**Prompt:** Retain the exact selected rectangle on clipboard refusal for explicit Retry. Clear only that selection after success, block duplicate copies in flight and leave a replacement selection alone.
+
+**Verification:** The old clipboard mock immediately discarded the region. All 18 focused tests and full Browser TypeScript passed after the fix. No real clipboard or native capture ran.
