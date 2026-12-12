@@ -77,7 +77,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     onClose();
   };
   const dismiss = () => {
-    if (!active.current || writing.current) return;
+    if (!active.current || writing.current || composing.current) return;
     if (reviewingDeletion.current) setDeleteReview(false);
     else closeEditor();
   };
@@ -123,7 +123,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     if (event && !eventProblem(event)) void submit("save", () => onSave(event, exact.visibility));
   };
   const remove = (which: "one" | "all") => {
-    if (reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
+    if (!composing.current && reviewingDeletion.current && onDelete) void submit("delete", () => onDelete(which));
   };
 
   const title = readOnly ? draft.title || "Event" : mode === "new" ? "New event" : series ? "Edit repeating event" : "Edit event";
@@ -148,7 +148,7 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
           </>
         ) : (
           <>
-            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (!writing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
+            {onDelete && <Button kind="ghost" icon="trash" onClick={() => { if (active.current && !writing.current && !composing.current) setDeleteReview(true); }} disabled={busy !== null}>Delete</Button>}
             <span class="grow" />
             <Button onClick={dismiss} disabled={busy !== null}>Cancel</Button>
             <Button kind="primary" onClick={() => void save()} disabled={busy !== null}>{busy === "save" ? "Saving…" : mode === "new" ? "Create event" : "Save"}</Button>
@@ -158,7 +158,18 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
     >
       <form ref={form} class="event-form"
         onCompositionStart={() => { composing.current = true; }}
-        onCompositionEnd={() => { composing.current = false; }}
+        onCompositionEnd={e => {
+          if (!composing.current) return;
+          composing.current = false;
+          if (!active.current || readOnly) return;
+          const input = e.target;
+          if (input instanceof HTMLTextAreaElement) patch({ notes: input.value });
+          else if (input instanceof HTMLInputElement) {
+            if (input.name === "schedule-title") patch({ title: input.value });
+            else if (input.name === "schedule-people") patch({ people: input.value });
+            else if (input.name === "schedule-link") patch({ link: input.value });
+          }
+        }}
         onKeyDown={(e) => {
           if (e.defaultPrevented || e.key !== "Enter" || composing.current || e.isComposing || e.keyCode === 229) return;
           if (!(e.target instanceof HTMLInputElement)) return;
@@ -200,8 +211,8 @@ export function EventDialog({ mode, initial, host, known, audienceOf, chooseVisi
               <p class="when-said">{draft.visibility === "me" ? "Stays on this device. It is not shared and not synced to anyone." : `${audience} can see it.`}</p>
             </div>
           )}
-          <Field label="People" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
-          <Field label="Join link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
+          <Field label="People" name="schedule-people" value={draft.people} onInput={(people) => patch({ people })} placeholder="Names, separated by commas" hint={`Hosted by ${host.name}`} disabled={readOnly} />
+          <Field label="Join link" name="schedule-link" value={draft.link} onInput={(link) => patch({ link })} placeholder="https://" icon="link" error={linkProblem} disabled={readOnly} />
           <div class="live-row">
             <Checkbox
               checked={draft.live && !liveBlocked}
