@@ -297,6 +297,32 @@ describe("Notes in a team workspace", () => {
     expect(net.log).toHaveLength(writes + 1);
   });
 
+  it("keeps the Notes editor open if Preview is pressed during composition", async () => {
+    const asha = await teammate();
+    await asha.update("n_a", note("n_a", "Base note"));
+    await mount(teamScope("member"));
+    await click(host.querySelector(".item"));
+    const ta = textarea();
+    const preview = [...host.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === "Preview");
+    if (!preview) throw new Error("Missing Preview mode");
+    await act(() => {
+      ta.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+      ta.value = "確";
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      preview.click();
+    });
+    expect(textarea()).toBe(ta);
+    expect(asha.get("n_a")?.value.text).toBe("Base note");
+    await act(() => {
+      ta.value = "確認しました。";
+      ta.dispatchEvent(new Event("compositionend", { bubbles: true }));
+      ta.dispatchEvent(new Event("blur"));
+      preview.click();
+    });
+    expect(textarea()).toBeNull();
+    await vi.waitFor(() => expect(asha.get("n_a")?.value.text).toBe("確認しました。"));
+  });
+
   it("syncs notes and the pinned order between teammates", async () => {
     const asha = await teammate();
     await asha.update("n_a", note("n_a", "Asha's plan"));

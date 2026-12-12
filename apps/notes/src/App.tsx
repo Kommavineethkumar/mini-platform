@@ -137,7 +137,7 @@ export function App() {
   const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
   const [restoring, setRestoring] = useState(false);
   const restoringRevision = useRef(false);
-  const [mode, setMode] = useState<Mode>("write");
+  const [mode, paintMode] = useState<Mode>("write");
   const [tag, setTag] = useState<string | null>(null);
   const [viewScope, setViewScope] = useState<"notes" | "trash">("notes");
   const [trash, setTrash] = useState<NoteView[] | null>(null);
@@ -161,6 +161,7 @@ export function App() {
   const taRef = useRef<HTMLTextAreaElement>(null);
   const composition = useRef<HTMLTextAreaElement | null>(null);
   const composingNote = (): boolean => !!composition.current && composition.current === taRef.current;
+  const setMode: typeof paintMode = next => { if (!composingNote()) paintMode(next); };
   const previewRef = useRef<HTMLDivElement>(null);
   /** Pins as places: the sidebar's place actions for a pinned note (`place`, `spot`, `forgetSpot`), set each render below. */
   const placeActs = useRef<(id: string, action: string) => Promise<unknown>>(async () => ({ done: false }));
