@@ -2757,6 +2757,33 @@ describe("Sending before the model list arrives", () => {
     c.dispose();
   });
 
+  it.each(["text", "attachments"])("a first send does not use changed draft %s after waiting for models", async (kind) => {
+    const { c, mini, requests } = fresh();
+    const models = mini.model.models;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release=resolve; });
+    mini.model.models = async () => { await gate; return models(); };
+    const loading = c.load({ openLast:false });
+    try {
+      c.saveDraft(undefined,"Original draft");
+      const send = c.send("Original draft", { fromDraft:true });
+      const changedText = kind === "text" ? "Edited draft, still private" : "Original draft";
+      if (kind === "text") c.saveDraft(undefined,changedText);
+      else c.set({ attachments:[{ kind:"file",label:"Local test note",text:"Private new context" }] });
+      release();
+      await loading;
+      expect(await send).toBe(false);
+      expect(requests).toHaveLength(0);
+      expect(await c.draftOf(undefined)).toBe(changedText);
+      expect(c.state.attachments).toHaveLength(kind === "attachments" ? 1 : 0);
+      expect(await c.send(changedText,{ fromDraft:true })).toBe(true);
+      await dispatched(requests,1);
+      await c.session.idle();
+      expect(requests).toHaveLength(1);
+      expect(lastUser(requests[0]!)).toContain(changedText);
+    } finally { release(); await c.session.idle(); await c.dispose(); }
+  });
+
   it("a new chat started while the view loads is not replaced by the restored last chat", async () => {
     const first = await make();
     await first.c.send("earlier chat");
@@ -2782,6 +2809,19 @@ describe("Sending before the model list arrives", () => {
     expect(c.state.conv?.id).not.toBe(lastId);
     expect(JSON.stringify(c.state.conv?.history ?? [])).toContain("typed into the new chat");
     c.dispose();
+  });
+
+  it("distinguishes a failed model check from an empty list without exposing diagnostics", async () => {
+    const { c, mini, requests } = fresh();
+    mini.model.models = async () => { throw new Error("Fixture internal connection details"); };
+    try {
+      c.saveDraft(undefined,"Stay here");
+      await c.send("Stay here",{ fromDraft:true });
+      expect(c.state.error).toBe("Could not check available models. Retry the model check.");
+      expect(c.state.modelsError).not.toContain("Fixture internal");
+      expect(await c.draftOf(undefined)).toBe("Stay here");
+      expect(requests).toEqual([]);
+    } finally { await c.dispose(); }
   });
 
   it("still says so when the list arrives empty", async () => {

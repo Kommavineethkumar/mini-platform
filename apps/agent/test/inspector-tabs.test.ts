@@ -74,6 +74,12 @@ describe("healthOf", () => {
     expect(healthOf({ ...base, model: "", models: [] }).rows[0]).toMatchObject({ value: "No model set up", bad: true });
   });
 
+  it("describes an unavailable model catalog without raw provider diagnostics", () => {
+    const h = healthOf({ ...base, models:[], modelsError:"Fixture internal connection details" });
+    expect(value(h,"Model")).toBe("Could not check available models. Retry the model check.");
+    expect(JSON.stringify(h)).not.toContain("Fixture internal");
+  });
+
   it("shows the last error, the queue and the slots it already knows", () => {
     const h = healthOf({ ...base, fallbackModel: "test::deep", run: { status: "error", error: "Rate limited", attempts: [] }, slots: { limit: 2, running: 2, queued: 3 }, queuedHere: 1, running: true });
     expect(h.ok).toBe(false);

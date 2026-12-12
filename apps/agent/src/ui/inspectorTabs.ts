@@ -98,7 +98,7 @@ export function healthOf(o: {
   const provider = providerId ? o.providers?.find((p) => p.id === providerId) : undefined;
   const providerName = provider?.name ?? found?.provider ?? want.provider;
   if (!o.modelsLoaded) rows.push({ label: "Model", value: o.model ? `${want.model} · list not loaded yet` : "Not loaded yet" });
-  else if (o.modelsError) rows.push({ label: "Model", value: `Could not list models: ${o.modelsError}`, bad: true });
+  else if (o.modelsError) rows.push({ label: "Model", value: "Could not check available models. Retry the model check.", bad: true });
   else if (!o.model) rows.push({ label: "Model", value: o.models.length ? "None chosen" : "No model set up", bad: true });
   else if (!found) rows.push({ label: "Model", value: `${want.model} · no longer offered`, bad: true });
   else rows.push({ label: "Model", value: found.name ?? found.id });
