@@ -792,10 +792,29 @@ it("checks for a lost decision without re-sending and keeps the rationale if a r
   });
   await show();
   await compareOrders("a", "b");
-  await choose("Recommendation decision", "combine");
-  await enterRationale("Keep the two findings.");
+  await choose("Recommendation decision", "left");
+  await enterRationale("Keep the first finding.");
   expect(called).toBe(0);
-  await click("Save decision");
+  const decision = need(root.querySelector<HTMLSelectElement>('select[aria-label="Recommendation decision"]'), "decision");
+  const rationale = need(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]'), "rationale");
+  const save = need([...root.querySelectorAll("button")].find(b => b.textContent === "Save decision"), "save");
+  await act(async () => {
+    decision.value = "combine";
+    decision.dispatchEvent(new Event("change", { bubbles: true }));
+    rationale.dispatchEvent(new Event("compositionstart", { bubbles: true }));
+    rationale.value = "Keep the two find";
+    rationale.dispatchEvent(new Event("input", { bubbles: true }));
+    save.click();
+  });
+  expect(fx.request.mock.calls.filter(c => c[1] === "POST")).toHaveLength(0);
+  await act(async () => {
+    rationale.value = "Keep the two findings.";
+    rationale.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    save.click();
+  });
+  const writes = fx.request.mock.calls.filter(c => c[1] === "POST");
+  expect(writes.map(c => c[3])).toEqual([{ otherOrder: "b", leftRevision: 1, rightRevision: 1, binding: basis,
+    choice: "combine", reason: "Keep the two findings." }]);
   await click("Check for a saved decision");
   await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
   expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
