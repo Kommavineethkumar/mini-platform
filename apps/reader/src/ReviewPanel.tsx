@@ -152,6 +152,7 @@ function ReviewPane(p: ReviewPanelProps) {
   const visibleError = actionError?.key === key ? actionError.message : error;
   const [busy, setBusy] = useState(false);
   const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
+  const confirmedCommentChecks = useRef(new Set<string>());
   const submitting = useRef(false);
   const closed = useRef(false);
   useLayoutEffect(() => {
@@ -325,6 +326,31 @@ function ReviewPane(p: ReviewPanelProps) {
     }
     if (scopeCurrent() && visibleKey.current === key) setDraft({ ...saved.draft, savedId:saved.id });
   });
+  const clearConfirmedComment = async (id: string) => {
+    if (!storage || !scopeCurrent() || !confirmedCommentChecks.current.has(id)) return;
+    try {
+      await storage.clearPending(id);
+      const rows = await storage.list();
+      if (scopeCurrent() && !closed.current) {
+        confirmedCommentChecks.current.delete(id);
+        setStored(rows);
+      }
+    } catch {
+      if (scopeCurrent() && !closed.current && visibleKey.current === key) {
+        setActionError({ key, message:"Portal confirmed the comment, but Reader couldn't clear this device's check." });
+      }
+    }
+  };
+  const finishConfirmedComment = async (id: string, client: ReviewClient, originalReview: string) => {
+    if (!scopeCurrent()) return;
+    const current = () => scopeCurrent() && !closed.current && visibleKey.current === key;
+    confirmedCommentChecks.current.add(id);
+    if (current()) setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
+    await clearConfirmedComment(id);
+    if (!current()) return;
+    const fresh = await readOriginalReview(client, originalReview);
+    if (fresh && current()) p.onChanged(fresh);
+  };
   const prepareComment = async <T,>(prepare: () => Promise<T>): Promise<T> => {
     try { return await prepare(); }
     catch (error) {
@@ -384,13 +410,17 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.comment.contentHash !== meta.sha256 || result.comment.anchor?.page !== d.ref.page)) {
         throw new Error("Portal didn't confirm this exact comment.");
       }
+      if (requestId) {
+        await finishConfirmedComment(pendingId, p.client, d.ref.reviewId);
+        return;
+      }
       await storage.clearPending(pendingId);
       if (scopeCurrent()) setStored(await storage.list());
     } else setDraft();
     await refreshAfterSend(p.client, d.ref.reviewId, "Comment");
   });
   const checkReceipt = () => run(async () => {
-    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client) return;
+    if (!saved?.requestId || saved.state !== "pending" || !storage || !scopeCurrent() || !p.client || confirmedCommentChecks.current.has(saved.id)) return;
     setReceiptNote(undefined);
     const ref = saved.draft.ref;
     try {
@@ -400,12 +430,7 @@ function ReviewPane(p: ReviewPanelProps) {
           || result.revision !== ref.revision || result.contentHash !== saved.hash || result.page !== ref.page) {
         throw new Error("Portal didn't confirm this exact comment. Nothing was sent again.");
       }
-      await storage.clearPending(saved.id);
-      if (!scopeCurrent() || visibleKey.current !== key) return;
-      setStored(await storage.list());
-      setReceiptNote({ key, message:"Portal confirmed this comment. Nothing was sent again." });
-      const view = await readOriginalReview(p.client, ref.reviewId);
-      if (view && scopeCurrent() && visibleKey.current === key) p.onChanged(view);
+      await finishConfirmedComment(saved.id, p.client, ref.reviewId);
     } catch (error) {
       if (error instanceof MiniApiError && error.code === "not_found" && error.status === 404
           && error.message === "Review comment request not found." && scopeCurrent() && visibleKey.current === key) {
@@ -445,7 +470,12 @@ function ReviewPane(p: ReviewPanelProps) {
           : <EmptyPanel size="compact" icon={null} title="Open a PDF to share it for review, or open a review link." />}
         {saved && <section aria-label="Saved review draft">
           {saved.state === "pending"
-            ? <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
+            ? confirmedCommentChecks.current.has(saved.id)
+              ? <><p class="note-status" role="status">Portal confirmed this comment. Only the check on this device remains.</p>
+                <LinkButton size="inline" disabled={busy} onClick={() => void run(async () => {
+                  if (visibleKey.current === key && saved.id === pendingComment?.id) await clearConfirmedComment(saved.id);
+                })}>Retry local cleanup</LinkButton></>
+              : <><p class="note-status" role="status">{busy ? "Waiting for Portal to confirm the send." : "A send was not confirmed. Reader will not send this saved draft again."}</p>
               {saved.requestId && <LinkButton size="inline" disabled={busy} onClick={() => void checkReceipt()}>Check Portal</LinkButton>}
               {!busy && <details><summary>View private copy</summary><p class="note-body">{saved.draft.body}</p></details>}</>
             : saved.draft.ref.page !== p.page
@@ -462,7 +492,7 @@ function ReviewPane(p: ReviewPanelProps) {
             Return to draft on revision {d.ref.revision}, page {d.ref.page}
           </LinkButton>
         </p>)}
-        {receiptNote?.key === key && <p class="note-status" role="status">{receiptNote.message}</p>}
+        {receiptNote?.key === key && !(pendingComment && confirmedCommentChecks.current.has(pendingComment.id)) && <p class="note-status" role="status">{receiptNote.message}</p>}
         {visibleError && <p class="err-line" role="alert">{visibleError}</p>}
       </div>
     </aside>
