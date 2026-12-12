@@ -160,6 +160,29 @@ describe("useBoardRoom", () => {
     expect(host.setError).toHaveBeenLastCalledWith("Error: no access");
   });
 
+  it("retries an unavailable Canvas once without writing to the board", async () => {
+    const room = stubRoom([{ id: id(1), value: rect({ x: 19 }), seq: 1 }]);
+    const held = deferred<Stub>();
+    collab?.room.mockRejectedValueOnce(new Error("Room temporarily unavailable")).mockReturnValueOnce(held.promise);
+    await mount();
+    expect(host.setError).toHaveBeenLastCalledWith("Error: Room temporarily unavailable");
+    const retry = api.retryOpen;
+    if (!retry) throw new Error("Missing Retry canvas");
+    try {
+      await act(() => { retry(); retry(); });
+      expect(collab?.room).toHaveBeenCalledTimes(2);
+      expect(room.batch).not.toHaveBeenCalled();
+      expect(api.roomRef.current).toBeNull();
+      expect(api.retryOpen).toBeUndefined();
+    } finally { await act(async () => { held.resolve(room); }); }
+    expect(api.roomRef.current).toBe(room);
+    expect(host.store.current.doc.get(id(1))).toMatchObject({ x: 19 });
+    expect(host.setError).toHaveBeenLastCalledWith(null);
+    act(() => retry());
+    expect(collab?.room).toHaveBeenCalledTimes(2);
+    expect(room.batch).not.toHaveBeenCalled();
+  });
+
   it("a stale open is closed and ignored", async () => {
     const first = deferred<Stub>(), second = deferred<Stub>();
     collab?.room.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
