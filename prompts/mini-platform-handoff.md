@@ -15638,3 +15638,11 @@ Save a revised assigned plan only from the exact text and preview the person las
 **Prompt:** Show the exact verified report, preserve the newer check, and make the next read use its ID without resend.
 
 **Verification:** 14 mocked Portal tests and focused TypeScript.
+
+## Prompt 1808: Make the installed Workshop-to-Team Board action API rehearsal repeatable
+
+**Status:** Planned repository regression. A disposable API-only trial passed; the reusable repository test and rendered journey are not verified.
+
+**Prompt:** Add an opt-in Workshop-to-Team Board action API test using the existing provider-disabled Host fixture and disposable Portal example. Pin the Host, Portal, Canvas and Team Board artifacts, create two invited members in separate profiles, and install both apps in their shared workspace through ordinary scoped review. Use exact installed app view tokens for the actions. Publish one decision with a follow-up assigned to the other member, then use their Team Board session to write one comment. A new view token and fresh reads should see exactly one decision, follow-up and comment, and the outsider profile must not be able to read the task or its comments. Do not install any unrelated app, connect a real account, contact a provider, use direct DB writes, or enable release updates. Abort on mismatched scope or artifact digest, and record only sanitized receipts.
+
+**Existing proof and scope:** The isolated API-only trial checked 62 installed files, one publication and one teammate comment, outsider denial, zero providers and disabled release updates. Reuse the fixture lifecycle and invite/grant helpers. Do not duplicate the existing source-rendered Workshop publication check, the first-use fixture-app launch, or the Portal server atomicity tests. Browser UI, client rejoin/restart, deployment, and released artifacts remain separate acceptance work.
