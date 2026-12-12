@@ -2,8 +2,8 @@
   {
     "packageId": "dev.mini.agent",
     "version": "1.18.0",
-    "sha256": "ff6b1ff443ac3a36673d702c45509e5cfcf553ea713993af53e06caa54337e3e",
-    "size": 1320247,
+    "sha256": "02f3ab1ee2c3335ec5ab1aebedf89bfc78bd2823a8b9ad2d5d08e196e630b3d0",
+    "size": 1323180,
     "manifest": {
       "schema": "mini.app/v1",
       "id": "dev.mini.agent",
@@ -3220,10 +3220,18 @@
         {
           "id": "agent.stain.notes.v1",
           "title": "Values in Notes from web pages",
-          "description": "Labs (Stain): the values the agent wrote into Notes from web pages in this workspace, each with its page's site, so Mini can mark them in an open note. Only Mini's own window may read it; none while Stain is off. Reads only.",
+          "description": "Labs (Stain): the values the agent wrote into Notes (or, with app \"editor\", into files through the Editor) from web pages in this workspace, each with its page's site, so Mini can mark them in an open note or file. Only Mini's own window may read it; none while Stain is off. Reads only.",
           "input": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "app": {
+                "type": "string",
+                "enum": [
+                  "notes",
+                  "editor"
+                ]
+              }
+            },
             "additionalProperties": false
           },
           "output": {

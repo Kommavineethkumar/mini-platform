@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runTurn } from "../src/core/loop";
 import { StainTable, stainFlag, stainForHost } from "../src/core/stain";
-import { CARRY_KEEP_MS, CarryBook, MAX_CARRIED, STAIN_CARRY_KEY, appLabel, carriedBy, carriedIn, cleanCarried, holdsValue, rememberCarried, writesIntoMini } from "../src/core/stain-carry";
+import { CARRY_KEEP_MS, CLIPBOARD_VIA, CarryBook, MAX_CARRIED, MAX_EARLIER, MEMORY_VIA, STAIN_CARRY_KEY, appLabel, carriedBy, carriedIn, cleanCarried, holdsValue, rememberCarried, wentInto, writesIntoMini } from "../src/core/stain-carry";
 import { viewStain } from "../src/core/stain-wash";
 import { MemoryKv } from "../src/core/store";
 import type { ActionInfo } from "../src/core/types";
@@ -65,6 +65,50 @@ describe("the kept list", () => {
     expect(list.map((e) => e.value)).toEqual(["€22", ADDR]);
     expect(rememberCarried(list, [{ value: ADDR, origin: SITE }], "Notes", "w1", now + 1000)).toBeUndefined();
     expect(rememberCarried(list, [{ value: ADDR, origin: SITE }], "Files", "w1", now + 1000)?.find((e) => e.via === "Files")).toBeTruthy();
+  });
+
+  it("keeps every app a value went into (round seventy-nine): the newest names the card, the others stay beside it", () => {
+    const item = [{ value: ADDR, origin: SITE }];
+    const notes = rememberCarried([], item, "Notes", "w1", now) ?? [];
+    const editor = rememberCarried(notes, item, "Editor", "w1", now + 1000) ?? [];
+    expect(editor).toEqual([{ value: ADDR, origin: SITE, via: "Editor", workspace: "w1", at: now + 1000, earlier: ["Notes"] }]);
+    expect(appLabel("editor.write.v1")).toBe("Editor");
+    const [one] = editor;
+    expect(one && wentInto(one, "Notes") && wentInto(one, "Editor")).toBe(true);
+    expect(one && wentInto(one, "Files")).toBe(false);
+    // Back into Notes: Notes names the card again, the Editor stays, and nothing is listed twice.
+    const back = rememberCarried(editor, item, "Notes", "w1", now + 2000) ?? [];
+    expect(back).toEqual([{ value: ADDR, origin: SITE, via: "Notes", workspace: "w1", at: now + 2000, earlier: ["Editor"] }]);
+    // The same app again within a day writes nothing.
+    expect(rememberCarried(back, item, "Notes", "w1", now + 3000)).toBeUndefined();
+    // The card's words come from the newest app.
+    expect(carriedIn(back, "w1", `Write to ${ADDR}`).map((e) => e.via)).toEqual(["Notes"]);
+    // Another workspace's write is its own entry.
+    expect(rememberCarried(back, item, "Files", "w2", now + 4000)?.map((e) => [e.workspace, e.via, e.earlier])).toEqual([["w1", "Notes", ["Editor"]], ["w2", "Files", undefined]]);
+  });
+
+  it("reads a list kept before round seventy-nine (one via, or two entries of one value) as one entry gone into each", () => {
+    const old = { value: ADDR, origin: SITE, workspace: "w1" };
+    expect(cleanCarried([{ ...old, via: "Notes", at: now - 1000 }], now)).toEqual([{ ...old, via: "Notes", at: now - 1000 }]);
+    expect(cleanCarried([{ ...old, via: "Files", at: now - 500 }, { ...old, via: "Notes", at: now - 1000 }], now)).toEqual([{ ...old, via: "Files", at: now - 500, earlier: ["Notes"] }]);
+  });
+
+  it("keeps the earlier apps well-formed and bounded, and never beside Memory or the Clipboard", () => {
+    const base = { value: ADDR, origin: SITE, workspace: "w1", at: now - 1000 };
+    const many = Array.from({ length: 20 }, (_, i) => `App${i}`);
+    const [kept] = cleanCarried([{ ...base, via: "Notes", earlier: ["<b>x</b>", "Notes", MEMORY_VIA, CLIPBOARD_VIA, 3, "Files", "Files", ...many] }], now);
+    expect(kept?.earlier).toEqual(["Files", ...many.slice(0, MAX_EARLIER - 1)]);
+    expect(cleanCarried([{ ...base, via: "Notes", earlier: "Files" }], now)[0]?.earlier).toBeUndefined();
+    expect(cleanCarried([{ ...base, via: MEMORY_VIA, earlier: ["Notes"] }], now)[0]?.earlier).toBeUndefined();
+    // A Memory or Clipboard entry stays apart from the Notes entry of the same value, and neither lists the other.
+    const notes = rememberCarried([], [{ value: ADDR, origin: SITE }], "Notes", "w1", now) ?? [];
+    const all = rememberCarried(rememberCarried(notes, [{ value: ADDR, origin: SITE }], MEMORY_VIA, "w1", now + 1) ?? [], [{ value: ADDR, origin: SITE }], CLIPBOARD_VIA, "w1", now + 2) ?? [];
+    expect(all.map((e) => [e.via, e.earlier])).toEqual([["Notes", undefined], [MEMORY_VIA, undefined], [CLIPBOARD_VIA, undefined]]);
+    // The 7 days count from the newest write, and the 300-value cap holds.
+    expect(cleanCarried([{ ...base, via: "Editor", earlier: ["Notes"], at: now - CARRY_KEEP_MS - 1 }], now)).toEqual([]);
+    expect(cleanCarried([{ ...base, via: "Notes", at: now - CARRY_KEEP_MS - 1 }, { ...base, via: "Editor" }], now)).toEqual([{ ...base, via: "Editor" }]);
+    const capped = cleanCarried(Array.from({ length: MAX_CARRIED + 5 }, (_, i) => ({ ...base, value: `p${i}@site.example`, via: "Editor", earlier: ["Notes"], at: now - 100_000 + i })), now);
+    expect(capped).toHaveLength(MAX_CARRIED);
   });
 });
 

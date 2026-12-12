@@ -2662,10 +2662,18 @@
     {
       "id": "agent.stain.notes.v1",
       "title": "Values in Notes from web pages",
-      "description": "Labs (Stain): the values the agent wrote into Notes from web pages in this workspace, each with its page's site, so Mini can mark them in an open note. Only Mini's own window may read it; none while Stain is off. Reads only.",
+      "description": "Labs (Stain): the values the agent wrote into Notes (or, with app \"editor\", into files through the Editor) from web pages in this workspace, each with its page's site, so Mini can mark them in an open note or file. Only Mini's own window may read it; none while Stain is off. Reads only.",
       "input": {
         "type": "object",
-        "properties": {},
+        "properties": {
+          "app": {
+            "type": "string",
+            "enum": [
+              "notes",
+              "editor"
+            ]
+          }
+        },
         "additionalProperties": false
       },
       "output": {
