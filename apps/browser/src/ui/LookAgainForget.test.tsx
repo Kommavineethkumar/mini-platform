@@ -230,7 +230,7 @@ describe("with the switch on", () => {
     try {
       await show();
       await press("Forget what Mini saw");
-      const stale = button("Forget")!;
+      const stale = must(button("Forget"));
       workspace.workspace = "another-workspace";
       await act(() => { stale.click(); });
       await settle();
@@ -267,7 +267,7 @@ describe("with the switch on", () => {
     const batch = vi.fn(async (keys: string[]) => { for (const key of keys) await remove(key); });
     kv.deleteMany = batch;
     try {
-      await act(() => { button("Forget")!.click(); });
+      await act(() => { must(button("Forget")).click(); });
       await listed;
       workspace.workspace = "another-workspace";
     } finally { finish(); kv.list = list; }
@@ -286,3 +286,5 @@ describe("with the switch on", () => {
     expect(await L.snapshots().count()).toBe(2);
   });
 });
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };

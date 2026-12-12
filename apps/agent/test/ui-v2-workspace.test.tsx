@@ -552,7 +552,7 @@ describe("6 · Inspector", () => {
   it("Run: claims one checkpoint restore before repaint", async () => {
     const { c } = await openOn();
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const button = byLabel("Restore files of checkpoint Before the edit", pane())!;
+    const button = must(byLabel("Restore files of checkpoint Before the edit", pane()));
     await act(() => { button.click(); button.click(); });
     await settle();
     expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
@@ -562,11 +562,11 @@ describe("6 · Inspector", () => {
   it("Run: a checkpoint button is retired as soon as Inspector closes", async () => {
     const { c } = await openOn();
     const restore = vi.spyOn(c, "restoreCheckpointFiles").mockResolvedValue({ restored: 1, errors: [] });
-    const close = byLabel("Close inspector", pane())!;
-    const stale = byLabel("Restore files of checkpoint Before the edit", pane())!;
+    const close = must(byLabel("Close inspector", pane()));
+    const stale = must(byLabel("Restore files of checkpoint Before the edit", pane()));
     await act(() => { close.click(); stale.click(); });
     expect(restore).not.toHaveBeenCalled();
-    await click(byLabel("Inspector", root.querySelector(".ag-head")!));
+    await click(byLabel("Inspector", root.querySelector(".ag-head") as HTMLElement));
     await click(byLabel("Restore files of checkpoint Before the edit", pane()));
     expect(restore).toHaveBeenCalledExactlyOnceWith("cp_1");
   });
@@ -923,3 +923,5 @@ describe("AGT-25 · Done in the worktree", () => {
     expect(root.querySelector(".ag-wt-done")).toBeNull();
   });
 });
+
+const must = <T,>(v: T | null | undefined): T => { if (v == null) throw new Error("missing value"); return v; };
